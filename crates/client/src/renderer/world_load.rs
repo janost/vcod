@@ -460,6 +460,8 @@ impl Renderer {
                     }
                 },
                 light,
+                uncached: (stype.as_ref())
+                    .is_some_and(|sh| !crate::entity_material::takes_cache(sh)),
                 rgb: stype.map(|sh| sh.stages[0].rgb_gen.clone()),
             }
         };

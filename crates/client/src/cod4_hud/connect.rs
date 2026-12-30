@@ -69,7 +69,12 @@ impl TimeLeft {
 /// The rate and the mean time left (0x549fea..0x54a0d3): `None` before 4096 bytes, no time without
 /// a size and a rate. The rate is the bytes over the whole seconds gone, an estimate `size / rate`
 /// less its share already down, in KB.
-fn rates(got: u64, size: u64, elapsed_ms: u128, ring: &mut TimeLeft) -> Option<(i64, Option<i64>)> {
+pub(crate) fn rates(
+    got: u64,
+    size: u64,
+    elapsed_ms: u128,
+    ring: &mut TimeLeft,
+) -> Option<(i64, Option<i64>)> {
     if got < 4096 {
         return None;
     }
@@ -388,7 +393,7 @@ fn progress_lines(
 
 /// `UI_ReadableSize` (0x549800): whole units, for GB and MB the remainder's hundredths after a
 /// point (times 100 in 32 bits, truncated).
-fn readable(n: u64, words: &impl Fn(&str) -> String) -> String {
+pub(crate) fn readable(n: u64, words: &impl Fn(&str) -> String) -> String {
     let n = n as i32;
     let point = |shift: u32, key: &str| {
         let frac = (n & ((1 << shift) - 1)).wrapping_mul(100) >> shift;
@@ -404,7 +409,7 @@ fn readable(n: u64, words: &impl Fn(&str) -> String) -> String {
 
 /// `UI_PrintTime` (0x549990): hours and minutes past an hour, minutes and seconds past a minute,
 /// else seconds.
-fn print_time(t: i64, words: &impl Fn(&str) -> String) -> String {
+pub(crate) fn print_time(t: i64, words: &impl Fn(&str) -> String) -> String {
     match t {
         t if t > 3600 => format!(
             "{} {} {} {}",

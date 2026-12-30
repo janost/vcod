@@ -1,10 +1,32 @@
 //! `Mode::Online`'s frame: the net, the cmds and the phase's draw.
 
 use super::*;
+use crate::frontend::connect::{load_bar, map_picture};
 use crate::frontend::paint::fill;
 use crate::redraw::{Tick, empty_frame};
 use vcod_common::net::Transport;
 use vcod_common::net::msg::{CsField, PsField};
+
+/// The loading screen drawn again between the steps of a load, which holds the frame until the map
+/// is in.
+pub(crate) struct LoadSteps {
+    /// Without the bar; `None` while something else covers it.
+    screen: Option<Vec<hud::HudQuad>>,
+    tick: Tick,
+}
+
+impl LoadSteps {
+    /// `done` is the share of a stock map's load time that lies behind this step.
+    pub(crate) fn draw(&self, r: &mut Renderer, fs: &Pk3Fs, done: f32) {
+        let Some(screen) = &self.screen else {
+            return;
+        };
+        let bar = load_bar(r.screen_size(), done);
+        let quads = screen.iter().cloned().chain(bar).collect();
+        r.set_hud_quads(fs, quads, self.tick.time);
+        r.render(empty_frame(&self.tick), None);
+    }
+}
 
 impl App {
     pub(crate) fn online_frame(
@@ -59,48 +81,43 @@ impl App {
         }
         self.online_cmds(tick, gamestate_ready, demo_clock);
         if gamestate_ready && self.starts_load() {
-            let text = match self.begin_load() {
-                Ok(map) => loading_text(&map, None),
-                Err(e) => {
-                    *fatal = Some(e);
-                    String::new()
-                }
-            };
-            return (self.loading_frame(tick, text, hud_quads), None);
+            if let Err(e) = self.begin_load() {
+                *fatal = Some(e);
+            }
+            return (self.loading_frame(tick, hud_quads), None);
         }
         let Mode::Online { net, phase, .. } = &mut self.mode else {
             unreachable!()
         };
-        let text = match phase {
+        match phase {
             // The net client gives up on a slow server, not the frame: a mod's
             // connect notice can hold the `connectResponse` back for seconds.
-            Phase::Connecting => {
-                let (name, sent, _) = net.join_stage();
-                fill(
-                    self.localized.get(name).unwrap_or(name),
-                    &[&sent.to_string()],
-                )
-            }
-            Phase::Loading { loader } => {
+            Phase::Connecting => {}
+            Phase::Loading {
+                loader, download, ..
+            } => {
                 let map = loader.map().to_string();
                 let map_resolves = self.fs.resolve_map(&map).is_some();
                 // A Ready or Failed loader is never stepped again: Ready
                 // swaps the phase, Failed exits.
                 let action = loader.step(&events, net.download_progress(), map_resolves, now);
-                let waited = match action {
-                    loading::Action::Wait(p) => p,
-                    _ => None,
-                };
-                if let Err(e) = self.load_step(&map, action) {
+                if let (loading::Action::Wait(Some(p)), Some(pak)) = (&action, download) {
+                    (pak.0.got, pak.0.size) = (p.received, p.size.into());
+                }
+                if let Err(e) = self.load_step(tick, &map, action) {
                     *fatal = Some(e);
                 }
-                loading_text(&map, waited)
             }
             Phase::Live(_) => {
-                return (self.live_frame(tick, &mut prof, &mut vm, hud_quads), vm);
+                // `CG_DrawActiveFrame` (cgame 0x30033980) keeps the loading screen until then
+                let snapshot = net.snapshots().newest().is_some();
+                let frame = self.live_frame(tick, &mut prof, &mut vm, hud_quads);
+                if snapshot {
+                    return (frame, vm);
+                }
             }
-        };
-        (self.loading_frame(tick, text, hud_quads), None)
+        }
+        (self.loading_frame(tick, hud_quads), None)
     }
 
     /// Always, but while a map loads only a gamestate for another level (a rotation during the
@@ -111,16 +128,16 @@ impl App {
         };
         match phase {
             Phase::Connecting | Phase::Live(_) => true,
-            Phase::Loading { loader } => loader.other_level(
+            Phase::Loading { loader, .. } => loader.other_level(
                 net::info_value_for_key(net.configstring(0), "mapname").unwrap_or(""),
                 net.configstring(1),
             ),
         }
     }
 
-    /// Leaves the live map and answers the new one's name. The load's first step waits for the next
-    /// frame, so this one can say what loads.
-    fn begin_load(&mut self) -> Result<String> {
+    /// Leaves the live map. The load's first step waits for the next frame, so this one can say what
+    /// loads.
+    fn begin_load(&mut self) -> Result<()> {
         let Mode::Online { net, phase, .. } = &mut self.mode else {
             unreachable!()
         };
@@ -130,7 +147,7 @@ impl App {
         match phase {
             Phase::Live(_) => vcod_common::laps::begin_load("cod1 map change"),
             Phase::Connecting => vcod_common::laps::mark(|| "gamestate".into()),
-            Phase::Loading { loader } => log::info!(
+            Phase::Loading { loader, .. } => log::info!(
                 "a gamestate for another level: loading it instead of {}",
                 loader.map()
             ),
@@ -157,24 +174,39 @@ impl App {
         );
         *phase = Phase::Loading {
             loader: Box::new(loader),
+            download: None,
+            screen: Vec::new(),
         };
         self.set_title(format!("{} — loading {map}", version_tag()));
-        Ok(map)
+        Ok(())
     }
 
     /// Does what the loader of `map` asked for.
-    fn load_step(&mut self, map: &str, action: loading::Action) -> Result<()> {
-        let Mode::Online { net, .. } = &mut self.mode else {
+    fn load_step(&mut self, tick: &Tick, map: &str, action: loading::Action) -> Result<()> {
+        let Mode::Online {
+            net,
+            phase: Phase::Loading { download, .. },
+            ..
+        } = &mut self.mode
+        else {
             unreachable!()
         };
         match action {
             loading::Action::BeginDownload { remote, dest } => {
+                let pak = cod4_loading::Download {
+                    name: remote.rsplit('/').next().unwrap_or(&remote).to_string(),
+                    got: 0,
+                    size: 0,
+                    started: tick.now,
+                };
+                *download = Some(Box::new((pak, Default::default())));
                 let server = net.transport().server_addr();
                 net.set_download_list(download_list(&self.home, server));
                 net.begin_download(&remote, &dest)
                     .map_err(|e| net::JoinError::download(remote, format!("{e:#}")).into())
             }
             loading::Action::Reopen => {
+                *download = None;
                 let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
                 self.reopen_search_path(self.fs_game.clone(), self.fs_lists.clone())?;
                 // `CL_DownloadsComplete`'s `FS_Restart`.
@@ -187,13 +219,15 @@ impl App {
                 Ok(())
             }
             // The server's files, whatever is in them.
-            loading::Action::Ready => fatal::contained(map, || self.enter_map(map)),
+            loading::Action::Ready => fatal::contained(map, || self.enter_map(tick, map)),
             loading::Action::Failed(why) => Err(anyhow!(why)),
             loading::Action::Wait(_) => Ok(()),
         }
     }
 
-    fn enter_map(&mut self, map: &str) -> Result<()> {
+    fn enter_map(&mut self, tick: &Tick, map: &str) -> Result<()> {
+        // The console and the menus stand over the screen: no step is drawn under them.
+        let covered = self.console.visible() || self.ui.active();
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
@@ -214,6 +248,14 @@ impl App {
             self.ignore_hw_gamma,
             self.fs.game(),
         ));
+        let screen = match phase {
+            Phase::Loading { screen, .. } if !covered => Some(std::mem::take(screen)),
+            _ => None,
+        };
+        let steps = LoadSteps {
+            screen,
+            tick: *tick,
+        };
         let t_load = Instant::now();
         *phase = load_map(
             map,
@@ -224,6 +266,7 @@ impl App {
             r,
             self.window.as_deref(),
             &mut self.title,
+            &steps,
         )?;
         vcod_common::laps::span(t_load, || format!("load_map {map}"));
         // `CL_DownloadsComplete`; a pure server drops a client without it.
@@ -231,8 +274,9 @@ impl App {
         net.send_reliable(&self.fs.pure_command(feed, net.protocol().pure_dlls));
         view.set_protocol(net.protocol());
         prewarm_viewmodels(view, r, &self.fs, net.configstrings());
+        steps.draw(r, &self.fs, 0.46);
         if let Phase::Live(live) = &mut *phase {
-            prewarm_level(&mut self.fx, r, &self.fs, net, live);
+            prewarm_level(&mut self.fx, r, &self.fs, net, live, Some(&steps));
         }
         fresh_cgame(
             view,
@@ -261,23 +305,42 @@ impl App {
         Ok(())
     }
 
-    /// The connect screen with `text` for its stage, chat and the votes still flowing through the
-    /// normal HUD build over it.
-    fn loading_frame(
-        &mut self,
-        tick: &Tick,
-        text: String,
-        hud_quads: &mut Vec<hud::HudQuad>,
-    ) -> renderer::Frame {
-        let (Mode::Online { net, .. }, Some(r)) = (&self.mode, &self.renderer) else {
+    /// The connect screen, or the loading screen once nothing is to be fetched, chat and the votes
+    /// still flowing through the normal HUD build over it.
+    fn loading_frame(&mut self, tick: &Tick, hud_quads: &mut Vec<hud::HudQuad>) -> renderer::Frame {
+        let (Mode::Online { net, phase, .. }, Some(r)) = (&mut self.mode, &self.renderer) else {
             unreachable!()
         };
-        let loc = &self.localized;
-        let head = self.connect_addr.as_deref().map_or(String::new(), |a| {
-            fill(&loc.translate("@EXE_CONNECTINGTO"), &[a])
-        });
-        let message = loc.message(net.join_stage().2);
-        *hud_quads = (self.ui).connect_screen(r.screen_size(), &head, &text, &message);
+        let (loc, size) = (&self.localized, r.screen_size());
+        let info = |k| net::info_value_for_key(net.configstring(0), k).unwrap_or("");
+        let (download, loads) = match phase {
+            Phase::Connecting => (&mut None, false),
+            Phase::Loading {
+                loader, download, ..
+            } => (download, !loader.fetches()),
+            Phase::Live(_) => (&mut None, true),
+        };
+        *hud_quads = if loads {
+            let map = info("mapname");
+            let picture = map_picture(&self.fs, map);
+            let titles = [picture.as_str(), info("g_gametype"), map];
+            self.ui.loading_screen(size, titles, loc)
+        } else {
+            let head = self.connect_addr.as_deref().map_or(String::new(), |a| {
+                fill(&loc.translate("@EXE_CONNECTINGTO"), &[a])
+            });
+            let (name, sent, message) = net.join_stage();
+            let stage = match download {
+                Some(_) => String::new(),
+                None => fill(loc.get(name).unwrap_or(name), &[&sent.to_string()]),
+            };
+            let message = loc.message(message);
+            let mut screen = self.ui.connect_screen(size, &head, &stage, &message);
+            if let Some((pak, left)) = download.as_deref_mut() {
+                screen.extend(self.ui.download_lines(size, pak, left, loc));
+            }
+            screen
+        };
         if let Some(hud) = &mut self.hud {
             let (screen_w, screen_h) = r.screen_size();
             hud_quads.extend(hud.build(&hud::HudFrame {
@@ -310,6 +373,13 @@ impl App {
                 server_address: None,
                 interrupted: false,
             }));
+        }
+        if let Phase::Loading { screen, .. } = phase {
+            screen.clone_from(hud_quads);
+        }
+        if loads {
+            let done = f32::from(u8::from(matches!(phase, Phase::Live(_))));
+            hud_quads.extend(load_bar(size, done));
         }
         empty_frame(tick)
     }
@@ -407,6 +477,13 @@ impl App {
                 net::NetEvent::Print(s) => console::log::print(s),
                 net::NetEvent::Dropped(why) => *fatal = Some(anyhow!("{why}")),
                 net::NetEvent::DemoEnded(_) => *demo_over = true,
+                net::NetEvent::OutOfBand(text) => {
+                    if let Phase::Live(live) = &mut *phase
+                        && let Some(loads) = ServerLoads::parse(text)
+                    {
+                        live.server_loads = Some(loads);
+                    }
+                }
                 // Map ambient; each round restart re-sends it
                 // with a new fade deadline, which is ignored.
                 net::NetEvent::ConfigstringChanged(3) => {
@@ -890,37 +967,65 @@ mod tests {
         }
     }
 
-    /// Joins a vcod-server of `p` over the paks of `dir`, up to where `app` would load the map.
-    fn join_until_loaded(app: &mut App, p: &'static Cod1Wire, dir: &std::path::Path) {
-        let mut now = Instant::now();
-        let cfg = vcod_server::ServerConfig {
-            map: "mp_x".into(),
-            hostname: "paks".into(),
-            max_clients: 4,
-            gametype: "dm".into(),
-            test_entities: 0,
-            trace: false,
-            bots: 0,
-            bots_shoot: false,
-        };
-        let mut sv = vcod_server::Server::new(cfg, now);
-        sv.set_protocol(p);
-        sv.test_mount_paks(std::rc::Rc::new(Pk3Fs::open(dir).unwrap()));
-        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-        sock.set_nonblocking(true).unwrap();
-        let addr = sock.local_addr().unwrap().to_string();
-        let net = net::NetClient::connect(&addr).unwrap();
-        app.mode = online_mode(net, None, None);
-        let mut buf = [0u8; 4096];
-        for _ in 0..2000 {
-            now += std::time::Duration::from_millis(50);
-            vcod_common::net::recv_each(&sock, &mut buf, |d, from| {
-                sv.handle_packet(from, d, now);
-            });
-            sv.tick(now);
-            for (to, packet) in sv.take_outgoing() {
-                sock.send_to(&packet, to).unwrap();
+    /// A vcod-server of one protocol on mp_x over the paks of a folder, on a clock of its own.
+    struct Served {
+        sv: vcod_server::Server,
+        sock: std::net::UdpSocket,
+        client: Option<std::net::SocketAddr>,
+        now: Instant,
+    }
+
+    impl Served {
+        /// `app` connects to it.
+        fn join(app: &mut App, p: &'static Cod1Wire, dir: &std::path::Path) -> Served {
+            let now = Instant::now();
+            let cfg = vcod_server::ServerConfig {
+                map: "mp_x".into(),
+                hostname: "paks".into(),
+                max_clients: 4,
+                gametype: "dm".into(),
+                test_entities: 0,
+                trace: false,
+                bots: 0,
+                bots_shoot: false,
+            };
+            let mut sv = vcod_server::Server::new(cfg, now);
+            sv.set_protocol(p);
+            sv.test_mount_paks(std::rc::Rc::new(Pk3Fs::open(dir).unwrap()));
+            let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            sock.set_nonblocking(true).unwrap();
+            let addr = sock.local_addr().unwrap().to_string();
+            let net = net::NetClient::connect(&addr).unwrap();
+            app.mode = online_mode(net, None, None);
+            Served {
+                sv,
+                sock,
+                client: None,
+                now,
             }
+        }
+
+        /// 50 ms of the server.
+        fn step(&mut self) {
+            self.now += std::time::Duration::from_millis(50);
+            let mut buf = [0u8; 4096];
+            vcod_common::net::recv_each(&self.sock, &mut buf, |d, from| {
+                self.sv.handle_packet(from, d, self.now);
+            });
+            self.sv.tick(self.now);
+            for (to, packet) in self.sv.take_outgoing() {
+                self.sock.send_to(&packet, to).unwrap();
+                self.client = Some(to);
+            }
+        }
+    }
+
+    /// Joins a server of `p` over the paks of `dir`, up to where `app` would load the map.
+    fn join_until_loaded(app: &mut App, p: &'static Cod1Wire, dir: &std::path::Path) {
+        let mut served = Served::join(app, p, dir);
+        for _ in 0..2000 {
+            served.step();
+            let now = served.now;
             let Mode::Online { net, .. } = &mut app.mode else {
                 unreachable!()
             };
@@ -934,7 +1039,7 @@ mod tests {
             }
             let Mode::Online {
                 net,
-                phase: Phase::Loading { loader },
+                phase: Phase::Loading { loader, .. },
                 ..
             } = &mut app.mode
             else {
@@ -942,10 +1047,107 @@ mod tests {
             };
             match loader.step(&events, net.download_progress(), true, now) {
                 loading::Action::Ready => return,
-                action => app.load_step("mp_x", action).unwrap(),
+                action => app.load_step(&tick(), "mp_x", action).unwrap(),
             }
         }
         panic!("{}: the map never came to load", p.transport.short_version);
+    }
+
+    /// From a pak on its way over the map's picture to the server's next map.
+    #[test]
+    fn the_screens_of_a_download_a_load_and_the_server_s_next_map() {
+        use vcod_common::net::protocol::PROTOCOL_V1;
+        use vcod_common::testing::pk3_with;
+        let dir = tempfile::tempdir().unwrap();
+        let served = dir.path().join("main");
+        std::fs::create_dir(&served).unwrap();
+        let pak = |name: &str, files: &[(&str, &[u8])]| {
+            std::fs::write(served.join(name), pk3_with(files)).unwrap();
+        };
+        pak("pak0.pk3", &[("maps/mp/mp_x.bsp", b"")]);
+        let many_blocks: Vec<u8> = (0..300_000u32)
+            .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+            .collect();
+        pak("zzz.pk3", &[("levelshots/mp_x.tga", &many_blocks)]);
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("main")).unwrap();
+        std::fs::copy(served.join("pak0.pk3"), home.path().join("main/pak0.pk3")).unwrap();
+        let fs = Pk3Fs::open(&home.path().join("main")).unwrap();
+        let mut app = crate::tests::bare_app_on(fs);
+        app.home = Home::new(home.path(), None);
+        app.mod_dir = "main".into();
+        let Some((r, _)) = Renderer::headless_sized(&app.fs, false, 1, (640, 480)) else {
+            return;
+        };
+        app.renderer = Some(r);
+        app.hud = Some(hud::tests::bare_hud());
+        app.ui = crate::frontend::tests::connect_ui();
+        let mut server = Served::join(&mut app, &PROTOCOL_V1, &served);
+        let mut t = tick();
+        let mut frame = |app: &mut App, now: Instant| {
+            (t.now, t.local_ms, t.time) = (now, t.local_ms + 50.0, t.time + 0.05);
+            let (mut quads, mut fatal, mut over) = (Vec::new(), None, false);
+            app.online_frame(&t, &mut quads, &mut fatal, &mut over);
+            (quads, fatal)
+        };
+        let red = |q: &&hud::HudQuad| q.rgba == [1.0, 0.0, 0.0, 0.15];
+        let (mut shares, mut screens) = (Vec::new(), Vec::new());
+        let failed = (0..2000).find_map(|_| {
+            server.step();
+            let (quads, fatal) = frame(&mut app, server.now);
+            // the narrowest of the three bands
+            shares.extend(quads.iter().rfind(red).map(|q| q.verts[2][0]));
+            let first = quads.first().map(|q| q.texture.to_string());
+            if screens.last() != first.as_ref() {
+                screens.extend(first);
+            }
+            fatal
+        });
+        assert!(failed.is_some(), "an empty bsp");
+        assert_eq!(screens, ["$default:menu/art/unknownmap", "levelshots/mp_x"]);
+        assert!(shares.is_sorted() && shares[0] < 20.0, "{shares:?}");
+        assert!(
+            shares.iter().any(|w| (310.0..330.0).contains(w)),
+            "{shares:?}"
+        );
+
+        let Mode::Online { phase, .. } = &mut app.mode else {
+            unreachable!()
+        };
+        let live = LivePhase::new(vcod_common::collision::test_world(&[]), Vec::new());
+        *phase = Phase::Live(Box::new(live));
+        let waits = |quads: &[hud::HudQuad]| {
+            let first = quads.first();
+            first.is_some_and(|q| &*q.texture == "levelshots/mp_x" && q.rgba[0] == 0.75)
+        };
+        let word = b"\xff\xff\xff\xffloadingnewmap\nmp_x\ntdm";
+        let (quads, _) = frame(&mut app, server.now);
+        let filled = &quads.last().unwrap().verts;
+        assert_eq!(&*quads[0].texture, "levelshots/mp_x", "no snapshot yet");
+        assert_eq!(filled[1][0] - filled[0][0], 238.0, "all of it loaded");
+        for (case, word, silent) in [
+            ("a silent server", None, true),
+            ("snapshots", None, false),
+            ("the word and snapshots", Some(word), false),
+            ("the word, then silence", None, true),
+        ] {
+            if let Some(word) = word {
+                server.sock.send_to(word, server.client.unwrap()).unwrap();
+            }
+            for _ in 0..80 {
+                match silent {
+                    true => server.now += std::time::Duration::from_millis(50),
+                    false => server.step(),
+                }
+                let (quads, fatal) = frame(&mut app, server.now);
+                assert!(fatal.is_none(), "{case}: {fatal:?}");
+                if waits(&quads) {
+                    assert!(case == "the word, then silence", "{case}");
+                    return;
+                }
+            }
+        }
+        panic!("the server's next map never showed");
     }
 
     fn tick() -> Tick {
@@ -998,16 +1200,15 @@ mod tests {
             (quads, fatal.map(|e| e.to_string()))
         };
         // what the frame lays under the chat
-        let shows = |app: &App, quads: &[hud::HudQuad], [head, stage]: [&str; 2]| {
-            let screen = app.ui.connect_screen((64.0, 64.0), head, stage, "");
-            assert!(screen[0].texture.ends_with("menu/art/unknownmap"));
-            let same =
-                |(a, b): (&hud::HudQuad, &hud::HudQuad)| (a.verts, a.uvs) == (b.verts, b.uvs);
-            let drawn = quads.len() >= screen.len() && quads.iter().zip(&screen).all(same);
-            assert!(drawn, "{head:?}, {stage:?}");
+        let shows = |quads: &[hud::HudQuad], screen: &[hud::HudQuad], what: &str| {
+            let same = |(a, b): (&hud::HudQuad, &hud::HudQuad)| {
+                (a.verts, a.uvs, &a.texture) == (b.verts, b.uvs, &b.texture)
+            };
+            let drawn = quads.len() >= screen.len() && quads.iter().zip(screen).all(same);
+            assert!(drawn, "{what}");
         };
         let join = |message: &str, chat: &str| {
-            let cs = [(0, "\\mapname\\mp_x"), (15, message)];
+            let cs = [(0, "\\g_gametype\\dm\\mapname\\mp_x"), (15, message)];
             let mut app = app_on(&PROTOCOL_V22, &cs);
             app.renderer = Some(Renderer::headless_sized(&app.fs, false, 1, (64, 64))?.0);
             app.shell.force("g_TeamColor_Allies", "0.25 0.5 0.75");
@@ -1020,11 +1221,20 @@ mod tests {
         let (Some(mut app), Some(mut plain)) = (join("24/7 rush", "^8a"), join("", "a")) else {
             return;
         };
+        app.fs.overlay("levelshots/mp_x.jpg", Vec::new());
         let (quads, fatal) = frame(&mut app);
         assert_eq!(fatal, None);
-        shows(&app, &quads, ["", "Loading mp_x"]);
+        let (other, _) = frame(&mut plain);
+        for (quads, picture) in [(&quads, "levelshots/mp_x"), (&other, "menu/art/unknownmap")] {
+            let titles = [picture, "Deathmatch", "mp_x"];
+            let screen = (app.ui).loading_screen((64.0, 64.0), titles, &app.localized);
+            shows(quads, &screen, picture);
+            let bar = quads[quads.len() - 2..].iter();
+            let widths = bar.map(|q| (q.verts[1][0] - q.verts[0][0]).round());
+            assert!(widths.eq([24.0, 0.0]), "nothing loaded yet");
+        }
         assert!(app.title.ends_with("loading mp_x"));
-        assert_eq!(quads.len(), frame(&mut plain).0.len(), "a vote or a code");
+        assert_eq!(quads.len(), other.len(), "a vote or a code");
         let allies = |q: &hud::HudQuad| q.rgba[..3] == [0.25, 0.5, 0.75];
         assert!(quads.iter().any(allies), "the console's team colour");
         assert_eq!(frame(&mut app).1, Some(couldnt_load("mp_x")), "loaded late");
@@ -1038,7 +1248,9 @@ mod tests {
         plain.localized.parse_into("exe", exe, "english");
         let (quads, _) = frame(&mut plain);
         let lines = ["Connecting to a.host", "Awaiting connection...1"];
-        shows(&plain, &quads, lines);
+        let screen = (plain.ui).connect_screen((64.0, 64.0), lines[0], lines[1], "");
+        assert!(screen[0].texture.ends_with("menu/art/unknownmap"));
+        shows(&quads, &screen, "the connect screen");
     }
 
     mod uo {

@@ -19,6 +19,7 @@ pub mod profiles;
 pub mod scan;
 mod status;
 
+pub(crate) mod connect;
 mod input;
 mod lists;
 mod load;
@@ -456,6 +457,10 @@ pub(crate) mod tests {
             rect 0 0 640 480 style 3 } }"#;
         Ui {
             fonts: Some(crate::hud::hudelem::tests::test_fonts()),
+            game_types: vec![vcod_common::ui_menu::GameType {
+                script: "dm".into(),
+                name: "Deathmatch".into(),
+            }],
             ..ui_with_menu(menu)
         }
     }
