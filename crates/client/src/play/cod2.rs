@@ -1172,6 +1172,7 @@ impl Cod2Session {
         let mut eye = crate::play::cod2_predict::first_person_eye(
             &p.drawn,
             p.origin,
+            self.frame()?.time_ms,
             &self.rules().bob,
             dips,
         );
@@ -1233,7 +1234,13 @@ impl Cod2Session {
             return at;
         }
         let dips = (self.level.life.land_dips.0, self.level.life.step_dip);
-        crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
+        crate::play::cod2_predict::first_person_eye(
+            &ps,
+            ps.origin,
+            f.time_ms,
+            &self.rules().bob,
+            dips,
+        )
     }
 
     /// The gun's `tag_player`, the barrel turned to `view` (`CG_CalcViewValues`, Mac 0x1d3b28,

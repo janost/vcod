@@ -843,7 +843,9 @@ are, with no view height, and the function returns past `CG_CalcFov`. VERIFIED
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
 `0x284d4`, `AddLeanToPosition` (16, 20), and the floor 8 over the origin.
-VERIFIED (the stores in order).
+VERIFIED (the stores in order). Both bobs take `BG_GetSpeed`, on a ladder the
+climb. VERIFIED (0x1d3b28; and pictures of a climb, up to 14 px off with the flat
+speed).
 
 The landing dip: `dt = cg.time - landTime` (`cg + 0x284dc`) as a float. A
 negative one moves `landTime` to `cg.time - 450`, and that frame still
