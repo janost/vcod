@@ -592,6 +592,7 @@ impl Hud {
         }
         self.crosshair_name(f, &v, &mut out);
         let intermission = view == Some(View::Intermission);
+        let now_ms = (f.now * 1000.0) as i32;
         // The 2D pass draws only the scoreboard at intermission, no hudelems
         // (cod11-hud-protocol.md 9.1).
         if let Some(ps) = f.snap_ps.filter(|_| f.draw.status && !intermission) {
@@ -617,10 +618,36 @@ impl Hud {
         // `CG_Draw2D` returns for intermission after the board: no chat, votes, messages or say
         // field (cod11-hud-protocol.md 9.1).
         self.scoreboard.intermission = intermission;
+        // The viewer's own team colours the chat strip and names.
+        let team = f.ps.map_or(0, |ps| {
+            let own = ps.get(f.protocol, PsField::ClientNum) as u32;
+            f.clients
+                .get(&own)
+                .map_or(0, |c| c.get(f.protocol, CsField::Team))
+        });
+        if !intermission {
+            let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
+            self.chat
+                .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
+        }
+        // vcod's own header, which retail does not draw. The client's team
+        // gates it: the drawn playerstate is another player's in a killcam.
+        let spectator = f
+            .own_client
+            .and_then(|n| f.clients.get(&n))
+            .is_some_and(|c| c.get(f.protocol, CsField::Team) == TEAM_SPECTATOR);
+        if spectator && !intermission {
+            let status = status::read_status(
+                f.configstrings,
+                &f.protocol.cs,
+                f.server_time,
+                self.scoreboard.totals(),
+            );
+            status::build(&status, &self.fonts.big, f.screen_w, &mut out);
+        }
         // While the board is up the cgame skips the spectator lines (0x300188b8), the
         // centre print, the message windows and the say field (0x300188e4).
-        let mut board = Vec::new();
-        let board_up = self.build_scoreboard(f, &v, &mut board);
+        let board_up = self.build_scoreboard(f, &v, &mut out);
         let board_down = !board_up && !intermission;
         if let Some(ps) = f.ps.filter(|_| board_down) {
             let descriptive = (f.cvar)("cg_descriptiveText")
@@ -639,7 +666,6 @@ impl Hud {
             );
             spectator::build(&lines, &self.fonts, &v, &mut out);
         }
-        let now_ms = (f.now * 1000.0) as i32;
         // 1.1 sends the vote's end as server time, 1.5 and UO the ms left.
         let relative = !f.protocol.is_v1();
         self.vote
@@ -678,18 +704,8 @@ impl Hud {
             if f.interrupted {
                 connection_interrupted(&self.fonts, f, &v, &mut out);
             }
-        }
-        // The viewer's own team colours the chat strip and names.
-        let team = f.ps.map_or(0, |ps| {
-            let own = ps.get(f.protocol, PsField::ClientNum) as u32;
-            f.clients
-                .get(&own)
-                .map_or(0, |c| c.get(f.protocol, CsField::Team))
-        });
-        if !intermission {
-            let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
-            self.chat
-                .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
+            // The second test's call draws the board over the first's (0x300188e4).
+            self.build_scoreboard(f, &v, &mut out);
         }
         if board_down {
             let v = v.faded(f.draw.alpha);
@@ -701,22 +717,6 @@ impl Hud {
         if let Some(field) = self.chat_field.as_ref().filter(|_| board_down) {
             chat::field(field, &self.fonts, f.localized, &v.left(), &mut out);
         }
-        // vcod's own header, which retail does not draw. The client's team
-        // gates it: the drawn playerstate is another player's in a killcam.
-        let spectator = f
-            .own_client
-            .and_then(|n| f.clients.get(&n))
-            .is_some_and(|c| c.get(f.protocol, CsField::Team) == TEAM_SPECTATOR);
-        if spectator && !intermission {
-            let status = status::read_status(
-                f.configstrings,
-                &f.protocol.cs,
-                f.server_time,
-                self.scoreboard.totals(),
-            );
-            status::build(&status, &self.fonts.big, f.screen_w, &mut out);
-        }
-        out.extend(board);
         out
     }
 }
@@ -1800,6 +1800,35 @@ pub(crate) mod tests {
         assert_eq!(silent(&PROTOCOL_V1, 0, 0x200), (v1, false), "blinked off");
         assert_eq!(silent(&PROTOCOL_V22, 0, 0), (v1 + 2, true), "UO's second R");
         assert_eq!(silent(&PROTOCOL_V1, 5, 0), (0, false), "at intermission");
+    }
+
+    /// 0x300188b8 and 0x300188e4; 0x30018530 at intermission.
+    #[test]
+    fn the_board_draws_twice_in_play_and_once_at_intermission() {
+        let (loc, clients) = (Localized::default(), BTreeMap::new());
+        let order = |p: &'static Cod1Wire, pm_type: i32| {
+            let mut hud = bare_hud();
+            hud.scoreboard.press(0.0);
+            let mut ps = PlayerState::null(p);
+            ps.fields[PlayerState::field_index(p, "pm_type").unwrap()] = pm_type;
+            let quads = hud.build(&HudFrame {
+                protocol: p,
+                interrupted: true,
+                ..frame(&ps, None, &loc, &clients)
+            });
+            // The panel, and the icon of a silent server, which retail draws between the two.
+            let seen = quads.iter().filter_map(|q| match &*q.texture {
+                "black" if q.rgba[3] == 0.55 => Some("panel"),
+                "gfx/2d/net.tga" => Some("icon"),
+                _ => None,
+            });
+            seen.collect::<Vec<_>>()
+        };
+        for p in [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22] {
+            let v = p.transport.version;
+            assert_eq!(order(p, 0), ["panel", "icon", "panel"], "protocol {v}");
+            assert_eq!(order(p, 5), ["panel"], "protocol {v} at intermission");
+        }
     }
 
     /// cod11-chat.md 4.

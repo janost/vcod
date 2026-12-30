@@ -657,6 +657,16 @@ colour codes in names pass through.
   instructions): the chat lines (`0x300150b0`, `0x30018877` and
   `0x3001889b`) draw ahead of both calls, so the board leaves them up;
   `0x30018913` is `0x30017120`, after both gates.
+- VERIFIED (the instructions), both of those calls draw: `0x3002b650` keeps
+  no word of a board drawn this frame, so in play the whole board (panel,
+  rules, banners, text, icons) lands twice, at the alpha above each time,
+  and the panel leaves `0.45 * 0.45` of the picture behind it. 1.1 calls at
+  `0x300188b8` and `0x300188e4`, 1.5 `0x3002cae0` at `0x30019a88` and
+  `0x30019ab9`, UO `0x30037d90` at `0x3001c091` and `0x3001c0c2`. The vote
+  lines and the lagometer with `Connection Interrupted` (9.16) draw between
+  the two, so one board covers them. At intermission `0x30018530`'s call is
+  the only one. VERIFIED (screenshots, 1.1 and UO under Wine): with `+scores`
+  held in play the panel is the darker one. vcod: `Hud::build`.
 
 **Frame.** VERIFIED, `0x30029ac0`: `black` at alpha `0.55 * a`
 (`0x300696f8`) over (120, 22, 400, 430) (`0x30069690`, `0x30069560`,
