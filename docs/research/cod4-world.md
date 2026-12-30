@@ -2914,15 +2914,15 @@ instructions).
   VERIFIED (the instructions).
 - The three materials are in the set `2d`, whose vertex shader puts 1 in place
   of w (`mad r0, v0.xyzx, c8.xxxy, c8.yyyx`, `code_post_gfx_mp`). The code still
-  hands it CoD2's vertices, so the disc and the flare come out otherwise. VERIFIED (the
-  bytecode):
+  hands it CoD2's vertices, so the disc and the flare come out otherwise.
+  VERIFIED (the bytecode):
   - The disc's corners have w 0, a point at infinity. With 1 they lie one unit
     from the map's origin, so no disc shows. On mp_pipeline, whose disc would be
     26 pixels wide at 800x600, retail's pictures have none. VERIFIED.
   - The flare's corners are clip coordinates, and nothing divides them by w,
     the cosine of the angle between the view and the sun. The flare is smaller
-    by it and nearer the screen's centre: 40 pixels at 30 degrees. VERIFIED
-    (retail's pictures).
+    by it and nearer the screen's centre: at 800x600 17 pixels at 21 degrees and
+    48 at 30. VERIFIED (retail's pictures).
   - On a 16:9 window the flare is a third wider than high: its half width is a
     share of the window's, over 640, its half height over 480. VERIFIED
     (retail's pictures at 1280x720).
@@ -2932,10 +2932,14 @@ instructions).
   emissive surfaces; then the film and the glow, and the flare and the washes
   over them (0x64b55c). VERIFIED (the calls).
 
-vcod (`crate::sun_flare`, `Rules::of`) draws the flare where 1.7 does and no
-disc, and cuts the washes' bytes as on CoD2, one level of 255 in the middle of a
-fade. Five filmed demos on mp_crash, mp_countdown and mp_pipeline at 800x600,
-one of them at 1280x720 too: once a fade is over the mean difference to retail's
-pictures is under 3 of 255 on mp_crash and mp_pipeline, up to 38 without the
-sun. On mp_countdown the dust in the air differs from run to run and leaves up
-to 9.
+vcod (`crate::sun_flare`, `Rules::of`) draws the flare as on CoD2, round, sized by
+the window's height and on the sun, and no disc. It cuts the washes' bytes as on
+CoD2, one level of 255 in the middle of a fade. The dropped w and the ellipse are
+1.7's bugs and not copied. So with the sun off the centre the flare lies further
+out than retail's, by the pixels above, and is larger: 212 pixels high for 192 at
+30 degrees. At 1280x720 that is 60 pixels, and 256 by 256 for 300 by 220.
+
+Five filmed demos on mp_crash, mp_countdown and mp_pipeline: once a fade is over
+the mean difference to retail's pictures is under 3 of 255 on mp_crash and
+mp_pipeline, up to 38 without the sun, and up to 4 with the sun off the centre. On
+mp_countdown the dust in the air differs from run to run and leaves up to 9.

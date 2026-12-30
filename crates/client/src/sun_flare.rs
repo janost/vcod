@@ -34,9 +34,6 @@ pub enum Rules {
     Cod2 {
         /// The depth the query tests at.
         probe_depth: f32,
-        /// CoD4's flare: its shader drops w, so it shrinks and nears the screen's
-        /// centre by the cosine of its angle, and a wide window widens it.
-        cod4_flare: bool,
     },
 }
 
@@ -44,13 +41,9 @@ impl Rules {
     pub fn of(game: Game) -> Self {
         match game {
             Game::Cod1 => Rules::Cod1,
-            Game::Cod2 => Rules::Cod2 {
-                probe_depth: 0.999,
-                cod4_flare: false,
-            },
+            Game::Cod2 => Rules::Cod2 { probe_depth: 0.999 },
             Game::Cod4 => Rules::Cod2 {
                 probe_depth: 0.9995,
-                cod4_flare: true,
             },
         }
     }
@@ -105,7 +98,7 @@ pub struct FrameOut {
 pub struct FlareDraw {
     /// Window pixels, bottom-left origin.
     pub center: [f32; 2],
-    pub half: [f32; 2],
+    pub half: f32,
     /// The flare's colour (its rgb all `max_alpha * band`) and faded
     /// visibility, the vertex colour's alpha.
     pub color: f32,
@@ -120,7 +113,7 @@ struct Flare {
     last_ms: f32,
     /// Window centre, pixels, as last added.
     center: [f32; 2],
-    half: [f32; 2],
+    half: f32,
     color: f32,
 }
 
@@ -152,8 +145,8 @@ pub struct FrameIn {
 
 impl FlareSim {
     pub fn step(&mut self, p: &SunFile, f: &FrameIn) -> FrameOut {
-        if let Rules::Cod2 { cod4_flare, .. } = self.rules {
-            return self.step_cod2(p, f, cod4_flare);
+        if self.rules != Rules::Cod1 {
+            return self.step_cod2(p, f);
         }
         let mut out = FrameOut::default();
         let scale = f.width / VIRTUAL_WIDTH;
@@ -181,11 +174,11 @@ impl FlareSim {
                     intensity: 0.0,
                     last_ms: f.now_ms - FIRST_STEP_MS,
                     center: c,
-                    half: [0.0; 2],
+                    half: 0.0,
                     color: 0.0,
                 });
                 fl.center = c;
-                fl.half = [(p.flare_min_size * 0.5 + frac * p.flare_max_size * 0.5) * scale; 2];
+                fl.half = (p.flare_min_size * 0.5 + frac * p.flare_max_size * 0.5) * scale;
                 fl.color = p.flare_fade.max * frac;
                 Some(())
             });
@@ -241,7 +234,7 @@ impl FlareSim {
 
     /// `RB_DrawSun`'s query (0xdf038) and `RB_DrawSunPostEffects` (0xdeb08). Outside its band the
     /// flare rests as it was, and a sun off the screen reads as covered.
-    fn step_cod2(&mut self, p: &SunFile, f: &FrameIn, cod4_flare: bool) -> FrameOut {
+    fn step_cod2(&mut self, p: &SunFile, f: &FrameIn) -> FrameOut {
         let mut out = FrameOut::default();
         let dt = self.wash_step(f.now_ms);
         if !f.sun {
@@ -261,17 +254,9 @@ impl FlareSim {
                 (rect, COD2_WINDOW)
             });
         let vis = out.query.map_or(0.0, |_| f.measured);
-        if let Some(c) = f.window.filter(|_| f.dot > p.flare_fade.cos_min) {
+        if let Some(center) = f.window.filter(|_| f.dot > p.flare_fade.cos_min) {
             let frac = band(f.dot, p.flare_fade.cos_min, p.flare_fade.cos_max);
             let cur = self.flare.as_ref().map_or(0.0, |fl| fl.intensity);
-            let y = f.height / VIRTUAL_HEIGHT;
-            // retail stretches CoD2's flare too, but vcod widens that view instead
-            let (w, x) = if cod4_flare {
-                (f.dot, f.width / VIRTUAL_WIDTH)
-            } else {
-                (1.0, y)
-            };
-            let half = (p.flare_min_size + frac * p.flare_max_size) * 0.25 * w;
             let fl = Flare {
                 intensity: fade(
                     cur,
@@ -281,13 +266,14 @@ impl FlareSim {
                     dt,
                 ),
                 last_ms: f.now_ms,
-                center: [(c[0], f.width), (c[1], f.height)]
-                    .map(|(at, size)| (at - size * 0.5) * w + size * 0.5),
-                half: [half * x, half * y],
+                center,
+                // retail's share of each side is this at 4:3 and an ellipse on a wider window
+                half: (p.flare_min_size + frac * p.flare_max_size) * 0.5 * f.height
+                    / (2.0 * VIRTUAL_HEIGHT),
                 color: p.flare_fade.max * frac,
             };
             out.flare = (fl.intensity > 0.0).then_some(FlareDraw {
-                center: fl.center,
+                center,
                 half: fl.half,
                 color: fl.color,
                 intensity: fl.intensity,
@@ -600,7 +586,7 @@ impl SunFlareGpu {
             let (x1, y1) = (x0 + rect.w as f32, y0 + rect.h as f32);
             let z = match self.sim.rules {
                 Rules::Cod1 => 1.0,
-                Rules::Cod2 { probe_depth, .. } => probe_depth,
+                Rules::Cod2 { probe_depth } => probe_depth,
             };
             quads[0] = quad([x0, y0, x1, y1], z, [0.0; 4], width, height);
         }
@@ -614,9 +600,9 @@ impl SunFlareGpu {
             // vertex rgb is identityLight * colour; `rgbGen vertex` takes
             // identityLight off it again (0x4d94b0, cod11-gamma.md 5)
             let rgb = fl.color * id_light * id_light;
-            let ([cx, cy], [hx, hy]) = (fl.center, fl.half);
+            let [cx, cy] = fl.center;
             quads[2] = quad(
-                [cx - hx, cy - hy, cx + hx, cy + hy],
+                [cx - fl.half, cy - fl.half, cx + fl.half, cy + fl.half],
                 0.0,
                 [rgb, rgb, rgb, fl.intensity],
                 width,
@@ -859,7 +845,7 @@ mod tests {
         // first step 10 ms of a 1 s fade
         assert!((fl.intensity - 0.01).abs() < 1e-6);
         // dead on the sun: half 6 + 300 virtual pixels, colour max_alpha
-        assert_eq!((fl.half, fl.color), ([(6.0 + 300.0) * 2.0; 2], 0.5));
+        assert_eq!((fl.half, fl.color), ((6.0 + 300.0) * 2.0, 0.5));
         // glare and blind ride the same visibility
         assert!(out.darken > 0.0 && out.lighten > 0.0);
         let out = sim.step(&p, &frame(2000.0, 1.0, Some(c), 1.0));
@@ -875,25 +861,10 @@ mod tests {
         let out = sim.step(&p, &wide(1000.0));
         let (rect, n) = out.query.expect("on screen");
         assert_eq!((n, rect.x, rect.y, rect.w), (16, 640 - 8, 480 - 8, 16));
-        assert_eq!(out.flare.expect("drawn").half, [6.0 + 300.0; 2]);
+        assert_eq!(out.flare.expect("drawn").half, 6.0 + 300.0);
         let out = sim.step(&p, &wide(2000.0));
         assert_eq!(out.flare.expect("drawn").intensity, 1.0);
         assert_eq!((out.darken, out.lighten), (76.0 / 255.0, 25.0 / 255.0));
-        // CoD4's flare: 0.8 the way to the sun its query looks at, as wide as the window
-        let mut sim = FlareSim {
-            rules: Rules::of(Game::Cod4),
-            ..FlareSim::default()
-        };
-        let aside = FrameIn {
-            width: 1600.0,
-            ..frame(0.0, 0.8, Some([1200.0, 480.0]), 1.0)
-        };
-        let out = sim.step(&p, &aside);
-        assert_eq!(out.query.expect("on screen").0.x, 1200 - 8);
-        let fl = out.flare.expect("drawn");
-        let [r, _] = cod2().step(&p, &aside).flare.expect("drawn").half;
-        assert_eq!(fl.center, [1120.0, 480.0]);
-        assert_eq!(fl.half, [r * 0.8 * 1.25, r * 0.8]);
     }
 
     #[test]
