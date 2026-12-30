@@ -650,24 +650,41 @@ mod tests {
         assert!(under_ground(w, p));
     }
 
+    /// Where a bot died in a minefield, and clear ground near it.
     #[test]
-    fn hurtgens_minefields_are_hazards() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let entry = fs
-            .resolve_map("mp_hurtgen")
-            .expect("a stock map every install ships");
-        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
-        assert!(
-            hazard(&world.hazards, Vec3::new(6198.0, -302.0, 188.0)),
-            "where the bot died"
-        );
-        assert!(
-            !hazard(&world.hazards, Vec3::new(6304.0, 296.0, 96.125)),
-            "the spawn beside it"
-        );
+    fn stock_minefields_are_hazards() {
+        let mut worlds = Vec::new();
+        if let Some(fs) = vcod_common::testing::game_fs() {
+            let entry = fs
+                .resolve_map("mp_hurtgen")
+                .expect("a stock map every install ships");
+            let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+            worlds.push((
+                "CoD1 mp_hurtgen",
+                std::rc::Rc::new(crate::world::World::from_bsp(&bsp, Some(&fs))),
+                [6198.0, -302.0, 188.0],
+                [6304.0, 296.0, 96.125],
+            ));
+        }
+        if let Some(fs) = vcod_common::testing::cod2_fs() {
+            let cvars = crate::cvars::Cvars::new();
+            let level =
+                crate::game::cod2::Cod2Level::load(fs.into(), "mp_brecourt", "tdm", cvars, 0)
+                    .unwrap();
+            worlds.push((
+                "CoD2 mp_brecourt",
+                level.world.clone(),
+                [3120.0, -3593.0, 98.0],
+                [3216.0, -2965.0, 32.0],
+            ));
+        }
+        for (map, world, mined, clear) in worlds {
+            assert!(hazard(&world.hazards, Vec3::from(mined)), "{map}: the mine");
+            assert!(
+                !hazard(&world.hazards, Vec3::from(clear)),
+                "{map}: beside it"
+            );
+        }
     }
 
     /// UO's deep water kills at a touch: mp_sicily's sea bed and mp_rhinevalley's river.

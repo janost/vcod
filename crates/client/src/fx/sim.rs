@@ -868,7 +868,7 @@ fn spread_axes(spawn_flags: u32, radial: Vec3) -> (Vec3, Vec3, Vec3) {
 
 /// The effect axis a direction plays on: `MakeNormalVectors` (CoDMP.exe
 /// 0x42e1b0), run by syscall 0xe4 (docs/research/efx-grammar.md R11).
-fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
+pub(super) fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
     let r = Vec3::new(axis.z, -axis.x, axis.y);
     let right = (r - axis * r.dot(axis)).normalize_or_zero();
     (axis, right, right.cross(axis))
@@ -1133,7 +1133,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
     }
     // Clamped so a malformed count (1e9) does not spin the loop.
     let count = (sample_r1(rng, em.count).round().max(0.0) as usize).min(MAX_PARTICLES);
-    // `evenDistribution` spreads the delays from 0 by the spawn's index
+    // `evenDistribution` spreads the delays by the spawn's index
     // (CoDMP.exe 0x493a6b, grammar doc R6; CoD2's FxScheduler::PlayEffect).
     let span = match &em.cod2 {
         Some(el) => el
@@ -1144,13 +1144,14 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             .then(|| (em.delay.b - em.delay.a).abs()),
     };
     let even = span.map(|span| span / count.max(1) as f32);
+    let first = if cx.uo.even_from_min { em.delay.a } else { 0.0 };
     for index in 0..count {
         if *out.budget == 0 {
             break;
         }
         *out.budget -= 1;
         let delay = match even {
-            Some(step) => (index as f32 * step).trunc() / 1000.0,
+            Some(step) => (index as f32 * step + first).trunc() / 1000.0,
             None if em.cod4 => sample_r1(rng, em.delay) / 1000.0,
             None => sample_r1(rng, em.delay).trunc() / 1000.0,
         };
@@ -2416,6 +2417,9 @@ pub struct UoRules {
     pub night: bool,
     /// Marks go by [`Fade::UoAlpha`].
     pub late_fade: bool,
+    /// `evenDistribution` spreads the delays from the shortest one, not from 0
+    /// (CoDUOMP.exe 0x4a722f).
+    pub even_from_min: bool,
 }
 
 /// A United Offensive `CameraShake` element (CoDUOMP.exe 0x4a908a): the
@@ -5211,19 +5215,35 @@ mod tests {
         assert!(c[0].z > 0.0 && c[0].z < 1.0, "{c:?}");
     }
 
-    /// 0x493a6b.
+    /// CoDMP.exe 0x493a6b, CoDUOMP.exe 0x4a722f.
     #[test]
-    fn cod1_even_distribution_spreads_the_delays_from_zero() {
+    fn even_distribution_spreads_the_delays_by_the_index() {
         let mut e = still_particle();
         e.count = R1::fixed(4.0);
         e.delay = R1 { a: 100.0, b: 300.0 };
         e.spawn_flags |= spawn::EVEN_DISTRIBUTION;
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        let mut due: Vec<f64> = (s.particles.iter().chain(&s.waiting))
-            .map(|p| (p.spawn * 1000.0).round())
-            .collect();
-        due.sort_by(f64::total_cmp);
-        assert_eq!(due, [0.0, 50.0, 100.0, 150.0]);
+        for (even_from_min, want) in [
+            (false, [0.0, 50.0, 100.0, 150.0]),
+            (true, [100.0, 150.0, 200.0, 250.0]),
+        ] {
+            let mut s = FxSystem::new();
+            s.set_uo_rules(UoRules {
+                even_from_min,
+                ..UoRules::default()
+            });
+            let effect = Effect {
+                emitters: vec![e.clone()],
+            };
+            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            let mut due: Vec<f64> = (s.particles.iter().chain(&s.waiting))
+                .map(|p| (p.spawn * 1000.0).round())
+                .collect();
+            due.sort_by(f64::total_cmp);
+            assert_eq!(
+                due, want,
+                "UO starts at the shortest delay: {even_from_min}"
+            );
+        }
     }
 
     /// Syscall 0xe5.

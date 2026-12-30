@@ -138,7 +138,7 @@ Top-level `flags`, 11 tokens:
 |---|---|---|
 | `orgOnCylinder` | 214 | spawn point on a cylinder from `radius` and `height` (R6) |
 | `axisFromSphere` | 207 | the element's frame turns to the direction of its offset on the sphere or cylinder, and `velocity`, `acceleration` and `origin2` are read in that frame. VERIFIED (the decompilation, 0x494050) |
-| `evenDistribution` | 91 | read only by the effect runner's delay draw (R6); CoD1 and CoD2 spread delays by it (`fx::sim`) |
+| `evenDistribution` | 91 | read only by the effect runner's delay draw (R6); CoD1, UO and CoD2 spread delays by it (`fx::sim`) |
 | `rgbComponentInterpolation` | 72 | INFERRED from the name: R, G and B interpolate independently |
 | `orgOnSphere` | 53 | spawn point on a sphere from `radius` (R6) |
 | `absoluteAccel` | 42 | `acceleration` in world space, not the emitter frame (R6) |
@@ -430,6 +430,7 @@ From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0x
 - `absoluteVel` (0x400) and `absoluteAccel` (0x800) keep the sampled velocity and acceleration in world space instead of the emitter frame.
 - `evenDistribution` (0x2000): VERIFIED, the spawner 0x494050..0x49709d never tests it; its nine `+0xbc` loads test 0x10, 0x1, 0x2, 0x400, 0x800, 0x10/0x40 and 0x4000, and its one byte test of 0x20 (0x494f2a) is `traceImpactFx`. The parser ORs it at 0x49c0a3..0x49c0b5 (string 0x559a58).
 - VERIFIED, the runner 0x493870 is its only reader: `count` (+0x54/+0x58) is `ftol(min)` when min equals max, else `ftol(flrand(min, max) + 0.5)` (0x493a25..0x493a61). With 0x2000 set, `step = |delay.max - delay.min| / (float)count` (0x493a6b..0x493aa2) and instance `i` (0-based) waits `ftol(i * step)` ms (0x493ac6..0x493ae8): from 0, `delay.min` never added. Without it the delay is `min`, or `min + (max - min) * r / 32768` with `r` the LCG's draw `>> 17` (0x493aea..0x493b56, 0x568f28). INFERRED: 0x538be0, `_ftol2`'s shape, truncates. The other `test dh, 0x20` in the fx code (0x48f4fa) reads the instance flags at +0x18, not `spawnFlags`.
+- UO's runner adds the near end back: instance `i` waits `ftol(i * step + delay.min)` ms (`CoDUOMP.exe` 0x4a7218..0x4a723d, the `fadd` at 0x4a722f); 1.5's (`CoDMP.exe` 0x499078..0x499088) does not. VERIFIED (the instructions), and VERIFIED, film: `1st_exp_v2.efx`'s fire (`delay 1000 7000`) shows a second after a vehicle's death on UO. vcod: `UoRules::even_from_min`.
 - VERIFIED, 1.1 paks: 91 blocks in 50 files set it (Particle 67, OrientedParticle 10, Emitter 6, Tail 5, FxRunner 3); 26 blocks in 19 files have a non-zero `delay`. Six with one value (`delay 100`: `cannon/dust`, `fire/medFireLightSmoke`, `fire/medFireTop`, `fire/smallFireWindow`, `smoke/largethick`, `smoke/largethick2`) spawn every instance at 0 ms; count-1 blocks (`tagged/tracers`, `tagged/verlingtracer`, `atmosphere/verlingpop`, `atmosphere/antiair_tracers2`, the `jh_animfire*` ones) take 0 where the range drew; `bridgelinger` (`3e4 4e4`, count 7 or 8) and `oneshotblacksmokelinger` (`1.5e5 2.1e5`, count 90 to 120) step from 0 by about 1.3 s and 0.6 s.
 - Other bits: `org2fromTrace` 0x10, `traceImpactFx` 0x20, `org2isOffset` 0x40, `cheapOrg2Calc` 0x200, `axisFromSphere` 0x2, `randrotaroundfwd` 0x1000, `rgbComponentInterpolation` 0x4000, `affectedByWind` 0x10000, `lessAttenuation` 0x20000.
 

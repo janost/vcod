@@ -98,9 +98,19 @@ models, nearly all of them foliage cards in front of the eye.
   (`prop_skin_two_sided`), on CoD1 and UO only. Drawn two-sided, the inner
   faces of foliage show through the cut, and the spot above shades nearly
   twice the prop fragments.
-- An xmodel's faces wind opposite to the map's, so the cull is
-  `Face::Front`: `Face::Back` drops whole props. A scripted skin (a `skins/`
-  block) keeps the stage path and its two sides. VERIFIED (ours).
+- An xmodel's faces wind opposite to the map's. The load turns a prop's
+  triangles round, so one cull serves the map and the props. VERIFIED (ours).
+- A prop whose skin draws through stages (a `skins/` block, or a template of
+  more than one stage or a blend) is one-sided like the rest, its sprites
+  aside. VERIFIED (the iterators above). mp_chateau's staff car has its
+  mudguards, running boards and roof as two sheets back to back, surface 2
+  lit outwards and surface 0 inwards. Drawn two-sided, the inner sheet lands
+  over the outer one: a mudguard read 21 21 23 for retail's 65 63 59.
+- VERIFIED (census of every `misc_model` of the 1.1, 1.5 and UO paks): of the
+  opaque staged skins only the staff car has such sheets, and UO's potted plants
+  of mp_cassino have blended ones. The glass of 29 vehicle models and of
+  mp_ship's yacht is an `_in` and an `_out` shell, of which retail draws the one
+  that faces the eye.
 - An entity's draw culls the same way (`Material::entity_cull`), sprites
   aside. Every US, German and British helmet of 1.1 is two shells on the same
   vertices, the second wound and lit inwards (`USAirborneHelmet`: 97 of its 194 triangles). Drawn

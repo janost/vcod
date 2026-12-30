@@ -3791,8 +3791,42 @@ builds, UO `uo_cgame_mp_x86.dll` and `uo_ui_mp_x86.dll`.
   but every stock `joinserver.menu` (1.1 `pak0`, 1.5 `pak8`, `paka`) keeps
   the item inside `/* */` (section 4). VERIFIED (the files).
 
-vcod has no retail connect screen and sends no `getmotd`, so it draws neither
-the Activision motd nor `cl_motdString`.
+vcod sends no `getmotd`, so its connect screen (22.1) draws neither the
+Activision motd nor `cl_motdString`.
+
+### 22.1 The connect screen
+
+- `UI_DrawConnectScreen` (`ui_mp_x86.dll` 1.1 `0x4000e4e0`) paints the menu
+  `Connect` (`ui_mp/connect.menu`: `menu/art/unknownmap` over 640 x 480), then
+  its lines, each centred on x 320 (`0x4000de50`) at scale 0.5 in text style 6.
+  VERIFIED (asm). By the connection state:
+
+  | State | y 55 | y 85 |
+  |---|---|---|
+  | 1, `getchallenge` out | `EXE_CONNECTINGTO` with the address as typed | `EXE_AWAITINGCONNECTION` with the packets sent |
+  | 2, `connect` out | the same | `EXE_AWAITINGCHALLENGE` with the packets sent, from 1 again |
+  | 3, `connectResponse` in | the same | `EXE_AWAITINGGAMESTATE`, or the download's lines while `cl_downloadName` holds one |
+
+  VERIFIED (asm, and 1.1 filmed against a server that answers late: 1 for 3 s,
+  then 2). For the address `localhost` the first line is `EXE_COD_MULTIPLAYER`
+  and the version, and there is no second. VERIFIED (asm).
+- The server's message (`0x15ce888`: a `print`, or `EXE_AWAITINGCDKEYAUTH` after
+  `needcdkey`) stands below state 3 in yellow from y 265, a line each 22,
+  broken after a space past the 41st character or after the 59th. VERIFIED
+  (asm, the film). A message that is no `exe.str` name shows inside retail's
+  red `UNLOCALIZED( )`; vcod draws the text alone.
+- 1.5 (`0x4000f0b5` and before) and UO (`uo_ui_mp_x86.dll`, `0x400112d2`) use the
+  same places, scale and names. VERIFIED (asm). Not filmed: both refuse a
+  `connect` without a CD key in the registry. UO's `menu/art/unknownmap` is a
+  picture of its own. VERIFIED (the paks).
+- `SCR_DrawScreenField` (0x416dd0) draws the screen in states 1 to 3 while no
+  fullscreen menu is up (`UI_IS_FULLSCREEN`). Esc opens `main` (13.1, step 6),
+  which is fullscreen, so `main` shows and the join goes on under it. In
+  states 4 and 5 the cgame draws the map's picture and the screen goes over it
+  without the menu's (argument 1). VERIFIED (decompile).
+- vcod: `Ui::connect_screen` over `NetClient::join_stage`. While a map downloads
+  or loads it keeps this screen with its own line at y 85; retail shows the
+  map's picture there from the gamestate on.
 
 ## 23. The CD key menu
 

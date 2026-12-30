@@ -24,6 +24,7 @@ use super::{
     UI_NETMAPCINEMATIC, UI_NETMAPPREVIEW, UI_NETSOURCE, UI_SERVERREFRESHDATE, UI_STARTMAPCINEMATIC,
     Ui, UiEffect, cod2, listbox,
 };
+use crate::cod4_hud::connect::message_lines;
 use crate::console::shell::Shell;
 use crate::hud::font::{Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::{Virtual, full_width};
@@ -259,6 +260,36 @@ impl Ui {
         out
     }
 
+    /// `UI_DrawConnectScreen` (1.1 0x4000e4e0): the `Connect` menu, `head` and `stage` centred
+    /// under each other and the server's `message` in yellow over the picture.
+    pub(crate) fn connect_screen(
+        &self,
+        (w, h): (f32, f32),
+        head: &str,
+        stage: &str,
+        message: &str,
+    ) -> Vec<HudQuad> {
+        let mut out = Vec::new();
+        let p = Painter {
+            v: Virtual::new((w, h)),
+            fonts: self.fonts.as_ref(),
+            exact: false,
+        };
+        if let Some(m) = self.find("connect") {
+            menu_window(&p, &self.menus[m], &mut out);
+        }
+        let mut line = |text: &str, y: f32, color| {
+            let x = 320.0 - (p.width(text, 0.5) / 2.0).trunc();
+            p.text(text, x, y, 0.5, color, 6, &mut out);
+        };
+        line(head, 55.0, [1.0; 4]);
+        line(stage, 85.0, [1.0; 4]);
+        for (i, text) in message_lines(message).iter().enumerate() {
+            line(text, 265.0 + 22.0 * i as f32, [1.0, 1.0, 0.0, 1.0]);
+        }
+        out
+    }
+
     /// The images the script menus' windows draw, and the cursor over them, for
     /// [`crate::renderer::Renderer::prewarm_hud`].
     pub fn script_menu_images(&self, shell: &Shell) -> BTreeSet<String> {
@@ -445,8 +476,8 @@ fn gl_info(p: &Painter, r: [f32; 4], item: &UiItem, color: [f32; 4], out: &mut V
     }
 }
 
-/// `%s` and `%d` in a localized format filled in order.
-pub(super) fn fill(fmt: &str, args: &[&str]) -> String {
+/// `%s`, `%d` and `%i` in a localized format filled in order.
+pub(crate) fn fill(fmt: &str, args: &[&str]) -> String {
     // CoD2's strings number their slots `&&1`..`&&9` (cod2-protocol.md
     // 3.4.1); no CoD1 string holds `&&`.
     if fmt.contains("&&") {
@@ -462,7 +493,7 @@ pub(super) fn fill(fmt: &str, args: &[&str]) -> String {
     while let Some(p) = rest.find('%') {
         out.push_str(&rest[..p]);
         let spec = rest.get(p + 1..p + 2);
-        if matches!(spec, Some("s") | Some("d")) {
+        if matches!(spec, Some("s" | "d" | "i")) {
             out.push_str(args.next().copied().unwrap_or(""));
             rest = &rest[p + 2..];
         } else {

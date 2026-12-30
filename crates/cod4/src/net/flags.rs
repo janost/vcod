@@ -9,6 +9,9 @@ pub const PM_SPECTATOR: u32 = pm_type::SPECTATOR as u32;
 pub const PM_INTERMISSION: u32 = pm_type::INTERMISSION as u32;
 pub const PM_DEAD: u32 = pm_type::DEAD as u32;
 
+/// `snapFlags`: flipped by every map start and restart.
+pub const SNAPFLAG_SERVERCOUNT: u8 = 4;
+
 /// `eFlags`: crouched, prone, and on a turret (both stance bits).
 pub const EF_CROUCH: u32 = 0x4;
 pub const EF_PRONE: u32 = 0x8;

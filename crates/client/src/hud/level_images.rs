@@ -12,7 +12,7 @@ use super::player::{HINTS_V1, objective_images};
 use super::{Hud, killfeed, scoreboard, uo};
 
 /// What 1.1's, 1.5's and UO's HUDs draw under names of their own.
-const GRAPHICS: [&str; 22] = [
+const GRAPHICS: [&str; 23] = [
     "white",
     "black",
     "gfx/2d/net.tga",
@@ -35,6 +35,7 @@ const GRAPHICS: [&str; 22] = [
     "gfx/hud/hud@objective_jeep.dds",
     "gfx/hud/hud@objective_flak_88.dds",
     "gfx/hud/hud@objective_tank.tga",
+    super::player::NO_GUN_CENTER,
 ];
 
 /// The strings of the blocks a script's `precacheShader`, `precacheStatusIcon` and, where the HUD

@@ -887,8 +887,7 @@ impl Renderer {
             true,
             cull_back,
         );
-        // `*_masked` skins are cutouts, not coplanar decals: no depth bias. An
-        // xmodel winds opposite to the map (cod11-client-perf.md 5).
+        // `*_masked` skins are cutouts, not coplanar decals: no depth bias.
         let prop_pipelines = [false, true].map(|culled| {
             [false, true].map(|solid| {
                 make_pipeline(
@@ -900,7 +899,7 @@ impl Renderer {
                     false,
                     None,
                     true,
-                    culled.then_some(wgpu::Face::Front),
+                    cull_back.filter(|_| culled),
                 )
             })
         });
