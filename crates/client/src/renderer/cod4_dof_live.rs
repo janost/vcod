@@ -148,6 +148,7 @@ fn feather(rig: &mut Rig, seen: &mut Seen) {
         uvs: [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
         rgba: [1.0; 4],
         shader: shader.into(),
+        depth_hack: false,
     };
     let pitch = (-30f32).to_radians();
     let mut draw = |zfeather: bool, quads: Vec<_>, label: &str| {

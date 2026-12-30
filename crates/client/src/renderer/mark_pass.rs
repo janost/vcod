@@ -4,27 +4,33 @@
 //! its stage's exact blend pair and polygon offset.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
+use glam::{Affine3A, Mat4};
 use vcod_common::bsp::{self, DrawVert};
 use vcod_common::mapworld::MapWorld;
 use vcod_common::material::{
     AlphaGen, BlendFactor, Bundle, Clamp, DepthFunc, ImageRef, Material, MaterialLib,
     PolygonOffset, RgbGen, ShaderClock, Stage, TcGen, TexEnv,
 };
+use vcod_common::model::Vertex;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::shader::Shader;
 
 use super::cod2::{self, Cod2Builder, Cod2World, LitBind};
+use super::dynamic::ent_stage_args;
+use super::image_buckets::WHITE;
 use super::tables::{Table, WorldRecord};
 use super::{
-    AnimFrames, BundleImage, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias,
-    scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
+    AnimFrames, BundleImage, BundleViews, Depth, EntPass, ImageRule, Renderer, STAGE_PARAMS_SIZE,
+    depth_bias, scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
 };
 use crate::dlight::{Dlight, DlightBlend, DlightPass};
-use crate::entity_material::wgpu_blend_factor;
+use crate::entity_material::{EntSkin, wgpu_blend_factor};
 use crate::lightmap_blocks::LightmapPage;
 use crate::marks::{
-    self, MAX_MARK_VERTS, MAX_MARKS, Mark, MarkPool, MarkRequest, MarkWorld, SurfaceLight,
+    self, MAX_MARK_VERTS, MAX_MARKS, Mark, MarkEntity, MarkPool, MarkRequest, MarkWorld, On,
+    Stands, SurfaceLight,
 };
 
 /// What a mark stage's pipeline varies by: the blend pair, depth write,
@@ -104,11 +110,35 @@ struct Built {
     temporaries: bool,
 }
 
-/// One run of marks sharing a shader and a surface light, in draw order.
+/// What moves a run of marks.
+#[derive(Copy, Clone, PartialEq, Eq, Hash)]
+enum Carried {
+    /// Nothing: the world and its static models.
+    Still,
+    /// The model of an entity, by number.
+    Model(u32),
+    /// An entity's brush model.
+    Brush(u32),
+}
+
+impl Carried {
+    fn of(on: On) -> Carried {
+        match on {
+            On::World | On::Static(_) => Carried::Still,
+            On::Entity(n, Some(_)) => Carried::Model(n),
+            On::Entity(n, None) => Carried::Brush(n),
+        }
+    }
+}
+
+/// One run of marks sharing a shader, a surface light and what moves them, in draw order.
 #[derive(Clone)]
 pub(super) struct MarkRun {
     key: (String, u16),
     light: SurfaceLight,
+    carried: Carried,
+    /// The instance or world record of [`Self::carried`] this frame; `None` draws nothing.
+    row: Option<u32>,
     first: u32,
     count: u32,
     /// The run's vertices, `first` and count.
@@ -146,6 +176,12 @@ pub(super) struct MarkPass {
     /// By shader and surface light, with its row in the tables' `world_records`. Any other shader
     /// draws its stages.
     lit: HashMap<String, HashMap<SurfaceLight, (LitBind, u32)>>,
+    /// The records of `lit`'s on a moved brush model, by its `transforms` row.
+    moved: HashMap<(u32, u32), u32>,
+    /// Entity models' marks' materials.
+    skins: HashMap<String, Rc<EntSkin>>,
+    /// Entity models' marks, in their models' space.
+    model_verts: wgpu::Buffer,
     dlights: HashMap<(String, u16), Vec<MarkDlight>>,
     /// The marks' vertex positions, for the dlights' reach.
     positions: Vec<[f32; 3]>,
@@ -215,6 +251,13 @@ impl MarkPass {
             shaders: HashMap::new(),
             materials: HashMap::new(),
             lit: HashMap::new(),
+            moved: HashMap::new(),
+            skins: HashMap::new(),
+            model_verts: buf(
+                "entity mark vertices",
+                (marks::COD4_POINTS * std::mem::size_of::<Vertex>()) as u64,
+                wgpu::BufferUsages::VERTEX,
+            ),
             dlights: HashMap::new(),
             positions: Vec::new(),
             no_axes: buf(
@@ -311,6 +354,8 @@ impl MarkPass {
     pub(super) fn unload(&mut self) {
         self.pool.clear();
         self.lit.clear();
+        self.moved.clear();
+        self.skins.clear();
         self.world = MarkWorld::default();
         self.lightmaps.clear();
         self.materials.clear();
@@ -402,30 +447,41 @@ impl MarkPass {
             self.rebuilds += 1;
         }
         // each run's fragments: the mark, then the piece of it
-        type Run = (String, SurfaceLight);
+        type Run = (String, SurfaceLight, Carried);
         let mut groups: Vec<(Run, Vec<(usize, usize)>)> = Vec::new();
-        let mut group_of: HashMap<(&str, SurfaceLight), usize> = HashMap::new();
+        let mut group_of: HashMap<(&str, SurfaceLight, Carried), usize> = HashMap::new();
         for (i, m) in temps.iter().chain(self.pool.newest_first()).enumerate() {
+            let by = Carried::of(m.on);
             for (n, piece) in m.pieces.iter().enumerate() {
-                let at = group_of.entry((&m.shader, piece.light)).or_insert_with(|| {
-                    groups.push(((m.shader.clone(), piece.light), Vec::new()));
-                    groups.len() - 1
-                });
+                let at = group_of
+                    .entry((&m.shader, piece.light, by))
+                    .or_insert_with(|| {
+                        groups.push(((m.shader.clone(), piece.light, by), Vec::new()));
+                        groups.len() - 1
+                    });
                 groups[*at].1.push((i, n));
             }
         }
-        groups.retain(|((name, light), _)| match self.lit(name, *light) {
-            Some(_) => self.ensure_shader(ctx, name),
-            None => self
-                .material(ctx, &(name.clone(), light.lightmap))
-                .is_some(),
-        });
+        groups.retain(
+            |((name, light, by), _)| match (by, self.lit(name, *light)) {
+                (Carried::Model(_), _) => {
+                    self.skins.contains_key(name) && self.ensure_shader(ctx, name)
+                }
+                (_, Some(_)) => self.ensure_shader(ctx, name),
+                // the stages have no pose to draw it at
+                (Carried::Brush(_), None) => false,
+                (Carried::Still, None) => self
+                    .material(ctx, &(name.clone(), light.lightmap))
+                    .is_some(),
+            },
+        );
         let marks: Vec<&Mark> = temps.iter().chain(self.pool.newest_first()).collect();
         let mut verts: Vec<DrawVert> = Vec::new();
+        let mut model_verts: Vec<Vertex> = Vec::new();
         let mut axes: Vec<[[f32; 3]; 2]> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut runs = Vec::new();
-        for ((name, light), members) in groups {
+        for ((name, light, by), members) in groups {
             let Some(order) = self.shaders[&name]
                 .as_ref()
                 .map(|s| run_order(s.sort, s.rank, light.lightmap))
@@ -438,15 +494,25 @@ impl MarkPass {
                 let m = marks[i];
                 let piece = &m.pieces[n].verts;
                 let rgba = m.rgba_at(now_ms);
-                let base = verts.len() as u32;
-                verts.extend(piece.iter().map(|v| DrawVert {
-                    pos: v.pos,
-                    uv: v.st,
-                    lm_uv: v.lm,
-                    normal: v.normal,
-                    color: rgba,
-                }));
-                axes.extend(piece.iter().map(|_| m.axes));
+                let base = match m.on {
+                    On::Entity(_, Some(bone)) => {
+                        let base = model_verts.len();
+                        model_verts.extend(piece.iter().map(|v| model_vert(v, bone, m, rgba)));
+                        base
+                    }
+                    _ => {
+                        let base = verts.len();
+                        verts.extend(piece.iter().map(|v| DrawVert {
+                            pos: v.pos,
+                            uv: v.st,
+                            lm_uv: v.lm,
+                            normal: v.normal,
+                            color: rgba,
+                        }));
+                        axes.extend(piece.iter().map(|_| m.axes));
+                        base
+                    }
+                } as u32;
                 for k in 1..piece.len().saturating_sub(1) as u32 {
                     indices.extend_from_slice(&[base, base + k, base + k + 1]);
                 }
@@ -456,6 +522,8 @@ impl MarkPass {
                 MarkRun {
                     key: (name, light.lightmap),
                     light,
+                    carried: by,
+                    row: None,
                     first,
                     count: indices.len() as u32 - first,
                     verts: (first_vert, verts.len() as u32 - first_vert),
@@ -471,6 +539,8 @@ impl MarkPass {
             .write_buffer(&self.index_buf, 0, bytemuck::cast_slice(&indices));
         ctx.queue
             .write_buffer(&self.axes_buf, 0, bytemuck::cast_slice(&axes));
+        ctx.queue
+            .write_buffer(&self.model_verts, 0, bytemuck::cast_slice(&model_verts));
         self.write_params(ctx, time);
         self.positions = verts.iter().map(|v| v.pos).collect();
         self.mark_fill = (verts.len() as u32, indices.len() as u32);
@@ -560,6 +630,8 @@ impl MarkPass {
             MarkRun {
                 key,
                 light: SurfaceLight::NONE,
+                carried: Carried::Still,
+                row: None,
                 first: i0,
                 count: indices.len() as u32,
                 verts: (v0, verts.len() as u32),
@@ -780,11 +852,18 @@ impl MarkPass {
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
         if let Some(((m, row), (world, tables))) = self.lit(&run.key.0, run.light).zip(lit) {
+            let row = match run.carried {
+                Carried::Still => Some(*row),
+                _ => run.row,
+            };
+            let Some(row) = row else {
+                return 0;
+            };
             pass.set_pipeline(world.pipeline(m, false));
             pass.set_bind_group(1, tables, &[]);
             pass.set_vertex_buffer(1, self.axes_buf.slice(..));
             let indices = run.first..run.first + run.count;
-            pass.draw_indexed(indices, 0, *row..*row + 1);
+            pass.draw_indexed(indices, 0, row..row + 1);
             return 1;
         }
         let Some(batches) = self.materials.get(&run.key) else {
@@ -851,6 +930,20 @@ impl MarkPass {
     }
 }
 
+/// A mark's point on `bone` of an entity model.
+fn model_vert(v: &marks::MarkVert, bone: u8, m: &Mark, color: [u8; 4]) -> Vertex {
+    Vertex {
+        pos: v.pos,
+        normal: v.normal,
+        uv: v.st,
+        bone_indices: [bone, 0, 0, 0],
+        bone_weights: [1.0, 0.0, 0.0, 0.0],
+        color,
+        tangent: m.axes[0],
+        binormal: m.axes[1],
+    }
+}
+
 /// A mark stage's pipeline: its blend pair on colour and alpha alike, as GL
 /// blends, the back faces culled unless two-sided.
 fn mark_pipeline(
@@ -913,6 +1006,144 @@ fn implicit_mark_shader(name: &str) -> Material {
 }
 
 impl Renderer {
+    /// The marks on entities (cod4-effects.md 21.1), after the frame's models are set and ahead of
+    /// [`Self::set_marks`] with the same `requests`: `gone` left the snapshots, `state` is an entity
+    /// as this frame draws it.
+    pub(crate) fn mark_entities<'a>(
+        &mut self,
+        fs: &Pk3Fs,
+        requests: &[MarkRequest],
+        time: f64,
+        gone: impl Iterator<Item = u32>,
+        state: &dyn Fn(u32) -> Option<MarkEntity<'a>>,
+    ) {
+        gone.for_each(|n| self.marks.pool.free_entity(n));
+        self.marks.pool.carry(state);
+        for (req, n) in requests.iter().filter_map(|r| Some((r, r.entity?))) {
+            let Some(ent) = state(n) else { continue };
+            let d = &self.dynamic;
+            let posed = match ent.body.stands() {
+                Stands::Instance(i) => match d.placed.binary_search_by_key(&i, |p| p.src) {
+                    Ok(at) => Some(&d.placed[at].raw),
+                    Err(_) => continue,
+                },
+                Stands::Brush(..) => None,
+            };
+            let bone = |b: u8| {
+                let Some(raw) = posed else {
+                    return Affine3A::IDENTITY;
+                };
+                let at = Affine3A::from_mat4(Mat4::from_cols_array(&raw.transform));
+                let skin = d.bone_mats.get(raw.bone_base as usize + usize::from(b));
+                skin.map_or(at, |m| at * Affine3A::from_mat4(Mat4::from_cols_array(m)))
+            };
+            let MarkPass { pool, world, .. } = &mut self.marks;
+            pool.strike(world, req, (time * 1000.0) as i32, (n, &ent), &bone);
+            self.mark_skin(fs, &req.shader);
+        }
+    }
+
+    /// The material of `shader`'s marks on entity models.
+    fn mark_skin(&mut self, fs: &Pk3Fs, shader: &str) {
+        let Some(name) = self.marks.world.on_models(shader) else {
+            return;
+        };
+        if self.marks.skins.contains_key(name) {
+            return;
+        }
+        let name = name.to_string();
+        let skin = self.dynamic.materials.skin(
+            &self.device,
+            &self.queue,
+            &mut self.tables,
+            (fs, &self.model_images),
+            &self.shader_lib,
+            self.image_gamma.as_ref(),
+            &name,
+        );
+        self.marks.skins.insert(name, skin);
+    }
+
+    /// Finds the row each run on an entity draws at this frame. Returns the entity records they
+    /// push.
+    pub(super) fn place_entity_marks(&mut self) -> usize {
+        let marks = &mut self.marks;
+        let mut records = 0;
+        for i in 0..marks.runs.len() {
+            let run = &marks.runs[i];
+            let row = match run.carried {
+                Carried::Still => continue,
+                Carried::Model(n) => {
+                    let Some(Stands::Instance(src)) = marks.pool.stands(n) else {
+                        continue;
+                    };
+                    records += marks.skins.get(&run.key.0).map_or(0, |s| s.stages.len());
+                    let at = self.dynamic.instance_src.binary_search(&src);
+                    at.ok().map(|k| k as u32)
+                }
+                Carried::Brush(n) => {
+                    let Some(Stands::Brush(model, pose)) = marks.pool.stands(n) else {
+                        continue;
+                    };
+                    let Some(&(_, still)) = marks.lit(&run.key.0, run.light) else {
+                        continue;
+                    };
+                    let moved = self.world.as_ref().and_then(|w| w.moved_records.get(model));
+                    if pose == Mat4::IDENTITY {
+                        Some(still)
+                    } else if let Some(Some(r)) = moved {
+                        let records = &mut self.tables.world_records;
+                        let at = marks.moved.entry((still, r.transform));
+                        Some(*at.or_insert_with(|| {
+                            let still = *records.get(still);
+                            records.push(WorldRecord {
+                                transform: r.transform,
+                                ..still
+                            })
+                        }))
+                    } else {
+                        None
+                    }
+                }
+            };
+            marks.runs[i].row = row;
+        }
+        self.tables.world_records.reserve_rows(&self.device);
+        records
+    }
+
+    /// Whether run `ri` is on an entity's model, which [`Self::draw_model_marks`] draws.
+    pub(super) fn marks_model(&self, ri: usize) -> bool {
+        matches!(self.marks.runs[ri].carried, Carried::Model(_))
+    }
+
+    /// Run `ri` through the entity pipelines on its entity's instance. The caller has bound the
+    /// camera at group 0. Returns the draws.
+    pub(super) fn draw_model_marks(&self, pass: &mut wgpu::RenderPass<'_>, ri: usize) -> u32 {
+        let (marks, run) = (&self.marks, &self.marks.runs[ri]);
+        let Some((row, skin)) = run.row.zip(marks.skins.get(&run.key.0)) else {
+            return 0;
+        };
+        pass.set_bind_group(1, &self.tables.group, &[]);
+        pass.set_bind_group(2, &self.dynamic.bone_bg, &[]);
+        pass.set_vertex_buffer(0, marks.model_verts.slice(..));
+        pass.set_index_buffer(marks.index_buf.slice(..), wgpu::IndexFormat::Uint32);
+        let ranges = (run.first..run.first + run.count, row..row + 1);
+        let mut records = self.tables.ent_records.borrow_mut();
+        let mut drawn = 0;
+        for (si, a) in ent_stage_args(&mut *records, skin, WHITE, 0, ranges, Depth::Plain) {
+            let world = &self.dynamic.materials.pipelines[skin.stages[si].pipeline].1;
+            pass.set_pipeline(&world[EntPass::World as usize]);
+            pass.draw_indexed(
+                a.first_index..a.first_index + a.index_count,
+                a.base_vertex,
+                a.first_instance..a.first_instance + a.instance_count,
+            );
+            drawn += 1;
+        }
+        drawn
+    }
+
     /// `time` is the fx clock in seconds, `temporary` this frame's own marks
     /// (`crate::blob_shadow`), `enabled` `cg_marks`.
     pub fn set_marks(
@@ -970,7 +1201,10 @@ impl Renderer {
             image_gamma: self.image_gamma.as_ref(),
             textures: self.textures,
         };
-        self.marks.prewarm(&ctx, shaders);
+        self.marks.prewarm(&ctx, shaders.iter().copied());
+        for shader in shaders {
+            self.mark_skin(fs, shader);
+        }
     }
 
     /// `map_restart` frees every mark (cgame `CG_MapRestart` 0x3002ca60).
@@ -1024,6 +1258,7 @@ mod tests {
         };
         r.marks.load(marks::tests::floor(), Vec::new());
         let req = |life_ms| MarkRequest {
+            entity: None,
             shader: "gfx/impact/bullethole1".into(),
             origin: glam::Vec3::new(0.0, 0.0, 0.5),
             dir: glam::Vec3::Z,

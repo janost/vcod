@@ -21,6 +21,10 @@ impl CollisionWorld {
         if self.world_root == u32::MAX {
             return;
         }
+        if sweep.slanted() && self.leaf_walk.is_some() && self.world_clip.is_none() {
+            self.tree_contact(&sweep, trace);
+            return;
+        }
         let entry = *trace;
         NEAR_TIE.set(false);
         let mut walk = Walk::new(sweep, false);
@@ -36,7 +40,7 @@ impl CollisionWorld {
                     || self.terrain_off_the_walk(&sweep, trace));
         if replay && let Some(leaves) = &self.leaf_walk {
             *trace = entry;
-            self.clip_leaf_walk(leaves, &sweep, trace);
+            self.clip_leaf_walk::<false>(leaves, &sweep, trace);
             self.trace_world(&mut Walk::new(sweep, true), trace);
         }
     }
@@ -47,8 +51,10 @@ impl CollisionWorld {
         if self.world_root == u32::MAX {
             return;
         }
-        if let Some(leaves) = &self.leaf_walk {
-            self.clip_leaf_walk(leaves, sweep, trace);
+        match &self.leaf_walk {
+            Some(leaves) if sweep.slanted() => self.clip_leaf_walk::<true>(leaves, sweep, trace),
+            Some(leaves) => self.clip_leaf_walk::<false>(leaves, sweep, trace),
+            None => {}
         }
         if trace.fraction > sweep.stop {
             self.trace_world(&mut Walk::new(*sweep, self.leaf_walk.is_some()), trace);
@@ -385,7 +391,12 @@ impl CollisionWorld {
     /// Model 0 in retail's order (`cod_lnxded` 0x8055fe0, 0x8055608): each leaf
     /// `CM_TraceThroughTree` enters clips its brushes, then its partitions, each prim once. What an
     /// earlier leaf held can keep a patch's facet out (bsp-ibsp59-format.md, "The leaf walk").
-    pub(super) fn clip_leaf_walk(&self, leaves: &LeafWalk, sw: &TraceInput, trace: &mut Trace) {
+    pub(super) fn clip_leaf_walk<const SLANTED: bool>(
+        &self,
+        leaves: &LeafWalk,
+        sw: &TraceInput,
+        trace: &mut Trace,
+    ) {
         thread_local! {
             /// Retail's check counts: the walk's number per item it clipped.
             static SEEN: std::cell::RefCell<(u32, Vec<u32>)> =
@@ -394,6 +405,9 @@ impl CollisionWorld {
         let (nb, nt) = (self.brushes.len(), self.terrain.parts.len());
         let slots = nb + nt + self.patches.len();
         let mid = (sw.mins + sw.maxs) * 0.5;
+        // A prim clear of the sweep cut at the fraction hardly cuts it shorter: only a ray along a
+        // face does, which stops 0.125 off the plane and so before the prim's box.
+        let reach = |fraction| sw.bounds(if SLANTED { 1.0 } else { fraction });
         SEEN.with_borrow_mut(|(walk, seen)| {
             if seen.len() < slots || *walk == u32::MAX {
                 *seen = vec![0; slots];
@@ -407,9 +421,7 @@ impl CollisionWorld {
                 (sw.maxs - mid).to_array(),
                 sw.mins == Vec3::ZERO && sw.maxs == Vec3::ZERO,
                 trace.fraction,
-                // A prim clear of the sweep cut at the fraction can neither
-                // start it solid nor cut it shorter, here or later.
-                |fraction| sw.bounds(fraction),
+                reach,
                 |leaf, _, swept| {
                     let mut swept = *swept;
                     let mut at = trace.fraction;
@@ -426,13 +438,17 @@ impl CollisionWorld {
                             continue;
                         }
                         seen[slot] = walk;
+                        // A patch's clip reaches past its box.
+                        if SLANTED && !matches!(prim, Prim::Patch(_)) && sw.misses(&bounds) {
+                            continue;
+                        }
                         self.clip_prim(prim, sw, trace);
                         if trace.fraction <= sw.stop {
                             return 0.0;
                         }
                         if trace.fraction != at {
                             at = trace.fraction;
-                            swept = sw.bounds(at);
+                            swept = reach(at);
                         }
                     }
                     trace.fraction
@@ -609,6 +625,13 @@ impl TraceInput {
             swept: capsule_sweep(start, end, mins, maxs),
             long: (end - start).length_squared() >= LONG * LONG,
         }
+    }
+
+    /// A long ray off the axes: its box holds prims by the thousand, the leaves on its line list
+    /// few. The two walks cost the same at about 128 units off (bsp-ibsp59-format.md).
+    fn slanted(&self) -> bool {
+        let away = (self.end - self.start).abs();
+        self.long && self.capsule.radius == 0.0 && away.element_sum() - away.max_element() >= 128.0
     }
 
     /// Prims [`Self::misses`] may cull by their box. Not patches, whose leaf-walk clip reaches past

@@ -1,5 +1,6 @@
 //! The client's frame clock, retail's `cls.realtime`: the wall clock, except that a `cl_avidemo`
-//! frame moves it a fixed step. The gap to the wall stays when avidemo stops, so the clock never
+//! frame moves it a fixed step, and a `timedemo` one the demo's: vcod's effects and fades run on
+//! it, retail's on `cg.time`. The gap to the wall stays when the step stops, so the clock never
 //! jumps.
 
 use std::cell::Cell;
@@ -34,13 +35,23 @@ fn shift(t: Instant, ns: i128) -> Instant {
     }
 }
 
-/// Now on the frame clock: the frame's own time inside an avidemo frame.
+/// Now on the frame clock: the frame's own time inside a stepped frame.
 pub fn now() -> Instant {
     let s = STATE.with(Cell::get);
     s.held.unwrap_or_else(|| shift(Instant::now(), s.skew_ns))
 }
 
-/// Under `cl_avidemo` the clock moves `step` past the last frame.
+/// The wall clock (`Sys_Milliseconds`), which no step moves; a live test's `sim` clock on its
+/// threads.
+pub fn wall() -> Instant {
+    #[cfg(test)]
+    if let Some(t) = crate::harness::sim::now() {
+        return t;
+    }
+    Instant::now()
+}
+
+/// The next frame's time: `step` past the last frame's, else the wall's.
 pub fn tick(wall: Instant, step: Option<Duration>) -> Instant {
     STATE.with(|c| {
         let mut s = c.get();

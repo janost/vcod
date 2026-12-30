@@ -137,6 +137,7 @@ fn sized_sprite(centre: Vec3, radius: f32, right: Vec3, up: Vec3, shader: &str) 
         uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         rgba: [1.0; 4],
         shader: shader.into(),
+        depth_hack: false,
     }
 }
 

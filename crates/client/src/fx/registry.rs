@@ -258,6 +258,9 @@ pub enum Resolved {
         /// `tag_brass`: `CG_EjectBrass` hands syscall 0xe5 0x305430c0 (cgame
         /// 0x30038ae9), which only the view weapon's draw writes.
         brass: bool,
+        /// A player's flash: his gun's draw plays it (cgame 0x300371c3), once the effects' clock
+        /// has the frame's time. What an event plays itself starts on the last frame's.
+        with_draw: bool,
     },
     /// `EV_PLAY_FX_ON_TAG`; the caller poses the tag
     /// ([`crate::fx::sim::FxSystem::spawn_on_tag`]). `entity` is `u32::MAX` on
@@ -294,6 +297,7 @@ impl Resolved {
             nomarks,
             bolt: None,
             brass: false,
+            with_draw: false,
         }
     }
 }
@@ -426,6 +430,7 @@ fn eject_brass(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
         nomarks: false,
         bolt: None,
         brass: true,
+        with_draw: false,
     })
 }
 
@@ -666,6 +671,7 @@ fn fire_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Vec<Resolved> {
                     nomarks: false,
                     bolt: Some(ev.entity_num),
                     brass: false,
+                    with_draw: ev.e_type != ET_TURRET,
                 }],
                 None => Vec::new(),
             }
@@ -980,6 +986,7 @@ mod tests {
     use super::*;
     use std::sync::OnceLock;
     use vcod_common::net::events::BYTE_DIRS;
+    use vcod_common::net::flags::ET_PLAYER;
     use vcod_common::net::protocol::CS_LAYOUT_V1;
 
     static EMPTY_BRASS: LazyLock<HashMap<u32, (Vec3, Vec3)>> = LazyLock::new(HashMap::new);
@@ -1665,6 +1672,16 @@ mod tests {
         assert_eq!(path(&ctx, 7, 5).as_deref(), world);
         ctx.view_flash = Some(7);
         assert_eq!(path(&ctx, 7, 5).as_deref(), view, "UO's own mounted gun");
+        // A mounted gun's plays inside its event (0x30038bfe, UO 0x30047ef6).
+        let held = [ET_PLAYER, ET_TURRET].map(|e_type| {
+            let mut e = ev(EV_FIRE_WEAPON, 0, 0, [0.0; 3]);
+            (e.entity_num, e.weapon, e.e_type) = (7, 5, e_type);
+            match resolve_with(&e, &ImpactTable::default(), &ctx).remove(0) {
+                Resolved::Spawn { with_draw, .. } => with_draw,
+                other => panic!("{other:?}"),
+            }
+        });
+        assert_eq!(held, [true, false], "a player's flash, a mounted gun's");
     }
 
     /// `CG_BulletHitWall`'s order.

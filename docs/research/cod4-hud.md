@@ -954,3 +954,21 @@ Code: `crates/client/src/cod4_hud/menus.rs` (the HUD's zone menus drawn item by 
 
 - **The keys** (0x42f180), under `cg_descriptiveText` (bool 1, archived, 0x43d29c) and with no menu open (`cls.keyCatchers` 0x10): `otherFlags` 8 gives `PLATFORM_FOLLOWNEXTPLAYER` with the key of `+attack` and `PLATFORM_FOLLOWPREVIOUSPLAYER` with that of the first bound of `+toggleads_throw`, `+speed_throw`, `+speed` and `toggleads`; `otherFlags` 0x10 gives `PLATFORM_FOLLOWSTOP` with `+melee` or `+melee_breath`. White, style 3, letters of 10 at x 240, the first baseline at 416 and the next each 10 lower, both alignments 0. VERIFIED (the code and the constants).
 - **Whom** (0x42f3e0): with `otherFlags` 2 outside the killcam, `CGAME_FOLLOWING` (`SPECTATING`) at y 20 and the viewed client's name at y 36, in the objective font (0xcaf0710) at a height of 16, white, centred under the top edge (alignments 7 and 1). VERIFIED (the code). That 0xcaf0710 is the objective font is INFERRED (the letters are the killcam title's in retail's pictures).
+
+## 27. The 2d materials' blends
+
+- The HUD's zones hold 517 materials of the `2d` set. They blend as below, by the state word of their one technique. VERIFIED (the zone walk).
+
+  | Blend | Materials |
+  |---|---|
+  | SrcAlpha, OneMinusSrcAlpha | 470 |
+  | none | `scorebar_usmc`, `_sas`, `_arab`, `_ussr`, `loadscreen_*`, `animbg_back`, `animbg_blur_back`, `dtimer_bg_border`, `console`, `statmon_warning_tris`, `$default` |
+  | none, alpha test GE 128 | the six `hud_bullets_*` |
+  | SrcAlpha, One | `compass_radarline`, `objective_line`, the `*_glow` fonts |
+  | OneMinusDstColor, One | `map_artillery_selector` |
+  | One, One | `minimap_light_on` |
+  | other | `$glare_blind`, `frame_alpha_debug`, `frame_color_debug`, which no HUD element names |
+
+- `scorebar_<team>` is the fill of the two team score bars (23). Its image's alpha runs from 255 at the left to 70 at the right and the item's is 0.75, so a blended fill shows the backdrop through where 1.7 draws it solid. VERIFIED (the image, the item, retail's picture).
+- The alpha test takes the image's alpha times the element's: at an element alpha of 0.6 the `hud_bullets_*` draw nothing. VERIFIED (retail's picture).
+- vcod: `HudAssets::blends`, a prefix in the quad's texture name (`hud::BLENDS`) and one HUD pipeline a blend.

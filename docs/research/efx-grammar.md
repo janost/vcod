@@ -127,7 +127,7 @@ Top-level `flags`, 11 tokens:
 | `impactKills` | 81 | dies on its first hit (R9) |
 | `useModel` | 69 | the `Emitter` draws its `models` (xmodel debris) (R9) |
 | `impactFx` | 19 | plays its `impactfx` list on a hit (R9) |
-| `depthHack` | 17 | INFERRED from the name: drawn depth-biased toward the camera |
+| `depthHack` | 17 | drawn in the view weapon's depth range, over the world (R13) |
 | `deathFx` | 16 | plays its `deathfx` list where its `life` runs out (R10) |
 | `setShaderTime` | 11 | INFERRED from the name: starts the shader's clock at the spawn |
 | `expensivePhysics` | 4 | parsed and ignored (R9) |
@@ -570,6 +570,7 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 - `impactfx` plays where a physics particle hits (R9), through 0x493730 with no bolt.
 - VERIFIED, `Die` (0x48dda0, slot 1 of every primitive vtable, e.g. 0x559f48/0x559f80): with `deathFx` set and `impactKills` (0x40000000) clear it builds a direction from three `rand() / 32768 * 2 - 1` draws, normalizes it (0x42db90) and plays +0x38 at the instance origin +4 through 0x493730, with no bolt.
 - VERIFIED, the pool walk 0x49f1e0 (1800 slots, 0x708): a primitive past its end time has 0x40000000 cleared (`& 0xbfffffff`) before `Die`; one whose `Update` (slot 2) returns false gets `Die` with the bit as it was. INFERRED: an expired element always plays its `deathfx`, an `impactKills` hit never does, and any other failed update (a lost bolt) does.
+- INFERRED, off that walk and the free list (0x49ecb0): an effect an element starts inside it is stamped with this frame's clock. One that takes a slot past the walk's place is moved and drawn in the same walk, at age 0; one that takes an earlier slot draws from the next frame on. vcod: `FxSystem::spawn_chained` draws all of them in the frame that starts them, a frame's motion short.
 - VERIFIED, 0x49ecb0: a full pool shows `gfx/2d/warning@maxeffects.jpg` (behind a cvar) and recycles slot 0 through `Die`, so past the limit new elements replace each other there and the older ones live on. Only started elements hold a slot: a delayed one waits in the scheduler's list (0x493870 adds it, 0x493f40 starts it), which has no limit. vcod: `fx::sim::Slots`, and `FxSystem::waiting` for the list, at most `MAX_WAITING` (32768).
 
 ### `relative`
@@ -630,6 +631,15 @@ The loader (0x492f50) hands the file to Raven's `GenericParser2`: group parse 0x
 vcod reads the text with `vcod_cod2::efx::parse_tree`, which CoD2 shares. A number past an `f32`, an infinity to retail, counts as no number, and groups nested past 16 levels end the read: vcod's bounds. An empty value, where retail's `sscanf` returns -1 and it stores what is on its stack, leaves the default.
 
 Census: all 459 files of 1.1, 460 of 1.5 and 375 of CoD2 read as they did under vcod's own tokenizer, and 1729 of UO's 1738. The other nine are the seven above and two whose `name` line holds a second key. Of 265 files of three mods (BraXi's zombies, anarchicmod 2, World at Weaps) ten did not read before, and all do now.
+
+## R13. `depthHack`
+
+- VERIFIED (the instructions): the parser sets 0x100000 in the instance's flags (`+0x18`) for the word. The draw of a `Particle` (0x48de70), a `Line` (0x48eef0), a `Tail` (0x48f340), a `Cylinder` (0x48f800) and an `OrientedParticle` (0x48ece0) ORs 8 into its refEntity's `renderfx` (`+0x40`) under it, then adds the entity; an `Electricity` does so at its start (0x48f0e0). 1.5 (0x493409..0x494d99) and UO (0x4a1230..0x4a2f89, `renderfx` at `+0x44`) are the same. INFERRED (each vtable's slot 4 and the constructor that stores it): which address is which element. No `Emitter`, `Decal` or `Light` has the test.
+- INFERRED: that 8 is the view weapon's bit, so the backend draws the element as it draws the gun (xmodel-v14-format.md 8): near plane 0.1, depth range 0 to 0.2. It lies over all of the world, a mounted gun included, and over the parts of the view weapon behind it, while the nearer parts still hide it.
+- VERIFIED (the paks): on 1.1, 1.5 and UO only a `viewFlashEffect` or an effect that one plays reaches an element with the word, so no other player's flash shows through a wall.
+- CoD2: `FX_AddFxToScene` (Mac 0xa0524) ORs the same 8 for attribute 0x1, `Emitter` models included (VERIFIED (decompile)). Its one stock file with the word, `fx/distortion/armored_car_overheat.efx`, belongs to a single player script.
+- VERIFIED (live), UO: over a burst of the mounted MG42 (`_global_hmg_v.efx`, `glow`) retail's gun is redder by 15 of 255 over the receiver; over one of the deployed MG34 the mean picture of the gun is vcod's within 1 of 255.
+- vcod: `FxQuad::depth_hack`; `fx.wgsl` gives such a vertex the gun's depth. An `Emitter`'s model does not take it on CoD2.
 
 ## What vcod implements from this, and what it doesn't
 

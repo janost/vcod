@@ -141,7 +141,29 @@ fn a_capture_skips_a_line_that_does_not_decode() {
 
 #[test]
 fn spectator_capture_replays_through_the_frame_path() {
-    let (s, n) = replay("play-1.7-spec.txt");
+    let (mut s, n) = replay("play-1.7-spec.txt");
+    // cod4-effects.md 21.1: what a snapshot names and the next one does not, the events aside
+    let named = |i: usize| {
+        let all = s.client().snapshots[i].entities.iter();
+        all.filter(|e| e.etype() < ET_EVENTS).map(|e| e.number())
+    };
+    let left: Vec<(i32, Vec<u32>)> = (1..s.client().snapshots.len())
+        .map(|i| {
+            let mut left: Vec<u32> = named(i - 1)
+                .filter(|n| !named(i).any(|m| m == *n))
+                .collect();
+            left.sort_unstable();
+            (s.client().snapshots[i].server_time.raw(), left)
+        })
+        .filter(|(_, left)| !left.is_empty())
+        .collect();
+    assert!(!left.is_empty(), "the frag goes");
+    for (t, want) in left {
+        assert_eq!(s.take_gone(t - 1).count(), 0, "none ahead of {t}");
+        let mut gone: Vec<u32> = s.take_gone(t).collect();
+        gone.sort_unstable();
+        assert_eq!(gone, want, "at {t}");
+    }
     let c = s.client();
     assert_eq!(n.snapshots, c.snapshots.len());
     assert_eq!(n.snapshots, 900);

@@ -60,6 +60,7 @@ fn past_the_quad_cap_the_farthest_go() {
         uvs: [[0.0; 2]; 4],
         rgba: [1.0; 4],
         shader: "smoke".into(),
+        depth_hack: false,
     };
     let mut quads: Vec<_> = (1..=MAX_FX_QUADS + 10).map(at).collect();
     crate::fx::sim::sort_back_to_front(&mut quads, glam::Vec3::ZERO);

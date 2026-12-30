@@ -71,14 +71,7 @@ pub(crate) fn level_load() -> std::sync::MutexGuard<'static, ()> {
     LEVEL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Now on this thread's `sim` clock, else the wall clock.
-pub(crate) fn clk_now() -> Instant {
-    #[cfg(test)]
-    if let Some(t) = sim::now() {
-        return t;
-    }
-    Instant::now()
-}
+pub(crate) use crate::frame_clock::wall as clk_now;
 
 /// Sleeps on this thread's `sim` clock, else the wall clock.
 pub(crate) fn clk_sleep(d: Duration) {

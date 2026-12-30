@@ -133,6 +133,8 @@ pub struct FxQuad {
     pub uvs: [[f32; 2]; 4],
     pub rgba: [f32; 4],
     pub shader: Arc<str>,
+    /// `depthHack`: it draws in the view weapon's depth range, over the world.
+    pub depth_hack: bool,
 }
 
 pub struct FxLight {
@@ -171,6 +173,8 @@ pub struct Parent {
     /// When the first effect of the chain ends its loops, on the fx clock: that ends every loop
     /// it started by then (0x4a19a0).
     pub stop: f64,
+    /// The entity its bullet struck, which a runner hands on (0x4a1f89) and a decal marks (0x4a2683).
+    pub struck: Option<u32>,
 }
 
 impl Parent {
@@ -185,6 +189,7 @@ impl Default for Parent {
         Parent {
             runner: None,
             stop: f64::INFINITY,
+            struck: None,
         }
     }
 }
@@ -295,6 +300,7 @@ struct Particle {
     /// curve scales the vertex rgb and the alpha byte is 255 (CoDMP.exe
     /// 0x48e92c..0x48e9a8).
     use_alpha: bool,
+    depth_hack: bool,
     physics: bool,
     /// What a move traces, `[min, max]` off `pos`: a point without `useBBox`.
     bbox: [Vec3; 2],
@@ -1001,6 +1007,8 @@ struct SpawnCx {
     sort: Option<u8>,
     /// [`Parent::stop`].
     stop: f64,
+    /// [`Parent::struck`].
+    struck: Option<u32>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -1159,6 +1167,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                     parent: Parent {
                         runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
                         stop: cx.stop,
+                        struck: cx.struck,
                     },
                 });
             }
@@ -1166,7 +1175,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         }
         let life = sample_r1(rng, em.life) / 1000.0;
         if behavior == Behavior::Decal {
-            let mut req = decal_request(rng, em, at, life);
+            let mut req = decal_request(rng, em, at, life, cx.struck);
             let repose = posed.filter(|_| spawn > now);
             if let Some((_, f)) = repose {
                 req.origin = f.unrotate(req.origin - f.origin);
@@ -1433,6 +1442,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             rgb1,
             ramps,
             use_alpha: em.flags & attr::USE_ALPHA != 0,
+            depth_hack: em.flags & attr::DEPTH_HACK != 0,
             physics,
             bbox: em.bbox,
             impact_kills,
@@ -1480,7 +1490,13 @@ fn emit_spacing(rng: &mut Rng, density: f32, variance: f32) -> f32 {
 
 /// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
 /// `size` is the radius.
-fn decal_request(rng: &mut Rng, em: &Emitter, at: SpawnAt, life: f32) -> MarkRequest {
+fn decal_request(
+    rng: &mut Rng,
+    em: &Emitter,
+    at: SpawnAt,
+    life: f32,
+    entity: Option<u32>,
+) -> MarkRequest {
     let dir = match at {
         SpawnAt::Surface { normal, .. } => normal,
         SpawnAt::Directed { dir, .. } => dir,
@@ -1506,6 +1522,7 @@ fn decal_request(rng: &mut Rng, em: &Emitter, at: SpawnAt, life: f32) -> MarkReq
         alpha_fade: true,
         radius,
         life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
+        entity,
     }
 }
 
@@ -1995,6 +2012,7 @@ fn make_quad(center: Vec3, x: Vec3, y: Vec3, rgb: Vec3, alpha: f32, shader: &Arc
         uvs,
         rgba: [rgb.x, rgb.y, rgb.z, alpha],
         shader: shader.clone(),
+        depth_hack: false,
     }
 }
 
@@ -2188,6 +2206,7 @@ fn push_quads<'a>(
             if let Some(uvs) = uvs {
                 q.uvs = uvs;
             }
+            q.depth_hack = p.depth_hack;
             out.push(q);
         };
 
@@ -2209,6 +2228,7 @@ fn push_quads<'a>(
                         uvs,
                         rgba: [rgb.x, rgb.y, rgb.z, alpha],
                         shader: shader.clone(),
+                        depth_hack: p.depth_hack,
                     });
                 });
                 continue;
@@ -2278,6 +2298,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         rgb1: Vec3::ONE,
         ramps: [LiveRamp::LINEAR; 5],
         use_alpha: false,
+        depth_hack: false,
         physics: false,
         bbox: [Vec3::ZERO; 2],
         impact_kills: false,
@@ -2848,6 +2869,7 @@ impl FxSystem {
             owner: parent.runner.map_or(instance, |(owner, _)| owner),
             sort: parent.runner.map(|(_, sort)| sort),
             stop: parent.stop,
+            struck: parent.struck,
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2931,7 +2953,12 @@ impl FxSystem {
                 };
                 let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
                 self.chained_loops.push(ChainedLoops {
-                    play: crate::cod4_fx::Play { key, at, bolt },
+                    play: crate::cod4_fx::Play {
+                        key,
+                        at,
+                        bolt,
+                        struck: None,
+                    },
                     parent: c.parent,
                     begin: c.due,
                 });
@@ -3043,6 +3070,7 @@ impl FxSystem {
             owner: 0,
             sort: None,
             stop: f64::INFINITY,
+            struck: None,
             depth: 0,
             bolt: None,
         };
@@ -3703,6 +3731,7 @@ mod tests {
         assert_eq!(
             marks,
             vec![MarkRequest {
+                entity: None,
                 shader: "gfx/effects/test".into(),
                 origin: Vec3::new(0.0, 0.0, 10.0),
                 dir: Vec3::Z,
@@ -5628,11 +5657,13 @@ mod tests {
         };
         let mut e = still_particle();
         e.kind = Kind::Cylinder;
+        e.flags |= attr::DEPTH_HACK;
         (e.size, e.size2, e.length) = (curve(5.0), curve(20.0), curve(100.0));
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         for (eye, sides) in [(0.0, 32), (5000.0, 8)] {
             let q = s.build_quads(Vec3::new(eye, 0.0, 50.0), Vec3::Y, Vec3::Z, 0.0);
             assert_eq!(q.len(), sides);
+            assert!(q.iter().all(|q| q.depth_hack));
             for (v, uv) in q.iter().flat_map(|q| q.verts.iter().zip(q.uvs)) {
                 let p = Vec3::from(*v);
                 let (z, r) = if uv[1] == 1.0 {

@@ -1517,6 +1517,13 @@ vcod's port.
   `+ 0x4d8` store the same `dx + 9 * 0x14 + 0x2c30`), so both applies read
   the wider blur (VERIFIED, the stores). Passes ping-pong targets 11 and
   12 and the last writes target 9 (VERIFIED, `local_24` = {0xb, 0xc}).
+- The PC's `RB_ApplyGlowFilter` (`gfx_d3d_mp_x86_s.dll` 0x10035ad0) first turns
+  the radius from 480-high units into pixels, which the Mac's does not:
+  `ry = r * view height / 480` (0x10035af0..0x10035b2e, 1/480 at 0x1019bde0,
+  9.13's `view + 0x3c`), `rx = ry * aspectRatioPixel` (0x101d4cc0). VERIFIED (the
+  instructions). `RB_GlowFilterImage` (0x10035bf0) scales by the quarter and
+  subtracts in quadrature before that, as the Mac's. VERIFIED. So the glow is
+  1.25 times as wide at 600 high and 2.25 times at 1080.
 - `RB_GaussianFilterPoints1D` (0x00105878): sigma is the radius in
   destination texels (weight `exp(-0.5 x^2 / r^2)`); each half tap pairs
   texels `2i` and `2i + 1` (offset half a texel when the source is an even
@@ -1531,9 +1538,9 @@ vcod's port.
   within 0.3295 and their mean is at most 1.38956 (0x32644c); else a 1D
   pass along the wider axis (y on a tie), which takes all of it under
   6.49775 (0x326458) or leaves `sqrt(r^2 - 42.2208)` (0x32645c); at most
-  16 passes (VERIFIED, the branches and constants). That a 1D pass blurs
-  by the part it takes, `min(r, 6.49775)`, is INFERRED (the quadrature
-  sum; the decompile hides the register). `RB_GenerateGaussianFilter2D`
+  16 passes (VERIFIED, the branches and constants). A 1D pass blurs
+  by the part it takes, `min(r, 6.49775)` (VERIFIED, pushed at 0x10035831 of
+  the DLL's chain 0x10035660, which has the same branches). `RB_GenerateGaussianFilter2D`
   (0x00105ac0) takes two half taps per axis into eight (s, t, 0, wx * wy)
   taps over all four quadrants, drawn with `filter_symmetric_8`; a 1D pass
   draws `filter_symmetric_<count>` from `rgp + 0x10ac + 4 * count`
@@ -1546,8 +1553,13 @@ vcod's port.
   else `glow_apply_bloom` (VERIFIED, `rgp + 0x10d8` / `+ 0x10dc`). Their
   blends are One, One and One, InvSrcAlpha (VERIFIED, the two materials'
   `stateBits`).
-- That `renderTargetSize` is the bound target's size is INFERRED
-  (`RB_SetRenderTarget` 0x000ce9ce stores the target's size).
+- `renderTargetSize` is the bound target's width, height and their inverses
+  (VERIFIED, `RB_SetRenderTarget`'s tail in the DLL, 0x1003eb00, writes the four at
+  0x10981ab0).
+- No pass is off by Direct3D 9's half texel. The DLL's `RB_Set2D` (0x1002e460) moves
+  the projection by half a pixel of the bound target (`-1 - 1/w`, `1 + 1/h`,
+  0x1002e561..0x1002e579), and each `RB_SetRenderTarget` clears the 2D flag
+  (0x1003eb20), so the next quad sets it again. VERIFIED (the instructions).
 - The HLSL (VERIFIED, the files): `glow_setup` reads four bilinear taps
   half a `renderTargetSize` texel off each axis; a tap whose luminance (0.299, 0.587, 0.114) reaches the
   cutoff gives `1 + (c - 1) * rescale`, else 0, times its non-sky fraction
@@ -1557,9 +1569,9 @@ vcod's port.
   bloom`; `glow_apply_sky_bleed` samples the sky cube along the pixel's
   near-plane ray and writes alpha `saturate(2 * blur.a) * skyBleed`,
   colour `sky * alpha + blur.rgb * bloom`.
-- With the defaults on a map with a sky, level 0 (radius 1.25 quarter
-  texels at a width divisible by 4) is one 2D pass after the setup and
-  level 1 a vertical and a horizontal 1D pass; the first apply bleeds the
+- With the defaults on a map with a sky, level 0 is 1.25 quarter texels at 480 high
+  and a width divisible by 4: one 2D pass after the setup up to 533 high, above that a
+  vertical and a horizontal 1D pass, as level 1 always takes; the first apply bleeds the
   sky at 0.5 and adds the blur, the second adds it again (INFERRED, the
   above; `default_plan_is_two_levels`).
 - The Mac flips the last pass's texcoords when the pass count is even, and
@@ -1578,13 +1590,13 @@ vcod's port.
   bright, dull and sky texels on a software adapter against the HLSL on
   the CPU with every target stored in bytes: within 4 of 255, 99% within
   2 (one step in the quarter target shows twice, both applies reading it).
-  Not taken: the D3D9 half-texel offset of a full-screen quad (open).
-  It shows under a bright sky: on mp_harbor's water, right below the horizon,
-  retail is 6 to 8 levels brighter than vcod over some 20 rows at 800x600.
-  With `r_glow 0` retail's rows there are flat fog colour. VERIFIED (shots of
-  both). Half a texel in every pass lifts vcod's first row to retail's 177,
-  but its falloff then ends 2 to 6 rows too low, so retail shifts fewer
-  passes. INFERRED.
+- Measured at 800x600 in retail's pictures of one held frame with `r_glow` 0 and 1.
+  This chain, run on the first, gives the second to within 1 level on mp_harbor's water
+  below the horizon; half a texel in every pass is up to 13 too bright there. The
+  best factor on the radii is 1.20 to 1.25 at 600 high and 1.0 at 480. What
+  vcod's glow adds to the ground is retail's to 0.4 of a level in the mean on five
+  spots. At mp_harbor it is 1.2 less: retail's whole 3D picture lies half a pixel
+  lower and to the right, which puts its horizon a row down. VERIFIED (shots of both).
 
 ### 9.10 The shellshock material
 
@@ -2035,13 +2047,13 @@ Addresses are the Mac binary's.
   and 48.3), which makes a step: full within 10.6 degrees, nothing past them.
   VERIFIED (the files, the decompilation, retail's pictures).
 
-vcod (`crate::sun_flare`, `FlareParams::cod2`): a wide window gets a round flare
+vcod (`crate::sun_flare`, `Rules::Cod2`): a wide window gets a round flare
 sized by its height, since vcod widens the view (`vc_widescreen`). Three filmed
 demos (mp_carentan, mp_toujane, mp_decoy) turn into the sun, off the screen's
 edge, behind a wall and out again. Once a fade is over, the mean difference to
 retail's pictures is under 3 of 255; without the sun it was up to 101. Without
-the glow in either client the moon is retail's to 3 levels. With it vcod's is up
-to 20 brighter, which is the glow's open half texel (9.9).
+the glow in either client the moon is retail's to 3 levels, with it to 4 but for
+the disc's rim.
 
 ## 10. Images
 

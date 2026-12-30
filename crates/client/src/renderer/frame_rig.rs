@@ -62,6 +62,7 @@ pub(super) fn fx_quad(eye: Vec3, yaw: f32, ahead: f32, shader: &str) -> FxQuad {
         uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         rgba: [1.0; 4],
         shader: shader.into(),
+        depth_hack: false,
     }
 }
 
@@ -105,6 +106,7 @@ pub(super) fn draw_frames(
         rgb: [1.0, 0.5, 0.2],
     }]);
     let mark = crate::marks::MarkRequest {
+        entity: None,
         shader: "gfx/impact/bullethole1".into(),
         origin: eye - Vec3::Z * 60.0,
         dir: Vec3::Z,

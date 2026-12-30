@@ -644,13 +644,11 @@ impl ViewTail<'_> {
             false => Default::default(),
         };
         r.set_fx_clouds(fs, session.map_name(), &clouds, time);
-        r.set_marks(
-            fs,
-            &fx.take_marks(time),
-            &[],
-            time,
-            shell.cvar_bool("cg_marks"),
-        );
+        let (marks, cg_marks) = (fx.take_marks(time), shell.cvar_bool("cg_marks"));
+        if let Some(c) = session.cod4_mut() {
+            c.mark_entities(fs, if cg_marks { &marks } else { &[] }, time, r);
+        }
+        r.set_marks(fs, &marks, &[], time, cg_marks);
         let mut lights = fx.lights(cam.pos, time);
         // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe 0x62b34d)
         if let Some(limit) = shell.cvar("r_dlightLimit") {
@@ -3888,11 +3886,11 @@ impl App {
 
     /// `CL_DemoCompleted` (CoDMP.exe 0x40e920), then `CL_NextDemo` (0x40ed80), which runs
     /// `nextdemo` once and clears it.
-    fn demo_completed(&mut self, event_loop: &ActiveEventLoop, now_ms: i32) {
+    fn demo_completed(&mut self, event_loop: &ActiveEventLoop) {
         let line = self
             .shell
             .cvar_bool("timedemo")
-            .then(|| self.timedemo.report(now_ms))
+            .then(|| self.timedemo.report())
             .flatten();
         self.demo_finished(event_loop, line);
     }
@@ -4215,12 +4213,28 @@ impl App {
         Some(f.step)
     }
 
+    /// A `timedemo`'s frame step: `cg.time`'s, on which retail runs the effects, the fades and the
+    /// view weapon.
+    fn timedemo_step(&self) -> Option<std::time::Duration> {
+        let timed = match &self.mode {
+            Mode::Online {
+                net,
+                phase: Phase::Live(_),
+                ..
+            } => net.is_demo() && self.shell.cvar_bool("timedemo"),
+            _ => self.session.timedemo(),
+        };
+        timed.then_some(std::time::Duration::from_millis(
+            play::clock::TIMEDEMO_MS as u64,
+        ))
+    }
+
     /// `cls.state` at `CA_ACTIVE`: a game or a demo past its first
     /// snapshot.
     fn client_active(&self) -> bool {
         match &self.mode {
             Mode::Online { net, .. } => net.state() == net::NetState::Active,
-            _ => self.session.cod4_in_game() || self.session.frame_time().is_some(),
+            _ => self.session.frame_time().is_some(),
         }
     }
 

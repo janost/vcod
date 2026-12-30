@@ -2876,3 +2876,70 @@ nothing. VERIFIED (13.1's census).
   world's origin. INFERRED (cod4-effects.md 12.4). vcod's client reads
   the dvar off the systeminfo and runs the events' legs so
   (`cod4_fx::server_round`). vcod's.
+
+## 14. The sun: `sunflare_t`
+
+1.7 keeps CoD2's sun (cod2-materials.md 9.16) under CoD2's dvar names. A map
+carries it compiled, so a client reads no `.sun` file: only the developer
+commands `r_loadsun` and `r_savesun` do (0x637ae0, 0x637bc0). VERIFIED (the
+instructions).
+
+- The block is 0x60 bytes at `GfxWorld` + 380: a valid flag, the sprite's and
+  the flare's material, `spriteSize` (392), `flareMinSize`, `flareMinDot`,
+  `flareMaxSize`, `flareMaxDot`, `flareMaxAlpha`, the fade times in whole
+  milliseconds (416, 420), five fields each for the blind (424) and the glare
+  (444) in the order least dot, most dot, share, fade in, fade out, and the
+  unit vector toward the sun (464). Sizes are half of what the dvars say, dots
+  the cosines of their angles. VERIFIED (0x637700, which fills it from the
+  dvars, and 0x6344d0, 0x6345b0, which read it).
+- Eleven of the 21 stock MP maps have one. All blind with 0.18502 between 30
+  and 5 degrees, 2.5 s in and 6 s out. No stock map has a glare: its share is 0
+  on every one. VERIFIED (the zones).
+
+| Map | Flare | Disc size | Sizes | Angles | Share | In, out ms |
+|---|---|---|---|---|---|---|
+| mp_backlot, mp_crash, mp_showdown, mp_strike | `sun_flare_icbm` | 1 | 83.4, 559.5 | 90, 0 | 0.59 | 418, 461 |
+| mp_vacant | `sun_flare_rainbow` | 1 | 83.4, 559.5 | 90, 0 | 0.59 | 418, 461 |
+| mp_convoy | `sun_flare_icbm` | 1 | 83.4, 559.5 | 90, 0 | 0.37 | 418, 461 |
+| mp_cargoship | `sun_flare_rainbow` | 1 | 83.4, 559.5 | 90, 0 | 0.27 | 418, 461 |
+| mp_crossfire | `sun_flare_icbm` | 1 | 83.4, 182.2 | 90, 0 | 1 | 110, 461 |
+| mp_countdown | `sun_flare_icbm` | 14.6 | 65.9, 350 | 45, 2 | 0.62 | 700, 362 |
+| mp_pipeline | `sun_flare_rainbow` | 14.6 | 65.9, 350 | 45, 2 | 0.44 | 752, 780 |
+| mp_overgrown | `sun_flare_rainbow` | 1 | 65.9, 479.7 | 45, 2 | 0.40 | 700, 362 |
+
+- The rules are CoD2's: the query of 16 pixels (0x634070), the disc
+  (0x6341e0), the flare (0x6344d0), the washes (0x6347b0), the image on its
+  side (0x633bb0). Two numbers differ: the query lies at depth 0.9995 (the
+  -0.0005 at 0x70b400), and the washes' bytes are rounded, not cut (0x493530).
+  VERIFIED (the instructions).
+- The three materials are in the set `2d`, whose vertex shader puts 1 in place
+  of w (`mad r0, v0.xyzx, c8.xxxy, c8.yyyx`, `code_post_gfx_mp`). The code still
+  hands it CoD2's vertices, so the disc and the flare come out otherwise.
+  VERIFIED (the bytecode):
+  - The disc's corners have w 0, a point at infinity. With 1 they lie one unit
+    from the map's origin, so no disc shows. On mp_pipeline, whose disc would be
+    26 pixels wide at 800x600, retail's pictures have none. VERIFIED.
+  - The flare's corners are clip coordinates, and nothing divides them by w,
+    the cosine of the angle between the view and the sun. The flare is smaller
+    by it and nearer the screen's centre: at 800x600 17 pixels at 21 degrees and
+    48 at 30. VERIFIED (retail's pictures).
+  - On a 16:9 window the flare is a third wider than high: its half width is a
+    share of the window's, over 640, its half height over 480. VERIFIED
+    (retail's pictures at 1280x720).
+  - The query draws with `$additive` of the set `tools`, which keeps w, so it
+    looks where the sun is. VERIFIED (the bytecode).
+- The order too: the lit surfaces, the sun (0x64b2e6), the point lights, the
+  emissive surfaces; then the film and the glow, and the flare and the washes
+  over them (0x64b55c). VERIFIED (the calls).
+
+vcod (`crate::sun_flare`, `Rules::of`) draws the flare as on CoD2, round, sized by
+the window's height and on the sun, and no disc. It cuts the washes' bytes as on
+CoD2, one level of 255 in the middle of a fade. The dropped w and the ellipse are
+1.7's bugs and not copied. So with the sun off the centre the flare lies further
+out than retail's, by the pixels above, and is larger: 212 pixels high for 192 at
+30 degrees. At 1280x720 that is 60 pixels, and 256 by 256 for 300 by 220.
+
+Five filmed demos on mp_crash, mp_countdown and mp_pipeline: once a fade is over
+the mean difference to retail's pictures is under 3 of 255 on mp_crash and
+mp_pipeline, up to 38 without the sun, and up to 4 with the sun off the centre. On
+mp_countdown the dust in the air differs from run to run and leaves up to 9.

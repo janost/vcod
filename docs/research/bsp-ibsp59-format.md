@@ -568,6 +568,19 @@ vcod: `clip_terrain` notes a point's near tie (`note_contact`), taken or kept ou
 
 On mp_rhinevalley a leaf of open ground lists hundreds of partitions, and the bots' short traces straight down scan them all.
 
+vcod: a long ray off the axes starts in the leaf walk (`TraceInput::slanted`: at least 256 units, 128 of them off its longest axis). The BVH's pass culls a brush by the ray's box alone, because a brush off the line can still note a tie, so such a ray clips every brush in a quarter of the map. VERIFIED (vcod measurement, 2026-12-30, thousands of instructions a ray, BVH first / leaves first, random rays from standing eyes on the 35 maps of a UO install; rows the length along the longest axis, columns the rest off it):
+
+| | 0 | 6% | 12.5% | 25% | 50% | sky fan (200%) |
+|---|---|---|---|---|---|---|
+| 256 | 2.7 / 3.2 | 2.8 / 3.3 | 2.9 / 3.3 | 3.1 / 3.5 | 3.3 / 3.6 | 4.2 / 4.2 |
+| 512 | 3.0 / 3.5 | 3.2 / 3.6 | 3.4 / 3.7 | 3.7 / 3.9 | 4.1 / 4.1 | 5.9 / 5.1 |
+| 1024 | 3.5 / 3.9 | 4.0 / 4.2 | 4.2 / 4.3 | 4.7 / 4.6 | 5.5 / 5.0 | 11.2 / 6.8 |
+| 2048 | 4.4 / 4.5 | 5.2 / 5.0 | 5.7 / 5.2 | 6.7 / 5.6 | 8.9 / 6.3 | 23.2 / 8.7 |
+| 8192 | 6.0 / 5.9 | 8.6 / 7.0 | 12.0 / 7.8 | 19.9 / 8.9 | 35.5 / 10.1 | 83.3 / 11.2 |
+| 32768 | 7.1 / 6.5 | 20.3 / 9.3 | 38.6 / 10.4 | 64.3 / 11.0 | 90.7 / 11.8 | 122.8 / 12.1 |
+
+The leaf walk passes over a brush or a terrain partition whose box a long ray misses. It does not cut the box of a ray that starts there at the contact it holds: a contact is taken 0.125 off its plane, which on a grazing ray can be units before the box of its own partition, and `touches_segment` (0x8056640) tests the whole segment. mp_italy (-1703.1289, -10632.337, 140.8147) to (6096.934, -8197.143, -440.31458) stops at 0.250702 on triangle 15432, and with the box cut at 0.251004, 2.5 units on. VERIFIED (vcod measurement, 2026-12-30): over 11.3 million rays on the stock maps of 1.1, 1.5 and UO, as the server and as the client sum them, with eight masks, every one of the 8.8 million that start in the leaves reads as the leaf walk without any box test. The BVH's pass, whose box is cut, missed such a contact on 4 of those. A ray that stays with the BVH still can: UO's mp_hurtgen from (4389.2734, -1770.1548, 57.652306) 1024 units along -x stops at 0.50365 and not at 0.503028. The digests of 28 nav graphs and of eight matches of 32 bots are unchanged.
+
 VERIFIED, 1.1d 0x8055722-0x8055760 (1.5b 0x805906b, UO 0x8058e9f): after a partition's clip the leaf function takes the partition's surface flags, contents and material only when the trace's stored fraction fell. The clip itself writes the normal. So where 1.1d's later of two equal contacts wins, the round reads the later one's normal and the first one's surface: mp_carentan (-551, 2537, 48.25) to (-491, 2737, -95.75) crosses two sheets at z -24 at 0.50086805, stored 0.50086808, and reads surface 0xa00000 of the first. vcod: `take_partition` in `collision/clip.rs`.
 
 VERIFIED, 1.1d 0x8054d0f-0x8054e66 and gdb on it: mp_brecourt (1632, -3155, 92) to (1440, -3075, -28) touches the corner of partition 387's box, an exact tie under 1.1d's sums and 3.7e-4 past it when each sum is rounded (cod11-player-clip.md 8.12).

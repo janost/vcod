@@ -941,6 +941,31 @@ mod tests {
         }
     }
 
+    /// `CL_SetCGameTime` (CoDMP.exe 0x404d60): a `timedemo` steps 50 ms a frame, a `demo` runs on
+    /// the wall.
+    #[test]
+    fn a_timedemo_steps_the_frame_clock_with_the_demo() {
+        let step = Some(std::time::Duration::from_millis(50));
+        let mut app = app_on(&PROTOCOL_V22, &[]);
+        let Mode::Online { phase, .. } = &mut app.mode else {
+            unreachable!()
+        };
+        let live = LivePhase::new(vcod_common::collision::test_world(&[]), Vec::new());
+        *phase = Phase::Live(Box::new(live));
+        assert_eq!(app.timedemo_step(), None, "UO's demo");
+        app.shell.execute("set timedemo 1");
+        assert_eq!(app.timedemo_step(), step, "UO's timedemo");
+        let data = include_bytes!("../../cod2/tests/fixtures/demos/mp_toujane-retail.dm_1");
+        app.mode = Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        for (timed, want) in [(false, None), (true, step)] {
+            let s = play::cod2::Cod2Session::play_demo(data.to_vec(), timed).unwrap();
+            let mut c = cod2_client::Cod2Client::new(None);
+            c.session = Some(s);
+            app.session = session::Session::Cod2(Box::new(c));
+            assert_eq!(app.timedemo_step(), want, "CoD2, timed {timed}");
+        }
+    }
+
     /// UO's vote starts at configstring 16, 1.1's at 15, and `^8` is no colour on 1.1. No pak holds
     /// the map.
     #[test]
