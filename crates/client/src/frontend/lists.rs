@@ -485,7 +485,7 @@ mod tests {
             (Some("10.0.0.9:28960"), "@EXE_FAVORITEADDED"),
         ] {
             ui.selected = picked.map(|a| a.parse().unwrap());
-            for addr in ui.selected {
+            if let Some(addr) = ui.selected {
                 let mut lan = browser::Server::new(addr);
                 lan.info = Some(vcod_common::net::master::ServerInfo {
                     hostname: "Lan".into(),
