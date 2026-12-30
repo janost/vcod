@@ -158,6 +158,7 @@ impl Tracer {
             uvs: [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]],
             rgba: [1.0; 4],
             shader: self.rules.material.into(),
+            depth_hack: false,
         }
     }
 }
@@ -229,6 +230,7 @@ fn beam(
         uvs,
         rgba: [1.0; 4],
         shader: shader.clone(),
+        depth_hack: false,
     };
     let (a0, a1) = side(0);
     let cap = begin - flat * radius.0;

@@ -47,6 +47,8 @@ pub(super) const FX_VERT_DISTORT: u32 = 64;
 /// `fx.wgsl`: CoD2's `distortion.hlsl`, whose vertex colour tints the picture and leaves the bend
 /// alone.
 pub(super) const FX_VERT_DISTORT_TINT: u32 = 128;
+/// `fx.wgsl`: [`FxQuad::depth_hack`].
+pub(super) const FX_VERT_DEPTH_HACK: u32 = 256;
 /// `tex_samplers.wgsl`'s `F_CLAMP_S`, `F_CLAMP_T`: bundle 0 clamps that axis.
 pub(super) const FX_VERT_CLAMP_S: u32 = STAGE_FLAG_CLAMP_S;
 pub(super) const FX_VERT_CLAMP_T: u32 = STAGE_FLAG_CLAMP_T;
@@ -513,6 +515,11 @@ impl Renderer {
                     let size = quad_half_extent(&quad.verts);
                     // a distortion quad's two scales ride feather and size
                     let (size, feather) = distortion.map_or((size, feather), |d| (d[1], d[0]));
+                    let hack = if quad.depth_hack {
+                        FX_VERT_DEPTH_HACK
+                    } else {
+                        0
+                    };
                     for i in 0..4 {
                         let [s, t] = quad.uvs[i];
                         verts.push(FxVert {
@@ -520,7 +527,7 @@ impl Renderer {
                             uv: [a * s + c * t + tx, b * s + d * t + ty],
                             rgba,
                             size,
-                            flags,
+                            flags: flags | hack,
                             feather,
                         });
                     }

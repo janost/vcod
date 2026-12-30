@@ -139,6 +139,7 @@ impl WorldView {
             uvs: HudQuad::UNIT_UVS,
             rgba,
             shader: material.into(),
+            depth_hack: false,
         })
     }
 }

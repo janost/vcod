@@ -339,6 +339,7 @@ mod tests {
             uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             rgba: [1.0; 4],
             shader: IMAGE.into(),
+            depth_hack: false,
         }
     }
 
@@ -420,6 +421,39 @@ mod tests {
         let cyan = quad("white", [0.0, 1.0, 1.0, 1.0]);
         r.set_hud_quads(&fs, vec![cyan, quad("gfx/red.dds", [1.0; 4])], 0.0);
         assert_eq!(middle(&mut r), [0xff, 0, 0xff], "red added, green filtered");
+        assert!(errors.lock().unwrap().is_empty());
+    }
+
+    /// efx-grammar.md 3, `depthHack`.
+    #[test]
+    fn a_depth_hack_element_lies_over_what_stands_before_it() {
+        use crate::fx::sim::{FxSystem, SpawnAt};
+        let mut fs = fs_with(0xe0);
+        let wall = "gfx/wall\n{\n{\nmap gfx/a.tga\nrgbGen const ( 0 0 1 )\n}\n}\n";
+        fs.overlay("scripts/t.shader", wall.as_bytes().to_vec());
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let mut glow = |flags: &str| {
+            let efx = format!(
+                "Particle\n{{\nflags {flags}\nlife 1000\nsize\n{{\nstart 40\n}}\n\
+                 shaders\n[\n{IMAGE}\n]\n}}\n"
+            );
+            let mut fx = FxSystem::new();
+            let pos = Vec3::X * 50.0;
+            let effect = crate::fx::efx::parse(efx.as_bytes());
+            fx.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+            let mut quads = fx.build_quads(Vec3::ZERO, Vec3::NEG_Y, Vec3::Z, 0.1);
+            assert_eq!(quads.len(), 1);
+            let mut wall = fx_quad();
+            wall.shader = "gfx/wall".into();
+            wall.verts.iter_mut().for_each(|v| v[0] = 20.0);
+            quads.push(wall);
+            r.set_fx_quads(&fs, quads, 0.1);
+            middle(&mut r)
+        };
+        assert_eq!(glow("useAlpha"), [0xe0, 0, 0], "behind the wall (BGR)");
+        assert!(glow("useAlpha depthHack")[1] > 0x60, "over the wall");
         assert!(errors.lock().unwrap().is_empty());
     }
 
