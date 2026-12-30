@@ -24,6 +24,34 @@ pub enum BlendFactor {
     SrcAlphaSaturate,
 }
 
+/// How a 2D quad draws over the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Blend2d {
+    /// Source and destination, `None` for no blending.
+    pub factors: Option<(BlendFactor, BlendFactor)>,
+    /// A texel under alpha 128 draws nothing.
+    pub cutout: bool,
+}
+
+impl Blend2d {
+    pub const ALPHA: Blend2d = Blend2d::of(BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha);
+    pub const OPAQUE: Blend2d = Blend2d {
+        factors: None,
+        cutout: false,
+    };
+    pub const CUTOUT: Blend2d = Blend2d {
+        factors: None,
+        cutout: true,
+    };
+
+    pub const fn of(src: BlendFactor, dst: BlendFactor) -> Blend2d {
+        Blend2d {
+            factors: Some((src, dst)),
+            cutout: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum WaveForm {
     Sin,

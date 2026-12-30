@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use vcod_cod4::hud::{self as h, ColourMap, HudAssets, KillIcon};
 use vcod_common::game_dir::Home;
 use vcod_common::localize::Localized;
+use vcod_common::material::Blend2d;
 
 use super::fonts::Fonts;
 use super::{Cod4Hud, image_of};
@@ -13,7 +14,7 @@ use crate::cod4_fly::ServerPath;
 pub(super) struct Loaded {
     pub(super) fonts: Fonts,
     pub(super) images: HashMap<String, ColourMap>,
-    pub(super) additive: HashSet<String>,
+    pub(super) blends: HashMap<String, Blend2d>,
     in_scene: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
     pub(super) kill_icons: HashMap<String, KillIcon>,
@@ -149,7 +150,7 @@ impl HudParts {
         Some(Box::new(Loaded {
             fonts: fonts?,
             images: a.images,
-            additive: a.additive,
+            blends: a.blends,
             in_scene: a.in_scene,
             localized: std::sync::Arc::new(localized),
             kill_icons: a.kill_icons,
@@ -343,6 +344,7 @@ impl Cod4Hud {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::material::BlendFactor;
 
     /// The next level's minimap image, and the selector's `@PLATFORM_PRESS_TO_SET_AIRSTRIKE` as its
     /// text.
@@ -355,6 +357,22 @@ mod tests {
         let mut hud = Cod4Hud::default();
         assert!(hud.load_under(install.home(), "mp_crash", &ServerPath::default()));
         assert!(hud.texture_of("compass_map_mp_crash").is_some());
+        for (material, blend) in [
+            ("hud_icon_nvg", Blend2d::ALPHA),
+            ("scorebar_usmc", Blend2d::OPAQUE),
+            ("hud_bullets_rifle", Blend2d::CUTOUT),
+            (
+                "minimap_light_on",
+                Blend2d::of(BlendFactor::One, BlendFactor::One),
+            ),
+            (
+                "map_artillery_selector",
+                Blend2d::of(BlendFactor::OneMinusDstColor, BlendFactor::One),
+            ),
+        ] {
+            let name = hud.texture_of(material).unwrap();
+            assert_eq!(crate::hud::split_blend(&name).0, blend, "{name}");
+        }
         assert!(
             !hud.load_under(install.home(), "mp_crash", &ServerPath::default()),
             "same map: kept"
