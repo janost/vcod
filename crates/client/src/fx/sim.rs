@@ -694,6 +694,15 @@ pub(crate) fn offset_frame(dir: Vec3, sphere: bool) -> [Vec3; 3] {
     }
 }
 
+/// Seconds: two times on the fx clock this near are the same millisecond, which retail counts in. The
+/// clock starts where the load left it, so its seconds round differently each run.
+pub(crate) const SAME_MS_S: f64 = 1e-6;
+
+/// Whether `t` has come by `now`, both on the fx clock.
+pub(crate) fn due(t: f64, now: f64) -> bool {
+    t <= now + SAME_MS_S
+}
+
 /// xorshift64. Also used by `audio::AudioSystem`.
 pub(crate) struct Rng(u64);
 
@@ -1153,7 +1162,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             let (_, pos) = element_origin(rng, em, at, spawn_frame(at));
             if let Some(fx) = pick(rng, &em.play_fx) {
                 let mut at = spawn_moved(at, pos);
-                let tag = posed.filter(|_| spawn > now);
+                let tag = posed.filter(|_| !due(spawn, now));
                 if let Some((_, f)) = tag {
                     at = f.carry(at, false);
                 }
@@ -1176,7 +1185,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         let life = sample_r1(rng, em.life) / 1000.0;
         if behavior == Behavior::Decal {
             let mut req = decal_request(rng, em, at, life, cx.struck);
-            let repose = posed.filter(|_| spawn > now);
+            let repose = posed.filter(|_| !due(spawn, now));
             if let Some((_, f)) = repose {
                 req.origin = f.unrotate(req.origin - f.origin);
                 req.dir = f.unrotate(req.dir);
@@ -1389,7 +1398,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             Box::new(l)
         });
         // A delayed non-`relative` element waits in the tag's frame.
-        let repose = posed.filter(|_| bolt.is_none() && spawn > now);
+        let repose = posed.filter(|_| bolt.is_none() && !due(spawn, now));
         if let Some((_, frame)) = repose {
             if let Some(l) = &mut live {
                 l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
@@ -1422,7 +1431,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         let p = Particle {
             spawn,
-            waits: spawn > now && !em.cod4,
+            waits: !due(spawn, now) && !em.cod4,
             lay,
             life,
             pos,
@@ -2040,7 +2049,7 @@ fn world_state(p: &Particle, bolts: &HashMap<Bolt, BoltFrame>) -> Option<(Vec3, 
 }
 
 fn live(p: &Particle, now: f64) -> bool {
-    now >= p.spawn && p.life > 0.0 && !p.spent(now)
+    due(p.spawn, now) && p.life > 0.0 && !p.spent(now)
 }
 
 /// A particle's extents at life fraction `t`: half-width, half-height,
@@ -2928,12 +2937,12 @@ impl FxSystem {
         let mut sounds = Vec::new();
         let mut i = from;
         while i < self.chains.len() && self.budget > 0 {
-            if self.chains[i].due > now {
+            if !due(self.chains[i].due, now) {
                 i += 1;
                 continue;
             }
             let mut c = self.chains.remove(i);
-            if c.due > c.parent.stop {
+            if !due(c.due, c.parent.stop) {
                 c.parent.stop = f64::INFINITY;
             }
             #[cfg(test)]
@@ -3099,12 +3108,12 @@ impl FxSystem {
     pub fn step(&mut self, dt: f32, now: f64, world: Option<&dyn FxWorld>) {
         if let Some(ms) = self.rewind_ms.take() {
             let since = now - f64::from(ms) / 1000.0;
-            self.particles.retain(|p| p.spawn <= since);
-            self.waiting.retain(|p| p.spawn <= since);
-            self.chains.retain(|c| c.due <= since);
+            self.particles.retain(|p| due(p.spawn, since));
+            self.waiting.retain(|p| due(p.spawn, since));
+            self.chains.retain(|c| due(c.due, since));
         }
-        let due = self.waiting.extract_if(.., |p| p.spawn <= now);
-        self.particles.extend(due);
+        let come = self.waiting.extract_if(.., |p| due(p.spawn, now));
+        self.particles.extend(come);
         self.enter_pool(now);
         let cx = StepCx {
             dt,
@@ -3122,7 +3131,7 @@ impl FxSystem {
             t.advance(frame, now, &mut self.rng);
         }
         self.trails.retain(|(_, t)| !t.done(now));
-        self.cod2_tracers.retain(|t| now < t.end);
+        self.cod2_tracers.retain(|t| !due(t.end, now));
     }
 
     /// `FX_WarpTime` (CoD2's Mac 0xaaee8): the effects run on from `from` to `to`, 200 ms a step
@@ -3391,7 +3400,7 @@ impl FxSystem {
         let mut out = Vec::new();
         let bolts = &self.bolts;
         self.marks.retain(|m| {
-            if m.due > now {
+            if !due(m.due, now) {
                 return true;
             }
             let mut req = m.req.clone();
@@ -3414,6 +3423,16 @@ impl FxSystem {
         let particles = self.particles.len() - lights;
         (particles, self.marks.len(), lights)
     }
+}
+
+/// The fx clock at a time in ms past where a load left it, for 400 loads.
+#[cfg(test)]
+pub(crate) fn clocks() -> impl Iterator<Item = impl Fn(u64) -> f64> {
+    use std::time::Duration;
+    (0..400).map(|k| {
+        let left = Duration::from_nanos(5_000_000_000 + k * 123_456_789);
+        move |ms| (left + Duration::from_millis(ms)).as_secs_f64()
+    })
 }
 
 #[cfg(test)]
@@ -4978,26 +4997,25 @@ mod tests {
     }
 
     #[test]
-    fn runner_delay_holds_its_effect_until_due() {
-        let mut r = runner("fx/child");
-        r.delay = R1 { a: 500.0, b: 500.0 };
-        let mut s = sys_with_files(&[
-            ("fx/parent.efx", vec![r]),
-            ("fx/child.efx", vec![still_particle()]),
-        ]);
+    fn a_delay_holds_an_element_and_a_runners_effect_until_due() {
+        let [mut r, mut late] = [runner("fx/child"), still_particle()];
+        (r.delay, late.delay) = (R1 { a: 500.0, b: 500.0 }, R1 { a: 500.0, b: 500.0 });
         let fs = Pk3Fs::empty();
-        s.spawn(
-            &fs,
-            "fx/parent.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
-        assert_eq!(s.counts().0, 0);
-        s.spawn_chained(&fs, 0.4);
-        assert_eq!(s.counts().0, 0);
-        s.spawn_chained(&fs, 0.5);
-        assert_eq!(s.counts().0, 1);
-        assert!(s.chains.is_empty());
+        for at in clocks() {
+            let mut s = sys_with_files(&[
+                ("fx/parent.efx", vec![r.clone(), late.clone()]),
+                ("fx/child.efx", vec![still_particle()]),
+            ]);
+            let pos = SpawnAt::Point { pos: Vec3::ZERO };
+            s.spawn(&fs, "fx/parent.efx", pos, at(0));
+            let mut shown = |ms: u64| {
+                s.step(0.05, at(ms), None);
+                s.spawn_chained(&fs, at(ms));
+                s.particles.iter().filter(|p| live(p, at(ms))).count()
+            };
+            assert_eq!((shown(450), shown(500)), (0, 2), "from {}", at(0));
+            assert!(s.chains.is_empty());
+        }
     }
 
     #[test]

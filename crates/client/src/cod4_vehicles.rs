@@ -29,7 +29,7 @@ fn stage_smoke(stage: u32) -> Option<(&'static str, &'static str)> {
     })
 }
 /// A smoke puff every 50 ms (`add eax,0x32` at 0x44f7ba).
-const SMOKE_MS: f64 = 50.0;
+const SMOKE_MS: i32 = 50;
 /// The rotor wash: dust, or spray over water (surface type 20,
 /// `0x1400000` at 0x44f6d8), at 0x6cc024 and 0x6cc040.
 const DUST: &str = "treadfx/heli_dust_default";
@@ -60,11 +60,11 @@ pub(crate) struct GunAnims<'a> {
     pub render_ms: i32,
 }
 
-/// `nextDustFx` and `nextSmokeFx`, ms on the fx clock.
+/// `nextDustFx` and `nextSmokeFx`, whole ms on the fx clock.
 #[derive(Default)]
 struct HeliClock {
-    dust: f64,
-    smoke: f64,
+    dust: i32,
+    smoke: i32,
 }
 
 /// The effect's name, where, and the tag it rides.
@@ -275,14 +275,14 @@ impl Cod4Vehicles {
     /// smoke every 50 ms.
     pub(crate) fn heli_fx(
         &mut self,
-        now_ms: f64,
+        now_ms: i32,
         clip: Option<&vcod_cod4::collision::ClipMap>,
     ) -> Vec<VehicleFx> {
         let mut out = Vec::new();
         for (n, origin, stage) in self.helis.clone() {
             let clock = self.clocks.entry(n).or_default();
             if clock.dust <= now_ms {
-                let mut next = 1000.0;
+                let mut next = 1000;
                 if let Some(clip) = clip {
                     let end = origin - Vec3::Z * WASH_REACH;
                     let half = Vec3::splat(0.5);
@@ -290,7 +290,7 @@ impl Cod4Vehicles {
                     if tr.fraction < 1.0 {
                         let ground = origin.lerp(end, tr.fraction);
                         let dist = ground.distance(origin);
-                        next = (((dist - 350.0) / 850.0 * 0.1 + 0.05) * 1000.0).trunc();
+                        next = (((dist - 350.0) / 850.0 * 0.1 + 0.05) * 1000.0) as i32;
                         let surf = (tr.surface_flags & 0x1f0_0000) >> 20;
                         let name = if surf == WATER_SURFACE { WATER } else { DUST };
                         out.push((
@@ -304,7 +304,7 @@ impl Cod4Vehicles {
                         self.wash += 1;
                     }
                 }
-                self.clocks.entry(n).or_default().dust = now_ms + f64::from(next);
+                self.clocks.entry(n).or_default().dust = now_ms + next;
             }
             let clock = self.clocks.entry(n).or_default();
             let Some((name, tag)) = stage_smoke(stage) else {

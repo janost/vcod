@@ -17,7 +17,8 @@ use crate::cod4_audio::WeaponAv;
 use crate::cod4_hud::in_killcam;
 use crate::fx::efx::{self, Effect};
 use crate::fx::sim::{
-    FxLight, FxSound, FxSystem, FxWorld, Parent, SpawnAt, TagBolt, TagPose, offset_frame,
+    FxLight, FxSound, FxSystem, FxWorld, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose, due,
+    offset_frame,
 };
 use crate::play::cod4::{ET_FX, ET_LOOP_FX, Fired, ent_f32, ent_u32, origin_of};
 use crate::play::cod4_players::WeaponTags;
@@ -49,8 +50,6 @@ const MAX_LOOPERS: usize = 1024;
 const MAX_LOOP_SPAWNS: usize = 16 * crate::fx::sim::MAX_PARTICLES;
 /// Seconds: a longer update of `FX_SpawnLoopingElems` starts its spawns late.
 const CATCH_UP_S: f64 = 0.128;
-/// Two times on the fx clock this near are the same millisecond: its seconds round.
-const SAME_MS_S: f64 = 1e-6;
 
 /// As the fx system's chains name effect `name` (`efx::chained_path`); asset names are case-blind
 /// (`FX_Register`).
@@ -934,17 +933,19 @@ impl Cod4Effects {
             // the spawns whose elements are already gone.
             let settled = now - l.begin - f64::from(l.spec.reach_ms) / 1000.0 - CATCH_UP_S;
             if settled > 0.0 {
-                let skip = (settled / interval).floor().min(f64::from(i32::MAX)) as i32;
+                let skip = ((settled + SAME_MS_S) / interval)
+                    .floor()
+                    .min(f64::from(i32::MAX)) as i32;
                 l.next = l.next.max(skip.min(l.spec.count));
             }
             while l.next < l.spec.count {
                 let t = l.begin + l.spec.spawn_s(l.next);
-                if t > now.min(l.parent.stop) + SAME_MS_S {
+                if !due(t, now.min(l.parent.stop)) {
                     break;
                 }
                 if left == 0 {
-                    let due = ((now - l.begin) / interval) as i32;
-                    l.next = due.saturating_add(1).min(l.spec.count);
+                    let last = ((now - l.begin + SAME_MS_S) / interval) as i32;
+                    l.next = last.saturating_add(1).min(l.spec.count);
                     break;
                 }
                 sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t.min(now)));
@@ -952,7 +953,7 @@ impl Cod4Effects {
                 self.loop_spawns += 1;
                 l.next += 1;
             }
-            l.next < l.spec.count && l.begin + l.spec.spawn_s(l.next) <= l.parent.stop
+            l.next < l.spec.count && due(l.begin + l.spec.spawn_s(l.next), l.parent.stop)
         });
         // Loopers started while these ran go after them.
         loopers.append(&mut self.running.loopers);
@@ -2894,7 +2895,7 @@ mod tests {
                 let grain = |q: &&crate::fx::sim::FxQuad| q.shader.contains("gfx_snow_sheet_add");
                 grains.push(quads.iter().filter(grain).count());
             }
-            assert_eq!(grains[..8], [0, 0, 0, 0, 5, 10, 15, 15], "{dir}");
+            assert_eq!(grains[..8], [0, 0, 0, 1, 6, 11, 15, 15], "{dir}");
             let quads = sim.build_quads(Vec3::ONE * 900.0, Vec3::Y, Vec3::Z, 0.25);
             let sparks: Vec<Vec3> = (quads.iter())
                 .filter(|q| q.shader.contains("gfx_spark_atlas"))
@@ -3393,6 +3394,13 @@ mod tests {
         e.start(&mut fx, &fs, &play_t(), 85.0, None);
         e.run_loops(&mut fx, &fs, 100.0);
         assert_eq!(e.loop_spawns, 8);
+        // Settled by whole intervals, wherever the load left the clock: 14.0 to 14.6.
+        for at in crate::fx::sim::clocks() {
+            let (mut e, mut fx) = looping(&[forever]);
+            e.start(&mut fx, &fs, &play_t(), at(0), None);
+            e.run_loops(&mut fx, &fs, at(14_628));
+            assert_eq!(e.loop_spawns, 7, "from {}", at(0));
+        }
     }
 
     /// A 1 ms interval under a life of 24 days, started 24 days ago.

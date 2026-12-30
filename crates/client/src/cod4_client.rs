@@ -650,7 +650,7 @@ impl Cod4Client {
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
-            self.events(cx, now);
+            self.events(cx);
             self.look_frame(cx, false);
             self.cam_left = Some((cam.pitch, cam.yaw));
             return false;
@@ -704,7 +704,7 @@ impl Cod4Client {
             let (pos, angles) =
                 third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
             cam.pos = pos;
-            let [p, y, _] = self.level.quakes.shake(now as i32, scene.eye);
+            let [p, y, _] = self.level.quakes.shake(self.render_time, scene.eye);
             // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
             // own pitch clamp reads -180..180.
             cam.pitch = -angle_normalize180(angles.x + p).to_radians();
@@ -776,7 +776,7 @@ impl Cod4Client {
             ));
         }
         prof.next(Stage::Events);
-        self.events(cx, now);
+        self.events(cx);
         prof.next(Stage::Fx);
         self.effects_frame(cx, &scene);
         self.marked.0 = scene.entities;
@@ -950,7 +950,7 @@ impl Cod4Client {
         self.fov.map_or(1.0, zoom) * self.shock_look.sensitivity
     }
 
-    fn events(&mut self, cx: &mut ClientFrame, now: f64) {
+    fn events(&mut self, cx: &mut ClientFrame) {
         let fired = self.session.take_fired();
         let at = self
             .session
@@ -984,7 +984,7 @@ impl Cod4Client {
                 None => log::debug!("cod4 event {}", f.name),
             }
         }
-        self.sound_and_fx(cx, &fired, now as i32);
+        self.sound_and_fx(cx, &fired);
         for line in self.session.take_lines() {
             console::log::print(&line);
         }
@@ -1030,7 +1030,9 @@ impl Cod4Client {
         // The helicopters' smoke and wash, then every model tag an effect
         // rides.
         let clip = self.session.world().map(|w| w.clip.clone());
-        let heli = self.vehicles.heli_fx(now * 1000.0, clip.as_deref());
+        let heli = self
+            .vehicles
+            .heli_fx((now * 1000.0).round() as i32, clip.as_deref());
         e.add_tags(cx.fx, &self.vehicles.tags());
         e.add_tags(cx.fx, &on_bodies);
         for (name, at, bolt) in heli {
@@ -1309,7 +1311,7 @@ impl Cod4Client {
     }
 
     /// The first call hands the zones' tables to the audio and fx systems.
-    fn sound_and_fx(&mut self, cx: &mut ClientFrame, fired: &[Fired], now_ms: i32) {
+    fn sound_and_fx(&mut self, cx: &mut ClientFrame, fired: &[Fired]) {
         self.share_body_pool();
         // A shot's shooter, or a bullet hit's, flashes and traces from his
         // tags.
@@ -1327,7 +1329,7 @@ impl Cod4Client {
         let mut dynents = self.session.dynents.take();
         let mut physics = std::mem::take(&mut self.session.physics);
         let tags = std::mem::take(&mut self.weapon_tags);
-        self.sound_and_fx_with(cx, fired, now_ms, &mut dynents, &mut physics, &tags);
+        self.sound_and_fx_with(cx, fired, &mut dynents, &mut physics, &tags);
         self.play_fx_bodies(cx.fx, &mut physics);
         if let Some(w) = self.session.world() {
             physics.run_loops(&w.parts, self.render_time);
@@ -1416,7 +1418,6 @@ impl Cod4Client {
         &mut self,
         cx: &mut ClientFrame,
         fired: &[Fired],
-        now_ms: i32,
         dynents: &mut Option<vcod_cod4::dynent::DynEnts>,
         physics: &mut crate::play::cod4_physics::Cod4Physics,
         tags: &HashMap<u32, WeaponTags>,
@@ -1431,7 +1432,7 @@ impl Cod4Client {
                 cx.audio.set_cod4_aliases(t);
             }
             let key = gs.text(CS_AMBIENT);
-            let (alias, fade_ms) = crate::play::cod2_sound::ambient(&key, now_ms);
+            let (alias, fade_ms) = crate::play::cod2_sound::ambient(&key, self.render_time);
             cx.audio
                 .crossfade_ambient(cx.fs, &key, alias.as_deref(), fade_ms);
             let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
@@ -1714,7 +1715,7 @@ impl Cod4Client {
         }
         for f in fired {
             if let Some(q) = cod4_fx::earthquake(f) {
-                self.level.quakes.start(q, now_ms);
+                self.level.quakes.start(q, self.render_time);
             }
             // `CG_StartShakeCamera(0.05, 100, origin, 100)` near the gun (cod4-client-view.md 13).
             if f.name == "EV_FIRE_WEAPON_MG42" {
@@ -1725,7 +1726,7 @@ impl Cod4Client {
                     radius: 100.0,
                     origin: f.origin,
                 };
-                self.level.quakes.start(q, now_ms);
+                self.level.quakes.start(q, self.render_time);
             }
         }
     }
@@ -3145,7 +3146,7 @@ mod new_map_tests {
             if !drawn {
                 return true;
             }
-            let now = c.played_ms as i32;
+            let now = c.render_time;
             let quake = crate::play::quake::Quake {
                 scale: 1.0,
                 duration_ms: 10_000.0,
@@ -3161,6 +3162,8 @@ mod new_map_tests {
                 }
                 2 => {
                     assert!(shakes(c), "within the level");
+                    let ((_, drawn), (_, yaw)) = (c.aim.unwrap(), c.cam_left.unwrap());
+                    assert_ne!(yaw, drawn.y.to_radians(), "the frame's own shake");
                     assert_eq!(c.level.crosshair.sighting().0, 3);
                     c.level.spawn = Some(ViewOwner::life(0, -1));
                 }

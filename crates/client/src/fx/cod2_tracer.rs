@@ -4,6 +4,7 @@
 //! `FX_Beam` with a corkscrew ([`Screw`], docs/research/cod4-effects.md 12).
 
 use crate::fx::sim::FxQuad;
+use crate::fx::sim::due;
 use glam::Vec3;
 use vcod_common::fguard;
 
@@ -126,7 +127,7 @@ impl Tracer {
 
     /// `CG_AddLocalEntities`' test: drawn while `start <= now < end`.
     pub fn live(&self, now: f64) -> bool {
-        self.start <= now && now < self.end
+        due(self.start, now) && !due(self.end, now)
     }
 
     /// `CG_AddMovingTracer`: (tail, head) at `now`. The tail rides the

@@ -266,6 +266,11 @@ negative or past the amplitude, only when the amplitude is set
 - A runner's effect starts at the runner's own time, the play's plus its delay
   (0x4a25fb..0x4a2638, handed on at 0x4a266c and 0x4a1f64), at once and also when
   that time is past. VERIFIED (the instructions).
+- 1.7 keeps these times in whole milliseconds, so what is due in a frame's millisecond
+  starts in that frame. vcod's fx clock is in seconds from wherever the load left it:
+  `fx::sim::due` compares two of its times, and the helicopters' step counts in ms. A
+  plain compare started a 100 ms delay a frame late at 50 ms a frame, and one of 250 or
+  500 ms in about one run of a hundred.
 - An effect that stops looping stops what it started. The effect a chain begins
   with owns every effect after it (+0x14; a runner 0x4a1f89, an impact
   0x4a3f0f). 0x4a19a0 clears an effect's loop bit (0x4a1950) and then calls
@@ -356,7 +361,9 @@ float scale, float radius and int duration ms: the frag's reads 0.3, 400
 and 500. VERIFIED (`play-1.7-spec.txt`; the words are 0x3e99999a,
 0x43c80000 and 500). vcod shakes the drawn view with CoD 1's
 `CG_ShakeCamera` (`play::quake`); that CoD4's shake is the same formula
-is INFERRED.
+is INFERRED. Both the start (0x423bca) and the shake (0x423d13) read
+`cg.time` (0x794460), as does `CG_StartAmbient`'s fade (0x43f22d).
+VERIFIED (the instructions).
 
 ## 8. The entering ring
 
