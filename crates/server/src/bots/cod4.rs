@@ -1765,8 +1765,8 @@ pub(crate) fn gun_facts(d: &WeaponDef) -> GunFacts {
     GunFacts {
         fire_ms: d.fire_time,
         rechamber_ms: d.rechamber_time,
-        // The pump shotgun too; not measured without.
-        bolt: d.bolt_action,
+        // The pump shotgun stays a close gun, as on CoD2.
+        bolt: d.bolt_action && d.weap_class == weap::WEAPCLASS_RIFLE,
         automatic: d.fire_type == weap::FIRETYPE_FULLAUTO,
         has_ads: d.aim_down_sight,
         scope: d.overlay_reticle != 0,

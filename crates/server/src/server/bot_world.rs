@@ -2185,6 +2185,7 @@ mod tests {
             };
             let rows = [
                 ("m40a3_mp", 800..1100, false, true),
+                ("winchester1200_mp", 100..500, false, false),
                 ("ak47_mp", 50..200, true, false),
                 ("colt45_mp", 20..300, false, false),
             ];

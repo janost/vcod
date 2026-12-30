@@ -268,7 +268,7 @@ Each tick a bot does the first of these that applies:
   the first tick it sees the target. CoD4's bots do neither.
 - A bolt rifle has one round a cycle, so the bot waits for a closer line
   than with a semi-automatic, and at times it steps back from an enemy
-  within 300 units.
+  within 300 units. With a pump shotgun it does neither.
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost.
 - Its view turns rather than jumps: onto a target, back to its path at
