@@ -222,6 +222,7 @@ pub(super) fn draw_say(
     let (x, _) = sp.axis(0, pos[0], 0.0, 1);
     let (y, _) = sp.axis(1, pos[1] + 24.0, th, 1);
     let k = sp.virtual_to_real[1];
+    let y = y + f.ascent(px * k);
     let w = text(f, &label, x, y, px * k, [1.0; 4], out);
     let shown = field.shown(|t| font::measure(f, t, px));
     text(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
@@ -373,7 +374,7 @@ impl Cod4Hud {
             let (rx, _) = sp.axis(0, x, w, p.align[0]);
             let (ry, _) = sp.axis(1, p.at[1], 0.0, p.align[1]);
             let px = px * sp.virtual_to_real[1];
-            text(f, &p.text, rx, ry - f.ascent(px), px, [1.0; 4], out);
+            text(f, &p.text, rx, ry, px, [1.0; 4], out);
         }
     }
 
@@ -446,7 +447,7 @@ impl Cod4Hud {
             match p {
                 Piece::Text(t) => {
                     let rgba = [1.0, 1.0, 1.0, alpha];
-                    rx += styled(f, t, [rx, top], px * k, rgba, false, out);
+                    rx += styled(f, t, [rx, top], px * k, rgba, out);
                 }
                 Piece::Icon {
                     material,
@@ -664,10 +665,9 @@ mod tests {
                     // The title's baseline is its rect's y, 45.
                     let f = l.fonts.pick(6, 0.9, &sp);
                     let scale = 0.9 / f.unit_scale() * 2.0;
-                    let at = [0.0, 90.0 - f.ascent(scale)];
                     let style = font::TextStyle::cod4(6, 1.0, true);
                     let mut k = Vec::new();
-                    font::layout(f, "K", at, scale, None, [1.0; 4], style, 1.0, &mut k);
+                    font::layout_on(f, "K", [0.0, 90.0], scale, [1.0; 4], style, 1.0, &mut k);
                     let ys = |q: &HudQuad| q.verts.map(|v| v[1]);
                     let title = |q: &&HudQuad| q.rgba == [1.0; 4] && ys(q) == ys(&k[1]);
                     assert!(all.iter().any(|q| title(&q)), "its K on the baseline");
@@ -918,7 +918,7 @@ mod tests {
         hud.chat.push("^1red", last);
         let l = hud.loaded.as_ref().unwrap();
         for (h, size) in [(720.0, 16.0), (960.0, 10.0)] {
-            let sp = ScreenPlacement::new(h * 4.0 / 3.0, h);
+            let sp = ScreenPlacement::scr_place(h * 4.0 / 3.0, h, 1.0);
             let mut q = Vec::new();
             hud.draw_chat(l, &sp, [5.0, 204.0], last, &mut q);
             let k = h / 480.0;

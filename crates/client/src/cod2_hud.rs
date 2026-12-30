@@ -660,7 +660,7 @@ impl Cod2Hud {
                 bar: Some("hudColorBar"),
                 // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
                 text: &|s, at, px, rgba, out| {
-                    font::layout(font, s, at, px, None, rgba, TextStyle::COD2, k, out);
+                    font::layout_on(font, s, at, px, rgba, TextStyle::COD2, k, out);
                 },
             };
             self.chat.expire(now);
@@ -754,7 +754,7 @@ impl Cod2Hud {
             status_icon: &status_icon,
             voice: &|n| self.voice.board_icon(n),
         };
-        let v = Virtual::new((w, h));
+        let v = Virtual::cod2((w, h));
         let board = self.scoreboard.build(&view, fonts, &v, &mut out);
         // 1.1's two vote lines (Mac 0x1d114a, cod2-protocol.md 3.4.2); no sound marks a change.
         let cs: Vec<String> = (0..4)
