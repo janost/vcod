@@ -281,7 +281,7 @@ fn cod1_spots_show_retails_colours() {
         r.render(Frame::new(eye.into(), view, 80.0, r.aspect(), 1.0), None);
         Some(r.read_offscreen().expect("offscreen target").2)
     };
-    let spots: [(&str, _, _, _, [Patch; 2]); 1] = [
+    let spots: [(&str, _, _, _, [Patch; 2]); 2] = [
         (
             "two lit windows in one plane",
             "mp_powcamp",
@@ -290,6 +290,16 @@ fn cod1_spots_show_retails_colours() {
             [
                 ((595, 175, 30), [214.2, 184.5, 163.1]),
                 ((735, 220, 30), [166.1, 146.7, 130.2]),
+            ],
+        ),
+        (
+            "the staff car's mudguard and roof, a sheet each way",
+            "mp_chateau",
+            [-140.0, 1180.0, 180.0],
+            (8.0, 210.0),
+            [
+                ((590, 372, 20), [64.6, 63.0, 59.1]),
+                ((330, 226, 8), [51.8, 47.5, 42.3]),
             ],
         ),
     ];
