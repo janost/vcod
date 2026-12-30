@@ -12,7 +12,7 @@ const MAX_NUDGE: i32 = 30;
 /// snapshot.
 const MAX_CMD_AHEAD: i32 = 5000;
 /// `timedemo`'s step a frame (`* 0x32`, CoDMP.exe 0x404d60).
-const TIMEDEMO_MS: i32 = 50;
+pub const TIMEDEMO_MS: i32 = 50;
 
 /// How the delta has moved, for the F3 overlay.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

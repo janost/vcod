@@ -109,7 +109,7 @@ impl DemoPlay {
                 .gamestate
                 .as_ref()
                 .and_then(|gs| info_value(gs.configstring(super::CS_SERVERINFO), "mapname"));
-            csv.frame(map.as_deref().unwrap_or_default(), td, realtime);
+            csv.frame(map.as_deref().unwrap_or_default(), td);
         }
         let time = self.clock.tick(realtime)?;
         let gamestates = self.gamestates;
@@ -203,6 +203,10 @@ impl Cod4Session {
         matches!(self.source, Source::Demo(_))
     }
 
+    pub(crate) fn is_timedemo(&self) -> bool {
+        matches!(&self.source, Source::Demo(d) if d.clock.timedemo.is_some())
+    }
+
     /// `cl_freezeDemo` for the next frames.
     pub fn set_freeze_demo(&mut self, freeze: bool) {
         if let Source::Demo(d) = &mut self.source {
@@ -226,9 +230,9 @@ impl Cod4Session {
     }
 
     /// `CL_DemoCompleted`'s line under `timedemo`, when any time passed (0x468e2b).
-    pub fn timedemo_report(&self, now_ms: i32) -> Option<String> {
+    pub fn timedemo_report(&self) -> Option<String> {
         match &self.source {
-            Source::Demo(d) => d.clock.timedemo_report(now_ms),
+            Source::Demo(d) => d.clock.timedemo_report(),
             _ => None,
         }
     }

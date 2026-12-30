@@ -2,7 +2,7 @@
 //! arms, the entities' loop and projectile sounds, the sound blend entities, configstring 3 and
 //! `CG_ServerCommand`'s `s`, `o`, `p`, `q`, `r` and `D`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use vcod_common::net::Msec;
 
 use crate::audio::cod2::atof;
@@ -11,6 +11,7 @@ use vcod_cod2::es;
 use vcod_cod2::net::events as ev;
 use vcod_cod2::net::{ConfigStrings, Frame, SnapshotView};
 
+use crate::audio::LoopSounds;
 use crate::audio::blend::BlendSource;
 use crate::audio::cues::{self, Cue, Source};
 use crate::play::cod2_events::{Event2, surface_name};
@@ -353,17 +354,13 @@ impl Cod2Sounds {
 /// What a frame's events sound, a player's shot with its shooter.
 pub type ShotCues = Vec<(Option<u32>, Cue)>;
 
-/// One looping voice per entity: a key whose change restarts it, the
-/// alias (`None` when it names none) and where it plays.
-pub type LoopSounds = HashMap<u32, (i32, Option<String>, Vec3)>;
-
 impl Cod2Sounds {
     /// `CG_EntityEffects` (Mac 0x163dd0): every entity's `loopSound`, keyed by index; `CG_Missile`
     /// (Mac 0x1646da): a missile's `projectileSound` once its `es.time` is reached, unless `eFlags`
     /// 0x20, keyed by weapon.
     pub fn loops(&self, frame: &Frame, weapons: &LevelWeapons) -> (LoopSounds, LoopSounds) {
         let cs = frame.configstrings;
-        let (mut loops, mut missiles) = (HashMap::new(), HashMap::new());
+        let (mut loops, mut missiles) = (BTreeMap::new(), BTreeMap::new());
         for e in &frame.snap.entities {
             let idx = e.raw.i32_at(es!("loopSound"));
             let missile = e.etype == ev::ET_MISSILE

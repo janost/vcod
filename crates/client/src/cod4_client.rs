@@ -536,7 +536,7 @@ impl Cod4Client {
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
         self.session
             .demo_over()
-            .then(|| self.session.timedemo_report(self.played_ms as i32))
+            .then(|| self.session.timedemo_report())
     }
 
     fn now_ms(&mut self, dt: f32) -> f64 {
@@ -1184,7 +1184,7 @@ impl Cod4Client {
         cx.r.set_cod4_dof(dof);
     }
 
-    /// What `--exec-in-game` and the load profile's end wait for.
+    /// A view is drawn and no map loads.
     pub(crate) fn in_game(&self) -> bool {
         self.view.is_some() && self.map_load.is_none()
     }
