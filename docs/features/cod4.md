@@ -25,7 +25,7 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   (`servercache.dat`; vcod writes only the favourites, and tells you when
   the file has to stay as it is: unreadable, damaged or another game's).
   Pings, the filter popup, column sorts, Server Info's status, New and
-  Del. Favorite, the password popup. The master is asked only on Refresh List
+  Add To Favorites, Del. Favorite, the password popup. The master is asked only on Refresh List
   ([cod4-handshake.md](../research/cod4-handshake.md) 12).
 - Start New Server starts `vcod-server --game cod4`; Dedicated No joins
   it. Server Name and Password are typed into it. In such a game the
