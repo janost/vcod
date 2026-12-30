@@ -316,6 +316,14 @@ Read with gdb off the retail clients under Wine
   light in its eight slots (section 11).
 - Misses trace through a `CollisionWorld` built from the world brushes
   alone, no static models, the first time a sample is missing.
+- For a model outside the view a miss settles only whether its grid point is
+  open (`StaticLighting::settle`); the rays wait for the first model in
+  the view that reads the point. The first model near a point settles it (the
+  trace of section 7 starts at that model's centre), so leaving such a model
+  out would move the light of a later one. The rays read the point and its
+  cluster's lights alone. VERIFIED (census of the 183 lit maps of the 1.1, 1.5
+  and UO paks and 23 third-party ones, SP included): every leaf of a cluster
+  has the same light list.
 - `shadow_*` placements are not drawn (section 12).
 
 VERIFIED, vcod measurement (release build, all 12 stock maps): most
@@ -410,10 +418,11 @@ vcod (`renderer/prop_relight.rs`):
 
 - A placement with a `lightingDiffuse` vertex keeps a copy of its baked
   vertices. Each frame the scene lights within twice their intensity of
-  its lighting origin (the bake's box centre) are its near list; when that
+  its lighting origin (the bake's box centre) are the near list of the LOD
+  the frame draws, and a placement outside the view waits; when that
   list changes, its `lightingDiffuse` vertices are lit again by section 8
   from `StaticLighting::model_lights_near`, the grid sample with the near
-  lights competing for the eight slots as on an entity, and the placement's
+  lights competing for the eight slots as on an entity, and that LOD's
   run of the map's vertex buffer is rewritten. An empty list writes the
   baked copy back. The other skins' vertices keep their colours. The fx
   `Light` block's size stands in for the intensity (INFERRED: the efx
@@ -793,7 +802,7 @@ vcod (`StaticLighting::entity_lights`, `client/src/entity_light.rs`,
 
 - The renderer keeps the map's `StaticLighting` after the props are lit,
   so entity samples share the props' cache. Each frame every distinct
-  lighting origin (`entities.rs` `light_origin`, the table above) is
+  lighting origin in the view (`entities.rs` `light_origin`, the table above) is
   picked once (a player's parts share one) with the fx lights as scene
   lights, and the vertex shader applies the GL formula above per vertex.
   The viewmodel's lights are moved into view space.

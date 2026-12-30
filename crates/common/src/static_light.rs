@@ -218,9 +218,9 @@ impl WorldLight {
     }
 }
 
-/// One light-visibility cache slot. `state` 0 is empty, 1 a sample, 2 a
-/// point inside solid; `sun` is twice the sky rays that got out; `mask`
-/// has bit `i` for the leaf's `i`th light.
+/// One light-visibility cache slot. `state` 0 is empty, 1 a sample, 2 a point inside solid,
+/// [`UNTRACED`]; `sun` is twice the sky rays that got out; `mask` has bit `i` for the leaf's `i`th
+/// light.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VisSlot {
     pub key: u32,
@@ -228,6 +228,10 @@ pub struct VisSlot {
     pub sun: u8,
     pub mask: u16,
 }
+
+/// An open point whose rays no pick has read yet. Not a state of retail's, which traces at once:
+/// the rays read the point and its cluster's lights alone, so they give the same later.
+const UNTRACED: u8 = 3;
 
 /// Retail's hash table of grid samples (0x00ca28d0): 8192 buckets of 32
 /// slots, seeded from lump 32 and filled by tracing on a miss.
@@ -282,12 +286,12 @@ impl VisCache {
         z: i32,
         cluster: i32,
         fill: impl FnOnce() -> VisSlot,
-    ) -> VisSlot {
+    ) -> &mut VisSlot {
         let key = Self::key(x, y, cluster);
         let base = Self::bucket(x, y, z) * SLOTS;
         let bucket = &mut self.slots[base..base + SLOTS];
         let at = match bucket.iter().position(|s| s.state == 0 || s.key == key) {
-            Some(i) if bucket[i].state != 0 => return bucket[i],
+            Some(i) if bucket[i].state != 0 => return &mut bucket[i],
             Some(i) => i,
             None => {
                 bucket.copy_within(0..SLOTS - 1, 1);
@@ -295,7 +299,7 @@ impl VisCache {
             }
         };
         bucket[at] = VisSlot { key, ..fill() };
-        bucket[at]
+        &mut bucket[at]
     }
 }
 
@@ -310,7 +314,7 @@ pub fn grid_axis(v: f32, shift: u32) -> (i32, f32) {
 }
 
 /// A grid point's world position, where a missing sample traces from.
-fn grid_point(x: i32, y: i32, z: i32) -> Vec3 {
+fn grid_point([x, y, z]: [i32; 3]) -> Vec3 {
     Vec3::new(
         ((x - 0x1000) * 32) as f32,
         ((y - 0x1000) * 32) as f32,
@@ -784,6 +788,30 @@ impl StaticLighting {
         }
     }
 
+    /// What a pick at `origin` leaves in the grid for later ones, for a model nobody sees: which
+    /// points round it are open. Their rays wait for a pick that reads them.
+    pub fn settle(&mut self, origin: Vec3) {
+        let bsp = &self.bsp;
+        let Some(leaf) = leaf_index(bsp, origin) else {
+            return;
+        };
+        let (Some(world), Some(l), Some(&(_, lights))) = (
+            &self.collision,
+            bsp.leafs.get(leaf),
+            bsp.leaf_lights.get(leaf),
+        ) else {
+            return;
+        };
+        if l.cluster < 0 || lights == 0 {
+            return;
+        }
+        let low = [(origin.x, 5), (origin.y, 5), (origin.z, 6)].map(|(v, s)| grid_axis(v, s).0);
+        for corner in 0..8 {
+            let at = std::array::from_fn(|k| low[k] + (corner >> k & 1));
+            settled(&mut self.cache, world, bsp, at, l.cluster, origin);
+        }
+    }
+
     fn sample(&mut self, center: Vec3) -> (Vec<usize>, Vec<f32>, f32) {
         let none = (Vec::new(), Vec::new(), 0.0);
         let Some(leaf) = leaf_index(&self.bsp, center) else {
@@ -812,26 +840,14 @@ impl StaticLighting {
         let (mut total, mut sky) = (0.0f32, 0.0f32);
         for corner in 0..8usize {
             let (bx, by, bz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
-            let (x, y, z) = (cx + bx as i32, cy + by as i32, cz + bz as i32);
-            let slot = {
-                let lights = &self.lights;
-                let Some(world) = self.collision.as_ref() else {
-                    continue;
-                };
-                let bsp = &self.bsp;
-                let ids = &ids;
-                self.cache.lookup(x, y, z, cluster, || {
-                    trace_sample(
-                        world,
-                        bsp,
-                        grid_point(x, y, z),
-                        center,
-                        ids,
-                        lights,
-                        sees_sky,
-                    )
-                })
+            let at = [cx + bx as i32, cy + by as i32, cz + bz as i32];
+            let Some(world) = self.collision.as_ref() else {
+                continue;
             };
+            let slot = settled(&mut self.cache, world, &self.bsp, at, cluster, center);
+            if slot.state == UNTRACED {
+                trace_sample(world, grid_point(at), &ids, &self.lights, sees_sky, slot);
+            }
             if slot.state != 1 {
                 continue;
             }
@@ -1012,35 +1028,41 @@ fn shade_vertex(world: &WorldLight, m: &ModelLights, p: Vec3, n: Vec3) -> [u8; 4
     [b(c.x), b(c.y), b(c.z), 255]
 }
 
-/// A grid point no compile sampled (0x4b5190): solid unless the model's
-/// centre sees it, then one ray per light and the sky fan.
-fn trace_sample(
+/// Grid point `at`'s slot for `cluster`. One that the grid lacks is solid unless the model's
+/// `center` sees it (0x4b5190).
+fn settled<'a>(
+    cache: &'a mut VisCache,
     world: &CollisionWorld,
     bsp: &LeafTree,
-    point: Vec3,
+    at: [i32; 3],
+    cluster: i32,
     center: Vec3,
+) -> &'a mut VisSlot {
+    let [x, y, z] = at;
+    cache.lookup(x, y, z, cluster, || {
+        let point = grid_point(at);
+        let in_world = leaf_index(bsp, point)
+            .and_then(|l| bsp.leafs.get(l))
+            .is_some_and(|l| l.cluster >= 0);
+        let to_center = (center - point).normalize_or_zero();
+        let open = in_world && world.world_sight_clear(center, point + to_center * 0.01, VIS_MASK);
+        VisSlot {
+            state: if open { UNTRACED } else { 2 },
+            ..VisSlot::default()
+        }
+    })
+}
+
+/// An open grid point's sample (0x4b5190) into `slot`: one ray per light and the sky fan.
+fn trace_sample(
+    world: &CollisionWorld,
+    point: Vec3,
     ids: &[usize],
     lights: &[Light],
     sees_sky: bool,
-) -> VisSlot {
-    let solid = VisSlot {
-        state: 2,
-        ..VisSlot::default()
-    };
-    let in_world = leaf_index(bsp, point)
-        .and_then(|l| bsp.leafs.get(l))
-        .is_some_and(|l| l.cluster >= 0);
-    if !in_world {
-        return solid;
-    }
-    let to_center = (center - point).normalize_or_zero();
-    if !world.world_sight_clear(center, point + to_center * 0.01, VIS_MASK) {
-        return solid;
-    }
-    let mut slot = VisSlot {
-        state: 1,
-        ..VisSlot::default()
-    };
+    slot: &mut VisSlot,
+) {
+    slot.state = 1;
     for (i, &id) in ids.iter().enumerate() {
         let l = &lights[id];
         let seen = if l.directional {
@@ -1077,7 +1099,6 @@ fn trace_sample(
             }
         }
     }
-    slot
 }
 
 #[cfg(test)]
@@ -1100,7 +1121,7 @@ mod tests {
 
     #[test]
     fn grid_point_inverts_the_cell() {
-        assert_eq!(grid_point(4096, 4097, 2049), Vec3::new(0.0, 32.0, 64.0));
+        assert_eq!(grid_point([4096, 4097, 2049]), Vec3::new(0.0, 32.0, 64.0));
     }
 
     #[test]
@@ -1296,6 +1317,30 @@ mod tests {
         let kinds: Vec<u32> = l.lights.iter().map(|(l, _)| l.kind).collect();
         assert!(kinds.contains(&1), "no sun at {at}: {kinds:?}");
         assert!(kinds.contains(&KIND_SKY), "no sky at {at}: {kinds:?}");
+    }
+
+    /// Two models a step apart, the first out of the view: the second reads the grid as if the first
+    /// had been drawn.
+    #[test]
+    fn a_model_nobody_sees_settles_its_grid_points() {
+        let Some(fs) = crate::testing::game_fs() else {
+            return;
+        };
+        let bsp = bsp::parse(&fs.read("maps/mp/mp_carentan.bsp").unwrap()).unwrap();
+        let world = StaticLighting::collision_for(&bsp).unwrap();
+        let fresh = || StaticLighting::with_collision(&bsp, world.clone());
+        let mut first_matters = 0;
+        for (ground, _) in sun_keep_samples(&bsp, 400) {
+            let (first, second) = (ground + Vec3::Z * 60.0, ground + Vec3::new(24.0, 0.0, 8.0));
+            let mut drawn = fresh();
+            drawn.entity_lights(first, &[]);
+            let want = drawn.entity_lights(second, &[]);
+            let mut unseen = fresh();
+            unseen.settle(first);
+            assert_eq!(unseen.entity_lights(second, &[]), want, "{first} {second}");
+            first_matters += usize::from(fresh().entity_lights(second, &[]) != want);
+        }
+        assert!(first_matters > 0);
     }
 
     /// `vc_shadows` reads the default `diffuseFraction` split.
