@@ -1092,6 +1092,19 @@ mod tests {
         assert_eq!(value(&ui, mode, &loc, &shell), "");
         click_at(&mut ui, mode, 200.0, &mut shell);
         assert_eq!(shell.cvar("ui_r_mode"), Some("4"));
+
+        // A row vcod reads nothing of keeps its value, in grey, and takes no mouse.
+        let mut out = Vec::new();
+        ui.open_menu("options_sound", &shell, &mut out);
+        apply(&mut shell, out);
+        let provider = item(&ui, "options_sound", "@MENU_SOUND_PROVIDER");
+        assert_ne!(value(&ui, provider, &loc, &shell), "");
+        let grey =
+            |ui: &Ui, (m, i): (usize, usize)| ui.menus[m].items[i].fore == [0.5, 0.5, 0.5, 1.0];
+        assert!(grey(&ui, provider) && !grey(&ui, filter));
+        let r = ui.menus[provider.0].items[provider.1].rect;
+        ui.mouse_move(r[0] + 200.0, r[1] + 2.0, 640.0, 480.0, &shell);
+        assert_eq!(ui.hover, None);
     }
 
     #[test]

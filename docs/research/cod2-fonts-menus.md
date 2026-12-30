@@ -778,5 +778,5 @@ A multi row whose dvar holds none of its list's values prints nothing
   the key state at `keys + 0x780`, number 160). VERIFIED (asm). The menu's
   other row, `monkeytoy`, is single player's (`hideDvar` on `ui_multiplayer`).
 - The rows with nothing behind them in vcod keep the default's text, in grey,
-  and take no mouse and no key (`frontend::cod2::grey_unread`, off the
+  and take no mouse and no key (`frontend::load::grey_unread`, off the
   console's `NOT_READ`).
