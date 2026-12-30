@@ -1298,6 +1298,17 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     if !out.taken {
         return;
     }
+    let kind = crate::game::pickup::item_kind(&host.defs, state.index as usize);
+    if let Some(c2) = host.as_cod2() {
+        // `CG_MenuShowNotify`'s element (cod2-combat.md 6.3.4): the health bar, the offhand
+        // icons (0x810592b) or the ammo counter (0x810596e).
+        let element = match kind {
+            Some(ItemKind::Weapon(w)) if c2.offhand_class(w as usize) != 0 => 4,
+            Some(ItemKind::Weapon(_)) => 1,
+            _ => 0,
+        };
+        host.command_to(slot, format!("I \"{element}\""));
+    }
     let origin = host.vec_field(cx, id, "origin").to_array();
     let angles_atom = cx.intern_folded("angles");
     let angles = host.vec_field_at(cx, id, angles_atom).to_array();
@@ -1317,7 +1328,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
             .ok()
     });
     if let Some(player) = host.ents.handle(slot as u32) {
-        let args = match crate::game::pickup::item_kind(&host.defs, state.index as usize) {
+        let args = match kind {
             Some(ItemKind::Weapon(_)) => vec![
                 Value::Entity(player),
                 swapped.map_or(Value::Undefined, Value::Entity),

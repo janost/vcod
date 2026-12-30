@@ -157,6 +157,13 @@ pub struct Cod2HostState {
     pub clip: Option<std::sync::Arc<vcod_cod2::collision::ClipMap>>,
 }
 
+impl Cod2HostState {
+    /// Weapon `index`'s `offhandClass`, as `offhands` has it.
+    pub fn offhand_class(&self, index: usize) -> i32 {
+        self.offhands.get(index - 1).copied().unwrap_or(0)
+    }
+}
+
 /// The weapon files CoD2's registrations read, by the name the script gave, kept across levels over
 /// one search path. A reuse touches the file, so its iwd is referenced as a read's would be
 /// (cod4-server-frame.md 9.7.2).
