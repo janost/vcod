@@ -89,6 +89,13 @@ fn names_a_problem(line: &str) -> bool {
 }
 static COLLECT: Collect = Collect;
 
+/// Files the log up to `level` in [`LOG`].
+pub(super) fn collect_log(level: log::LevelFilter) {
+    if log::set_logger(&COLLECT).is_ok() {
+        log::set_max_level(level);
+    }
+}
+
 /// One (map, gametype): what each side counted, and its log.
 #[derive(Default, Clone)]
 struct Pair {
@@ -298,7 +305,7 @@ pub(crate) fn env_list(key: &str) -> Option<Vec<String>> {
     Some(v.split(',').map(|s| s.trim().to_string()).collect())
 }
 
-fn env_num<T: std::str::FromStr>(key: &str, default: T) -> T {
+pub(super) fn env_num<T: std::str::FromStr>(key: &str, default: T) -> T {
     std::env::var(key)
         .ok()
         .and_then(|v| v.parse().ok())
@@ -399,9 +406,7 @@ pub(crate) fn soak(
     (minutes, render_hz): (f32, f32),
     out_dir: &str,
 ) {
-    if log::set_logger(&COLLECT).is_ok() {
-        log::set_max_level(log::LevelFilter::Debug);
-    }
+    collect_log(log::LevelFilter::Debug);
     std::sync::LazyLock::force(&RUN_START);
     let minutes = env_num("VCOD_SOAK_MINUTES", minutes);
     let past_limit = (minutes * 60.0) as u64 + PAST_LIMIT_SECS;

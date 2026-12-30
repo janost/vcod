@@ -59,15 +59,8 @@ mod probe;
 pub use connect::{ConnectOpts, Connecting, Fetched, Join};
 pub use probe::{demo_probe, probe};
 
-/// Now for a session's waits, send pacing and timeouts: the wall's, or the clock a live test shares
-/// with its in-process server (`crate::harness::sim`).
-pub(crate) fn clock_now() -> Instant {
-    #[cfg(test)]
-    if let Some(t) = crate::harness::sim::now() {
-        return t;
-    }
-    Instant::now()
-}
+/// A session's waits, send pacing and timeouts run on it.
+pub(crate) use crate::frame_clock::wall as clock_now;
 
 /// [`Instant::elapsed`] on [`clock_now`].
 fn since(t: Instant) -> Duration {
@@ -77,7 +70,7 @@ fn since(t: Instant) -> Duration {
 /// A wait between two socket reads: `d` of the wall, or on a test's clock
 /// a frame of it, which is what lets its server answer.
 fn clock_sleep(d: Duration) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     if crate::harness::sim::sleep(Duration::from_millis(16)) {
         return;
     }
@@ -89,7 +82,7 @@ fn clock_sleep(d: Duration) {
 /// [`clock_now`] on the client's frame clock (`cls.realtime`, which
 /// `cl_avidemo` steps) where no test clock runs.
 fn frame_now() -> Instant {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     if let Some(t) = crate::harness::sim::now() {
         return t;
     }
@@ -1947,10 +1940,10 @@ impl Cod2Session {
         let flag = stop.clone();
         // A live test's clock holds while the map loads: this thread reads
         // it but sleeps on the wall.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         let clock = crate::harness::sim::current();
         let handle = std::thread::spawn(move || {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             if clock.is_some() {
                 crate::harness::sim::install(clock);
             }

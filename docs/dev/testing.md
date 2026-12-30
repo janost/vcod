@@ -174,10 +174,10 @@ example runs them by name: `cargo run -p vcod --features testing
 | `cod4_map_sweep` | `COD4_DIR` | every stock map under every gametype (CoD4 map sweep, below) | `tools/cod4_sweep.rs` |
 | `cod4_soak`, `cod2_soak` | `COD4_DIR`, `COD2_DIR` | the soaks; `tools/cod4_soak.sh` runs them a map a process (Soaks, below) | `tools/cod4_sweep.rs`, `tools/cod2_soak.rs` |
 | `cod4_load_profile` | `COD4_DIR`, `VCOD_PROFILE_MAPS` | a CoD4 map change's zone load, each map loaded twice, with the heap and resident set between loads (Performance, below) | `tools/cod4_load.rs` |
-| `cod2_map_census` | `COD2_DIR` | every stock CoD2 map (CoD2 map census, below) | `tools/cod2_census.rs` |
+| `cod2_map_census` | `COD2_DIR`, a Vulkan adapter | every stock CoD2 map (CoD2 map census, below) | `tools/cod2_census.rs` |
 | `cod2_load_profile` | `COD2_DIR`, `VCOD_PROFILE_MAPS`, a Vulkan adapter (lavapipe will do) | the CoD2 map load's stages (Performance, below) | `renderer/cod2_profile.rs` |
 
-The rig a tool shares with the live gates (`play/rig.rs`, the clock reads in
+The rig a tool shares with the live gates (`play/rig.rs`, the clock and loop in
 `harness.rs`) stays in the crate under `cfg(any(test, feature = "testing"))`.
 A tool or a live test draws its frames through the session's frame function
 (`session::run_frame`, by way of `Rig::frame`).
@@ -297,10 +297,10 @@ What the frame checks see:
 
 ## CoD2 map census
 
-`client_tools cod2_map_census` (`COD2_DIR`): every stock CoD2 map through
-vcod-server, a spectating client, a headless frame and a walk from each spawn,
-into `tmp/cod2-map-census/`. The header of `tools/cod2_census.rs` has the
-variables.
+`client_tools cod2_map_census` (`COD2_DIR`, a Vulkan adapter): every stock CoD2
+map through vcod-server, the soaks' client in play and a headless frame from the
+first spawn, into `tmp/cod2-map-census/`. The header of `tools/cod2_census.rs`
+has the variables.
 
 ## CoD4 map sweep
 
