@@ -367,17 +367,7 @@ pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<
     let [r, g, b] = look.rgb;
     let mut glow = dv.glow;
     glow[3] *= n.alpha;
-    glow_text(
-        f,
-        look.text,
-        x,
-        top(px),
-        px,
-        [r, g, b, n.alpha],
-        glow,
-        false,
-        out,
-    );
+    glow_text(f, look.text, x, top(px), px, [r, g, b, n.alpha], glow, out);
     let Some(icon) = &look.rank_icon else {
         return;
     };
@@ -399,7 +389,7 @@ pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<
         false,
     ));
     let rank_at = [icon_x + icon_px, top(rank_px) + 0.25 * 48.0 * rank];
-    styled(f, level, rank_at, rank_px, white, false, out);
+    styled(f, level, rank_at, rank_px, white, out);
 }
 
 #[cfg(test)]

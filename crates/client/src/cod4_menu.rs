@@ -276,8 +276,7 @@ impl Paint<'_> {
         let (ry, _) = sp.axis(1, y, 0.0, self.align[1]);
         let scale = px * sp.virtual_to_real[1];
         let style = font::TextStyle::cod4(style, self.colour[3], true);
-        let at = [rx, ry - f.ascent(scale)];
-        font::layout(f, s, at, scale, None, self.colour, style, 1.0, out);
+        font::layout_on(f, s, [rx, ry], scale, self.colour, style, 1.0, out);
         (s.to_string(), [rx, ry])
     }
 

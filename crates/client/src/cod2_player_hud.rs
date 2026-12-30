@@ -737,12 +737,11 @@ impl<'a> Ctx<'a> {
             return;
         }
         let f = self.font(scale);
-        let top = y - self.height(scale);
         let px = self.sp.axis(0, x, 0.0, align[0]).0;
-        let py = self.sp.axis(1, top, 0.0, align[1]).0;
+        let py = self.sp.axis(1, y, 0.0, align[1]).0;
         let style = font::TextStyle::Cod2 { style, snap: true };
         let px_scale = scale / f.unit_scale() * self.k;
-        font::layout(f, s, [px, py], px_scale, None, rgba, style, self.k, out);
+        font::layout_on(f, s, [px, py], px_scale, rgba, style, self.k, out);
     }
 }
 

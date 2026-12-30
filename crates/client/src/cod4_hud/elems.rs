@@ -54,7 +54,7 @@ impl Cod4Hud {
                 let e = &elems[n];
                 let glow = e.glow_color.map(|c| f32::from(c) / 255.0);
                 if e.fx_birth_time == 0 {
-                    glow_text(f, t, at[0], at[1], scale, rgba, glow, false, out);
+                    glow_text(f, t, at[0], at[1], scale, rgba, glow, out);
                     return;
                 }
                 let from = out.len();

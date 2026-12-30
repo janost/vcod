@@ -3,7 +3,7 @@
 //! quad top sits `top` (+8) above the baseline, so descenders hang below it.
 
 use super::HudQuad;
-use super::hudelem::Virtual;
+use super::hudelem::{Virtual, grid_yscale};
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::bytes::{f32_at, i32_at};
@@ -266,16 +266,16 @@ impl UiFonts {
     /// The font the UI module picks for `slot` drawn at retail text `scale`
     /// on a screen `screen_h` pixels tall, read against its height over 480.
     pub fn pick(&self, slot: Slot, scale: f32, screen_h: f32) -> &Font {
+        let yscale = grid_yscale(screen_h);
+        // A scale of 0.2 at 600 lines lands a hair over `ui_smallFont`.
         let s = match self.whole_hundredths {
-            // Floats multiplied as the x87 does: 20 hundredths at 600 lines land a hair over
-            // `ui_smallFont` (ui_mp_x86.dll 0x40007782, 0x4000d355, 0x40007a04).
+            // Floats multiplied as the x87 does (ui_mp_x86.dll 0x40007782, 0x4000d355, 0x40007a04).
             true => {
                 let hundredths = (f64::from(scale) * 100.0).trunc();
                 let scale = (hundredths * f64::from(0.01_f32)) as f32;
-                let yscale = (f64::from(screen_h) * f64::from(1.0_f32 / 480.0)) as f32;
                 f64::from(scale) * f64::from(yscale)
             }
-            false => f64::from(scale * (screen_h / 480.0)),
+            false => f64::from(scale * yscale),
         };
         let [small, big, extra_big] =
             [UI_SMALL_FONT, UI_BIG_FONT, UI_EXTRA_BIG_FONT].map(f64::from);
@@ -602,27 +602,36 @@ impl TextStyle {
         }
     }
 
-    /// Where CoD2's and CoD4's renderers put text whose top-left is `(x, y)`: the snap (0x5322ee,
-    /// 0x542f93), then half a glyph texel up and left (0x100329c3, 0x613f88). Other styles keep it.
-    fn origin(self, font: &Font, x: f32, y: f32, scale: f32) -> (f32, f32) {
-        let (snap, round): (bool, fn(f32) -> f32) = match self {
-            TextStyle::Cod2 { snap, .. } => (snap, f32::round_ties_even),
-            TextStyle::Cod4 { snap, .. } => (snap, |v| (v + 0.5).floor()),
-            _ => return (x, y),
-        };
-        let s = font.glyph_scale * font.unit_scale() * scale;
-        let ascent = font.ascent(scale);
-        let (x, y) = match snap {
-            true => (round(x), round(y + ascent) - ascent),
-            false => (x, y),
-        };
-        (x - 0.5 * s, y - 0.5 * s)
+    /// The snap (0x5322ee, 0x542f93) of an x or a baseline in window px.
+    fn snapped(self, v: f32) -> f32 {
+        match self {
+            TextStyle::Cod2 { snap: true, .. } => v.round_ties_even(),
+            TextStyle::Cod4 { snap: true, .. } => (v + 0.5).floor(),
+            _ => v,
+        }
     }
+}
+
+/// [`layout`] with the text's baseline at `(x, baseline)` window px, which `style` may snap to whole
+/// ones (`UI_DrawText`). Take both straight off the grid: half pixels go by the last bit.
+pub fn layout_on(
+    font: &Font,
+    text: &str,
+    [x, baseline]: [f32; 2],
+    scale: f32,
+    color: [f32; 4],
+    style: TextStyle,
+    unit: f32,
+    out: &mut Vec<HudQuad>,
+) -> f32 {
+    let top = style.snapped(baseline) - font.ascent(scale);
+    let at = [style.snapped(x), top];
+    layout(font, text, at, scale, None, color, style, unit, out)
 }
 
 /// Lays out `text` with its top-left at (x, y) window px, `unit` of them to a virtual unit: per
 /// char, `style`'s shadow if any, then the glyph. On a fixed pitch every glyph is centred in a
-/// `cell` px wide cell, however wide its own advance. Returns the advance.
+/// `cell` px wide cell, however wide its own advance. Returns the advance. Snaps nothing.
 pub fn layout(
     font: &Font,
     text: &str,
@@ -635,8 +644,13 @@ pub fn layout(
     out: &mut Vec<HudQuad>,
 ) -> f32 {
     let shadow = style.shadow(unit, color[3]);
-    let (x, y) = style.origin(font, x, y, scale);
     let s = font.glyph_scale * font.unit_scale() * scale;
+    // CoD2's and CoD4's renderers start half a glyph texel up and left (0x100329c3, 0x613f88).
+    let shift = match style {
+        TextStyle::Cod2 { .. } | TextStyle::Cod4 { .. } => 0.5 * s,
+        _ => 0.0,
+    };
+    let (x, y) = (x - shift, y - shift);
     let mut pen = [x, y];
     for (c, rgba) in coloured(text, color) {
         if line_end(font, c, scale, x, &mut pen) {
@@ -699,19 +713,9 @@ impl<'a> Pen<'a> {
     /// A `^N` code overrides `rgba`, but for its alpha, and `^7` restores it.
     pub fn text(&self, s: &str, (x, baseline): (f32, f32), rgba: [f32; 4], out: &mut Vec<HudQuad>) {
         let Pen { font, style, v, .. } = *self;
-        let at = v.point(x, baseline - self.height());
+        let at = v.point(x, baseline);
         let px_scale = self.scale * v.scale / font.unit_scale();
-        layout(
-            font,
-            s,
-            at,
-            px_scale,
-            None,
-            v.tint(rgba),
-            style,
-            v.scale,
-            out,
-        );
+        layout_on(font, s, at, px_scale, v.tint(rgba), style, v.scale, out);
     }
 
     pub fn width(&self, s: &str) -> f32 {
@@ -766,10 +770,11 @@ pub(super) mod tests {
     fn cod2_and_cod4_text_snaps_and_shifts_half_a_texel() {
         let f = test_font();
         // A texel is 2 px at this scale; the ascent 20.
-        let draw_at = |at, style| {
+        let draw_at = |[x, top]: [f32; 2], style| {
             let mut out = Vec::new();
             let rgba = [1.0, 1.0, 1.0, 0.5];
-            layout(&f, "a", at, 1.25, None, rgba, style, 2.0, &mut out);
+            let at = [x, top + 20.0];
+            layout_on(&f, "a", at, 1.25, rgba, style, 2.0, &mut out);
             out
         };
         let draw = |snap| draw_at([10.3, 5.6], TextStyle::Cod2 { style: 3, snap });
@@ -793,6 +798,33 @@ pub(super) mod tests {
             ] {
                 let at = draw_at([10.5, 4.5], style)[1].verts[0];
                 assert!(near(at, want), "{style:?}: {at:?}");
+            }
+        }
+        // Every row stands where its grid row lands, whatever the font's ascent.
+        for h in [600.0, 720.0, 1080.0, 1440.0] {
+            let v = Virtual::new((h * 16.0 / 9.0, h));
+            for (y, scale) in (1..480).flat_map(|y| [0.25, 0.35, 0.41].map(|s| (y as f32, s))) {
+                let pen = |style| Pen {
+                    font: &f,
+                    scale,
+                    style,
+                    v: &v,
+                };
+                let px = scale * v.scale / f.unit_scale();
+                let texel = f.glyph_scale * f.unit_scale() * px;
+                let baseline = |style| {
+                    let mut out = Vec::new();
+                    pen(style).text("a", (10.0, y), [1.0; 4], &mut out);
+                    out[0].verts[0][1] + 0.5 * texel + f.ascent(px)
+                };
+                let row = y * (h * (1.0 / 480.0));
+                let cod2 = baseline(TextStyle::COD2.plain());
+                assert!(
+                    (cod2 - row.round_ties_even()).abs() < 1e-3,
+                    "{h} {y} {cod2}"
+                );
+                let cod4 = baseline(TextStyle::cod4(0, 1.0, true));
+                assert!((cod4 - (row + 0.5).floor()).abs() < 1e-3, "{h} {y} {cod4}");
             }
         }
         let q = draw_at([10.5, 4.5], TextStyle::cod4(6, 0.5, true));
