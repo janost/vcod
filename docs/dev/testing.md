@@ -290,7 +290,8 @@ What the frame checks see:
   model drawn moved under a dynamic light, and
   `cod1_vc_shadows_entity_casters_shot` `mp_carentan_vc_shadows.tga`, a
   body casting through `vc_shadows`. `cod2_door_mid_swing_shot`
-  (`mp_brecourt_wall_swing.tga`) and `cod4_ssao_split_shot`
+  (`mp_brecourt_wall_swing.tga`) and
+  `cod4_renderer_builds_and_draws_without_validation_errors`
   (`mp_crash_ssao.tga`, the scene pass split for SSAO) write under
   `VCOD_C4_SHOTS`.
 
@@ -418,7 +419,7 @@ heap profile per level (cod4-client-perf.md 23).
   per build and install: the shot tests of `renderer::pipeline_check`,
   `renderer::cod4_live::`, `renderer::cod4_worldfx_live::` and
   `cod4_live_crossfire_draw_census`, through `cargo test -p vcod --lib`. Then
-  `cmp` every `.tga`, `.ppm`, `.png` and `.f32` file against the other build's.
+  `cmp` every `.tga`, `.png` and `.f32` file against the other build's.
   Two runs of one build write the same bytes (`cod4-client-perf.md` 39), so a
   differing file is the change. Do it on lavapipe and on a real card.
 - Thin LTO with one codegen unit is not worth its build: `bot_match` plays

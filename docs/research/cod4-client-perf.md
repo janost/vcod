@@ -530,7 +530,8 @@ the copy's sample 0), for `vc_softParticles` (it fades every sprite, not
 The two differ in `floatZ` where a surface 1.7's set leaves out lies in
 front, a polygon-offset one with key 3 (`mc/mtl_canopy_metal`): the copy
 holds it. INFERRED (which material). No frame pixel moved at the four
-views the `cod4_live_floatz_prepass_against_the_copy_*` tests draw.
+views `floatz_against_the_copy` draws, two on mp_crash and two on
+mp_crossfire (`cod4_worldfx_live.rs`); it fails past 200.
 
 ## 36. The view moving, and the ragdoll's steps
 

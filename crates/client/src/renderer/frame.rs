@@ -597,32 +597,15 @@ impl Renderer {
             // (renderfx 0x8c, the front fifth), which hides later draws behind it.
             let (vw, vh) = (self.config.width as f32, self.config.height as f32);
             #[cfg(test)]
-            let ent_draws = {
-                let mut d = ent_draws;
-                if let Some((i, s)) = self.ent_only.get() {
-                    d.retain(|e| e.gun || e.inst == i && s.is_none_or(|s| e.surf == s));
-                }
-                *self.ent_census.borrow_mut() = d
-                    .iter()
-                    .filter(|e| !e.gun)
-                    .map(|e| {
-                        let model = &self.dynamic.models[self.dynamic.instances[e.inst as usize].0];
-                        let skin = &model.skins[e.surf as usize];
-                        let surf = &model.vm.surfaces[e.surf as usize];
-                        let equal = ent_equal(skin);
-                        let takes = ent_takes_prepass(skin);
-                        (
-                            e.inst,
-                            e.surf,
-                            surf.index_count / 3,
-                            skin.stages.len(),
-                            equal,
-                            takes,
-                        )
-                    })
-                    .collect();
-                d
-            };
+            {
+                let row = |e: &EntDraw| {
+                    let model = &self.dynamic.models[self.dynamic.instances[e.inst as usize].0];
+                    let skin = &model.skins[e.surf as usize];
+                    (e.inst, ent_equal(skin), ent_takes_prepass(skin))
+                };
+                let entities = ent_draws.iter().filter(|e| !e.gun);
+                *self.ent_census.borrow_mut() = entities.map(row).collect();
+            }
             let world_sorts: Vec<f32> = world_list.iter().map(|w| w.sort).collect();
             let model_sorts: Vec<f32> = ent_draws.iter().map(|d| d.sort).collect();
             let fx_sorts: Vec<f32> = self.fx.runs.iter().map(|r| r.sort).collect();
