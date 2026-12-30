@@ -481,10 +481,10 @@ INFERRED, the arithmetic:
   (0x4d4a9..0x4d557).
 
 INFERRED, at `maxHealth` 100: the re-rounding restores the truncation's lost
-unit, so the result is exactly `min(health + amount, cap)`, which
-`health + round(maxHealth * amount / 100)` capped also gives. At any other
-`maxHealth` the two can differ by a point (150 and 25 from 50: retail 87, the
-rounded model 88).
+unit, so the result is exactly `min(health + amount, cap)`. At any other
+`maxHealth` it can end a point off `health + maxHealth * amount / 100` (150 and
+25 from 50: 87). CoD2's is the same function, and measured at 150 and 40
+(cod2-combat.md 6.3.3). VERIFIED live there.
 
 VERIFIED: it writes `ps.stats[0]` (0x4d569), sends
 `f "GAME_PICKUP_HEALTH\x15%i"` (0x74bd4) with the amount, not the gain
@@ -812,7 +812,6 @@ What vcod leaves out, with the retail reading each skips:
 - The ammo items 65 and 66 (giType 2).
 - The intermission-client scoring in the drop ring (section 8): in play slot 0
   is always the one evicted.
-- `Pickup_Health`'s re-rounding at a `maxHealth` other than 100 (section 6).
 - The `noise` key's quiet event 147 and its sound alias (section 7).
 - The player byte `ent+0x172` that both `Cmd_Activate_f` (0x4848e) and
   `G_CheckForCursorHints` (0x4f5e4) test (section 2).
