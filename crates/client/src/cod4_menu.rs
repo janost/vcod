@@ -793,6 +793,7 @@ mod tests {
         let layout = open.layout.as_ref().expect("the team menu evaluates");
         let focus = open.focus.expect("onOpen focuses auto_assign");
         assert_eq!(layout.items[focus].name, "auto_assign");
+        assert_eq!(m.blur_world(), 7.0, "the team menu's blurWorld");
         let (quads, texts) = paint(&m, &a, size, 0, true);
         assert!(!quads.is_empty());
         let at = |t: &str| {
@@ -825,17 +826,24 @@ mod tests {
         assert_eq!(at("Back"), [70.0, 472.0]);
         // A free player sees no Controls row (spectators only).
         assert!(texts.iter().all(|(s, _)| s != "Controls"), "{texts:?}");
+        // A mouse at rest off the item ends the focus `onOpen` set, not one a key stepped.
+        let mut out = Vec::new();
+        m.mouse_move(None, None, size, &gs);
+        assert_eq!(m.open().unwrap().focus, None, "at rest off auto_assign");
+        assert!(m.key(MenuKey::Next, &gs, &mut out));
+        m.mouse_move(None, None, size, &gs);
+        assert!(m.open().unwrap().focus.is_some(), "at rest after Tab");
         // The team menu's buttons do not close it; the server does.
         m.mouse_move(None, Some([110.0, 239.0]), size, &gs);
         let f = m.open().unwrap().focus.unwrap();
         assert_eq!(m.open().unwrap().layout.as_ref().unwrap().items[f].kind, 1);
         assert_eq!(m.click(size, &gs), ["mr 16 8 allies"]);
         // Up from there is the OpFor row; Enter answers it.
-        let mut out = Vec::new();
         assert!(m.key(MenuKey::List(ListKey::Up), &gs, &mut out));
         assert!(m.key(MenuKey::Enter, &gs, &mut out));
         assert_eq!(out, ["mr 16 8 axis"]);
         assert!(m.command(b"u", &gs).is_empty());
+        assert_eq!(m.blur_world(), 0.0, "no menu up");
         // The class pick.
         m.team = 2;
         assert!(m.command(b"t 10", &gs).is_empty());
