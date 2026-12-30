@@ -743,6 +743,9 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[String]) -> Result<Parsed> {
     })
 }
 
+/// What a name with no file, or a broken one, loads in its place (0x80f2844).
+pub const DEFAULT_WEAPON: &str = "defaultweapon_mp";
+
 /// `weapons/mp/<name>` off `fs`, with the pak's player anim types.
 pub fn load(fs: &(impl AssetSource + ?Sized), name: &str) -> Result<Parsed> {
     load_with(fs, name, &anim_types(fs))
@@ -755,9 +758,18 @@ pub fn load_all(fs: &(impl AssetSource + ?Sized), names: &[&str]) -> Vec<Result<
 }
 
 fn load_with(fs: &(impl AssetSource + ?Sized), name: &str, types: &[String]) -> Result<Parsed> {
-    let path = format!("weapons/mp/{name}");
-    let text = fs.read(&path).ok_or_else(|| anyhow!("{path} not found"))?;
-    parse(name, &text, types)
+    let read = |file: &str| {
+        let path = format!("weapons/mp/{file}");
+        let text = fs.read(&path).ok_or_else(|| anyhow!("{path} not found"))?;
+        parse(name, &text, types)
+    };
+    read(name).or_else(|e| {
+        if name.is_empty() {
+            return Err(e);
+        }
+        log::warn!("{e:#}: {DEFAULT_WEAPON} takes its place");
+        read(DEFAULT_WEAPON)
+    })
 }
 
 /// `mp/playeranimtypes.txt`'s list, empty when the pak lacks it.
