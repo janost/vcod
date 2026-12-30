@@ -1715,8 +1715,9 @@ vcod change:
   particles' depth, the map's tangent stream in vertex buffer 1; under
   `r_distortion` 0 it draws none, as retail skips a technique that needs
   the copy. `cod4_live_overgrown_glass_bends_the_scene` joins
-  vcod-server's war on mp_overgrown, faces a pane and checks the glass
-  bends the frame against `r_distortion` 0. VERIFIED (the test, ours).
+  vcod-server's war on mp_overgrown, looks through the panes at the bricks
+  (cod4-effects.md 17) and checks the glass bends the frame against
+  `r_distortion` 0. VERIFIED (the test, ours).
 - The `zfeather` effect sets on world surfaces and static models (287
   surfaces: the floodlight beams, lens flares and god rays of
   `mc_effect_zfeather_falloff_add_nofog*`): `zfeather_foa_nf_eo_dtex.hlsl`
@@ -1729,8 +1730,8 @@ vcod change:
   `fs_stage_premul_feather`, reading the soft particles' depth; the near
   fade runs per pixel on the view depth, not per vertex. A stage sorted
   before the split, or under `r_zFeather` 0, draws plain.
-  `cod4_live_crash_floodlight_beams_feather` faces a mp_crash lens flare
-  on the live path and checks it fades against `r_zFeather` 0. VERIFIED
+  `cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew`
+  faces a mp_crash lens flare on the live path and checks it fades against `r_zFeather` 0. VERIFIED
   (the test, ours).
 - The `nofog` sets keep `Material::nofog`.
 
