@@ -54,7 +54,7 @@ fn replay_bullets(
                 &players.tags,
                 None,
                 &world.clip,
-                &s.shot_solids,
+                &s.level.shot_solids,
             ) else {
                 continue;
             };
@@ -178,7 +178,7 @@ fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
         };
         let w = crate::cod4_fx::ShotWorld {
             clip: &world.clip,
-            solids: &s.shot_solids,
+            solids: &s.level.shot_solids,
         };
         let (hits, rounds) = crate::cod4_fx::frame_rounds(
             &fired,
@@ -391,7 +391,7 @@ fn own_shots_strike_mark_and_trace() {
                 &HashMap::new(),
                 Some(&own),
                 &world.clip,
-                &s.shot_solids,
+                &s.level.shot_solids,
             ) else {
                 continue;
             };
@@ -409,7 +409,7 @@ fn own_shots_strike_mark_and_trace() {
                 &HashMap::new(),
                 Some(&third),
                 &world.clip,
-                &s.shot_solids,
+                &s.level.shot_solids,
             )
             .unwrap();
             assert_eq!((t.start, t.end), (hit.start, hit.end));

@@ -201,14 +201,14 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 let n = s.client().total_snapshots();
                 if level == 1 && s.level_snapshot().is_none() {
                     // The map change emptied the list, and a few frames stay under its 128.
-                    early = s.sent_cmds.iter().map(|c| c.server_time).collect();
+                    early = s.level.sent_cmds.iter().map(|c| c.server_time).collect();
                 }
                 match (first, s.level_snapshot()) {
                     (None, Some(snap)) if level == 1 => {
                         first = Some((snap.server_time.raw(), now, n));
                     }
                     (Some((t, at, m)), _) if m == n => {
-                        pegs.push(s.cg_time.unwrap() - t - (now - at) as i32);
+                        pegs.push(s.level.cg_time.unwrap() - t - (now - at) as i32);
                     }
                     _ => {}
                 }

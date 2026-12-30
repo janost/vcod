@@ -48,7 +48,7 @@ impl PerfDrive {
         if self.aim
             && let Some(v) = target
         {
-            s.view = v;
+            s.level.view = v;
         }
         if let Some(spot) = &self.mg {
             gunner(s, spot, &mut self.at, on_gun, target.is_some(), now);
@@ -104,7 +104,7 @@ fn aim_at_nearest(s: &Cod4Session) -> Option<[f32; 2]> {
     let team = s.own_team();
     let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
         + Vec3::new(0.0, 0.0, ps_f32(ps, "viewHeightCurrent"));
-    let view = s.view;
+    let view = s.level.view;
     let team_of = |c: u32| snap.client(c).map_or(0, client_team);
     snap.entities
         .iter()

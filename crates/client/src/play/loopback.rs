@@ -23,7 +23,7 @@ use vcod_common::pmove::predict;
 use vcod_common::weapon::WeaponDef;
 
 use super::bad_link::{self, Run};
-use super::clock::ServerClock;
+use super::clock::{ServerClock, SnapTimes};
 use super::cmds::{CmdClock, CmdRing};
 use super::events::{self, PredictedEvents};
 use super::predict::{Predictor, solid_bodies};
@@ -298,7 +298,15 @@ fn run(level: &Level, mut c: Conditions, weapon: &str) -> (Outcome, Run) {
         }
         let snap = net.snapshots().newest().unwrap().clone();
         let realtime = local as i32;
-        clock.update(realtime, snap.server_time.raw(), snap.message_num, 0);
+        clock.update(
+            realtime,
+            SnapTimes {
+                newest: snap.server_time.raw(),
+                prev: None,
+                num: snap.message_num,
+            },
+            0,
+        );
         let kick = recoil.view_kick();
         for t in cmd_clock.due(clock.cmd_time(snap.server_time.raw())) {
             ring.push(UserCmd {

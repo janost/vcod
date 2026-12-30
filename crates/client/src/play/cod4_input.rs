@@ -8,6 +8,7 @@ use vcod_cod4::net::delta::PlayerState;
 use vcod_cod4::pmove::button;
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::ps_word;
+use vcod_common::net::snapshot::ViewOwner;
 
 use super::cod4::INVENTORY_ALT_MODE;
 use super::input::{Action, KeyState, StanceBits};
@@ -44,7 +45,7 @@ pub use super::input::Stance;
 #[derive(Default)]
 pub struct Cod4Input {
     /// Reset per `(clientNum, stats[4])`.
-    pub keys: KeyState<(u32, i32)>,
+    pub keys: KeyState,
     /// The clock of the last `+actionslot` that did something
     /// (`iw3mp.exe` 0x84ca90).
     last_action_slot: Option<i32>,
@@ -321,10 +322,9 @@ impl Cod4Input {
 
     /// A new spawn (`stats[4]`) sets the selection to the spawn weapon and stands up; a selection
     /// the playerstate no longer holds falls back to its weapon.
-    pub fn sync(&mut self, client: u32, spawns: i32, weapon: u8, offhand: u8, held: [u32; 4]) {
+    pub fn sync(&mut self, spawn: ViewOwner, weapon: u8, offhand: u8, held: [u32; 4]) {
         let holds_selected = holds(held, self.keys.selected);
-        self.keys
-            .respawn((client, spawns), weapon, offhand, holds_selected);
+        self.keys.respawn(spawn, weapon, offhand, holds_selected);
     }
 
     /// A gamestate's clear of `cl` zeroes the cmd's weapon and offhand (`iw3mp.exe` 0xc84f84,
@@ -414,7 +414,7 @@ mod tests {
         };
         let press = |s: SlotState, selected: u8, primaries: &[u8]| {
             let mut i = Cod4Input::default();
-            i.sync(0, 1, selected, 0, held);
+            i.sync(ViewOwner::life(0, 1), selected, 0, held);
             let acted = i.action_slot(&s, &alt_of, primaries, 1000);
             (if acted { i.weapons().0 } else { 0 }, i.take_extra())
         };
@@ -528,7 +528,7 @@ mod tests {
         );
         // One press a 250 ms window, whatever slot made it.
         let mut i = Cod4Input::default();
-        i.sync(0, 1, 11, 0, held);
+        i.sync(ViewOwner::life(0, 1), 11, 0, held);
         assert!(i.action_slot(&base, &alt_of, &p, 1000));
         assert!(!i.action_slot(&alt, &alt_of, &p, 1249));
         assert!(i.action_slot(&alt, &alt_of, &p, 1250));
@@ -538,7 +538,7 @@ mod tests {
         assert_eq!((i.take_extra(), i.take_extra()), (NIGHT_VISION, 0));
         // A refused press starts no window.
         let mut i = Cod4Input::default();
-        i.sync(0, 1, 11, 0, held);
+        i.sync(ViewOwner::life(0, 1), 11, 0, held);
         assert!(!i.action_slot(
             &SlotState {
                 weapon_state: 3,
@@ -565,7 +565,7 @@ mod tests {
         };
         let none = |_: u8| 0;
         let mut i = Cod4Input::default();
-        i.sync(0, 1, 27, 0, held);
+        i.sync(ViewOwner::life(0, 1), 27, 0, held);
         assert!(!i.action_slot(
             &SlotState {
                 other_flags: 0,
@@ -599,7 +599,7 @@ mod tests {
         assert_eq!(i.weapons().0, 27);
         // With no last primary held, the press cycles the primaries.
         let mut i = Cod4Input::default();
-        i.sync(0, 1, 40, 0, held);
+        i.sync(ViewOwner::life(0, 1), 40, 0, held);
         assert!(i.action_slot(&in_hand, &none, &[11, 27], 1000));
         assert_eq!(i.weapons().0, 11);
     }
@@ -645,13 +645,13 @@ mod tests {
     fn cod4_selection_is_the_clients_own() {
         let mut i = Cod4Input::default();
         let held = [1 << 11 | 1 << 27 | 1 << 28, 1 << (40 - 32), 0, 0];
-        i.sync(2, 3, 27, 40, held);
+        i.sync(ViewOwner::life(2, 3), 27, 40, held);
         assert_eq!(i.weapons(), (27, 40));
         // `weapnext` walks the primaries; the playerstate's weapon does
         // not pull it back while the selection is held.
         i.effect(&Effect::Impulse(Action::NextWeapon), &[11, 27], &[]);
         assert_eq!(i.weapons().0, 11);
-        i.sync(2, 3, 27, 40, held);
+        i.sync(ViewOwner::life(2, 3), 27, 40, held);
         assert_eq!(i.weapons().0, 11);
         // 27 the rifle, 28 its launcher, 40 a C4 between the primaries 11, 27 and 45.
         let mut defs = vec![WeaponDef::default(); 46];
@@ -675,10 +675,10 @@ mod tests {
             }
         }
         // A respawn takes the spawn weapon.
-        i.sync(2, 4, 27, 40, held);
+        i.sync(ViewOwner::life(2, 4), 27, 40, held);
         assert_eq!(i.weapons().0, 27);
         i.select(9);
-        i.sync(2, 4, 27, 40, held);
+        i.sync(ViewOwner::life(2, 4), 27, 40, held);
         assert_eq!(i.weapons().0, 27);
     }
 
@@ -707,7 +707,7 @@ mod tests {
         let sh = &mut shell;
         let mut i = Cod4Input::default();
         let i = &mut i;
-        i.sync(0, 1, 27, 40, [1 << 11 | 1 << 27, 0, 0, 0]);
+        i.sync(ViewOwner::life(0, 1), 27, 40, [1 << 11 | 1 << 27, 0, 0, 0]);
         assert_eq!(held(sh, i, "MOUSE1"), button::ATTACK);
         assert_eq!(held(sh, i, "R"), RELOAD);
         assert_eq!(held(sh, i, "F"), ACTIVATE);

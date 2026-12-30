@@ -267,6 +267,8 @@ pub struct Client {
     pub snapshots: Vec<Snapshot>,
     /// How many of the oldest snapshots [`Self::shed`] dropped.
     pub shed_count: usize,
+    /// [`Self::total_snapshots`] as the newest gamestate came.
+    before_level: usize,
     /// Each snapshot a delta can reach, by message number.
     ring: [Option<RingSlot>; PACKET_BACKUP],
     /// `cl.parseEntitiesNum` and `cl.parseClientsNum`: the entities and
@@ -314,6 +316,7 @@ impl Client {
             }
         }
         self.gamestate = Some(gs);
+        self.before_level = self.total_snapshots();
         self.configstring_join = ConfigstringJoin::default();
         self.ring = [None; PACKET_BACKUP];
         self.parse_entities = 0;
@@ -360,6 +363,12 @@ impl Client {
     /// [`Self::snapshots`] stops growing.
     pub fn total_snapshots(&self) -> usize {
         self.shed_count + self.snapshots.len()
+    }
+
+    /// The snapshots kept that came since the newest gamestate, which clears `cl`
+    /// (cod4-netfields.md 14.3.2).
+    pub fn level_snapshots(&self) -> &[Snapshot] {
+        &self.snapshots[self.before_level.saturating_sub(self.shed_count)..]
     }
 
     /// Drops all but the newest `keep` snapshots, at least `PACKET_BACKUP`, which a delta can
