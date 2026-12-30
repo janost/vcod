@@ -569,6 +569,17 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   base lerp bones fill those two caps. VERIFIED (the file). vcod takes 1.7's
   caps and drops the same lines (`ragdoll::MAX_BONES` and kin,
   `ragdoll::tests::a_def_past_its_caps_stops_growing`). VERIFIED (ours).
+- A base lerp bone's ragdoll bone: `ragdoll_baselerp_bone` stores its
+  fourth word, or 0 with none (0x5bb235, 0x5bb242). The first create
+  resolves def 1 once (0x5ba0b0, called at 0x5ba275, done at 0xcc8d359):
+  it interns the bones' names, and a base lerp bone whose ragdoll bone
+  reads 0 takes the first def bone whose p1 it is (0x5ba197..0x5ba1c0).
+  Where none ends at it the create returns no ragdoll (0x5ba1c8, back to
+  0x5ba12e), as for a def of no bones (0x5ba0b8). VERIFIED (the
+  instructions). So the stock head goes under `j_neck` (3), the wrists
+  under the elbows (5, 7) and the ankles under the knees (9, 11); the
+  four twist bones name theirs (4, 6, 8, 10). VERIFIED (the file).
+  `ragdoll::parse_cfg` resolves both defs at the load.
 - `ragdoll_joint` reads the def, the bone (not 0: `Ragdoll: Joint
   referenced bone with no parent (0)`) and the type, one of `none`,
   `hinge` and `swivel` (the table at 0x71e708, matched in 0x5bad20), and
@@ -1417,13 +1428,16 @@ position-based solver of 10 and 10.2 on 2026-11-26. Labels per claim.
   bone's root and turn lerped by `timeNowLerpFrac` between the last
   frame's start and end (0x5a6ec0), flipped back for a mirrored bone.
   VERIFIED. A base lerp bone (0x5bbf90) is set under its ragdoll bone
-  (the cfg's fourth word, 0 when left out: the head, the wrists and the
-  ankles go under the pelvis): its pose there as last drawn eased
+  (10): its pose there as last drawn eased
   towards its base pose by the time in state over its msec (clamped to
   0..1), or the base pose at once past 400 units. VERIFIED (the
-  instructions, 0x5bc050..0x5bc111 for the bones read). That the ease
-  compounds, reading back last frame's output, is INFERRED (0x4352e0's
-  skeleton). The DObj write (0x5bb580) sets those bones, and the rest
+  instructions, 0x5bc050..0x5bc111 for the bones read). The ease
+  compounds, reading back last frame's output (0x4352e0's skeleton): 30
+  frames of 17 ms after the build, half their 1000 ms, retail's wrists,
+  ankles and twist bones are at their base pose, which the port, started
+  off another pose, meets within 0.002 units and 0.01 degrees. VERIFIED
+  (the capture, `the_unset_bones_take_the_frames_locals_under_the_ragdoll`).
+  The DObj write (0x5bb580) sets those bones, and the rest
   take the anim's locals of the frame under their parents (10.7.2).
   VERIFIED (the instructions, the capture). vcod draws the rest with the
   locals fed that frame, and lerps the quaternions in `glam`. vcod's.
@@ -1675,6 +1689,16 @@ two dumps).
   the player respawned on frame 607 (`scr_player_forcerespawn` 1) and
   the renderer stopped posing the corpse once the view left it; the
   committed take sets it to 0. VERIFIED (the captures).
+- Trap: a base lerp bone with no ragdoll bone in the cfg is not under
+  bone 0. Eased under `j_mainroot`, the wrists end where the base pose
+  holds them out from the hips, 34 units off retail's half a second after
+  the build, on forearms stretched to sticks. Every stock corpse did it:
+  the 26 bodies of the 21 map zones carry all def and base lerp bones
+  themselves. Under their own limbs each of the 26, on the max-life take
+  to its idle, ends with no bone but the root over 0.065 units nearer to
+  or farther from its parent than in its model, and the base lerp bones
+  within 1e-4; the take's own elbows move 0.2. VERIFIED (the runs, ours;
+  the capture).
 - Trap: a bone the slot does not set takes the locals the anim feeds that
   frame, while the slot simulates too. Frozen at the build's locals,
   `j_ball_ri` draws 26.8 degrees off retail's once its anim has ended.
