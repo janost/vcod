@@ -1482,7 +1482,7 @@ file).
   INFERRED: HUD and menu images take `r_texturebits` like world ones.
 - Texture gamma on 2D images. INFERRED from `cod11-gamma.md` section 3
   (0x4eaa90 is called at 0x4ec124 on the resample and mip path only): a 2D
-  image with flag 1 (a weapon icon, a `CG_RegisterGraphics` name, a
+  image with flag 1 (a weapon icon without a type, a `CG_RegisterGraphics` name, a
   scripted block without `nomipmaps`) or one picmip shrinks takes the
   texture gamma; one uploaded unmipped at its own size keeps its bytes.
   0x4ebf20 applies the rule to every image.
@@ -1596,9 +1596,9 @@ file).
   configstrings 21..28 (status icons) and 1501 on (script
   `precacheShader`). So an implicit 2D image (flags 3, or 0x30 for
   `NoMip`) is mipmapped, picmipped and repeating when it is a weapon icon
-  or one of the five `CG_RegisterGraphics` names, else unmipped,
-  unpicmipped and clamped. A scripted 2D shader is mipmapped unless it says
-  `nomipmaps`.
+  or one of the `CG_RegisterGraphics` names, else unmipped, unpicmipped and
+  clamped. A scripted 2D shader is mipmapped unless it says `nomipmaps`,
+  and so is a typed one (`hud@`, 14.4.1), which every stock weapon icon is.
 - VERIFIED (cgame decompilation): `CG_RegisterWeapon` returns at once for
   index 0 and for a weapon already registered (0x301a69dc). It is called
   with an index into configstring 7's table from the item walk 0x30036080
@@ -1726,18 +1726,27 @@ file).
   `weapons/mp/stielhandgranate_mp`: its `hudIcon` and `ammoIcon` are
   `gfx/icons/hud@steilhandgrenate.tga`. 0x4fc5c0 cuts a name at its first
   `.` (14.4, "Model skins"), so the item icon and the weapon's two icons
-  are one shader, and both paths register it mipmapped.
+  are one shader, and both paths register it through trap 0x30.
 - INFERRED: nothing draws the item icon. The handle lands at `+0xc` of
   the item's 0x24-byte row at 0x301dc3e0, and neither the item draw
   (0x3001adf2..0x3001ae5a) nor the pickup sound path (0x3001e0b4, which
   reads `+0x1c` and `+0x20`) reads it. No wider search was made.
-- So every 1.1 path that registers a weapon icon registers it mipmapped.
-  The 2026-11-21 census found no stock `precacheShader` or menu that
-  names one of the 58 stock icon paths, so no stock weapon icon can be
-  cached unmipped first. vcod: `hud_pass::hud_mip_names` mips all four
-  icons of every weapon in configstring 7. When retail registers an icon
-  (at load, or when the weapon is first drawn) changes no pixel, so vcod
-  is unchanged.
+- A typed 2D name takes its flags from its type, not from the trap.
+  VERIFIED (the instructions), 0x4fc0c0: lightmap index -4, which both 2D
+  traps pass, builds `@2d/<type>` (0x2f6432 stored as the directory), and
+  the template's `$texturename` stage loads the image with the template's
+  flags. VERIFIED, `shadertypes/2d/` (1.1 pak4, UO pakuo01): `hud`,
+  `hudadd`, `menu`, `cursorhint`, `scope` and `warning` say `nomipmaps`,
+  `headicon` does not; all say `nopicmip`; all but `warning` clamp.
+  VERIFIED, census of the stock `weapons/mp/` files: every icon that is no
+  reticle is `hud@`. So no stock weapon icon has mipmaps, and only a mod's
+  icon without an `@` takes the trap's flag.
+- VERIFIED, the weapon list in retail 1.1, 1.5 and UO at 800 x 600: the
+  icons have the texels of level 0. With a mip chain they draw one level
+  down and soft.
+- vcod: `renderer::world_load::image_type` reads the type, `hud_pass`
+  uploads by it; `hud_pass::hud_mip_names` holds the names that a trap 0x30
+  registers, for those without a type.
 
 #### 14.4.2 The texture sheets: which images
 

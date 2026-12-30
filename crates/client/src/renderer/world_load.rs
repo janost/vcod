@@ -995,7 +995,7 @@ impl Renderer {
             let shaders = match self.shader_lib.get(&mat.name) {
                 Some(sh) if sh.stages.is_empty() => continue,
                 Some(sh) => dlight::stage_shaders(sh, blob),
-                None => match world_type(fs, &mat.name) {
+                None => match image_type(fs, "world", &mat.name) {
                     Some(sh) => dlight::stage_shaders(&Material::from_shader(&sh), blob),
                     None => continue,
                 },
@@ -2132,12 +2132,12 @@ pub(super) fn world_type_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool 
         .is_some_and(|file| stype_draws_opaque(&file.text()))
 }
 
-/// A `<type>@<image>` world material's `.stype`, `$texturename` bound to the image, as retail
-/// builds it (0x4fc748).
-fn world_type(fs: &dyn AssetSource, name: &str) -> Option<Shader> {
+/// A `<type>@<image>` material's `.stype`, `$texturename` bound to the image, as retail
+/// builds it (0x4fc748): `dir` is `world`, or `2d` for a HUD or menu image.
+pub(super) fn image_type(fs: &dyn AssetSource, dir: &str, name: &str) -> Option<Shader> {
     let kind = crate::entity_material::skin_type(name)?;
     let file = fs
-        .load::<RawFile>(&format!("shadertypes/world/{kind}.stype"))
+        .load::<RawFile>(&format!("shadertypes/{dir}/{kind}.stype"))
         .ok()?;
     let sh = crate::entity_material::from_stype(
         name,
@@ -2148,7 +2148,7 @@ fn world_type(fs: &dyn AssetSource, name: &str) -> Option<Shader> {
 }
 
 /// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
-/// [`world_type`]: those that blend, alpha-test or are overlays. With more samples than one the last
+/// [`image_type`]: those that blend, alpha-test or are overlays. With more samples than one the last
 /// two keep the world pass's cut and coverage.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
@@ -2162,7 +2162,7 @@ pub(super) fn templated_world_types(
         .filter(|m| seen.insert(m.name.to_ascii_lowercase()))
         .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
-            let sh = world_type(fs, &m.name)?;
+            let sh = image_type(fs, "world", &m.name)?;
             let (overlay, st) = (mesh::is_overlay(m), &sh.stages[0]);
             let own = match samples {
                 1 => overlay || st.blend.is_some() || st.alpha_func.is_some(),
