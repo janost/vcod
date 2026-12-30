@@ -327,6 +327,8 @@ pub struct ViewFx {
     /// The life `gun` sways in (`spawn_key`).
     spawn: Option<(i32, i32)>,
     breath: cod2_shock::HoldBreath,
+    /// The last frame's `cg.time`, for `cg.frametime` (Mac 0x1d4a50).
+    last_ms: Option<i32>,
     /// A console `cg_shellshock`'s arguments, run on the next frame's
     /// clock.
     pub shock_command: Option<Vec<String>>,
@@ -341,6 +343,7 @@ impl Default for ViewFx {
             gun: GunState::default(),
             spawn: None,
             breath: cod2_shock::HoldBreath::default(),
+            last_ms: None,
             shock_command: None,
         }
     }
@@ -350,11 +353,13 @@ impl ViewFx {
     /// A map load is a fresh cgame: no quake carries over, the shock records reload off the new
     /// configstrings.
     pub fn reset(&mut self) {
-        self.quakes.reset();
-        self.shock = self.shock.restart_cgame();
-        self.latch = SightLatch::default();
-        self.gun = GunState::default();
         self.breath.reset();
+        *self = ViewFx {
+            shock: self.shock.restart_cgame(),
+            breath: std::mem::take(&mut self.breath),
+            shock_command: self.shock_command.take(),
+            ..ViewFx::default()
+        };
     }
 
     /// The breath in's length once the sound system started it.
@@ -398,7 +403,7 @@ impl ViewFx {
         )
     }
 
-    /// One frame at cg.time `now`. `first_person` false (a turret's or a free spectator's view) skips
+    /// One frame. `first_person` false (a turret's or a free spectator's view) skips
     /// `BG_CalculateViewAngles`; the view kick is already in `angles`; `land_z` is [`Land::gun`]'s
     /// drop, `camera` [`crate::cod2_viewmodel::ViewTags::camera`], `kick` the HUD's damage kick.
     #[expect(clippy::too_many_arguments)]
@@ -414,12 +419,14 @@ impl ViewFx {
         mut shock: ShockFrame,
         first_person: bool,
         cg_fov: f32,
-        (now, msec): (i32, i32),
         gun_kick: [f32; 2],
         predicted: bool,
         land_z: f32,
         bob: Bob,
     ) -> ViewOut {
+        let now = f.time_ms;
+        let last = self.last_ms.replace(now);
+        let msec = last.map_or(0, |l| (now - l).max(0));
         for ev in events {
             if let Some(q) = quake_of(ev) {
                 self.quakes.start(q, now);
@@ -681,7 +688,7 @@ mod tests {
         raw
     }
 
-    /// One 16 ms frame of an own [`body`]: what the view adds to the predicted angles.
+    /// One frame of an own [`body`]: what the view adds to the predicted angles.
     fn turned(
         fx: &mut ViewFx,
         life: i32,
@@ -693,7 +700,7 @@ mod tests {
         drawn(fx, &body(life, words), None, still, kick, now).angles
     }
 
-    /// One 16 ms frame on `raw`, halfway from `from` when the body is a followed one.
+    /// One frame on `raw`, halfway from `from` when the body is a followed one.
     fn drawn(
         fx: &mut ViewFx,
         raw: &PlayerState2,
@@ -736,7 +743,6 @@ mod tests {
             },
             true,
             80.0,
-            (now, 16),
             [0.0; 2],
             from.is_none(),
             0.0,
@@ -848,6 +854,8 @@ mod tests {
         assert_eq!(peak(1, &sighted[1..], 600..610), 0.0, "the breath held");
         let fresh = peak(2, &sighted, 610..1000);
         assert!(fresh < 0.01, "a new life sways up from 0: {fresh}");
+        let mut last = || turned(&mut fx, 2, &sighted, &none, 999 * 16);
+        assert_eq!(last(), last(), "a held demo's gun stands still");
 
         // The server's rounds in the third life, from `ClientSpawn`'s own 100 ms on.
         let (weapons, mut server) = (scoped_rifle(), aim::AimState::default());

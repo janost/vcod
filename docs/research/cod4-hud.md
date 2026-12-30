@@ -326,7 +326,7 @@ The offsets are INFERRED from the struct order; the walk loads 1.7's zones at th
 
 | Struct | Size | Fields |
 |---|---|---|
-| `menuDef_t` | 0x11C | `window` (0x9C), `font` +156, `fullScreen` +160, `itemCount` +164, `onOpen` +196, `onClose` +200, `onESC` +204, `onKey` +208, `visibleExp` +212, `focusColor` +232, `disableColor` +248, `rectXExp` +264, `rectYExp` +272, `items` +280 |
+| `menuDef_t` | 0x11C | `window` (0x9C), `font` +156, `fullScreen` +160, `itemCount` +164, `blurWorld` +192 (12.8), `onOpen` +196, `onClose` +200, `onESC` +204, `onKey` +208, `visibleExp` +212, `focusColor` +232, `disableColor` +248, `rectXExp` +264, `rectYExp` +272, `items` +280 |
 | `windowDef_t` | 0x9C | `rect` +4 (x, y, w, h, `horzAlign` +20, `vertAlign` +24), `group` +52, `style` +56, `border` +60, `ownerDraw` +64, `borderSize` +72, `staticFlags` +76, `dynamicFlags` +80, `foreColor` +88, `backColor` +104, `borderColor` +120, `background` +152 |
 | `itemDef_s` | 0x174 | `type` +180, `fontEnum` +192, `textAlignMode` +196, `textalignx` +200, `textaligny` +204, `textscale` +208, `textStyle` +212, `text` +224; ten strings +236..+272 (`mouseEnterText`, `mouseExitText`, `mouseEnter`, `mouseExit`, `action`, `onAccept`, `onFocus`, `leaveFocus`, `dvar`, `dvarTest`); `onKey` +276, `enableDvar` +280, `dvarFlags` +284; eight statements +308..+364 (`visibleExp`, `textExp`, `materialExp`, `rectXExp`, `rectYExp`, `rectWExp`, `rectHExp`, `forecolorAExp`) |
 
@@ -414,7 +414,7 @@ The offsets are INFERRED from the struct order; the walk loads 1.7's zones at th
 - **Map preview** (owner draw 254, `UI_DrawMapPreview`) fills its rect with `ui_currentNetMap`'s level shot, `loadscreen_<map>` (`UI_LoadArenas` formats `loadscreen_%s`, 0x6e9b3c, at 0x5412b4, into the map entry's image name). VERIFIED (the disassembly). The draw is INFERRED (`UI_DrawMapPreview`, `UI_GetLevelShot`).
 - The test pins the team menu's rows: "OpFor", "Marines", "Auto-Assign" right-aligned 10 in from x 220 on a 640x480 window, baselines 224.5 + 24 a row. VERIFIED (vcod's layout of the zone's items; retail's pixels not compared).
 - **Cursor.** It moves by the raw mouse counts while the pointer is captured, by its position otherwise, and draws `ui_cursor` 32 grid units square, full screen, centred on it. INFERRED (`UI_Refresh`). `ui_cursor` is a 1.7 string at 0x6ea9e0. VERIFIED.
-- **Focus.** INFERRED (`Menu_HandleMouseMove`, `Item_SetFocus`, `Menu_HandleKey`). The topmost visible item under the cursor that is neither a decoration (`staticFlags` 0x100000) nor plain text takes the focus; the old one's `leaveFocus` runs before its `onFocus`. Items the cursor enters and leaves run `mouseEnter` and `mouseExit`; a focus the cursor left with nothing taking it clears. Tab, down and right step to the next such item, up and left to the one before, wrapping. Enter and MOUSE1 on the focused item run its `action`; Esc runs `onEsc`; a character runs the menu's `execKey` for it (the stock team and class menus have none). vcod leaves plain text items (type 0) out of the focus.
+- **Focus.** INFERRED (`Menu_HandleMouseMove`, `Item_SetFocus`, `Menu_HandleKey`). The topmost visible item under the cursor that is neither a decoration (`staticFlags` 0x100000) nor plain text takes the focus; the old one's `leaveFocus` runs before its `onFocus`. Items the cursor enters and leaves run `mouseEnter` and `mouseExit`; a focus the cursor left with nothing taking it clears. A mouse at rest does the same each frame (12.9). Tab, down and right step to the next such item, up and left to the one before, wrapping. Enter and MOUSE1 on the focused item run its `action`; Esc runs `onEsc`; a character runs the menu's `execKey` for it (the stock team and class menus have none). vcod leaves plain text items (type 0) out of the focus.
 - While a drawn menu is up the mouse, its buttons and the wheel stay off the view and the binds; with the console down the keys go to the console line.
 
 #### 12.4.1 The edit handler
@@ -517,6 +517,23 @@ vcod works these through `frontend/listbox.rs` (`ListRule::Cod4`). Its own: the 
 - `common_mp` carries `quickmessage`, `quickcommands`, `quickstatements` and `quickresponses`. Each `onOpen` is `setDvar cl_bypassMouseInput 1`, each `onClose` sets it 0, each `onEsc` is `play mouse_click ; close self`. VERIFIED (the zone walk, `menu_dump`). `quickmessage`'s `execKey` 1, 2 and 3 are `close quickmessage ; open quickcommands`, `quickstatements` and `quickresponses`. `quickcommands`' `execKey` 1 to 8 are `scriptMenuResponse N ; close quickcommands`. VERIFIED (the walk).
 - The server's side is `common_mp`'s `_menus.gsc` and `_quickmessages.gsc`. `onMenuResponse`'s one loop calls `quickcommands`, `quickstatements` or `quickresponses` inline, off the console, and each ends in `wait 2`, so for 40 server frames after a quick message (2 s at `sv_fps` 20, cod4-server-frame.md 8) the player's every other menu answer is lost. `quickcommands` 1 to 8 play `mp_cmd_followme`, `movein`, `fallback`, `suppressfire`, `attackleftflank`, `attackrightflank`, `holdposition`, `regroup`; `quickstatements` 1 to 7 `mp_stm_enemyspotted`, `enemiesspotted`, `iminposition`, `areasecure`, `watchsix`, `sniper`, `needreinforcements`; `quickresponses` 1 to 6 `mp_rsp_yessir`, `nosir`, `onmyway`, `sorry`, `greatshot`, `comeon`. `doQuickMessage` puts `UK_` (`sas`) or `US_` before the alias on allies, `RU_` (`russian`) or `AB_` on axis, plays it on a playing player, says the `QUICKMESSAGE_*` string to his team and calls `pingPlayer`. CoD2's statements 2 "Enemy down" and 5 "Grenade" are gone from 1.7's script (their aliases are still in `localized_common_mp`); `_battlechatter_mp.gsc` speaks a thrown frag (`inform_attack_grenade`) and a kill (`inform_killfirm_infantry`) for every player. VERIFIED (the rawfiles, the zone's strings).
 - vcod's rule: `Cod4Client::quick_message` runs the gate above on a live session's own view; `ScriptMenus::open_quick_message` closes the menus, refuses under a full screen one, and opens `quickmessage`; the 0x934e74 flag is not modelled. While the open menu's `onOpen` sets `cl_bypassMouseInput` 1 (read off the menu, so a server close that skips `onClose` leaves nothing behind) the menu draws no cursor, the mouse turns the view, the held keys stay held and every key but Esc and an `execKey` goes to the binds. Gate: `cod4_quick_message_leads_to_a_command_response` (`cod4_menu`).
+
+### 12.8 `blurWorld`
+
+- The keyword's entry in the menu parser's table (0x6b46d8) runs 0x5565c0, which reads a float to `menuDef_t` +192. VERIFIED (the instructions).
+- `Menu_PaintAll` (0x554ad0) zeroes the UI context's sum (+0x2c, 0xcaee22c) at 0x554b20. `Menu_Paint` (0x554790) sets it to `sqrt(sum^2 + blurWorld^2)` for each menu it paints, after the menu's `visible when` (0x5547e8..0x554819). VERIFIED (the instructions). A menu under a `fullScreen` one is not painted (0x554b34..0x554b66) and adds nothing.
+- `CG_CalcViewValues` (0x451990) reads the sum while the UI has the keys (`keyCatchers` & 0x10) and adds the HUD context's own (0x746fd4) in the same way; the result is the refdef's +4. VERIFIED (the instructions). No HUD menu has one, by the census below.
+- `RB_ProcessPostEffects` (0x63c0e0) runs the depth of field and the film, then the glow, then the blur, when `r_blur` (0) or the view's radius is above 0. The blur (0x63bfd0) is CoD2's (cod2-materials.md 9.13): the radius at least three real pixels (1440.0 at 0x70bb08 over the height), the alpha `floor(r / least * 255 + 0.5)`, the chain from the resolved scene (target 4) into the glow's quarter target (11), a full-screen quad. The quad's material is `feedbackfilmblend` (0xcc9a32c) while the view's film is on (+0x5648), else `feedbackblend` (0xcc9a328). VERIFIED (the instructions, the material table at 0x6b2650).
+- So at full alpha neither the depth of field nor the glow shows behind a menu, and the vision set's film does: in the prematch the blur is grey (13).
+- Census of the stock zones: 7 on `team_marinesopfor`, `changeclass`, `changeclass_offline`, `class`, `callvote`, `kickplayer`, `muteplayer`, `changemap`, `changegametype`, `endofgame`, `menu_challenges`, the `menu_cac_*` class pages, `main_controls`, `controls_multi`, `main_options` and the `options_*` pages, 6 on `ingame_controls`, `ingamecontrols_sensitivity` and `pregame_loaderror_mp`, 0 on every other menu. VERIFIED (`menu_dump`).
+- vcod: `ScriptMenus::blur_world` and `cod2_glow::blur_plan`; the film runs over the blurred world in the post pass. `r_blur` is not registered. Against 1.7's client on lavapipe the world behind the team menu of mp_crash is 0.4 of 255 off on average, in the match and in the prematch.
+
+### 12.9 The mouse at rest
+
+- `IN_MouseMove` (0x575fb0) runs each frame while the game's window is in front, and hands the pointer's position to `UI_MouseEvent` (0x549470, through 0x463380) whether it moved or not. That runs `Menu_HandleMouseMove` (0x554400) on the open menus. VERIFIED (the instructions). It does nothing while an item holds the mouse (0xd5ec4bc) or a bind waits for its key (0xd5ec4c0). VERIFIED (0x55443b, 0x554447). CoD2's returns on a still mouse (`CoD2MP_s.exe` 0x464a05..0x464a0b), so there a `setfocus` stays. VERIFIED (the instructions).
+- So the focus the team menu's `onOpen` sets (`setfocus auto_assign`) goes again in the next frame unless the pointer is on the item: 1.7 shows the menu with no row lit. VERIFIED (retail's picture).
+- A menu that opens takes the pointer's item at once (0x550ada..0x550ae7), before its `onOpen`. VERIFIED (the instructions).
+- The next and previous item keys (0x550980, 0x5508a0) do not move the pointer, so on 1.7 a focus they step ends in the next frame too. INFERRED (the poll above). vcod keeps it until the mouse moves: `ScriptMenus::keyed`.
 
 ## 13. The prematch
 
@@ -936,3 +953,21 @@ Code: `crates/client/src/cod4_hud/menus.rs` (the HUD's zone menus drawn item by 
 
 - **The keys** (0x42f180), under `cg_descriptiveText` (bool 1, archived, 0x43d29c) and with no menu open (`cls.keyCatchers` 0x10): `otherFlags` 8 gives `PLATFORM_FOLLOWNEXTPLAYER` with the key of `+attack` and `PLATFORM_FOLLOWPREVIOUSPLAYER` with that of the first bound of `+toggleads_throw`, `+speed_throw`, `+speed` and `toggleads`; `otherFlags` 0x10 gives `PLATFORM_FOLLOWSTOP` with `+melee` or `+melee_breath`. White, style 3, letters of 10 at x 240, the first baseline at 416 and the next each 10 lower, both alignments 0. VERIFIED (the code and the constants).
 - **Whom** (0x42f3e0): with `otherFlags` 2 outside the killcam, `CGAME_FOLLOWING` (`SPECTATING`) at y 20 and the viewed client's name at y 36, in the objective font (0xcaf0710) at a height of 16, white, centred under the top edge (alignments 7 and 1). VERIFIED (the code). That 0xcaf0710 is the objective font is INFERRED (the letters are the killcam title's in retail's pictures).
+
+## 27. The 2d materials' blends
+
+- The HUD's zones hold 517 materials of the `2d` set. They blend as below, by the state word of their one technique. VERIFIED (the zone walk).
+
+  | Blend | Materials |
+  |---|---|
+  | SrcAlpha, OneMinusSrcAlpha | 470 |
+  | none | `scorebar_usmc`, `_sas`, `_arab`, `_ussr`, `loadscreen_*`, `animbg_back`, `animbg_blur_back`, `dtimer_bg_border`, `console`, `statmon_warning_tris`, `$default` |
+  | none, alpha test GE 128 | the six `hud_bullets_*` |
+  | SrcAlpha, One | `compass_radarline`, `objective_line`, the `*_glow` fonts |
+  | OneMinusDstColor, One | `map_artillery_selector` |
+  | One, One | `minimap_light_on` |
+  | other | `$glare_blind`, `frame_alpha_debug`, `frame_color_debug`, which no HUD element names |
+
+- `scorebar_<team>` is the fill of the two team score bars (23). Its image's alpha runs from 255 at the left to 70 at the right and the item's is 0.75, so a blended fill shows the backdrop through where 1.7 draws it solid. VERIFIED (the image, the item, retail's picture).
+- The alpha test takes the image's alpha times the element's: at an element alpha of 0.6 the `hud_bullets_*` draw nothing. VERIFIED (retail's picture).
+- vcod: `HudAssets::blends`, a prefix in the quad's texture name (`hud::BLENDS`) and one HUD pipeline a blend.

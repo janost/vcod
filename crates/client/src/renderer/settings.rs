@@ -107,8 +107,8 @@ impl Renderer {
         self.cod4_shock = screen;
     }
 
-    /// CoD2's view blur for the next frame, 480-high virtual units (a
-    /// `blurWorld` menu's, `frontend::Ui::blur_world`); 0 draws it sharp.
+    /// CoD2's and CoD4's view blur for the next frames, in 480-high virtual units (a `blurWorld`
+    /// menu's, `Ui::blur_world` and `ScriptMenus::blur_world`); 0 draws it sharp.
     pub fn set_world_blur(&mut self, radius: f32) {
         self.world_blur = radius;
     }

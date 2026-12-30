@@ -29,6 +29,8 @@ pub struct Layout {
     pub align: [i32; 2],
     /// `fullScreen` (+160).
     pub fullscreen: bool,
+    /// `blurWorld` (+192), in 480-high virtual units.
+    pub blur_world: f32,
     /// The menu window's `style` (+56) and `background` material: the
     /// `connect` menu's levelshot.
     pub style: i32,
@@ -539,6 +541,7 @@ impl Layout {
             rect: r.rect(4),
             align: [r.i(20), r.i(24)],
             fullscreen: r.i(160) != 0,
+            blur_world: r.f(192),
             style: r.i(56),
             background: material(m.window.background),
             focus_color: r.colour(232),

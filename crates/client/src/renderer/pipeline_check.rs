@@ -1039,6 +1039,18 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
     let after = sum(&r);
     eprintln!("glow: pixel sum {before} -> {after}");
     assert!(after > before + before / 100, "{before} -> {after}");
+    // a menu's blur covers that glow (cod4-hud.md 12.8)
+    let pixels = |r: &Renderer| r.read_offscreen().expect("offscreen target").2;
+    let sharp = pixels(&r);
+    r.set_world_blur(7.0);
+    draw_frames(&mut r, &fs, above, &[], || None);
+    assert_clean(&errors, "CoD4 mp_crash frame behind a menu");
+    let blurred = pixels(&r);
+    assert!(blurred != sharp, "blurWorld 7 blurred nothing");
+    r.set_level_look(Some(LevelLook::default()));
+    draw_frames(&mut r, &fs, above, &[], || None);
+    assert!(blurred == pixels(&r), "the glow shows through the blur");
+    r.set_world_blur(0.0);
     // A vision set with neither film nor glow runs no post pass; a
     // flashbang and a shellshock still leave the scene pass for the 2D.
     r.set_level_look(Some(LevelLook::default()));

@@ -1000,6 +1000,10 @@ spring's angles handed in.
   clock over on purpose (cod2-combat.md 9.6).
 - The speed is `BG_GetSpeed` of the predicted playerstate at `cg.time`
   (+0x2bf1c, 0x1d3b28): on a ladder the climb. VERIFIED.
+- Every easing here runs on `cg.frametime` (`cg + 0x25bac`): `cg.time` less the
+  last frame's, 0 when that is negative (`CG_DrawActiveFrame`, 0x1d4a50). VERIFIED.
+  A held demo's gun stays where its first frame drew it, so a crouched or prone
+  player's is not yet at `duckedOfs` or `proneOfs`. VERIFIED (retail's shots).
 - The clock's step is `(int)(speed * dt * 1000)`. `CoD2MP_s.exe` works it
   out on the x87 stack (0x4f606c, the view's 0x4f69d4; the sines 0x4f608f
   and 0x4f69f6). VERIFIED. `gfx_d3d_mp_x86_s.dll` passes 0x20000 and
