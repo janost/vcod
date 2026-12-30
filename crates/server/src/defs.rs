@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
-use vcod_common::weapon_table::{static_item, static_items};
+use vcod_common::weapon_table::{STATIC_ITEMS, static_item};
 
 #[derive(Clone)]
 pub struct Defs {
@@ -160,15 +160,15 @@ impl Defs {
         self.weapons.split(' ').nth(index.checked_sub(1)?)
     }
 
-    /// `bg_numItems`: row 0, the weapon rows, then the compiled-in ammo and
-    /// health rows.
+    /// `bg_numItems`: row 0, the weapon rows, then the five compiled-in
+    /// ammo and health rows.
     pub fn num_items(&self) -> usize {
-        self.proto.max_weapons + 1 + static_items(self.proto).len()
+        self.proto.max_weapons + 1 + STATIC_ITEMS.len()
     }
 
     /// The compiled-in rows at this version's indices
-    /// (`weapon_table::static_item`): 65..69 on 1.1 and 1.5, after 128 weapon
-    /// rows on UO and CoD2.
+    /// (`weapon_table::static_item`): 65..69 on 1.1 and 1.5, after UO's 128
+    /// weapon rows on UO.
     pub fn static_items(&self) -> impl Iterator<Item = (usize, &'static str, &'static str)> {
         (self.proto.max_weapons + 1..self.num_items())
             .filter_map(|i| static_item(self.proto, i).map(|(n, m)| (i, n, m)))

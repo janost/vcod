@@ -405,8 +405,8 @@ impl Server {
         self.settle_frames();
         drop(p);
         let reenter = crate::tick_profile::phase("console/map_restart/reenter");
-        // The incoming level's writes go ahead of the `n`. Slots 0 and 1 and the cvar mirror are
-        // the frame's flush (doc 4.3).
+        // The incoming level's writes go ahead of the `n`: the game's in their order, then
+        // the cvar mirror by slot. Slots 0 and 1 are the frame's flush (doc 4.3).
         let game_writes = self
             .game
             .module
@@ -422,10 +422,8 @@ impl Server {
                 writes.push((i, v));
             }
         }
-        let moved = |i: &usize| table.get(*i) != self.core.configstrings.get(*i);
-        let mirror: Vec<usize> = (self.game.proto.cs.cvar_mirror()).filter(moved).collect();
-        for i in (2..self.core.configstrings.len()).filter(moved) {
-            if !mirror.contains(&i) {
+        for i in 2..self.core.configstrings.len() {
+            if table.get(i) != self.core.configstrings.get(i) {
                 writes.push((i, self.core.configstrings[i].clone()));
             }
         }
@@ -479,8 +477,7 @@ impl Server {
             }
         }
         // 4.3: `SV_Frame`'s cvar flush: configstring 0 when the new level moved it, as a
-        // rotation's gametype does on 1.1, then the `sv_serverid` that puts a client on the new id,
-        // then the mirror's changed slots.
+        // rotation's gametype does on 1.1, then the `sv_serverid` that puts a client on the new id.
         self.flush_serverinfo();
         self.sync_sent_configstrings();
         let info_moved = table.first() != self.core.configstrings.first();
@@ -490,9 +487,6 @@ impl Server {
                     self.send_configstring_update(slot, CS_SERVERINFO);
                 }
                 self.send_configstring_update(slot, 1);
-                for &i in &mirror {
-                    self.send_configstring_update(slot, i);
-                }
             }
         }
         drop(reenter);
@@ -1304,7 +1298,7 @@ mod tests {
     }
 
     /// The team score that `ExitLevel` zeroes in the game only (coduo-diff.md 22.2, "Round and
-    /// map ends"), a mirrored cvar, and a rotation's gametype (map-cycle doc 4.3).
+    /// map ends"), and a rotation's gametype, which 1.1 restarts in place on (map-cycle doc 4.3).
     #[test]
     fn a_restart_sends_the_slots_the_incoming_level_changed() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1317,10 +1311,8 @@ mod tests {
         sv.overlay_script(
             "maps/mp/gametypes/dm",
             "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
-             makeCvarServerInfo(\"ui_probe\", \"0\"); \
              if (getcvar(\"probe_restarted\") == \"\") { setcvar(\"probe_restarted\", \"1\"); \
-             setTeamScore(\"allies\", 1); } else { setTeamScore(\"allies\", 0); \
-             setcvar(\"ui_probe\", \"1\"); } }",
+             setTeamScore(\"allies\", 1); } else setTeamScore(\"allies\", 0); }",
         );
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
         let mut nc = begun(&mut sv, now);
@@ -1347,14 +1339,6 @@ mod tests {
             "no `d 6 0` ahead of the `n` in {seen:?}"
         );
         assert_eq!(at(&seen, "d 0 "), None, "the same serverinfo in {seen:?}");
-        let cs = &sv.game.proto.cs;
-        let name = (cs.cvar_mirror()).find(|&i| sv.configstring(i) == "ui_probe");
-        let value = name.expect("ui_probe's name") + cs.cvar_values - cs.cvar_names.0;
-        let order = ["n", "d 1 ", &format!("d {value} 1")].map(|s| at(&seen, s));
-        assert!(
-            order[0].is_some() && order.is_sorted_by(|a, b| a < b),
-            "`n`, `d 1`, the mirrored cvar's value at {order:?} in {seen:?}"
-        );
 
         // The overlaid script again under a name the serverinfo tells apart.
         sv.set_cvar("sv_mapRotation", "gametype DM map mp_carentan");

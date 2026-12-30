@@ -1215,7 +1215,6 @@ fn armed(
 ) {
     let gametype = r#"
         main() {
-            spawn("mp_teamdeathmatch_spawn", (0, 0, 0));
             level.callbackStartGameType = ::start;
             level.callbackPlayerConnect = ::connect;
             level.callbackPlayerDisconnect = ::none;

@@ -78,7 +78,7 @@ fn a_spot_a_player_moved_to_would_telefrag() {
 
 /// cod2-combat.md 6.3.2, each name on a thread of its own.
 #[test]
-fn a_running_level_spawns_only_what_it_has() {
+fn a_running_level_spawns_only_the_weapons_it_has() {
     let Some(mut f) = fight() else {
         return;
     };
@@ -88,74 +88,22 @@ fn a_running_level_spawns_only_what_it_has() {
              thread one(\"weapon_MP40_mp\");\n\
              thread one(\"weapon_nosuch_mp\");\n\
              thread one(\"weapon_none\");\n\
-             thread one(\"nosuch_class\");\n\
-             thread one(\"item_health\");\n\
-             thread one(\"item_health_small\");\n\
          }\n\
          one(name) {\n\
              gun = spawn(name, (0, 0, 5000), 1);\n\
-             level.log += gun.classname + gun.angles[2] + gun.model;\n\
+             level.log += gun.classname + gun.angles[2];\n\
          }\n",
     );
     let ent = f.level.rt.client_entity(1).unwrap();
     f.level.rt.start_thread_for_test(ent, "ask");
     f.frame();
-    let log = f.level.rt.level_field_str("log");
-    assert_eq!(log, "weapon_MP40_mp0xmodel/weapon_MP40");
+    assert_eq!(f.level.rt.level_field_str("log"), "weapon_MP40_mp0");
     let aborts = f.level.rt.aborts();
-    let unable = |name: &str| format!("unable to spawn \"{name}\" entity");
-    let texts = [
-        unable("weapon_nosuch_mp"),
-        unable("weapon_none"),
-        unable("nosuch_class"),
-        unable("item_health"),
-        "game tried to register the item 'Small Health' after initialization finished".into(),
-    ];
-    assert_eq!(aborts.len(), texts.len(), "{aborts:?}");
-    for (abort, text) in aborts.iter().zip(texts) {
-        assert!(abort.contains(&text), "{abort}: not {text}");
+    assert_eq!(aborts.len(), 2, "{aborts:?}");
+    for (abort, name) in aborts.iter().zip(["weapon_nosuch_mp", "weapon_none"]) {
+        let text = format!("unable to spawn \"{name}\" entity");
+        assert!(abort.contains(&text), "{abort}");
     }
-}
-
-/// cod2-combat.md 6.3.2: what `startGameType` names is registered, a weapon with no file as the
-/// default one.
-#[test]
-fn a_starting_level_registers_what_it_spawns() {
-    let gsc = "main() {\n\
-             maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks();\n\
-             level.callbackStartGameType = ::start;\n\
-         }\n\
-         start() {\n\
-             precacheItem(\"nosuch_a_mp\");\n\
-             level.log = getWeaponModel(\"nosuch_b_mp\");\n\
-             level.a = one(\"weapon_nosuch_a_mp\");\n\
-             level.small = one(\"item_health_small\");\n\
-         }\n\
-         one(name) {\n\
-             it = spawn(name, (0, 0, 5000), 1);\n\
-             level.log += \" \" + it.model;\n\
-             return it;\n\
-         }\n";
-    let Some(mut level) = super::cod2_scriptmodel_ab::level("mp_toujane", "probe_start", gsc)
-    else {
-        return;
-    };
-    let rt = &mut level.rt;
-    assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
-    let log = "xmodel/defaultweapon xmodel/defaultweapon xmodel/health_small";
-    assert_eq!(rt.level_field_str("log"), log);
-    let [a, small] = ["a", "small"].map(|name| match rt.level_field(name) {
-        Value::Entity(id) => rt.host.ents.get(id).unwrap().item.unwrap().index,
-        v => panic!("level.{name}: {v:?}"),
-    });
-    assert_eq!(rt.host.weapon_name(a.into()).unwrap(), "nosuch_a_mp");
-    assert_eq!(small, 129);
-    let [weapons, items] = [7, 8].map(|i| rt.host.configstrings[i].clone());
-    assert!(weapons.ends_with("nosuch_a_mp nosuch_b_mp"), "{weapons}");
-    assert!(
-        items.ends_with('2'),
-        "row 129 alone past the weapons: {items}"
-    );
 }
 
 /// `G_RadiusDamage` (0x81022a0) walks the area tree, whose lists start with the last one linked, and

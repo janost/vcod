@@ -160,7 +160,7 @@ pub fn spawn_entities_from_string(
             host.register_item(&item.name)?;
             match item.row {
                 Some(row) => {
-                    crate::game::item::attach(host, cx, id, row);
+                    crate::game::item::attach(host, id, row);
                     // `G_SpawnItem`'s `G_DObjUpdate` (1.1d 0x4e7a0) makes the
                     // item's object (cod11-server-handshake.md, "The entity line").
                     cx.reach(Value::Entity(id));

@@ -320,9 +320,6 @@ pub type LightSpawn = fn(
 
 /// The spawn pass's rules.
 pub struct SpawnRules {
-    /// What a script's `spawn` makes beside the items: `G_CallSpawn`'s table (1.1d 0x7eb30, 1.5b
-    /// 0x84580, UO 0xae800, CoD2 0x8188a00, 1.7 0x821f920).
-    pub classes: &'static [&'static [&'static str]],
     /// Where `SP_worldspawn`'s `message` and `northyaw` and `ambientPlay`'s
     /// track go: 4, 11 and 3 on CoD1 and CoD2, 3, 822 and 821 on CoD4
     /// (`game::cod4::CS_LAYOUT_COD4`).
@@ -359,78 +356,6 @@ pub struct SpawnRules {
     /// `game::cod4::light::spawn`); `None` frees every `light`.
     pub primary_light: Option<LightSpawn>,
 }
-
-const CLASSES_1: &[&str] = &[
-    "info_null",
-    "info_notnull",
-    "func_door",
-    "func_static",
-    "func_rotating",
-    "func_bobbing",
-    "func_pendulum",
-    "func_group",
-    "func_door_rotating",
-    "trigger_multiple",
-    "trigger_hurt",
-    "trigger_once",
-    "target_location",
-    "mp_target_location",
-    "light",
-    "misc_teleporter_dest",
-    "misc_model",
-    "misc_mg42",
-    "misc_turret",
-    "misc_spawner",
-    "corona",
-    "trigger_use",
-    "trigger_damage",
-    "trigger_lookat",
-    "script_brushmodel",
-    "script_model",
-    "script_origin",
-];
-
-/// United Offensive's own, beside 1.1's.
-const CLASSES_UO: &[&str] = &[
-    "trigger_dammage",
-    "trigger_mount",
-    "script_vehicle",
-    "script_vehicle_collmap",
-    "script_vehicle_owner_icon",
-];
-
-const CLASSES_2: &[&str] = &[
-    "info_null",
-    "info_notnull",
-    "func_group",
-    "trigger_multiple",
-    "trigger_radius",
-    "trigger_disk",
-    "trigger_hurt",
-    "trigger_once",
-    "light",
-    "misc_model",
-    "misc_mg42",
-    "misc_turret",
-    "corona",
-    "trigger_use",
-    "trigger_use_touch",
-    "trigger_damage",
-    "trigger_lookat",
-    "script_brushmodel",
-    "script_model",
-    "script_origin",
-    "script_struct",
-];
-
-const CLASSES_4: &[&str] = &[
-    "info_notnull",
-    "info_notnull_big",
-    "trigger_radius",
-    "script_model",
-    "script_origin",
-    "script_vehicle_collmap",
-];
 
 /// How a weapon name gets its 1-based wire index.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -486,11 +411,6 @@ const fn cod1(
         route_hud: fields::route_hud,
         trigger_kind: trigger::kind_of,
         spawn: SpawnRules {
-            classes: if uo {
-                &[CLASSES_1, CLASSES_UO]
-            } else {
-                &[CLASSES_1]
-            },
             message_slot: 4,
             northyaw_slot: vcod_common::net::protocol::CS_NORTHYAW,
             ambient_slot: 3,
@@ -636,7 +556,6 @@ pub static COD2: HostProfile = HostProfile {
     route_hud: fields::route_hud_cod2,
     trigger_kind: trigger::kind_of_cod2,
     spawn: SpawnRules {
-        classes: &[CLASSES_2],
         message_slot: 4,
         northyaw_slot: vcod_common::net::protocol::CS_NORTHYAW,
         ambient_slot: 3,
@@ -752,7 +671,6 @@ pub static COD4: HostProfile = HostProfile {
     route_hud: fields::route_hud_cod4,
     trigger_kind: trigger::kind_of_cod2,
     spawn: SpawnRules {
-        classes: &[CLASSES_4],
         message_slot: 3,
         northyaw_slot: crate::game::cod4::CS_NORTHYAW,
         ambient_slot: crate::game::cod4::CS_AMBIENT,

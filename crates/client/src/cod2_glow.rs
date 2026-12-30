@@ -215,15 +215,23 @@ pub fn blur_plan(radius: f32, width: u32, height: u32) -> Option<BlurPlan> {
     Some(BlurPlan { chain, alpha })
 }
 
+/// `RB_ApplyGlowFilter` (CoD2 gfx_d3d_mp_x86_s.dll 0x10035ad0, CoD4 iw3mp.exe 0x651860) on the
+/// quarter target: `radius` in 480-high units, x times `aspectRatioPixel` (1 on square pixels).
+fn glow_filter(radius: f32, width: u32, height: u32) -> Vec<FilterPass> {
+    let r = height as f32 * radius / 480.0;
+    let (qw, qh) = quarter(width, height);
+    chain(r, r, qw, qh)
+}
+
 /// `sky` is whether the level has a sky, without which no sky bleed counts.
 pub fn plan(width: u32, height: u32, sky: bool) -> Plan {
-    let (qw, qh) = quarter(width, height);
+    let (qw, _) = quarter(width, height);
     let [r0, r1] = RADIUS.map(|r| r * (qw as f32 / width as f32));
     let more = (r1 * r1 - r0 * r0).sqrt();
     Plan {
         setup: [CUTOFF, 1.0 / (1.0 - CUTOFF), 0.0, DESATURATION],
         film: None,
-        chains: vec![chain(r0, r0, qw, qh), chain(more, more, qw, qh)],
+        chains: [r0, more].map(|r| glow_filter(r, width, height)).to_vec(),
         applies: (0..2)
             .map(|i| Apply {
                 sky_bleed: if sky { SKY_BLEED[i] } else { 0.0 },
@@ -244,19 +252,17 @@ pub struct Cod4Glow {
 }
 
 /// CoD4's glow plan, `None` when off (`R_UsingGlow`); `film` is the setup's film constants. The
-/// radius, in 480-high virtual units, scales by the quarter's width ratio (0x651970) and again by
-/// 0.25 (0x651860).
+/// radius scales by the quarter's width ratio (0x651970) and again by 0.25 (0x651860).
 pub fn plan_cod4(g: &Cod4Glow, film: [[f32; 4]; 3], width: u32, height: u32) -> Option<Plan> {
     if g.intensity == 0.0 || g.radius == 0.0 {
         return None;
     }
-    let (qw, qh) = quarter(width, height);
+    let (qw, _) = quarter(width, height);
     let r = g.radius * (qw as f32 / width as f32) * 0.25;
-    let ry = height as f32 * r / 480.0;
     Some(Plan {
         setup: [g.cutoff, 1.0 / (1.0 - g.cutoff), 0.0, g.desaturation],
         film: Some(film),
-        chains: vec![chain(ry, ry, qw, qh)],
+        chains: vec![glow_filter(r, width, height)],
         applies: Vec::new(),
     })
 }
@@ -505,37 +511,36 @@ impl Cod2Glow {
             }
         }
         if let Some(plan) = glow {
+            // the setup is the first pass (`RB_ApplyGlowFilter` from the resolved scene)
+            let setup = (
+                if plan.film.is_some() {
+                    &self.setup4
+                } else {
+                    &self.setup
+                },
+                Params {
+                    glow: plan.setup,
+                    film: plan.film.unwrap_or_default(),
+                    ..blank
+                },
+            );
+            // Retail ends each chain in 9. One run over all of them never reads the target it
+            // writes, which a second chain of one pass would.
+            let passes: Vec<_> = std::iter::once(setup)
+                .chain((plan.chains.iter().flatten()).map(|p| (&self.filter, filter(p))))
+                .collect();
+            let n = passes.len();
             let mut src = scene;
-            for (c, passes) in plan.chains.iter().enumerate() {
-                // the setup is the first chain's first pass
-                // (`RB_ApplyGlowFilter` from the resolved scene)
-                let setup = (c == 0).then_some((
-                    if plan.film.is_some() {
-                        &self.setup4
-                    } else {
-                        &self.setup
-                    },
-                    Params {
-                        glow: plan.setup,
-                        film: plan.film.unwrap_or_default(),
-                        ..blank
-                    },
-                ));
-                let n = passes.len() + usize::from(c == 0);
-                let all = setup
-                    .into_iter()
-                    .chain(passes.iter().map(|p| (&self.filter, filter(p))));
-                for (i, (pipeline, params)) in all.enumerate() {
-                    let dst = pong(i, n, t9);
-                    steps.push(Step {
-                        pipeline,
-                        src,
-                        dst,
-                        load: false,
-                        params,
-                    });
-                    src = dst;
-                }
+            for (i, (pipeline, params)) in passes.into_iter().enumerate() {
+                let dst = pong(i, n, t9);
+                steps.push(Step {
+                    pipeline,
+                    src,
+                    dst,
+                    load: false,
+                    params,
+                });
+                src = dst;
             }
             for a in &plan.applies {
                 let pipeline = if a.sky_bleed != 0.0 {

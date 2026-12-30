@@ -9,8 +9,10 @@ use super::{Id, asset, push};
 use crate::walk::{Follow, Handle, Keep, S, W, product, u16s};
 use crate::zone::{Block, Pointer};
 use anyhow::{Context, Result, ensure};
+use glam::Vec3;
 use std::io::BufRead;
 use std::sync::Arc;
+use vcod_common::sun::{MapSun, SunFade, SunFile};
 
 /// Inline cells a portal chain may nest (no stock map inlines one) and
 /// splits a path tree may stack: the walk recurses once per level, and a
@@ -556,6 +558,8 @@ pub struct GfxWorld {
     /// `sunLight.color`: the sun's diffuse colour the renderer takes,
     /// dimmer than the comworld's primary light (cod4-world.md 9.6.1).
     pub sun_colour: [f32; 3],
+    /// What draws the sun, and its flare's material.
+    pub sun_flare: Option<(MapSun, Option<Id<Material>>)>,
     pub outdoor_image: Option<Id<Image>>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<Id<Image>>; 2]>,
@@ -628,6 +632,34 @@ pub fn gfx_world<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Opti
         w.pop()?;
         Ok(push(&mut w.out.gfx_worlds, g))
     })
+}
+
+/// `sunflare_t`, 0x60 at `GfxWorld` + 380 (cod4-world.md 14), but for the flare's name. Retail's
+/// disc never reaches the screen, so it names none.
+fn sun_flare(s: &S) -> MapSun {
+    let fade = |[min, max, most, fade_in, fade_out]: [usize; 5]| SunFade {
+        cos_min: s.f32(min),
+        cos_max: s.f32(max),
+        max: s.f32(most),
+        fade_in_ms: s.i32(fade_in) as f32,
+        fade_out_ms: s.i32(fade_out) as f32,
+    };
+    let dir = Vec3::from(s.vec3(464));
+    MapSun {
+        file: SunFile {
+            sprite: None,
+            sprite_size: s.f32(392),
+            flare: None,
+            // the world keeps half of what a `.sun` file says
+            flare_min_size: 2.0 * s.f32(396),
+            flare_max_size: 2.0 * s.f32(404),
+            flare_fade: fade([400, 408, 412, 416, 420]),
+            blind: fade([424, 428, 432, 436, 440]),
+            glare: fade([444, 448, 452, 456, 460]),
+        },
+        light_dir: dir,
+        dir,
+    }
 }
 
 fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
@@ -732,7 +764,8 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         w.skip(1, n(60))?;
     }
     material(w, s.ptr(384), s.slot(384))?;
-    material(w, s.ptr(388), s.slot(388))?;
+    let flare = material(w, s.ptr(388), s.slot(388))?;
+    g.sun_flare = (s.u8(380) != 0).then(|| (sun_flare(s), flare));
     g.outdoor_image = image(w, s.ptr(540), s.slot(540))?;
     let dyn_count = [n(692), n(696)];
     let shadowed = n(220).saturating_sub(n(216) + 1);
