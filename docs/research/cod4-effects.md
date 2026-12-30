@@ -989,7 +989,8 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   half a unit off the line, and the body samples the image's
   anti-diagonal. vcod: `cod2_tracer::beam` builds those quads off the
   drawn eye; retail divides by a zero count on the last 12 units, vcod
-  draws one segment there. `cod4_live_tracer_draws_the_corkscrew_beam`
+  draws one segment there.
+  `cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew`
   fires the M16 on the live path, checks one tracer comes out a cap,
   12 segments and a cap, and that it lights the frame against the same
   frame without it. VERIFIED (the test, ours).
@@ -1694,7 +1695,7 @@ crash_fire_smoke_fades_with_distance_and_spawns_in_view` runs mp_crash's
 ambience from that view for 10 s: the fire smoke draws under a fifth of
 its alpha (at most 0.036 over 5 sprites), and none with the view turned
 180 degrees. VERIFIED (the test, ours; it fails with the fade left
-out). `renderer::cod4_worldfx_live::cod4_live_crash_sedan_spot_fades_the_fire_smoke`
+out). `renderer::cod4_worldfx_live::cod4_live_crash_sedan_spot_smokes_fills_and_writes_floatz`
 holds the same on the live session, a `setviewpos` to the spot turned to
 yaw -56 (the fire 1177 units off; five smoke sprites at alpha 0.001 to
 0.040). VERIFIED (the test, ours). At the first view's yaw -15 that fire
