@@ -953,6 +953,7 @@ mod tests {
             .to_vec(),
             indices: indices.to_vec(),
             material,
+            tiles: false,
         }
     }
 
@@ -1290,6 +1291,7 @@ rgbGen identity
                     verts: vec![vertex(0.0, 0.0), vertex(1.0, 0.0), vertex(0.0, 1.0)],
                     indices: vec![0, 1, 2],
                     material: 0,
+                    tiles: false,
                 }],
                 materials: vec!["$gun".into()],
             }],

@@ -388,6 +388,8 @@ fn decode_bundle(
 pub(crate) struct ImageRule {
     pub(super) picmip: u32,
     pub(super) mipmap: bool,
+    /// The skin goes on one of retail's texture sheets ([`Self::skin`]).
+    pub(super) on_sheet: bool,
 }
 
 impl ImageRule {
@@ -397,6 +399,7 @@ impl ImageRule {
     pub(super) const FULL: ImageRule = ImageRule {
         picmip: 0,
         mipmap: true,
+        on_sheet: false,
     };
 
     /// A world shader's images: `r_picmip` unless `nopicmip`, a mip chain
@@ -405,6 +408,7 @@ impl ImageRule {
         ImageRule {
             picmip: t.world_picmip(sh.nopicmip),
             mipmap: !sh.nomipmaps,
+            on_sheet: false,
         }
     }
 
@@ -413,6 +417,16 @@ impl ImageRule {
         ImageRule {
             picmip: t.model_picmip(sh.nopicmip),
             mipmap: !sh.nomipmaps,
+            on_sheet: false,
+        }
+    }
+
+    /// [`Self::model`] for `skin`'s own image: a typed one goes on a sheet unless a surface
+    /// `tiles` it (cod11-front-end.md 14.4.2).
+    pub(crate) fn skin(t: &TextureSettings, sh: &Material, skin: &str, tiles: bool) -> ImageRule {
+        ImageRule {
+            on_sheet: props::is_typed_skin(skin) && !tiles,
+            ..Self::model(t, sh)
         }
     }
 
@@ -422,9 +436,10 @@ impl ImageRule {
         name: &'a str,
         load: texture_settings::LoadLevel<'a>,
     ) -> texture_settings::Mips<'a> {
-        match self.mipmap {
-            true => texture_settings::Mips::chain(name, load),
-            false => texture_settings::Mips::single(name, load),
+        texture_settings::Mips {
+            chain: self.mipmap,
+            custom: Some((name, load)),
+            on_sheet: self.on_sheet,
         }
     }
 
@@ -434,6 +449,7 @@ impl ImageRule {
         ImageRule {
             picmip: t.world_picmip(sh.is_some_and(|sh| sh.nopicmip)),
             mipmap: !sh.is_some_and(|sh| sh.nomipmaps),
+            on_sheet: false,
         }
     }
 }

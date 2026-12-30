@@ -59,6 +59,9 @@ pub struct Surface {
     pub indices: Vec<u16>,
     /// Into the LOD's `materials`.
     pub material: usize,
+    /// v14's tiling class 2: retail keeps the skin off its texture sheets
+    /// (cod11-front-end.md 14.4.2). False on the other formats.
+    pub tiles: bool,
 }
 
 /// A vertex baked to model space through its primary bone's bind; the

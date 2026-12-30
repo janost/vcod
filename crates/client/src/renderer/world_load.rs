@@ -787,6 +787,7 @@ impl Renderer {
         // whether it draws through stages, which bind no base image
         struct SkinPlan<'s> {
             skin: &'s str,
+            tiles: bool,
             scripted: bool,
             template: Option<usize>,
             opaque: bool,
@@ -817,6 +818,7 @@ impl Renderer {
             plan_of.insert(skin, plans.len());
             plans.push(SkinPlan {
                 skin,
+                tiles: batch.tiles,
                 scripted,
                 template,
                 opaque,
@@ -880,7 +882,7 @@ impl Renderer {
                     assets::force_opaque(&mut img);
                 }
                 let mut cut = assets::has_cutout_alpha(&img);
-                let rule = prop_skin_rule(fs, &textures, p.skin);
+                let rule = prop_skin_rule(fs, &textures, p.skin, p.tiles);
                 let mut levels = texture_settings::prepare(
                     &mut img,
                     rule.picmip,
@@ -1146,6 +1148,7 @@ impl Renderer {
                                     let mips = texture_settings::Mips {
                                         chain: rule.mipmap,
                                         custom: None,
+                                        on_sheet: false,
                                     };
                                     texture_settings::prepare(img, rule.picmip, table, store, mips)
                                 });

@@ -251,6 +251,7 @@ mod tests {
                     ],
                     indices: vec![0, 1, 2, 0, 2, 3],
                     material: 0,
+                    tiles: false,
                 }
             });
         wall.lods = vec![Lod {

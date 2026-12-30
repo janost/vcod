@@ -1470,8 +1470,9 @@ file).
   typed skins (`type@image`) of the models registered before the precache
   ends draw from `*sheet%03i` atlases, with the sheet path's picmip
   (0x4ef590) and remapped texture coordinates. vcod uploads each such
-  image alone. The surface class gate, the packer and the coordinate
-  remap are 14.4.2 to 14.4.4; why vcod does not port them is 14.4.5.
+  image alone, with the levels a sheet gives it. The surface class gate, the
+  packer and the coordinate remap are 14.4.2 to 14.4.4; what vcod does of
+  them is 14.4.5.
 - `r_texturebits`. VERIFIED, 0x4ebe30, uncompressed only (a compressed
   format returns at once): an image with any alpha below 255 goes up as
   `GL_RGBA4` (0x8056) with 16, `GL_RGBA8` with 32, else generic `GL_RGBA`;
@@ -1883,6 +1884,22 @@ candidates".
   `GL_REPEAT`. And the levels past the image's 1x1 differ (for a
   compressed image, the levels under 4x4, which 0x4ef020 leaves
   unwritten).
+- An uncompressed image on a sheet loses its `#N` levels. VERIFIED (the
+  instructions), 0x4ef590: only the picmip loop calls 0x4eb1d0 with the
+  image's name, and a `GL_RGBA` image then copies one level into its slot
+  (0x4ef530). VERIFIED, 0x4ef8e0: 0x4ec490 builds the sheet's chain under
+  the name `*sheet%03i`, which has no `#`. So each level below the first is
+  the box filter's. VERIFIED, retail at 800 x 600 (mp_brecourt 1.1, mp_foy
+  UO): the trees are smooth with the defaults and as grainy as their `#1`
+  and `#2` files with `r_optimizeTextures 0`, and nothing else changes.
+- VERIFIED, `r_debugOptTex 1` on the 12 MP maps of the 1.1 paks and on 21
+  of UO's: the `#N` skins of the leaves are on sheets, but for one skin that
+  found no partner of its size on mp_chateau, mp_hurtgen and mp_rocket
+  (1.1), and mp_hurtgen, mp_kharkov, mp_peaks, mp_rhinevalley and
+  mp_uo_hurtgen (UO). That one loads alone (0x4ee8a0) and keeps its levels.
+  VERIFIED, census: the trunks' `#N` skins are class 2 and load alone, but
+  for `wood@firtrunk#0` (class 0), whose `#5` has the wrong size. On its
+  sheet nothing asks for it; alone, 1.1 would refuse the image.
 - INFERRED: on a class 1 surface, the coordinates past 0..1 (at most
   0.0475 of the image) read the neighbouring slot, or the far side of the
   sheet, where the image alone wraps onto itself. VERIFIED, census: that
@@ -1898,9 +1915,11 @@ candidates".
   `viewhands@default.jpg` (4x4 placeholders), `glass@lightbulb_off.dds`
   and `metal@black.dds` (8x8), and `metal@rifle_low_lod.jpg` (16x8).
 - INFERRED: the sheets save texture memory, binds and draw calls. vcod
-  builds no sheets. It uploads each skin alone, as retail does at
-  `r_optimizeTextures 0`, so a class 0 surface draws the same texels. The
-  packer is not ported. What it would add is the border filtering, the
+  builds no sheets. It uploads each skin alone, and a typed one that no
+  surface tiles without its `#N` levels (`ImageRule::skin`), so a class 0
+  surface draws the same texels. The packer is not ported, so the few skins
+  that retail leaves without a partner are smooth in vcod. What it would add
+  is the border filtering, the
   class 1 slivers and the small-image picmip quirk at a non-default
   `r_picmip2`. Each depends on how the whole level packs, and each is an
   artifact of the packing, not something the art asks for. With no

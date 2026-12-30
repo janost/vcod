@@ -2464,14 +2464,34 @@ fn a_prop_skin_draws_as_its_template_says() {
         picmip2: 2,
         ..Default::default()
     };
-    for (skin, picmip, mipmap) in [
-        ("wood_masked@tableclock2.dds", 0, false),
-        ("metal@staffcartread.dds", 2, true),
-        ("kwagon.tga", 2, true),
+    for (skin, picmip, mipmap, on_sheet) in [
+        ("wood_masked@tableclock2.dds", 0, false, true),
+        ("metal@staffcartread.dds", 2, true, true),
+        ("kwagon.tga", 2, true, false),
     ] {
-        let rule = ImageRule { picmip, mipmap };
-        assert_eq!(prop_skin_rule(&fs, &t, skin), rule, "{skin}");
+        let rule = ImageRule {
+            picmip,
+            mipmap,
+            on_sheet,
+        };
+        assert_eq!(prop_skin_rule(&fs, &t, skin, false), rule, "{skin}");
     }
+    // one of the trunk's surfaces tiles, the leaves' do not
+    let tree = "{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/tree_wintertree2\"\n}\n";
+    let mut light = StaticLighting::new(&vcod_common::vis::two_cell_world());
+    let tree = props::Placed::load(&fs, tree);
+    let tree = props::build_placed(&tree, &mut light, &|_| props::SkinDraw::default());
+    let sheets = tree.batches.iter().map(|b| {
+        let rule = prop_skin_rule(&fs, &t, &b.skin, b.tiles);
+        (b.skin.as_str(), rule.on_sheet)
+    });
+    assert_eq!(
+        sheets.collect::<Vec<_>>(),
+        [
+            ("foliage_masked@wintertree2#0.tga", true),
+            ("wood@wintertree2#0.tga", false)
+        ]
+    );
 }
 
 #[test]
