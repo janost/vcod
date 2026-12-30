@@ -1630,6 +1630,18 @@ vcod's port.
   bright, dull and sky texels on a software adapter against the HLSL on
   the CPU with every target stored in bytes: within 4 of 255, 99% within
   2 (one step in the quarter target shows twice, both applies reading it).
+- A surface with a polygon offset writes no frame alpha (section 6), as the wall
+  under a decal wrote it. The camouflage net `egypt_desertcamo_netting` hangs
+  free but has the offset bit (word 1 0x15): with the sky behind it, its pixels
+  count as sky, and the bleed lays a pale veil over it that stops where a tree
+  stands behind. VERIFIED (the material's word, `fogged.sm`).
+- With `r_glow` 0 retail's veil is gone, and with the net's offset bit cleared in
+  an iwd too. VERIFIED (window grabs of one mp_burgundy demo).
+- So the veil is a slip in the net's material, not a light effect. Of the
+  unblended materials with an offset on the 15 maps nearly all lie on a wall or
+  the ground; the net (mp_burgundy, mp_brecourt, mp_decoy) and
+  `egypt_decal_windowbars` hang free. VERIFIED (a walk of the triangles). vcod
+  does not port it: its unblended passes write alpha 1 whatever the offset.
 - Measured at 800x600 in retail's pictures of one held frame with `r_glow` 0 and 1.
   This chain, run on the first, gives the second to within 1 level on mp_harbor's water
   below the horizon; half a texel in every pass is up to 13 too bright there. The
