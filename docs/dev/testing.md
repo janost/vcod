@@ -303,11 +303,12 @@ variables.
 
 ## CoD4 map sweep
 
-`client_tools cod4_map_sweep` (`COD4_DIR`): every stock CoD4 map under every
-gametype with six shooting bots and a playing client, 6 to 8 minutes and about
-3 GB a map. Run one map a process (`VCOD_SWEEP_MAPS=<map>`,
-`VCOD_SWEEP_JOBS=1`) under `taskset -c 0-7` with `LP_NUM_THREADS=1`. It writes
-`tmp/cod4-map-sweep/summary.md`; the header of `tools/cod4_sweep.rs` has the
+`client_tools cod4_map_sweep` (`COD4_DIR`): the CoD4 soak below in short, every
+stock map under every gametype for half a minute each, a frame a second drawn;
+6 to 8 minutes a map and up to 5 GB. For one map, or on a machine short of
+memory, `VCOD_SWEEP_MAPS=<map> VCOD_SWEEP_JOBS=1`; for all of them the default
+three at once, an hour or so. Both under `taskset -c 0-7` with `LP_NUM_THREADS=1`. It writes
+`tmp/cod4-map-sweep/soak.md`; the header of `tools/cod4_sweep.rs` has the
 rest.
 
 ## CoD4 live tests
