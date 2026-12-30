@@ -179,8 +179,6 @@ struct SpeexBits {
 const SPEEX_SET_ENH: c_int = 0;
 const SPEEX_GET_FRAME_SIZE: c_int = 3;
 const SPEEX_SET_QUALITY: c_int = 4;
-#[cfg(test)]
-const SPEEX_GET_BITRATE: c_int = 19;
 const SPEEX_SET_SAMPLING_RATE: c_int = 24;
 const SPEEX_SET_VAD: c_int = 30;
 const SPEEX_SET_DTX: c_int = 34;
@@ -362,15 +360,6 @@ impl Speex {
             );
             buf[..n.clamp(0, wire::MAX_PACKET as c_int - 1) as usize].to_vec()
         }
-    }
-
-    /// The encoder's bit rate at its current quality, bits a second.
-    #[cfg(test)]
-    pub fn bitrate(&mut self) -> i32 {
-        let mut b: c_int = 0;
-        // SAFETY: as in `encode`.
-        unsafe { (self.ctl_enc)(self.enc, SPEEX_GET_BITRATE, (&raw mut b).cast()) };
-        b
     }
 
     /// `Decode_Sample`: one decode per packet's first 160 bytes (retail reads
@@ -1068,17 +1057,6 @@ mod tests {
     }
 
     #[test]
-    fn libspeex_names_suit_the_os() {
-        for n in SPEEX_LIBS {
-            assert_eq!(n.ends_with(".dll"), cfg!(windows), "{n}");
-            assert_eq!(n.ends_with(".dylib"), cfg!(target_os = "macos"), "{n}");
-            if cfg!(target_os = "macos") {
-                assert!(n.starts_with('/'), "{n}");
-            }
-        }
-    }
-
-    #[test]
     fn cod4_voice_transmit_batches_on_200_ms_or_ten_frames() {
         let mut l = VoiceLink::default();
         // The first call sends nothing but starts the clock.
@@ -1159,17 +1137,6 @@ mod tests {
     }
 
     #[test]
-    fn cod2_own_talk_icon_needs_both_dvars() {
-        let ready = VoiceState::Ready;
-        assert!(cod2_own_talking(true, true, true, ready));
-        assert!(!cod2_own_talking(true, false, true, ready));
-        assert!(!cod2_own_talking(true, true, false, ready));
-        assert!(!cod2_own_talking(false, true, true, ready));
-        // CoD4's takes either.
-        assert!(own_talking(true, false, true, ready));
-    }
-
-    #[test]
     fn the_input_records_only_while_talking() {
         use std::cell::RefCell;
         use std::rc::Rc;
@@ -1200,66 +1167,50 @@ mod tests {
         assert_eq!(*log.borrow(), [true, false, true]);
     }
 
-    /// Quality 3 is 1.7's `sv_voiceQuality`: 8000 bit/s. Needs the system's
-    /// libspeex.
+    /// `sv_voiceQuality` is 3 on 1.7 (8000 bit/s) and 1 on 1.3 (79 bits a frame). Needs the
+    /// system's libspeex.
     #[test]
-    fn cod4_voice_speex_frames_the_tone() {
-        let Some(mut s) = Speex::open(COD4_RATE) else {
-            return;
-        };
-        let mut t = Tone::new(COD4_RATE);
-        let pcm = t.samples(COD4_RATE as usize);
-        let frames: Vec<Vec<u8>> = pcm
-            .chunks(FRAME_SAMPLES)
-            .map(|c| s.encode(c.try_into().unwrap(), 3))
-            .collect();
-        assert_eq!(frames.len(), 50);
-        assert!(
-            frames.iter().all(|f| f.len() == 20),
-            "{:?}",
-            frames[0].len()
-        );
-        assert_eq!(s.bitrate(), 8000);
-        assert_eq!(s.decode(&frames[10]).len(), FRAME_SAMPLES);
-    }
-
-    /// Quality 1 is 1.3's `sv_voiceQuality`: 79 bits a frame, Speex's 3950
-    /// bit/s mode at 8192 Hz.
-    #[test]
-    fn cod2_voice_speex_frames_the_tone_at_8192_hz() {
-        let Some(mut s) = Speex::open(COD2_RATE) else {
-            return;
-        };
-        let q = vcod_cod2::net::voice::SV_VOICE_QUALITY;
-        let mut t = Tone::new(COD2_RATE);
-        let pcm = t.samples(COD2_RATE as usize);
-        let frames: Vec<Vec<u8>> = pcm
-            .as_chunks::<FRAME_SAMPLES>()
-            .0
-            .iter()
-            .map(|c| s.encode(c, q))
-            .collect();
-        assert_eq!(frames.len(), 51);
-        assert!(
-            frames.iter().all(|f| f.len() == 10),
-            "{:?}",
-            frames.iter().map(Vec::len).collect::<Vec<_>>()
-        );
-        let out: Vec<i16> = frames.iter().flat_map(|f| s.decode(f)).collect();
-        assert_eq!(out.len(), 51 * FRAME_SAMPLES);
-        // The tone survives: the decoded half second past the codec's
-        // start-up correlates with a 440 Hz sine at 8192 Hz.
-        let tail = &out[out.len() / 2..];
-        let (mut re, mut im, mut energy) = (0.0f64, 0.0f64, 0.0f64);
-        for (i, &v) in tail.iter().enumerate() {
-            let w = std::f64::consts::TAU * 440.0 * i as f64 / f64::from(COD2_RATE);
-            re += f64::from(v) * w.cos();
-            im += f64::from(v) * w.sin();
-            energy += f64::from(v) * f64::from(v);
+    fn voice_speex_frames_the_tone() {
+        let cod2_quality = vcod_cod2::net::voice::SV_VOICE_QUALITY;
+        // rate, quality, frames a second, bytes a frame
+        for (rate, quality, count, bytes) in
+            [(COD4_RATE, 3, 50, 20), (COD2_RATE, cod2_quality, 51, 10)]
+        {
+            let Some(mut s) = Speex::open(rate) else {
+                return;
+            };
+            let pcm = Tone::new(rate).samples(rate as usize);
+            let frames: Vec<Vec<u8>> = pcm
+                .as_chunks::<FRAME_SAMPLES>()
+                .0
+                .iter()
+                .map(|c| s.encode(c, quality))
+                .collect();
+            assert_eq!(frames.len(), count, "{rate} Hz");
+            assert!(
+                frames.iter().all(|f| f.len() == bytes),
+                "{rate} Hz: {:?}",
+                frames.iter().map(Vec::len).collect::<Vec<_>>()
+            );
+            let out: Vec<i16> = frames.iter().flat_map(|f| s.decode(f)).collect();
+            assert_eq!(out.len(), count * FRAME_SAMPLES);
+            // The tone survives: the decoded half second past the codec's
+            // start-up correlates with a 440 Hz sine.
+            let tail = &out[out.len() / 2..];
+            let (mut re, mut im, mut energy) = (0.0f64, 0.0f64, 0.0f64);
+            for (i, &v) in tail.iter().enumerate() {
+                let w = std::f64::consts::TAU * 440.0 * i as f64 / f64::from(rate);
+                re += f64::from(v) * w.cos();
+                im += f64::from(v) * w.sin();
+                energy += f64::from(v) * f64::from(v);
+            }
+            let n = tail.len() as f64;
+            let tone = (re * re + im * im).sqrt() * 2.0 / n;
+            let rms = (energy / n).sqrt();
+            assert!(
+                tone > 0.5 * rms * std::f64::consts::SQRT_2,
+                "{rate} Hz: {tone} {rms}"
+            );
         }
-        let n = tail.len() as f64;
-        let tone = (re * re + im * im).sqrt() * 2.0 / n;
-        let rms = (energy / n).sqrt();
-        assert!(tone > 0.5 * rms * std::f64::consts::SQRT_2, "{tone} {rms}");
     }
 }

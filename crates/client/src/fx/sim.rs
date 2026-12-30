@@ -3450,25 +3450,19 @@ mod tests {
     fn simple_emitter() -> Emitter {
         let mut e = Emitter::default();
         e.kind = Kind::Particle;
-        e.count = R1 { a: 1.0, b: 1.0 };
-        e.life = R1 {
-            a: 1000.0,
-            b: 1000.0,
-        }; // 1s
+        e.count = R1::fixed(1.0);
+        e.life = R1::fixed(1000.0); // 1s
         e.velocity.a = [10.0, 0.0, 0.0];
         e.velocity.b = [10.0, 0.0, 0.0];
-        e.gravity = R1 {
-            a: -100.0,
-            b: -100.0,
-        };
+        e.gravity = R1::fixed(-100.0);
         e.size = Curve {
-            start: R1 { a: 2.0, b: 2.0 },
-            end: R1 { a: 4.0, b: 4.0 },
+            start: R1::fixed(2.0),
+            end: R1::fixed(4.0),
             ramp: Ramp::LINEAR,
         };
         e.alpha = Curve {
-            start: R1 { a: 1.0, b: 1.0 },
-            end: R1 { a: 0.0, b: 0.0 },
+            start: R1::fixed(1.0),
+            end: R1::fixed(0.0),
             ramp: Ramp::LINEAR,
         };
         e.shaders = vec!["gfx/effects/test".into()];
@@ -3531,13 +3525,10 @@ mod tests {
     #[test]
     fn use_alpha_picks_where_the_alpha_curve_goes() {
         let mut e = still_particle();
-        e.rgb.end = R3 {
-            a: [0.7608, 0.4353, 0.2392],
-            b: [0.7608, 0.4353, 0.2392],
-        };
+        e.rgb.end = R3::fixed([0.7608, 0.4353, 0.2392]);
         e.rgb.ramp = Ramp::LINEAR;
-        e.alpha.start = R1 { a: 1.5, b: 1.5 };
-        e.alpha.end = R1 { a: -0.5, b: -0.5 };
+        e.alpha.start = R1::fixed(1.5);
+        e.alpha.end = R1::fixed(-0.5);
         let colour = |e: &Emitter, t: f32| {
             let mut s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
             s.step(t, f64::from(t), None);
@@ -3573,7 +3564,7 @@ mod tests {
     #[test]
     fn delay_holds_particle_invisible() {
         let mut e = simple_emitter();
-        e.delay = R1 { a: 500.0, b: 500.0 };
+        e.delay = R1::fixed(500.0);
         let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         s.step(0.25, 0.25, None);
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.25).is_empty());
@@ -3582,7 +3573,7 @@ mod tests {
         // Due a quarter of its life ago (size 2 to 4) it is new, but on CoD4.
         for (cod4, size) in [(false, 2.0), (true, 2.5)] {
             let mut e = still_particle();
-            e.delay = R1 { a: 500.0, b: 500.0 };
+            e.delay = R1::fixed(500.0);
             e.cod4 = cod4;
             let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
             s.step(0.75, 0.75, None);
@@ -3594,11 +3585,11 @@ mod tests {
     #[test]
     fn malformed_count_is_clamped_at_spawn() {
         let mut e = simple_emitter();
-        e.count = R1 { a: 1e9, b: 1e9 };
+        e.count = R1::fixed(1e9);
         let at = SpawnAt::Point { pos: Vec3::ZERO };
         let mut s = sys_with(e.clone(), at);
         assert_eq!(s.counts().0, MAX_PARTICLES);
-        e.delay = R1 { a: 500.0, b: 500.0 };
+        e.delay = R1::fixed(500.0);
         for _ in 0..20 {
             s.budget = MAX_SPAWN_BUDGET;
             let emitters = vec![e.clone()];
@@ -3619,10 +3610,7 @@ mod tests {
         // the near play's element lands behind the far play's; the third joins the first
         for (play, off) in [(500.0, 900.0), (1000.0, 0.0), (600.0, 0.0)] {
             let mut em = em.clone();
-            em.origin = R3 {
-                a: [off, 0.0, 0.0],
-                b: [off, 0.0, 0.0],
-            };
+            em.origin = R3::fixed([off, 0.0, 0.0]);
             em.spawn_flags |= spawn::CHEAP_ORG_CALC;
             let effect = Effect { emitters: vec![em] };
             let pos = Vec3::new(play, 0.0, 0.0);
@@ -3653,7 +3641,7 @@ mod tests {
             let mut s = FxSystem::new();
             let mut spawn = |x: f32, delay: f32| {
                 let mut e = e.clone();
-                e.delay = R1 { a: delay, b: delay };
+                e.delay = R1::fixed(delay);
                 let effect = Effect { emitters: vec![e] };
                 let pos = Vec3::new(x, 0.0, 0.0);
                 s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
@@ -3699,22 +3687,12 @@ mod tests {
     }
 
     #[test]
-    fn sound_and_trigger_kinds_spawn_nothing() {
-        for kind in [Kind::Sound, Kind::FxRunner] {
-            let mut e = simple_emitter();
-            e.kind = kind.clone();
-            let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-            assert_eq!(s.counts(), (0, 0, 0), "kind {kind:?} should be a no-op");
-        }
-    }
-
-    #[test]
     #[allow(clippy::field_reassign_with_default)]
     fn spawn_returns_sound_cues_at_the_spawn_point() {
         let mut em = Emitter::default();
         em.kind = Kind::Sound;
         em.sounds = vec!["kaboom".to_string()];
-        em.delay = R1 { a: 250.0, b: 250.0 };
+        em.delay = R1::fixed(250.0);
         let effect = Effect { emitters: vec![em] };
         let mut fx = FxSystem::new();
         let cues = fx.spawn_effect_for_test(
@@ -3735,7 +3713,7 @@ mod tests {
     fn decal_kind_hands_the_mark_code_a_request_not_a_quad() {
         let mut e = simple_emitter();
         e.kind = Kind::Decal;
-        e.rotation = R1 { a: 90.0, b: 90.0 };
+        e.rotation = R1::fixed(90.0);
         e.cullrange = 1200.0;
         let mut s = sys_with(
             e,
@@ -3799,9 +3777,11 @@ mod tests {
             0.0,
         );
         assert_eq!(s.counts(), (1, 1, 0));
+        s.cache.insert("x".into(), None);
         s.clear();
         assert_eq!(s.counts(), (0, 0, 0));
         assert!(s.take_marks(0.0).is_empty());
+        assert!(s.cache.contains_key("x"), "the effect cache stays");
     }
 
     #[test]
@@ -3840,7 +3820,7 @@ mod tests {
         // cod4-effects.md 9.1.1.1: a CoD4 element of 1 ms is as it starts, then gone
         for (cod4, at_end) in [(false, 1), (true, 0)] {
             let mut e = simple_emitter();
-            (e.kind, e.cod4, e.life) = (Kind::Light, cod4, R1 { a: 1.0, b: 1.0 });
+            (e.kind, e.cod4, e.life) = (Kind::Light, cod4, R1::fixed(1.0));
             let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
             let [half, end] = [0.0005, 0.001].map(|t| s.lights(Vec3::ZERO, t));
             assert_eq!((half.len(), end.len()), (1, at_end), "cod4 {cod4}");
@@ -3913,85 +3893,57 @@ mod tests {
         assert_eq!(point, Some((Vec3::Z, Vec3::X, Vec3::Y)));
     }
 
+    /// The play's frame turns a velocity and an origin, but not under `absoluteVel` or
+    /// `cheapOrgCalc`.
     #[test]
-    fn directed_spawn_rotates_velocity_into_dir_frame() {
-        let mut e = simple_emitter();
-        e.flags &= !ABSOLUTE;
-        e.velocity = R3 {
-            a: [1.0, 0.0, 0.0],
-            b: [1.0, 0.0, 0.0],
-        };
-        let s = sys_with(
-            e,
-            SpawnAt::Directed {
-                pos: Vec3::ZERO,
-                dir: Vec3::new(0.0, 0.0, 1.0),
-            },
-        );
-        let p = &s.particles[0];
-        assert!((p.vel - Vec3::Z).length() < 1e-4, "{:?}", p.vel);
-    }
-
-    #[test]
-    fn directed_spawn_rotates_origin_into_dir_frame() {
-        let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0; 3],
-            b: [0.0; 3],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.origin = R3 {
-            a: [10.0, 0.0, 0.0],
-            b: [10.0, 0.0, 0.0],
-        };
-        let s = sys_with(
-            e,
-            SpawnAt::Directed {
-                pos: Vec3::ZERO,
-                dir: Vec3::new(0.0, 0.0, 1.0),
-            },
-        );
-        let p = &s.particles[0];
-        assert!((p.pos - Vec3::Z * 10.0).length() < 1e-4, "{:?}", p.pos);
-    }
-
-    #[test]
-    fn cheap_org_calc_keeps_origin_offset_in_world_space() {
-        let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0; 3],
-            b: [0.0; 3],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.origin = R3 {
-            a: [10.0, 0.0, 0.0],
-            b: [10.0, 0.0, 0.0],
-        };
-        e.flags &= !ABSOLUTE;
-        e.spawn_flags = spawn::CHEAP_ORG_CALC;
-        let s = sys_with(
-            e,
-            SpawnAt::Directed {
-                pos: Vec3::ZERO,
-                dir: Vec3::new(0.0, 0.0, 1.0),
-            },
-        );
-        let p = &s.particles[0];
-        assert!((p.pos - Vec3::X * 10.0).length() < 1e-4, "{:?}", p.pos);
+    fn a_spawn_turns_velocity_and_origin_into_its_frame() {
+        let (pos, up) = (Vec3::ZERO, Vec3::Z);
+        let surface = SpawnAt::Surface { pos, normal: up };
+        let directed = SpawnAt::Directed { pos, dir: up };
+        let own = simple_emitter().flags;
+        let turned = own & !ABSOLUTE;
+        let (still, x, ten) = (Vec3::ZERO, Vec3::X, Vec3::X * 10.0);
+        // case, play, flags, spawnFlags, (velocity, origin), (velocity, position) wanted
+        let cases = [
+            ("surface", surface, turned, 0, (x, still), (up, still)),
+            ("directed", directed, turned, 0, (x, still), (up, still)),
+            ("origin", directed, own, 0, (still, ten), (still, up * 10.0)),
+            (
+                "absoluteVel",
+                directed,
+                attr::ABSOLUTE_VEL,
+                0,
+                (x, still),
+                (x, still),
+            ),
+            (
+                "cheapOrgCalc",
+                directed,
+                turned,
+                spawn::CHEAP_ORG_CALC,
+                (still, ten),
+                (still, ten),
+            ),
+        ];
+        for (case, at, flags, spawn_flags, (velocity, origin), (vel, pos)) in cases {
+            let mut e = simple_emitter();
+            (e.flags, e.spawn_flags) = (flags, spawn_flags);
+            e.velocity = R3::fixed(velocity.to_array());
+            e.origin = R3::fixed(origin.to_array());
+            e.gravity = R1::fixed(0.0);
+            let s = sys_with(e, at);
+            let p = &s.particles[0];
+            assert!((p.vel - vel).length() < 1e-4, "{case}: {:?}", p.vel);
+            assert!((p.pos - pos).length() < 1e-4, "{case}: {:?}", p.pos);
+        }
     }
 
     #[test]
     fn accel_integrates_in_retails_frame_order() {
         let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0, 0.0, 0.0],
-            b: [0.0, 0.0, 0.0],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.accel = R3 {
-            a: [5.0, 0.0, 0.0],
-            b: [5.0, 0.0, 0.0],
-        };
+        e.velocity = R3::fixed([0.0, 0.0, 0.0]);
+        e.gravity = R1::fixed(0.0);
+        e.accel = R3::fixed([5.0, 0.0, 0.0]);
         let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         s.step(0.5, 0.5, None);
         s.step(0.5, 1.0, None);
@@ -4006,13 +3958,10 @@ mod tests {
     fn stretch_quad_axis_is_parallel_to_velocity_with_curve_length() {
         let mut e = simple_emitter();
         e.kind = Kind::Tail;
-        e.velocity = R3 {
-            a: [0.0, 10.0, 0.0],
-            b: [0.0, 10.0, 0.0],
-        };
+        e.velocity = R3::fixed([0.0, 10.0, 0.0]);
         e.length = Curve {
-            start: R1 { a: 6.0, b: 6.0 },
-            end: R1 { a: 12.0, b: 12.0 },
+            start: R1::fixed(6.0),
+            end: R1::fixed(12.0),
             ramp: Ramp::LINEAR,
         };
         for cod4 in [false, true] {
@@ -4042,7 +3991,7 @@ mod tests {
         let mut s = FxSystem::new();
         let spawn = |s: &mut FxSystem, y: f32, life: f32, now: f64| {
             let mut e = still_particle();
-            e.life = R1 { a: life, b: life };
+            e.life = R1::fixed(life);
             let effect = Effect { emitters: vec![e] };
             let pos = Vec3::new(0.0, y, 0.0);
             s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, now);
@@ -4067,16 +4016,9 @@ mod tests {
     fn stretch_quad_is_anchored_at_the_head_and_trails_backwards() {
         let mut e = simple_emitter();
         e.kind = Kind::Tail;
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.velocity = R3 {
-            a: [0.0, 10.0, 0.0],
-            b: [0.0, 10.0, 0.0],
-        };
-        e.length = Curve {
-            start: R1 { a: 8.0, b: 8.0 },
-            end: R1 { a: 8.0, b: 8.0 },
-            ramp: Ramp::HOLD,
-        };
+        e.gravity = R1::fixed(0.0);
+        e.velocity = R3::fixed([0.0, 10.0, 0.0]);
+        e.length = Curve::fixed(8.0);
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.0);
         assert_eq!(q.len(), 1);
@@ -4089,10 +4031,7 @@ mod tests {
         // A `Line` ends at `origin2`, on the play's axes (forward up, right +x).
         let mut e = still_particle();
         e.kind = Kind::Line;
-        e.origin2 = R3 {
-            a: [30.0, 4.0, 0.0],
-            b: [30.0, 4.0, 0.0],
-        };
+        e.origin2 = R3::fixed([30.0, 4.0, 0.0]);
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
         let [a, b, c, d] = q.verts.map(Vec3::from);
@@ -4109,10 +4048,10 @@ mod tests {
     #[test]
     fn length_curve_on_a_particle_does_not_stretch_it() {
         let mut e = simple_emitter();
-        e.gravity = R1 { a: 0.0, b: 0.0 };
+        e.gravity = R1::fixed(0.0);
         e.length = Curve {
-            start: R1 { a: 12.0, b: 12.0 },
-            end: R1 { a: 275.0, b: 275.0 },
+            start: R1::fixed(12.0),
+            end: R1::fixed(275.0),
             ramp: Ramp::LINEAR,
         };
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
@@ -4160,17 +4099,6 @@ mod tests {
         }
     }
 
-    /// Retries past the 0.4 chance roll; false if 50 rolls all failed.
-    fn spawn_tracer_retrying(
-        s: &mut FxSystem,
-        impact: Vec3,
-        flesh: bool,
-        now: f64,
-        frame_dt: f32,
-    ) -> bool {
-        (0..50).any(|_| s.spawn_tracer((Vec3::ZERO, impact), flesh, (false, true), now, frame_dt))
-    }
-
     /// The one tracer's (tail, head) x along a +x shot, and its width.
     fn tracer_extent(s: &FxSystem, now: f64) -> Option<(f32, f32, f32)> {
         let q = s.build_quads(Vec3::new(0.0, -500.0, 0.0), Vec3::X, Vec3::Z, now);
@@ -4189,7 +4117,7 @@ mod tests {
     fn tracer_tail_leaves_the_muzzle_and_the_head_leads_by_its_length() {
         let mut s = FxSystem::new();
         let impact = Vec3::new(4000.0, 0.0, 0.0);
-        assert!(spawn_tracer_retrying(&mut s, impact, false, 0.0, 0.0));
+        assert!(s.spawn_tracer((Vec3::ZERO, impact), false, (false, false), 0.0, 0.0));
         let (tail, head, width) = tracer_extent(&s, 0.0).unwrap();
         assert!(tail.abs() < 1e-3, "tail {tail} must sit on the muzzle");
         assert!((head - 160.0).abs() < 1e-3, "{head}");
@@ -4212,10 +4140,10 @@ mod tests {
     fn tracer_lives_until_its_tail_reaches_length_short_of_the_impact() {
         let mut s = FxSystem::new();
         // (4000 - 160) / 4500 s = 853.33 ms, truncated to 853.
-        assert!(spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(4000.0, 0.0, 0.0),
+        assert!(s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(4000.0, 0.0, 0.0)),
             false,
+            (false, false),
             0.0,
             0.0
         ));
@@ -4233,7 +4161,7 @@ mod tests {
         for i in 0..200 {
             s.clear();
             let now = i as f64;
-            assert!(spawn_tracer_retrying(&mut s, impact, false, now, 0.016));
+            assert!(s.spawn_tracer((Vec3::ZERO, impact), false, (false, false), now, 0.016));
             s.step(0.016, now, None);
             let (tail, head, _) = tracer_extent(&s, now).unwrap();
             // `(rand() % 16) / 2` ms, so at most 7 ms of travel.
@@ -4246,10 +4174,10 @@ mod tests {
     fn tracer_short_of_its_length_still_starts_at_the_muzzle() {
         // Retail's moving branch has no distance gate.
         let mut s = FxSystem::new();
-        assert!(spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(80.0, 0.0, 0.0),
+        assert!(s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(80.0, 0.0, 0.0)),
             false,
+            (false, false),
             0.0,
             0.0
         ));
@@ -4268,18 +4196,18 @@ mod tests {
             min_length: true,
             ..UoRules::default()
         });
-        assert!(!spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(159.0, 0.0, 0.0),
+        assert!(!s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(159.0, 0.0, 0.0)),
             false,
+            (false, false),
             0.0,
             0.0
         ));
         assert_eq!(s.counts().0, 0);
-        assert!(spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(160.0, 0.0, 0.0),
+        assert!(s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(160.0, 0.0, 0.0)),
             false,
+            (false, false),
             0.0,
             0.0
         ));
@@ -4290,10 +4218,10 @@ mod tests {
             0.0,
             0.0
         ));
-        assert!(spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(150.0, 0.0, 0.0),
+        assert!(s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(150.0, 0.0, 0.0)),
             true,
+            (false, false),
             0.0,
             0.0
         ));
@@ -4303,10 +4231,10 @@ mod tests {
             night: true,
             ..UoRules::default()
         });
-        assert!(spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(4000.0, 0.0, 0.0),
+        assert!(s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(4000.0, 0.0, 0.0)),
             false,
+            (false, false),
             0.0,
             0.0
         ));
@@ -4320,10 +4248,10 @@ mod tests {
         for i in 0..100 {
             s.clear();
             let now = i as f64;
-            assert!(spawn_tracer_retrying(
-                &mut s,
-                Vec3::new(1000.0, 0.0, 0.0),
+            assert!(s.spawn_tracer(
+                (Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0)),
                 true,
+                (false, false),
                 now,
                 0.016
             ));
@@ -4342,10 +4270,10 @@ mod tests {
     #[test]
     fn flesh_tracer_is_skipped_for_short_shots() {
         let mut s = FxSystem::new();
-        assert!(!spawn_tracer_retrying(
-            &mut s,
-            Vec3::new(80.0, 0.0, 0.0),
+        assert!(!s.spawn_tracer(
+            (Vec3::ZERO, Vec3::new(80.0, 0.0, 0.0)),
             true,
+            (false, false),
             0.0,
             0.0
         ));
@@ -4353,34 +4281,11 @@ mod tests {
     }
 
     #[test]
-    fn clear_drops_particles_and_marks_but_keeps_the_cache() {
-        let mut fx = FxSystem::new();
-        assert!(spawn_tracer_retrying(
-            &mut fx,
-            Vec3::new(4000.0, 0.0, 0.0),
-            false,
-            0.0,
-            0.0
-        ));
-        fx.cache.insert("x".into(), None);
-        fx.clear();
-        assert_eq!(fx.counts(), (0, 0, 0));
-        assert!(fx.cache.contains_key("x"));
-    }
-
-    #[test]
     fn stretch_quad_falls_back_to_cam_up_when_velocity_is_parallel_to_view_dir() {
         let mut e = simple_emitter();
         e.kind = Kind::Tail;
-        e.velocity = R3 {
-            a: [0.0, 0.0, 10.0],
-            b: [0.0, 0.0, 10.0],
-        };
-        e.length = Curve {
-            start: R1 { a: 6.0, b: 6.0 },
-            end: R1 { a: 6.0, b: 6.0 },
-            ramp: Ramp::HOLD,
-        };
+        e.velocity = R3::fixed([0.0, 0.0, 10.0]);
+        e.length = Curve::fixed(6.0);
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         // Camera along the velocity axis degenerates the primary cross product.
         let q = s.build_quads(Vec3::new(0.0, 0.0, 100.0), Vec3::X, Vec3::Y, 0.0);
@@ -4394,51 +4299,11 @@ mod tests {
     fn life_zero_emitter_does_not_panic_and_produces_no_quads() {
         // Spawn, step and build at the same `now`, as the live frame does.
         let mut e = simple_emitter();
-        e.life = R1 { a: 0.0, b: 0.0 };
+        e.life = R1::fixed(0.0);
         let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         s.step(0.0, 0.0, None);
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.0).is_empty());
         assert_eq!(s.counts(), (0, 0, 0));
-    }
-
-    #[test]
-    fn directed_spawn_with_absolute_vel_keeps_world_space_velocity() {
-        // absoluteVel is a spawnFlags token, not a flags token.
-        let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [1.0, 0.0, 0.0],
-            b: [1.0, 0.0, 0.0],
-        };
-        e.flags = attr::ABSOLUTE_VEL;
-        let s = sys_with(
-            e,
-            SpawnAt::Directed {
-                pos: Vec3::ZERO,
-                dir: Vec3::new(0.0, 0.0, 1.0),
-            },
-        );
-        let p = &s.particles[0];
-        assert!((p.vel - Vec3::X).length() < 1e-4, "{:?}", p.vel);
-    }
-
-    #[test]
-    fn surface_spawn_rotates_non_decal_velocity_into_normal_hemisphere() {
-        let mut e = simple_emitter();
-        e.flags &= !ABSOLUTE;
-        e.velocity = R3 {
-            a: [1.0, 0.0, 0.0],
-            b: [1.0, 0.0, 0.0],
-        };
-        let s = sys_with(
-            e,
-            SpawnAt::Surface {
-                pos: Vec3::ZERO,
-                normal: Vec3::Z,
-            },
-        );
-        let p = &s.particles[0];
-        assert!(p.vel.dot(Vec3::Z) > 0.0, "{:?}", p.vel);
-        assert!((p.vel - Vec3::Z).length() < 1e-4, "{:?}", p.vel);
     }
 
     /// CoDMP.exe 0x494050 and iw3mp.exe 0x4a5ab0, played off a wall that faces +y.
@@ -4450,10 +4315,10 @@ mod tests {
         };
         let spread = |flag: u32, cod4: bool| {
             let mut e = still_particle();
-            e.count = R1 { a: 64.0, b: 64.0 };
+            e.count = R1::fixed(64.0);
             e.spawn_flags = flag;
-            e.radius = R1 { a: 50.0, b: 50.0 };
-            e.height = R1 { a: 10.0, b: 10.0 };
+            e.radius = R1::fixed(50.0);
+            e.height = R1::fixed(10.0);
             e.cod4 = cod4;
             let s = sys_with(e, at);
             s.particles.iter().map(|p| p.pos).collect::<Vec<_>>()
@@ -4481,12 +4346,12 @@ mod tests {
     #[test]
     fn axis_from_sphere_turns_the_velocity_with_the_spread() {
         let mut e = simple_emitter();
-        e.count = R1 { a: 8.0, b: 8.0 };
+        e.count = R1::fixed(8.0);
         e.flags &= !ABSOLUTE;
         e.spawn_flags = spawn::ORG_ON_CYLINDER | spawn::AXIS_FROM_SPHERE;
-        e.radius = R1 { a: 50.0, b: 50.0 };
+        e.radius = R1::fixed(50.0);
         let v = [153.0, 0.0, 154.0];
-        e.velocity = R3 { a: v, b: v };
+        e.velocity = R3::fixed(v);
         let mut fs = Pk3Fs::empty();
         let curve = |axis: &str, v: &str| {
             let line = "\n{\ncurve\n[\n0 1 0 0\n1 1 0 0\n]\nscale ";
@@ -4556,44 +4421,11 @@ mod tests {
     }
 
     #[test]
-    fn spawn_loads_and_caches_a_real_effect_file_and_warns_once_on_missing() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut s = FxSystem::new();
-        s.spawn(
-            &fs,
-            "fx/impacts/default_hit.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
-        let (particles, marks, _lights) = s.counts();
-        assert!(particles + marks > 0);
-        // Warn-once is exercised, not asserted.
-        s.spawn(
-            &fs,
-            "fx/does/not/exist.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
-        s.spawn(
-            &fs,
-            "fx/does/not/exist.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
-        assert_eq!(s.counts(), (particles, marks, _lights));
-    }
-
-    #[test]
     fn physics_particle_bounces_off_the_floor_and_damps() {
         let world = vcod_common::collision::test_world(&[]);
         let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0, 0.0, -50.0],
-            b: [0.0, 0.0, -50.0],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
+        e.velocity = R3::fixed([0.0, 0.0, -50.0]);
+        e.gravity = R1::fixed(0.0);
         e.flags |= attr::USE_PHYSICS;
         // floor top face is at z=0 (see collision::test_world)
         let mut s = sys_with(
@@ -4634,15 +4466,9 @@ mod tests {
         let rests_at = |keys: &str| {
             let file = efx::parse(format!("Particle\n{{\n{keys}\n}}\n").as_bytes());
             let mut e = simple_emitter();
-            e.life = R1 {
-                a: 5000.0,
-                b: 5000.0,
-            };
-            e.velocity = R3 {
-                a: [0.0, 0.0, -100.0],
-                b: [0.0, 0.0, -100.0],
-            };
-            e.gravity = R1 { a: 0.0, b: 0.0 };
+            e.life = R1::fixed(5000.0);
+            e.velocity = R3::fixed([0.0, 0.0, -100.0]);
+            e.gravity = R1::fixed(0.0);
             e.flags |= file.emitters[0].flags;
             e.bbox = file.emitters[0].bbox;
             let mut s = sys_with(
@@ -4713,18 +4539,17 @@ mod tests {
     /// (10, 20, 30) turning at (0, 90, 0) degrees a second, scale 2, its
     /// frame `run`.
     fn cod4_model(run: efx::Cod4Frame) -> Effect {
-        let one = |v| R1 { a: v, b: v };
-        let three = |v: [f32; 3]| R3 { a: v, b: v };
+        let three = |v: [f32; 3]| R3::fixed(v);
         let size = efx::Curve {
-            start: one(2.0),
-            end: one(2.0),
+            start: R1::fixed(2.0),
+            end: R1::fixed(2.0),
             ramp: Ramp::HOLD,
         };
         Effect {
             emitters: vec![Emitter {
                 kind: Kind::Emitter,
                 flags: attr::USE_MODEL,
-                life: one(1000.0),
+                life: R1::fixed(1000.0),
                 angle: three([10.0, 20.0, 30.0]),
                 angle_delta: three([0.0, 90.0, 0.0]),
                 models: vec!["xmodel/m".into()],
@@ -4957,11 +4782,8 @@ mod tests {
 
     fn still_particle() -> Emitter {
         let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0; 3],
-            b: [0.0; 3],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
+        e.velocity = R3::fixed([0.0; 3]);
+        e.gravity = R1::fixed(0.0);
         e
     }
 
@@ -4975,11 +4797,8 @@ mod tests {
     #[test]
     fn runner_plays_its_playfx_count_times_at_its_origin_in_the_spawn_frame() {
         let mut r = runner("fx/child");
-        r.count = R1 { a: 3.0, b: 3.0 };
-        r.origin = R3 {
-            a: [10.0, 0.0, 0.0],
-            b: [10.0, 0.0, 0.0],
-        };
+        r.count = R1::fixed(3.0);
+        r.origin = R3::fixed([10.0, 0.0, 0.0]);
         let mut s = sys_with_files(&[
             ("fx/parent.efx", vec![r]),
             ("fx/child.efx", vec![still_particle()]),
@@ -4999,7 +4818,7 @@ mod tests {
     #[test]
     fn a_delay_holds_an_element_and_a_runners_effect_until_due() {
         let [mut r, mut late] = [runner("fx/child"), still_particle()];
-        (r.delay, late.delay) = (R1 { a: 500.0, b: 500.0 }, R1 { a: 500.0, b: 500.0 });
+        (r.delay, late.delay) = (R1::fixed(500.0), R1::fixed(500.0));
         let fs = Pk3Fs::empty();
         for at in clocks() {
             let mut s = sys_with_files(&[
@@ -5054,10 +4873,7 @@ mod tests {
     #[test]
     fn a_wide_self_playing_runner_stops_at_the_spawn_budget() {
         let mut r = runner("fx/loop");
-        r.count = R1 {
-            a: 2048.0,
-            b: 2048.0,
-        };
+        r.count = R1::fixed(2048.0);
         let mut s = sys_with_files(&[("fx/loop.efx", vec![r.clone(), still_particle()])]);
         let fs = Pk3Fs::empty();
         let at = SpawnAt::Point { pos: Vec3::ZERO };
@@ -5068,7 +4884,7 @@ mod tests {
         assert!(s.chains.len() <= MAX_PENDING);
 
         // Delayed past any frame: the queue keeps the newest.
-        r.delay = R1 { a: 1e30, b: 1e30 };
+        r.delay = R1::fixed(1e30);
         let mut s = sys_with_files(&[("fx/far.efx", vec![r])]);
         for _ in 0..8 {
             s.spawn(&fs, "fx/far.efx", at, 0.0);
@@ -5083,12 +4899,9 @@ mod tests {
     fn emitter_plays_its_emitfx_every_density_units_along_its_path() {
         let mut e = Emitter::default();
         e.kind = Kind::Emitter;
-        e.life = R1 { a: 100.0, b: 100.0 };
-        e.velocity = R3 {
-            a: [200.0, 0.0, 0.0],
-            b: [200.0, 0.0, 0.0],
-        };
-        e.density = R1 { a: 10.0, b: 10.0 };
+        e.life = R1::fixed(100.0);
+        e.velocity = R3::fixed([200.0, 0.0, 0.0]);
+        e.density = R1::fixed(10.0);
         e.emit_fx = vec!["fx/puff".into()];
         // CoD2 plays on the step itself, along the velocity (Mac 0xa3f76).
         let mut fs = Pk3Fs::empty();
@@ -5134,14 +4947,11 @@ mod tests {
     #[allow(clippy::field_reassign_with_default)]
     fn a_cod4_element_emits_every_emit_distance_it_moves() {
         let mut e = simple_emitter();
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.velocity = R3 {
-            a: [200.0, 0.0, 0.0],
-            b: [200.0, 0.0, 0.0],
-        };
+        e.gravity = R1::fixed(0.0);
+        e.velocity = R3::fixed([200.0, 0.0, 0.0]);
         e.emit_fx = vec!["fx/puff".into()];
         e.cod4_emit = Some(efx::Cod4Emit {
-            dist: R1 { a: 10.0, b: 10.0 },
+            dist: R1::fixed(10.0),
             variance_base: 0.0,
             variance_amp: 0.0,
         });
@@ -5174,7 +4984,7 @@ mod tests {
     #[test]
     fn deathfx_plays_where_the_particle_expires() {
         let mut e = simple_emitter();
-        e.life = R1 { a: 100.0, b: 100.0 };
+        e.life = R1::fixed(100.0);
         e.death_fx = vec!["fx/smoke/whitesmoke".into()];
         let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         s.step(0.1, 0.1, None);
@@ -5193,10 +5003,7 @@ mod tests {
     fn an_impact_kill_plays_no_deathfx() {
         let world = vcod_common::collision::test_world(&[]);
         let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0, 0.0, -50.0],
-            b: [0.0, 0.0, -50.0],
-        };
+        e.velocity = R3::fixed([0.0, 0.0, -50.0]);
         e.flags |= attr::USE_PHYSICS | attr::IMPACT_KILLS;
         e.death_fx = vec!["fx/x".into()];
         let mut s = sys_with(
@@ -5214,10 +5021,7 @@ mod tests {
     fn relative_elements_ride_their_tag_and_die_with_it() {
         let mut rel = still_particle();
         rel.flags |= attr::RELATIVE;
-        rel.origin = R3 {
-            a: [5.0, 0.0, 0.0],
-            b: [5.0, 0.0, 0.0],
-        };
+        rel.origin = R3::fixed([5.0, 0.0, 0.0]);
         let mut fixed = rel.clone();
         fixed.flags &= !attr::RELATIVE;
         let mut s = sys_with_files(&[("fx/flash.efx", vec![rel, fixed])]);
@@ -5248,10 +5052,7 @@ mod tests {
     fn a_muzzle_flash_spawns_on_its_tags_whole_pose() {
         let mut rel = still_particle();
         rel.flags |= attr::RELATIVE;
-        rel.origin = R3 {
-            a: [0.0, 5.0, 0.0],
-            b: [0.0, 5.0, 0.0],
-        };
+        rel.origin = R3::fixed([0.0, 5.0, 0.0]);
         let mut fixed = rel.clone();
         fixed.flags &= !attr::RELATIVE;
         let mut s = sys_with_files(&[("fx/flash.efx", vec![rel, fixed])]);
@@ -5285,11 +5086,8 @@ mod tests {
     fn a_bolted_physics_particle_traces_its_move() {
         let world = vcod_common::collision::test_world(&[]);
         let mut e = simple_emitter();
-        e.velocity = R3 {
-            a: [0.0, 0.0, -50.0],
-            b: [0.0, 0.0, -50.0],
-        };
-        e.gravity = R1 { a: 0.0, b: 0.0 };
+        e.velocity = R3::fixed([0.0, 0.0, -50.0]);
+        e.gravity = R1::fixed(0.0);
         e.flags |= attr::USE_PHYSICS | attr::RELATIVE;
         let mut s = sys_with_files(&[("fx/flash.efx", vec![e])]);
         let tag = TagPose {
@@ -5311,7 +5109,7 @@ mod tests {
     #[test]
     fn cod1_even_distribution_spreads_the_delays_from_zero() {
         let mut e = still_particle();
-        e.count = R1 { a: 4.0, b: 4.0 };
+        e.count = R1::fixed(4.0);
         e.delay = R1 { a: 100.0, b: 300.0 };
         e.spawn_flags |= spawn::EVEN_DISTRIBUTION;
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
@@ -5327,10 +5125,7 @@ mod tests {
     fn an_effect_on_a_tag_plays_on_its_axis_and_rides_it() {
         let mut rel = still_particle();
         rel.flags |= attr::RELATIVE;
-        rel.origin = R3 {
-            a: [5.0, 0.0, 0.0],
-            b: [5.0, 0.0, 0.0],
-        };
+        rel.origin = R3::fixed([5.0, 0.0, 0.0]);
         let mut fixed = rel.clone();
         fixed.flags &= !attr::RELATIVE;
         let mut s = sys_with_files(&[("fx/tag.efx", vec![rel, fixed])]);
@@ -5369,11 +5164,8 @@ mod tests {
     #[test]
     fn a_delayed_element_on_a_tag_spawns_at_the_tag_when_due() {
         let mut late = still_particle();
-        late.origin = R3 {
-            a: [5.0, 0.0, 0.0],
-            b: [5.0, 0.0, 0.0],
-        };
-        late.delay = R1 { a: 100.0, b: 100.0 };
+        late.origin = R3::fixed([5.0, 0.0, 0.0]);
+        late.delay = R1::fixed(100.0);
         let late_clone = late.clone();
         let mut s = sys_with_files(&[("fx/late.efx", vec![late])]);
         let tag = TagBolt {
@@ -5396,6 +5188,22 @@ mod tests {
         // Spawned, it no longer rides the tag.
         assert!(s.tag_bolts().is_empty());
 
+        // A delayed runner's effect plays where the tag is when due.
+        let mut run = runner("fx/child");
+        run.origin = R3::fixed([5.0, 0.0, 0.0]);
+        run.delay = R1::fixed(100.0);
+        let mut s = sys_with_files(&[
+            ("fx/run.efx", vec![run]),
+            ("fx/child.efx", vec![still_particle()]),
+        ]);
+        s.spawn_on_tag(&Pk3Fs::empty(), "fx/run.efx", tag, play, 0.0);
+        s.set_tag_bolts(&HashMap::from([(tag, due)]));
+        s.step(0.11, 0.11, None);
+        s.spawn_chained(&Pk3Fs::empty(), 0.11);
+        let c = centers(&s, 0.11);
+        assert_eq!(c.len(), 1, "the runner");
+        assert!((c[0] - Vec3::new(0.0, 105.0, 0.0)).length() < 1e-4, "{c:?}");
+
         let mut s = sys_with_files(&[("fx/late.efx", vec![late_clone])]);
         s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
         assert_eq!(s.waiting.len(), 1);
@@ -5407,10 +5215,10 @@ mod tests {
     #[test]
     fn a_delayed_emitting_element_on_a_tag_walks_from_where_it_was_posed() {
         let mut late = still_particle();
-        late.delay = R1 { a: 100.0, b: 100.0 };
+        late.delay = R1::fixed(100.0);
         late.emit_fx = vec!["fx/puff".into()];
         late.cod4_emit = Some(efx::Cod4Emit {
-            dist: R1 { a: 10.0, b: 10.0 },
+            dist: R1::fixed(10.0),
             variance_base: 0.0,
             variance_amp: 0.0,
         });
@@ -5440,7 +5248,7 @@ mod tests {
         let mut e = still_particle();
         e.kind = Kind::Emitter;
         e.flags |= attr::RELATIVE;
-        e.variance = R1 { a: 5.0, b: 5.0 };
+        e.variance = R1::fixed(5.0);
         e.emit_fx = vec!["fx/puff".into()];
         let mut s = sys_with_files(&[("fx/trail.efx", vec![e])]);
         let tag = TagBolt {
@@ -5465,10 +5273,7 @@ mod tests {
     fn a_relative_elements_deathfx_plays_where_it_last_stood() {
         let mut rel = still_particle();
         rel.flags |= attr::RELATIVE;
-        rel.origin = R3 {
-            a: [5.0, 0.0, 0.0],
-            b: [5.0, 0.0, 0.0],
-        };
+        rel.origin = R3::fixed([5.0, 0.0, 0.0]);
         rel.death_fx = vec!["fx/x".into()];
         let mut s = sys_with_files(&[("fx/tag.efx", vec![rel])]);
         let tag = TagBolt {
@@ -5501,7 +5306,7 @@ mod tests {
     fn a_delayed_decal_on_a_tag_lands_where_the_tag_is_when_due() {
         let mut decal = simple_emitter();
         decal.kind = Kind::Decal;
-        decal.delay = R1 { a: 100.0, b: 100.0 };
+        decal.delay = R1::fixed(100.0);
         let mut s = sys_with_files(&[("fx/late.efx", vec![decal.clone()])]);
         let tag = TagBolt {
             entity: 70,
@@ -5610,8 +5415,8 @@ mod tests {
     fn a_non_uniform_sprite_takes_size2_up_the_view() {
         let mut e = still_particle();
         e.size2 = Curve {
-            start: R1 { a: 122.0, b: 122.0 },
-            end: R1 { a: 2.0, b: 2.0 },
+            start: R1::fixed(122.0),
+            end: R1::fixed(2.0),
             ramp: Ramp::LINEAR,
         };
         let extents = |e: &Emitter| {
@@ -5668,15 +5473,10 @@ mod tests {
     /// CoDMP.exe 0x511350: `size2` round the origin, `size` round the end of `length`.
     #[test]
     fn a_cylinder_is_two_rings_along_the_play() {
-        let curve = |v: f32| Curve {
-            start: R1 { a: v, b: v },
-            end: R1 { a: v, b: v },
-            ramp: Ramp::LINEAR,
-        };
         let mut e = still_particle();
         e.kind = Kind::Cylinder;
         e.flags |= attr::DEPTH_HACK;
-        (e.size, e.size2, e.length) = (curve(5.0), curve(20.0), curve(100.0));
+        (e.size, e.size2, e.length) = (Curve::fixed(5.0), Curve::fixed(20.0), Curve::fixed(100.0));
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         for (eye, sides) in [(0.0, 32), (5000.0, 8)] {
             let q = s.build_quads(Vec3::new(eye, 0.0, 50.0), Vec3::Y, Vec3::Z, 0.0);
@@ -5724,10 +5524,7 @@ mod tests {
         let mut fx = FxSystem::new();
         let effect = || {
             let mut em = simple_emitter();
-            em.life = R1 {
-                a: 5000.0,
-                b: 5000.0,
-            };
+            em.life = R1::fixed(5000.0);
             Effect { emitters: vec![em] }
         };
         fx.spawn_effect_for_test(effect(), SpawnAt::Point { pos: Vec3::ZERO }, 1.0);

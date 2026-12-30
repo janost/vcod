@@ -1490,6 +1490,29 @@ INFERRED: none of the three tweens clamps a start time ahead of `cg.time`;
 the fraction goes negative and extrapolates past `from`. vcod clamps it to
 0..1.
 
+#### 8.4.1 The row whose centre an edge runs through
+
+VERIFIED (pictures of 16 `white` boxes, four icons and six texts of a
+script's hudelems, their x, y, width and height 0 to 3 past a multiple of
+four, 1.1 and UO under Wine, 960x720 and 1024x768 on 1.1 only): a box covers
+the pixels whose centres lie inside it. A centre on its left edge counts as
+inside and one on its right edge does not, as in Direct3D and wgpu. A centre
+on its top edge does not count and one on its bottom edge does, the reverse
+of theirs. So at 600 lines the scoreboard's panel, from y 22 = row 27.5,
+starts at row 28.
+
+| Window | Such edges | Rows that part from wgpu's rule |
+|---|---|---|
+| 800x600 | y or x 2 past a multiple of 4 | each top and bottom among them, no other |
+| 960x720 | odd y or x | the same |
+| 1024x768, 1366x768 | no whole y (1366: x 160) | none |
+
+It holds for boxes, icons and text alike. INFERRED: it is OpenGL's top-left
+rule seen from its origin, the window's bottom left. OpenGL leaves the
+choice to the driver; measured on Mesa's llvmpipe only. vcod:
+`renderer::hud_pass::gl_rows`, for every 2D quad of CoD1 and UO, the
+menus' included.
+
 ### 8.5 The two clocks
 
 VERIFIED: `0x3001f520` registers the element's material and a second one

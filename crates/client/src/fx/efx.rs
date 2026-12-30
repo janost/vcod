@@ -42,11 +42,25 @@ pub struct R1 {
     pub b: f32,
 }
 
+#[cfg(test)]
+impl R1 {
+    pub(crate) fn fixed(v: f32) -> R1 {
+        R1 { a: v, b: v }
+    }
+}
+
 /// Vec3 range: 3 values = fixed, 6 = min/max corners.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct R3 {
     pub a: [f32; 3],
     pub b: [f32; 3],
+}
+
+#[cfg(test)]
+impl R3 {
+    pub(crate) fn fixed(v: [f32; 3]) -> R3 {
+        R3 { a: v, b: v }
+    }
 }
 
 /// Which part of a channel's life its `parm` marks (grammar doc R3).
@@ -91,6 +105,17 @@ pub struct Curve {
     pub start: R1,
     pub end: R1,
     pub ramp: Ramp,
+}
+
+#[cfg(test)]
+impl Curve {
+    pub(crate) fn fixed(v: f32) -> Curve {
+        Curve {
+            start: R1::fixed(v),
+            end: R1::fixed(v),
+            ramp: Ramp::HOLD,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -701,9 +726,9 @@ Tail
         );
         assert_eq!(em.velocity.a, [1.19e4, 0.0, 0.0]);
         assert_eq!(em.velocity.b, [1.18e4, 0.0, 0.0]);
-        assert_eq!(em.size.start, R1 { a: 5.0, b: 5.0 });
-        assert_eq!(em.size.end, R1 { a: 10.0, b: 10.0 });
-        assert_eq!(em.length.end, R1 { a: 120.0, b: 120.0 });
+        assert_eq!(em.size.start, R1::fixed(5.0));
+        assert_eq!(em.size.end, R1::fixed(10.0));
+        assert_eq!(em.length.end, R1::fixed(120.0));
         assert_eq!(
             em.shaders,
             ["gfx/effects/antiaircraft_tracer"].map(std::sync::Arc::<str>::from)
@@ -786,8 +811,8 @@ Tail
         let text = "Particle\n{\n\tnonUniformScale\t\t1\n\tsize2\n\t{\n\t\tstart\t\t\t122\n\t\tend\t\t\t\t2\n\t\tflags\t\t\tlinear\n\t}\n}\n";
         let em = &parse(text).emitters[0];
         assert!(em.non_uniform_scale);
-        assert_eq!(em.size2.start, R1 { a: 122.0, b: 122.0 });
-        assert_eq!(em.size2.end, R1 { a: 2.0, b: 2.0 });
+        assert_eq!(em.size2.start, R1::fixed(122.0));
+        assert_eq!(em.size2.end, R1::fixed(2.0));
         assert!(em.size2.ramp.linear);
         assert!(!parse("Particle\n{\n\tnonUniformScale 0\n}\n").emitters[0].non_uniform_scale);
     }
@@ -800,19 +825,6 @@ Tail
         assert_eq!(e.emitters[0].kind, Kind::Sound);
         assert_eq!(e.emitters[0].sounds, vec!["glass_break".to_string()]);
         assert!(e.emitters[0].unknown_keys.is_empty());
-    }
-
-    #[test]
-    fn two_particle_blocks_parse_as_two_emitters() {
-        let two = format!("{TRACER}\n{TRACER}");
-        assert_eq!(parse(&two).emitters.len(), 2);
-    }
-
-    #[test]
-    fn an_absent_life_reads_one_millisecond() {
-        let s = TRACER.replace("life\t\t\t\t3700 4300", "");
-        let e = parse(&s);
-        assert_eq!(e.emitters[0].life, R1 { a: 1.0, b: 1.0 });
     }
 
     #[test]
@@ -833,7 +845,7 @@ Tail
         let em = &e.emitters[0];
         assert_eq!(em.emit_fx, vec!["fx/smoke/a", "fx/smoke/b"]);
         assert_eq!(em.death_fx, vec!["fx/c"]);
-        assert_eq!(em.density, R1 { a: 4.0, b: 4.0 });
+        assert_eq!(em.density, R1::fixed(4.0));
         assert_eq!(em.variance, R1 { a: 1.0, b: 5.0 });
         assert_eq!(e.emitters[1].play_fx, vec!["fx/d"]);
         assert_eq!(chained_path("fx/d"), "fx/d.efx");

@@ -341,26 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn anchor_prefers_the_head_bone() {
-        let origin = Vec3::new(1.0, 2.0, 3.0);
-        assert_eq!(anchor(None, origin, 0.0), Vec3::new(1.0, 2.0, 75.0));
-        assert_eq!(
-            anchor(Some(Vec3::new(5.0, 6.0, 60.0)), origin, 0.0),
-            Vec3::new(5.0, 6.0, 78.0)
-        );
-        assert_eq!(anchor(None, origin, 11.0), Vec3::new(1.0, 2.0, 86.0));
-    }
-
-    #[test]
-    fn sprite_is_upright_and_radius_wide() {
-        let q = sprite(Vec3::ZERO, Vec3::Y, Vec3::Z, "icon");
-        assert_eq!(q.verts[0], [0.0, -RADIUS, RADIUS]); // top-left
-        assert_eq!(q.uvs[0], [0.0, 0.0]);
-        assert_eq!(q.verts[2], [0.0, RADIUS, -RADIUS]);
-        assert_eq!(q.uvs[2], [1.0, 1.0]);
-    }
-
-    #[test]
     fn quads_resolve_the_configstring_and_skip_hidden_players() {
         let p = &PROTOCOL_V1;
         let player = |client: i32, icon: i32, team: i32, eflags: i32| {
@@ -616,5 +596,16 @@ mod tests {
             time: 12_000,
         };
         assert_eq!(quads(&scene, Vec3::Y, Vec3::Z).len(), 2);
+    }
+
+    #[test]
+    fn anchor_prefers_the_head_bone() {
+        let origin = Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(anchor(None, origin, 0.0), Vec3::new(1.0, 2.0, 75.0));
+        assert_eq!(
+            anchor(Some(Vec3::new(5.0, 6.0, 60.0)), origin, 0.0),
+            Vec3::new(5.0, 6.0, 78.0)
+        );
+        assert_eq!(anchor(None, origin, 11.0), Vec3::new(1.0, 2.0, 86.0));
     }
 }

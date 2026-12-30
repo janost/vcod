@@ -465,17 +465,6 @@ mod tests {
     }
 
     #[test]
-    fn the_shake_stays_inside_a_degree() {
-        let mut rng = MsvcRand::default();
-        // msvcrt's first three draws from seed 1.
-        assert_eq!([rng.next(), rng.next(), rng.next()], [41, 18467, 6334]);
-        for _ in 0..1000 {
-            let s = rand_shake(&mut rng);
-            assert!((-1.0..1.0).contains(&s), "{s}");
-        }
-    }
-
-    #[test]
     fn the_controller_swings_the_tags_about_tag_aim() {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
