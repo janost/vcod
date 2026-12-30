@@ -996,12 +996,16 @@ spring's angles handed in.
   movement offset at +0x284a8, the tilt at +0x284b4, the stance factor at
   +0x284a4. `CG_Respawn` (0x1e3c56) zeroes them all and keeps the idle
   clock (+0x2beec), so each life's idle drift grows from 0 over 2 s.
-  VERIFIED (the stores, +0x28490..+0x284bf in one loop). vcod starts the
+  VERIFIED (the stores, +0x28490..+0x284bf in one loop). vcod starts our own
   clock over on purpose (cod2-combat.md 9.6).
 - The speed is `BG_GetSpeed` of the predicted playerstate at `cg.time`
   (+0x2bf1c, 0x1d3b28): on a ladder the climb. VERIFIED.
 - Every easing here runs on `cg.frametime` (`cg + 0x25bac`): `cg.time` less the
   last frame's, 0 when that is negative (`CG_DrawActiveFrame`, 0x1d4a50). VERIFIED.
+  The last frame's is 0 in a fresh cgame, so the first frame is as long as the
+  server time: a demo opens with the idle clock at the server time and the stance
+  factor at its target. VERIFIED (pictures: the gun of a demo's recorder is within
+  0.3 px of retail's from the first picture on, 5 px off with a first frame of 0).
   A held demo's gun stays where its first frame drew it, so a crouched or prone
   player's is not yet at `duckedOfs` or `proneOfs`. VERIFIED (retail's shots).
 - The clock's step is `(int)(speed * dt * 1000)`. `CoD2MP_s.exe` works it

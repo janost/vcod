@@ -425,8 +425,12 @@ impl ViewFx {
         bob: Bob,
     ) -> ViewOut {
         let now = f.time_ms;
+        // `cg.oldTime` starts at 0, so a demo's first frame is as long as the server time and the
+        // idle clock starts at it. Our own starts with the life ([`GunState::respawn`]).
         let last = self.last_ms.replace(now);
-        let msec = last.map_or(0, |l| (now - l).max(0));
+        let msec = now
+            .saturating_sub(last.unwrap_or(if predicted { now } else { 0 }))
+            .max(0);
         for ev in events {
             if let Some(q) = quake_of(ev) {
                 self.quakes.start(q, now);
@@ -453,7 +457,7 @@ impl ViewFx {
         };
         let spawn = spawn_key(&ps.raw);
         if self.spawn.replace(spawn) != Some(spawn) {
-            self.gun.respawn();
+            self.gun.respawn(predicted);
             self.quakes.reset();
         }
         self.gun.aim.kick_time = kick.time;
@@ -769,8 +773,9 @@ mod tests {
             drawn(&mut ViewFx::default(), raw, from, still, &kick, 1000).gun
         };
         let (old, new) = (at(40, 40.0, 0.0, 100.0), at(80, 60.0, 1.0, 200.0));
-        let mid = gun(&at(60, 50.0, 0.5, 150.0), None);
-        assert_ne!(gun(&new, None), mid);
+        let half = at(60, 50.0, 0.5, 150.0);
+        let mid = gun(&half, Some(&half));
+        assert_ne!(gun(&new, Some(&new)), mid);
         assert_eq!(gun(&new, Some(&old)), mid, "halfway, followed");
     }
 
@@ -879,6 +884,31 @@ mod tests {
                 assert_eq!(drawn[..2], shot, "a round leaves along the drawn drift");
             }
         }
+    }
+
+    /// cod2-hud.md 18: `cg.oldTime` is 0 before the first frame, and `CG_Respawn` keeps the clock.
+    #[test]
+    fn a_demos_gun_drifts_on_the_server_time() {
+        let breath = ("holdBreathScale", 1.0f32.to_bits());
+        let sighted = [breath, ("fWeaponPosFrac", 1.0f32.to_bits())];
+        let mut fx = ViewFx::default();
+        let mut pitch = |life: i32, words: &[(&str, u32)], now: i32| {
+            let (raw, still) = (body(life, words), (Mat4::IDENTITY, [0.0; 2]));
+            let none = DamageKick::default();
+            drawn(&mut fx, &raw, Some(&raw), still, &none, now).angles[0]
+        };
+        // `adsIdleAmount` 20 at one 100th. A scope's clock is stepped by the view and by the gun.
+        let drift = |clock: i32| 0.2 * (clock as f32 * 0.001).sin();
+        let opened = pitch(1, &sighted, 10_000);
+        assert!((opened - drift(10_000)).abs() < 1e-3, "opened: {opened}");
+        for now in (10_050..13_000).step_by(50) {
+            pitch(2, &[breath], now);
+        }
+        let second = pitch(2, &sighted, 13_000);
+        assert!(
+            (second - drift(25_950)).abs() < 1e-3,
+            "his next life: {second}"
+        );
     }
 
     #[test]
