@@ -4,12 +4,8 @@ use glam::Vec3;
 
 use crate::entity_light::GpuLightSet;
 use crate::renderer::gpu_util;
+use crate::renderer::headless::{read_texture, test_device};
 use vcod_common::fguard;
-
-/// Vulkan or Metal; `None` where the machine has no adapter.
-pub(crate) fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    crate::renderer::headless::test_device()
-}
 
 /// What a test splices into its own shader.
 pub(crate) fn region<'a>(src: &'a str, name: &str) -> &'a str {
@@ -214,12 +210,6 @@ pub(crate) fn draw_harness_probes(
         format,
         wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     );
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: u64::from(W * 4 * H),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
     let view = target.create_view(&Default::default());
     let mut enc = device.create_command_encoder(&Default::default());
     {
@@ -234,28 +224,11 @@ pub(crate) fn draw_harness_probes(
         pass.set_bind_group(3, &g3, &[]);
         pass.draw(0..3, 0..1);
     }
-    enc.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(W * 4),
-                rows_per_image: Some(H),
-            },
-        },
-        wgpu::Extent3d {
-            width: W,
-            height: H,
-            depth_or_array_layers: 1,
-        },
-    );
     queue.submit([enc.finish()]);
-    readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let px = read_texture((device, queue), &target, 0, 0);
     let err = pollster::block_on(scope.pop());
     assert!(err.is_none(), "{err:?}");
-    readback.slice(..).get_mapped_range().unwrap().to_vec()
+    px
 }
 
 /// What the view model gives cod2_model.wgsl (its stage as a group 3 uniform), and the image
@@ -301,8 +274,7 @@ pub(crate) fn sphere_frame(n: Vec3) -> (Vec3, Vec3) {
 /// of the block and every face of the probe differs, so a misplaced word shows.
 #[test]
 fn cod4_entity_set_lights_a_normal_mapped_sphere_as_the_hlsl_does() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let texel = |x: usize, y: usize, z: usize| -> [u8; 4] {
@@ -463,8 +435,7 @@ return vec4<f32>(c.rgb, 1.0);
 /// the eye 200 down -y.
 #[test]
 fn cod4_spot_and_omni_light_a_sphere_as_the_hlsl_does() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     use vcod_common::mapworld::{EntityLight, ModelLightSource};
@@ -649,8 +620,7 @@ fn hlsl_cod4_wave(uv: [f32; 2], a: f32, hand: f32, time: f32) -> (f32, [f32; 3])
 /// The binormal handed on is cross(tilted N, T) times the handedness.
 #[test]
 fn cod4_flag_wave_matches_the_hlsl() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let fs = format!(

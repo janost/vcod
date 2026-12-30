@@ -2489,7 +2489,7 @@ while the window and its materials build. The session runs on a thread of its
 own from the gamestate to the first redraw, and again through any renderer
 build (`play::cod2::Pump`), reading snapshots and sending a cmd that holds the
 playerstate's view every 33 ms. The windowed client's whole frame is exercised
-by the CoD2 soak (`play::cod2_soak`, `tools/cod2_soak.sh`) and census
+by the CoD2 soak (`play::rig`, `tools/cod2_soak.sh`) and census
 (`tools::cod2_census`); what it draws is a pending hand check.
 
 Each frame the session hands `Frame` to `cod2_scene::Cod2Draw`: `place`

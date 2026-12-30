@@ -102,14 +102,8 @@ impl App {
             self.end_game(Some(why), true);
             return;
         }
-        // The CoD4 systeminfo's dvars, `sv_cheats` among them
-        // (`CL_SystemInfoChanged`, iw3mp.exe 0x473ab0), then the `v`s.
         if let Some(c) = self.session.cod4_mut() {
-            let mut out = match c.session.take_systeminfo() {
-                Some(si) => self.shell.apply_systeminfo(&si),
-                None => Vec::new(),
-            };
-            out.extend(c.session.menus.set_server_dvars(&mut self.shell));
+            let out = c.take_server_dvars(&mut self.shell);
             self.apply(event_loop, out);
         }
         // A CoD2 demo played out (`CL_DemoCompleted`, Mac 0x14c096).
@@ -453,24 +447,12 @@ impl App {
         tick: &Tick,
         hud_quads: &mut Vec<hud::HudQuad>,
     ) -> (renderer::Frame, Option<renderer::VmDraw>) {
-        let Tick {
-            dt,
-            time,
-            cull,
-            aspect,
-            widescreen,
-            ..
-        } = *tick;
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
         let Mode::Cod2(cam) = &mut self.mode else {
             unreachable!()
         };
-        self.session.finish_pump();
-        self.session.set_fly_keys(&offline_binds::fly(&self.input));
-        let mut cod2_vm = None;
-        let mut cod2_fx = None;
         let mut cx = session::ClientFrame {
             fs: &self.fs,
             home: &self.home,
@@ -479,48 +461,23 @@ impl App {
             audio: &mut self.audio,
             fx: &mut self.fx,
             ui: &self.ui,
-            r: &mut *r,
+            r,
             console_open: self.console.open,
-            time,
-            dt,
+            time: tick.time,
+            dt: tick.dt,
         };
-        if self.session.pump(&mut cx, cam) {
-            let hud_span = frame_prof::span(frame_prof::Stage::Hud);
-            (cod2_vm, *hud_quads) = self.session.scene(&mut cx, cam);
-            drop(hud_span);
-            let events = self.session.events(&mut cx);
-            self.session.audio(&mut cx, &events, cam.pos);
-            self.session.effects(&mut cx, &events, cam.pos);
-            cod2_fx = self.session.view(&mut cx, &events, cam);
-            self.look_zoom = self.session.look_zoom(cod2_fx.as_ref());
-        } else {
-            self.look_zoom = (1.0, false);
-            self.session.idle();
-            cam.update(&offline_binds::fly(&self.input), dt);
-        }
-        let fly_fov = camera::view_fov_x(camera::DEFAULT_FOV_DEG, aspect, widescreen);
-        let view = self.session.draw_view(
-            &self.fs,
-            r,
+        let out = session::run_frame(
+            &mut self.session,
+            &mut cx,
             cam,
-            cod2_fx.as_ref(),
-            cod2_vm,
-            (fly_fov, aspect, widescreen),
+            &offline_binds::fly(&self.input),
+            tick.cull,
+            hud_quads,
+            &mut |_| (),
         );
-        frame_prof::count(frame_prof::Count::Particles, self.fx.counts().0);
-        ViewTail {
-            fs: &self.fs,
-            shell: &self.shell,
-            audio: &mut self.audio,
-            fx: &mut self.fx,
-            session: &mut self.session,
-            r,
-            time,
-            dt,
-            aspect,
-            cull,
-        }
-        .run(cam, view, fly_fov, hud_quads, &mut self.fx_ms)
+        self.look_zoom = out.look_zoom;
+        self.fx_ms = out.fx_ms;
+        (out.frame, out.vm)
     }
 
     /// The 2D layer over the mode's: the demo line, the menus, the console.

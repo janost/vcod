@@ -463,3 +463,108 @@ impl Readback {
         self.take(read)
     }
 }
+
+/// A query set whose results a [`Readback`] brings back.
+pub(crate) struct Queries {
+    pub(crate) set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    pub(crate) read: Readback,
+}
+
+impl Queries {
+    pub(crate) fn new(device: &wgpu::Device, label: &str, ty: wgpu::QueryType, count: u32) -> Self {
+        let size = u64::from(count) * 8;
+        Queries {
+            set: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some(label),
+                ty,
+                count,
+            }),
+            resolve: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(&format!("{label} resolve")),
+                size,
+                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            read: Readback::new(device, &format!("{label} read"), size),
+        }
+    }
+
+    /// The first `n` queries' results into the readback; after them, before the submit.
+    pub(crate) fn resolve(&self, encoder: &mut wgpu::CommandEncoder, n: u32) {
+        if n > 0 {
+            encoder.resolve_query_set(&self.set, 0..n, &self.resolve, 0);
+            encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.read.buf, 0, u64::from(n) * 8);
+        }
+        self.read.copied();
+    }
+
+    /// After the submit: maps the copy, and once it landed gives the first `n` results and frees
+    /// the set.
+    pub(crate) fn collect(&self, n: usize) -> Option<Vec<u64>> {
+        if n == 0 && self.read.is_copied() {
+            self.read.release();
+        }
+        let first = |view: &[u8]| bytemuck::pod_collect_to_vec::<u8, u64>(&view[..n * 8]);
+        self.read.collect(|view| view.map(first)).flatten()
+    }
+}
+
+/// [`Queries`] taken in turn by the frames, so that none waits on the GPU. Query `i` of a frame is
+/// its `i`th kind.
+pub(crate) struct QueryRing<K> {
+    sets: Vec<(Queries, u64, Vec<K>)>,
+    next: usize,
+    slot: Option<usize>,
+}
+
+impl<K> QueryRing<K> {
+    pub(crate) fn new(device: &wgpu::Device, label: &str, ty: wgpu::QueryType, count: u32) -> Self {
+        let set = |_| (Queries::new(device, label, ty, count), 0, Vec::new());
+        QueryRing {
+            sets: (0..4).map(set).collect(),
+            next: 0,
+            slot: None,
+        }
+    }
+
+    /// Takes the next set for `frame`'s queries once its last results were read.
+    pub(crate) fn begin(&mut self, frame: u64) {
+        let (q, of, kinds) = &mut self.sets[self.next];
+        self.slot = q.read.is_free().then(|| {
+            *of = frame;
+            kinds.clear();
+            self.next
+        });
+    }
+
+    /// The frame's set and how many queries it holds; `None` for a frame that got none.
+    pub(crate) fn open(&self) -> Option<(&wgpu::QuerySet, u32)> {
+        let (q, _, kinds) = &self.sets[self.slot?];
+        Some((&q.set, kinds.len() as u32))
+    }
+
+    /// The set and index the frame's next query, a `kind`, goes to.
+    pub(crate) fn push(&mut self, kind: K) -> Option<(&wgpu::QuerySet, u32)> {
+        let (q, _, kinds) = &mut self.sets[self.slot?];
+        kinds.push(kind);
+        Some((&q.set, kinds.len() as u32 - 1))
+    }
+
+    /// After the frame's last query, before the submit.
+    pub(crate) fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let Some(i) = self.slot.take() else { return };
+        let (q, _, kinds) = &self.sets[i];
+        q.resolve(encoder, kinds.len() as u32);
+        self.next = (i + 1) % self.sets.len();
+    }
+
+    /// After the submit: `each` gets the frames that landed, with their kinds and results.
+    pub(crate) fn collect(&self, mut each: impl FnMut(u64, &[K], Vec<u64>)) {
+        for (q, frame, kinds) in &self.sets {
+            if let Some(results) = q.collect(kinds.len()) {
+                each(*frame, kinds, results);
+            }
+        }
+    }
+}

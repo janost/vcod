@@ -2315,6 +2315,9 @@ pub struct FxSystem {
     marks: Vec<PendingMark>,
     /// Effects other effects started, for [`Self::spawn_chained`].
     chains: Vec<Chain>,
+    /// The paths of the chained effects started so far.
+    #[cfg(test)]
+    pub(crate) chained: Vec<String>,
     /// What the current top-level spawn may still create, see
     /// [`MAX_SPAWN_BUDGET`].
     budget: usize,
@@ -2406,6 +2409,8 @@ impl FxSystem {
             waiting: Vec::new(),
             marks: Vec::new(),
             chains: Vec::new(),
+            #[cfg(test)]
+            chained: Vec::new(),
             budget: MAX_SPAWN_BUDGET,
             view: None,
             view_brass: Vec3::ZERO,
@@ -2909,6 +2914,8 @@ impl FxSystem {
             if c.due > c.parent.stop {
                 c.parent.stop = f64::INFINITY;
             }
+            #[cfg(test)]
+            self.chained.push(c.path.clone());
             if c.repose {
                 let frame = c.bolt.and_then(|id| self.bolts.get(&id).copied());
                 let Some(f) = frame else {
@@ -2940,12 +2947,6 @@ impl FxSystem {
             );
         }
         sounds
-    }
-
-    /// The chained effects waiting to start, by path, for the gates.
-    #[cfg(test)]
-    pub(crate) fn pending_chains(&self) -> Vec<&str> {
-        self.chains.iter().map(|c| c.path.as_str()).collect()
     }
 
     /// Plays the effects due by `now` that others started: delayed
