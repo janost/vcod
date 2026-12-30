@@ -12,6 +12,7 @@ const TOOLS: &[(&str, fn())] = &[
     ("cod2_soak", tools::cod2_soak::cod2_soak),
     ("cod2_map_census", tools::cod2_census::cod2_map_census),
     ("cod2_load_profile", tools::cod2_load_profile),
+    ("material_keys", tools::material_keys),
 ];
 
 fn main() {

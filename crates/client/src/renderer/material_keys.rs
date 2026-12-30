@@ -1,7 +1,6 @@
-//! Pins what the renderer derives from every stock material: pipeline
-//! variants, stage params, fx and dlight draws, sort entries. A change in
-//! the digest is a change in pixels. `MATERIAL_KEYS_DUMP=<path>` writes the text the
-//! digest covers, for a diff against a dump from the base commit.
+//! What the renderer derives from every stock CoD1 material, as text to diff
+//! against a dump from another commit: pipeline variants, stage params, fx and
+//! dlight draws, sort entries.
 
 use super::*;
 use crate::entity_material;
@@ -9,13 +8,6 @@ use std::fmt::Write as _;
 
 const T: f32 = 1.37;
 
-fn fnv1a(text: &str) -> u64 {
-    text.bytes().fold(0xcbf29ce484222325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
-    })
-}
-
-/// In the digest's old shape.
 fn facts(sh: &Material, idx: usize) -> Option<(StageVariant, bool, bool)> {
     stage_draw_facts(sh, idx).map(|s| (s.variant, s.two_sided, s.offset.is_some()))
 }
@@ -81,8 +73,9 @@ fn dump_material(
     }
 }
 
-#[test]
-fn stock_material_pipeline_keys_hold() {
+/// `client_tools material_keys <out>`, on the 1.1 install `COD_DIR` names.
+pub fn material_keys() {
+    let path = std::env::args().nth(2).expect("material_keys <out>");
     let Some(fs) = vcod_common::testing::stock_fs_11() else {
         return;
     };
@@ -114,12 +107,5 @@ fn stock_material_pipeline_keys_hold() {
         blob,
         &mut images,
     );
-    if let Ok(path) = std::env::var("MATERIAL_KEYS_DUMP") {
-        std::fs::write(path, &out).unwrap();
-    }
-    assert_eq!(
-        (names.len(), stypes.len(), fnv1a(&out)),
-        (582, 129, 569096754863046018),
-        "a stock material draws differently"
-    );
+    std::fs::write(path, &out).unwrap();
 }

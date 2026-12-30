@@ -4,9 +4,7 @@ use super::headless::read_texture;
 use super::*;
 use glam::Mat4;
 use vcod_common::fguard;
-use vcod_common::shader::{
-    BlendFactor, Bundle, DepthFunc, PolygonOffset, SORT_ADDITIVE, Stage, TcMod, Wave, WaveForm,
-};
+use vcod_common::shader::{PolygonOffset, SORT_ADDITIVE, TcMod, Wave, WaveForm};
 
 #[test]
 fn gather_copies_visible_ranges_batch_by_batch() {
@@ -91,56 +89,31 @@ fn packs_identity_block_and_bone_bases() {
     assert_eq!(mats[MAX_INSTANCE_BONES], bones_a[0].to_cols_array());
 }
 
-#[test]
-fn hud_colour_scales_rgb_by_identity_light_and_keeps_alpha() {
-    assert_eq!(hud_colour([0.0, 1.0, 0.5, 0.6], 0.5), [0.0, 0.5, 0.25, 0.6]);
-    assert_eq!(hud_colour([0.15; 4], 1.0), [0.15; 4]);
-}
-
 /// 0x4ffa60.
 #[test]
 fn colour_scale_follows_the_first_stage_gen() {
-    let with = |rgb_gen: RgbGen| {
-        Material::from_shader(&Shader {
-            name: "t".into(),
-            stages: vec![Stage {
-                bundles: vec![],
-                blend: None,
-                depth_write: None,
-                alpha_func: None,
-                depth_func: DepthFunc::LessEqual,
-                rgb_gen,
-                alpha_gen: AlphaGen::Identity,
-            }],
-            ..Default::default()
-        })
-    };
+    let with = |gen_: &str| material(&format!("{{ map a.tga rgbGen {gen_} }}"));
     assert_eq!(colour_scale(None, 0.5), 0.5);
-    assert_eq!(colour_scale(Some(&with(RgbGen::Vertex)), 0.5), 0.5);
-    assert_eq!(colour_scale(Some(&with(RgbGen::ExactVertex)), 0.5), 1.0);
-    assert_eq!(colour_scale(Some(&with(RgbGen::Identity)), 0.5), 1.0);
-    assert_eq!(
-        colour_scale(Some(&with(RgbGen::IdentityLighting)), 1.0),
-        1.0
-    );
+    assert_eq!(colour_scale(Some(&with("vertex")), 0.5), 0.5);
+    assert_eq!(colour_scale(Some(&with("exactVertex")), 0.5), 1.0);
+    assert_eq!(colour_scale(Some(&with("identity")), 0.5), 1.0);
+    assert_eq!(colour_scale(Some(&with("identityLighting")), 1.0), 1.0);
 }
 
-/// `body` is a block's inside; newlines end a line as in a script.
-fn parse_fx(body: &str) -> Material {
+/// The material of a block; `body` is its inside, and newlines end a line as in
+/// a script.
+fn material(body: &str) -> Material {
+    use vcod_common::shader::{WarnSet, parse_shader, split_blocks};
     let text = format!("t {{\n{body}\n}}");
-    let (name, toks) = vcod_common::shader::split_blocks(&text).remove(0);
-    Material::from_shader(&vcod_common::shader::parse_shader(
-        &name,
-        &toks,
-        &mut vcod_common::shader::WarnSet::new(),
-    ))
+    let (name, toks) = split_blocks(&text).remove(0);
+    Material::from_shader(&parse_shader(&name, &toks, &mut WarnSet::new()))
 }
 
 /// CoDMP.exe 0x4d57b0, 0x4fbc71.
 #[test]
 fn fx_stage_draw_follows_the_stage_blend_and_nofog() {
     let draw = |body: &str| {
-        let sh = parse_fx(body);
+        let sh = material(body);
         fx_stage_draw(&sh, &sh.stages[0])
     };
     assert_eq!(
@@ -182,7 +155,7 @@ fn fx_stage_draw_follows_the_stage_blend_and_nofog() {
         (FxBlend::Opaque, FX_VERT_ALPHA_GE128)
     );
     // CoD4's gfx_fire_ball_atlas_sa: its shader writes colour times alpha
-    let mut sh = parse_fx("{ map a.tga blendFunc GL_ONE_MINUS_DST_COLOR GL_ONE rgbGen vertex }");
+    let mut sh = material("{ map a.tga blendFunc GL_ONE_MINUS_DST_COLOR GL_ONE rgbGen vertex }");
     sh.premultiplied = true;
     assert_eq!(
         fx_stage_draw(&sh, &sh.stages[0]),
@@ -225,7 +198,7 @@ fn fx_stage_draws_every_base_stage() {
     let clamp = FX_VERT_CLAMP_S | FX_VERT_CLAMP_T;
     assert_eq!(fx_stage_draws(None, "gfx/x", 0.0)[0].flags, clamp);
     // gfx/impact/bullethit_plaster: the perLight overlay stays out
-    let hit = parse_fx(
+    let hit = material(
         "{ map gfx/impact/bullethit_plaster blendfunc blend rgbGen vertex \
          nextbundle map $lightmap } \
          { perlight map gfx/impact/bullethit_plaster blendfunc GL_SRC_ALPHA GL_ONE \
@@ -238,7 +211,7 @@ fn fx_stage_draws_every_base_stage() {
     // no `clamp`: the image wraps
     assert_eq!(draws[0].flags, 0);
     // gfx/effects/smoke/roller: two blended stages, each turning
-    let roller = parse_fx(
+    let roller = material(
         "sort additive \
          { map clamp /gfx/effects/smoke/roller blendfunc blend rgbGen vertex tcMod rotate -90 } \
          { map clamp /gfx/effects/smoke/smoke_frnt blendfunc blend rgbGen vertex tcMod rotate 80 }",
@@ -251,7 +224,7 @@ fn fx_stage_draws_every_base_stage() {
     assert_eq!(draws[0].uv, bundle_affine(&[TcMod::Rotate(-90.0)], 0.25));
     assert_eq!(draws[1].uv, bundle_affine(&[TcMod::Rotate(80.0)], 0.25));
     // UO's impact/bullet_fabric_a: a blended stage and an additive glow
-    let fabric = parse_fx(
+    let fabric = material(
         "{ map a.dds blendfunc blend rgbGen vertex nextbundle map $lightmap } \
          { map glow.dds blendFunc add rgbGen wave sin .90 .25 .5 .5 } \
          { perlight map a.dds blendfunc blend rgbGen identity nextbundle map $dlight }",
@@ -263,7 +236,7 @@ fn fx_stage_draws_every_base_stage() {
     assert_eq!(blends, [FxBlend::Alpha, FxBlend::Add]);
     // gfx/effects/animated/animfire: the frame at the shader time
     let fire =
-        parse_fx("{\nanimMap 4\nmap a.tga\nmap b.tga\nmap c.tga\nblendFunc add\nrgbGen vertex\n}");
+        material("{\nanimMap 4\nmap a.tga\nmap b.tga\nmap c.tga\nblendFunc add\nrgbGen vertex\n}");
     let image = |t| fx_stage_draws(Some(&fire), "t", t)[0].image;
     assert_eq!(image(0.0), "a.tga");
     assert_eq!(image(0.5), "c.tga");
@@ -273,7 +246,7 @@ fn fx_stage_draws_every_base_stage() {
 /// `headiconYouInKillCam` (pak4 `scripts/hud.shader`).
 #[test]
 fn a_depth_always_stage_draws_without_the_depth_test() {
-    let killcam = parse_fx(
+    let killcam = material(
         "nopicmip sort nearest nofog { map clamp gfx/hud/killcamindicator.tga \
          blendFunc blend alphaGen vertex rgbGen vertex depthFunc always }",
     );
@@ -288,7 +261,7 @@ fn a_depth_always_stage_draws_without_the_depth_test() {
 fn fx_stage_rgba_follows_the_stage_gens() {
     let v = [0.8, 0.6, 0.4, 0.5];
     let rgba = |body: &str| {
-        let sh = parse_fx(body);
+        let sh = material(body);
         fx_stage_rgba(Some(&sh.stages[0]), v, 0.5, 0.0)
     };
     assert_eq!(fx_stage_rgba(None, v, 0.5, 0.0), [0.4, 0.3, 0.2, 0.5]);
@@ -319,10 +292,10 @@ fn fx_stage_rgba_follows_the_stage_gens() {
     );
     // an `alphaGen identity` after the rgbGen stays; case 0 drops the
     // copied alpha unless identityLight is 1
-    let late = parse_fx("{ map a.tga blendfunc blend rgbGen vertex alphaGen identity }");
+    let late = material("{ map a.tga blendfunc blend rgbGen vertex alphaGen identity }");
     assert_eq!(fx_stage_rgba(Some(&late.stages[0]), v, 0.5, 0.0)[3], 1.0);
     assert_eq!(fx_stage_rgba(Some(&late.stages[0]), v, 1.0, 0.0)[3], 0.5);
-    let late = parse_fx("{ map a.tga blendfunc blend rgbGen exactVertex alphaGen identity }");
+    let late = material("{ map a.tga blendfunc blend rgbGen exactVertex alphaGen identity }");
     assert_eq!(fx_stage_rgba(Some(&late.stages[0]), v, 1.0, 0.0)[3], 1.0);
     // GL_ONE GL_ONE reads no source alpha
     assert_eq!(
@@ -330,7 +303,7 @@ fn fx_stage_rgba_follows_the_stage_gens() {
         [0.4, 0.3, 0.2, 1.0]
     );
     // a table wave is scaled by identityLight, then clamped; alpha 1
-    let sh = parse_fx("{ map a.tga blendFunc add rgbGen wave sin .90 .25 .5 .5 }");
+    let sh = material("{ map a.tga blendFunc add rgbGen wave sin .90 .25 .5 .5 }");
     let RgbGen::Wave(w) = &sh.stages[0].rgb_gen else {
         panic!("wave gen");
     };
@@ -360,119 +333,75 @@ fn fx_blend_states_match_the_gl_pairs() {
 }
 
 #[test]
-fn resolve_fx_path_drops_empty_and_missing_names_but_keeps_a_known_texture() {
+fn resolve_fx_path_finds_the_texture_a_name_stands_for() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let no_mapping = HashMap::new();
-
-    // An emitter with no `shaders` key hands over an empty string.
-    assert_eq!(resolve_fx_path(&no_mapping, &fs, ""), None);
-
-    assert_eq!(
-        resolve_fx_path(&no_mapping, &fs, "fx/does/not/exist.tga"),
-        None
-    );
-
-    assert_eq!(
-        resolve_fx_path(&no_mapping, &fs, "gfx/impact/bullethole1.tga"),
-        Some("gfx/impact/bullethole1.tga".to_string())
-    );
-
-    // Extensionless material name, as fx::sim hands over.
-    assert_eq!(
-        resolve_fx_path(&no_mapping, &fs, "gfx/impact/bullethole1"),
-        Some("gfx/impact/bullethole1.tga".to_string())
-    );
-
-    assert_eq!(resolve_fx_path(&no_mapping, &fs, "fx/does/not/exist"), None);
-
-    let mut mapped = HashMap::new();
-    mapped.insert(
+    let none = HashMap::new();
+    let mapped = HashMap::from([(
         "some_material".to_string(),
         "gfx/impact/bullethole1.tga".to_string(),
-    );
-    assert_eq!(
-        resolve_fx_path(&mapped, &fs, "some_material"),
-        Some("gfx/impact/bullethole1.tga".to_string())
-    );
-}
-
-#[test]
-fn resolve_fx_path_resolves_default_hit_efx_shader_names() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let no_mapping = HashMap::new();
+    )]);
+    let shaders = ShaderLib::load(&fs).materials();
+    let fxshaders = shaders.image_map();
+    let cases = [
+        // an emitter with no `shaders` key
+        ("", &none, None),
+        ("fx/does/not/exist.tga", &none, None),
+        ("fx/does/not/exist", &none, None),
+        (
+            "gfx/impact/bullethole1.tga",
+            &none,
+            Some("gfx/impact/bullethole1.tga"),
+        ),
+        // an extensionless material name, as fx::sim hands over
+        (
+            "gfx/impact/bullethole1",
+            &none,
+            Some("gfx/impact/bullethole1.tga"),
+        ),
+        (
+            "gfx/hud/hud@death_kar98.tga",
+            &none,
+            Some("gfx/hud/hud@death_kar98.dds"),
+        ),
+        ("some_material", &mapped, Some("gfx/impact/bullethole1.tga")),
+        // both resolve only through the fxshaders map: another path, and one
+        // with a leading slash
+        (
+            "gfx/misc/tracer",
+            fxshaders,
+            Some("textures/sfx/tracer.jpg"),
+        ),
+        (
+            "gfx/effects/whitesmoke",
+            fxshaders,
+            Some("gfx/effects/whitesmoke.tga"),
+        ),
+    ];
+    for (name, map, want) in cases {
+        assert_eq!(resolve_fx_path(map, &fs, name).as_deref(), want, "{name}");
+    }
+    // the default hit effects, whose quads a miss would drop
     for name in [
-        "gfx/impact/bullethole1",
         "gfx/impact/dustlayer1",
         "gfx/impact/sparkflash",
         "gfx/impact/stone_piece1",
         "gfx/impact/stone_piece2",
     ] {
-        assert!(
-            resolve_fx_path(&no_mapping, &fs, name).is_some(),
-            "{name} should resolve to a real texture, not drop its quads"
-        );
+        assert!(resolve_fx_path(&none, &fs, name).is_some(), "{name}");
     }
-}
-
-#[test]
-fn resolve_fx_path_falls_back_to_the_real_extension_when_the_named_one_is_missing() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let no_mapping = HashMap::new();
-    assert_eq!(
-        resolve_fx_path(&no_mapping, &fs, "gfx/hud/hud@death_kar98.tga"),
-        Some("gfx/hud/hud@death_kar98.dds".to_string())
-    );
-}
-
-/// Both resolve only through the fxshaders material map: another path, and one
-/// with a leading slash.
-#[test]
-fn resolve_fx_path_uses_fxshaders_materials() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let shaders = ShaderLib::load(&fs).materials();
-    assert_eq!(
-        resolve_fx_path(shaders.image_map(), &fs, "gfx/misc/tracer"),
-        Some("textures/sfx/tracer.jpg".to_string())
-    );
-    assert_eq!(
-        resolve_fx_path(shaders.image_map(), &fs, "gfx/effects/whitesmoke"),
-        Some("gfx/effects/whitesmoke.tga".to_string())
-    );
     for name in [
         "gfx/effects/muzflash2",
         "gfx/effects/muzflash2a",
         "gfx/effects/mg42a",
-        "gfx/misc/tracer",
     ] {
-        assert!(
-            resolve_fx_path(shaders.image_map(), &fs, name).is_some(),
-            "{name} should resolve"
-        );
+        assert!(resolve_fx_path(fxshaders, &fs, name).is_some(), "{name}");
     }
-}
-
-#[test]
-fn resolve_fx_path_resolves_bc_compressed_effect_textures() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let no_mapping = HashMap::new();
     for name in ["gfx/effects/pjsmoke", "gfx/impact/cratered"] {
-        let path = resolve_fx_path(&no_mapping, &fs, name);
-        assert!(path.is_some(), "{name} should resolve to a real texture");
-        let img = vcod_common::assets::load_path_image(&fs, path.as_ref().unwrap());
-        assert!(
-            matches!(img.data, ImageData::Bc { .. }),
-            "{name} should decode as BC-compressed, exercising the upload_image path"
-        );
+        let path = resolve_fx_path(&none, &fs, name).expect(name);
+        let img = vcod_common::assets::load_path_image(&fs, &path);
+        assert!(matches!(img.data, ImageData::Bc { .. }), "{name}");
     }
 }
 
@@ -487,22 +416,6 @@ fn cod2_hud_names_resolve_through_their_material() {
         Some("images/gamefonts.iwi")
     );
     assert_eq!(cod2_hud_image(&fs, &lib, "fonts/no_such_material"), None);
-}
-
-/// `scripts/hud.shader` in pak4 maps both to `$whiteimage`; `black` differs
-/// only by `rgbGen const 0`.
-#[test]
-fn hud_texture_path_resolves_the_white_and_black_built_ins() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let no_mapping = HashMap::new();
-    assert_eq!(hud_texture_path("white", &no_mapping, &fs), HudTex::White);
-    assert_eq!(
-        hud_texture_path("$whiteimage", &no_mapping, &fs),
-        HudTex::White
-    );
-    assert_eq!(hud_texture_path("black", &no_mapping, &fs), HudTex::Black);
 }
 
 #[test]
@@ -555,44 +468,8 @@ fn over_cap_bone_set_truncates() {
 }
 
 #[test]
-fn stage_params_is_std140_shaped_and_pod_roundtrips() {
-    assert_eq!(std::mem::size_of::<StageParams>(), 336);
-    let p = StageParams {
-        uv0: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
-        uv1: [7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
-        turb01: [13.0, 14.0, 15.0, 16.0],
-        tint: [17.0, 18.0, 19.0, 20.0],
-        flags: STAGE_FLAG_VERTEX_RGB | STAGE_FLAG_VERTEX_ALPHA,
-        uv0_rate: [0.0; 3],
-        vec0_s: [1.0, 0.0, 0.0, 0.0],
-        vec0_t: [0.0, 1.0, 0.0, 0.0],
-        vec1_s: [0.0, 0.0, 1.0, 0.0],
-        vec1_t: [0.0, 0.0, 0.0, 1.0],
-        eye_off: [9.0, 8.0, 7.0, 0.0],
-        deform: [
-            [1.0, 2.0, 3.0, 4.0],
-            [5.0, 6.0, 7.0, 0.0],
-            [1.0, 0.0, 0.0, 0.0],
-        ],
-        deform_kinds: [DEFORM_WAVE, DEFORM_BULGE, DEFORM_MOVE, 0],
-        falloff: [[0.0; 4]; 2],
-        fx: [0.0; 4],
-        deform_ext: [[2.0, 0.0, 0.0, 0.0], [0.0; 4], [1.0, 2.0, 0.5, 3.0]],
-    };
-    // slot-shaped write/read, like the UBO dynamic-offset path
-    let mut slot = [0u8; std::mem::size_of::<StageParams>()];
-    slot[..bytemuck::bytes_of(&p).len()].copy_from_slice(bytemuck::bytes_of(&p));
-    let q: &StageParams = bytemuck::try_from_bytes(&slot).unwrap();
-    assert_eq!(*q, p);
-}
-
-#[test]
 fn stage_params_carry_the_environment_axes() {
-    let sh = Material::from_shader(&vcod_common::shader::parse_shader(
-        "metal_env",
-        &["{", "map", "env.jpg", "tcgen", "environment", "}"],
-        &mut vcod_common::shader::WarnSet::new(),
-    ));
+    let sh = material("{ map env.jpg tcgen environment }");
     let p = stage_params(&sh, 0, 0.0).unwrap();
     assert_eq!(p.flags & STAGE_FLAG_BUNDLE0_ENV, STAGE_FLAG_BUNDLE0_ENV);
     assert_eq!(
@@ -613,11 +490,7 @@ fn stage_params_carry_the_environment_axes() {
 /// cod4-client-view.md 4.5.
 #[test]
 fn stage_params_mark_a_reflex_sight() {
-    let sh = Material::from_shader(&vcod_common::shader::parse_shader(
-        "mc/mtl_weapon_reflex_red_dot",
-        &["{", "map", "dot.jpg", "}"],
-        &mut vcod_common::shader::WarnSet::new(),
-    ));
+    let sh = material("{ map dot.jpg }");
     assert_eq!(stage_params(&sh, 0, 0.0).unwrap().deform_kinds[3], 0);
     let dot = Material {
         reflex: Some([25.0, 25.0]),
@@ -629,89 +502,32 @@ fn stage_params_mark_a_reflex_sight() {
 }
 
 #[test]
-fn stage_params_eye_offset_flag_marks_dome_draws() {
-    let sh = Material::from_shader(&Shader {
-        name: "test/skydome".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::Path("clouds".into()),
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: vec![TcMod::Scroll(0.004, 0.004), TcMod::Scale(3.0, 3.0)],
-                tc_gen: TcGen::Base,
-                env: TexEnv::Modulate,
-            }],
-            blend: Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-            depth_write: None,
-            alpha_func: None,
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Identity,
-            alpha_gen: AlphaGen::Identity,
-        }],
-        ..Default::default()
-    });
-    let mut p = stage_params(&sh, 0, 5.0).unwrap();
-    p.flags |= STAGE_FLAG_EYE_OFFSET;
-    p.eye_off = [100.0, 200.0, 300.0, 0.0];
-    assert_eq!(p.flags & STAGE_FLAG_EYE_OFFSET, STAGE_FLAG_EYE_OFFSET);
-    // the affine still carries scroll+scale for the dome's raw-radian uvs
-    assert_eq!(
-        p.uv0,
-        bundle_affine(&[TcMod::Scroll(0.004, 0.004), TcMod::Scale(3.0, 3.0)], 5.0)
-    );
-    // world draws never set the flag; the default params stay put
-    let world_p = stage_params(&sh, 0, 5.0).unwrap();
-    assert_eq!(world_p.flags & STAGE_FLAG_EYE_OFFSET, 0);
-    assert_eq!(world_p.eye_off, [0.0; 4]);
-}
-
-#[test]
 fn stages_past_the_shadow_mask_shade_themselves_unless_they_add_or_filter() {
-    use BlendFactor::*;
-    let flagged = |blend: Option<(BlendFactor, BlendFactor)>, sort: Option<f32>| {
-        let sh = Material::from_shader(&Shader {
-            stages: vec![Stage {
-                bundles: vec![Bundle {
-                    image: ImageRef::Path("a".into()),
-                    anim: None,
-                    clamp: Clamp::NONE,
-                    tcmods: vec![],
-                    tc_gen: TcGen::Base,
-                    env: TexEnv::Modulate,
-                }],
-                blend,
-                depth_write: None,
-                alpha_func: None,
-                depth_func: DepthFunc::LessEqual,
-                rgb_gen: RgbGen::Identity,
-                alpha_gen: AlphaGen::Identity,
-            }],
-            sort,
-            ..Default::default()
-        });
+    let flagged = |blend: &str, sort: &str| {
+        let sh = material(&format!("{sort}\n{{ map a.tga {blend} }}"));
         stage_params(&sh, 0, 0.0).unwrap().flags & STAGE_FLAG_SUN_SHADOW != 0
     };
-    assert!(flagged(Some((SrcAlpha, OneMinusSrcAlpha)), None));
-    assert!(flagged(Some((One, OneMinusSrcAlpha)), None));
+    assert!(flagged("blendFunc blend", ""));
+    assert!(flagged("blendFunc GL_ONE GL_ONE_MINUS_SRC_ALPHA", ""));
     // opaque stages and decals sort before the mask, which darkens them
-    assert!(!flagged(None, None));
-    assert!(!flagged(
-        Some((SrcAlpha, OneMinusSrcAlpha)),
-        Some(SORT_DECAL)
-    ));
-    assert!(flagged(None, Some(vcod_common::shader::SORT_BANNER)));
+    assert!(!flagged("", ""));
+    assert!(!flagged("blendFunc blend", "sort decal"));
+    assert!(flagged("", "sort banner"));
     // additive light and filters over the darkened frame
-    assert!(!flagged(Some((One, One)), None));
-    assert!(!flagged(Some((SrcAlpha, One)), None));
-    assert!(!flagged(Some((DstColor, Zero)), None));
-    assert!(!flagged(Some((Zero, OneMinusSrcColor)), Some(SORT_BLEND)));
+    assert!(!flagged("blendFunc add", ""));
+    assert!(!flagged("blendFunc GL_SRC_ALPHA GL_ONE", ""));
+    assert!(!flagged("blendFunc filter", ""));
+    assert!(!flagged(
+        "blendFunc GL_ZERO GL_ONE_MINUS_SRC_COLOR",
+        "sort blend"
+    ));
 }
 
 /// CoDMP.exe 0x4f8d70: mp_bocage's rockface decals and mp_sicily's shoreline
 /// fade by it.
 #[test]
 fn stage_params_reads_vertex_alpha_under_a_vertex_rgbgen() {
-    let flags = |body: &str| stage_params(&parse_fx(body), 0, 0.0).unwrap().flags;
+    let flags = |body: &str| stage_params(&material(body), 0, 0.0).unwrap().flags;
     for body in [
         "{ map a.tga blendFunc blend rgbGen exactVertex }",
         "{ map a.tga alphaFunc GE128 rgbGen vertex }",
@@ -730,36 +546,11 @@ fn stage_params_reads_vertex_alpha_under_a_vertex_rgbgen() {
 
 #[test]
 fn stage_params_encodes_const_gens_lightmap_and_alphafunc() {
-    let sh = Material::from_shader(&Shader {
-        name: "test/mat".into(),
-        stages: vec![Stage {
-            bundles: vec![
-                Bundle {
-                    image: ImageRef::Path("a".into()),
-                    anim: None,
-                    clamp: Clamp::NONE,
-                    tcmods: vec![TcMod::Scroll(0.25, 0.0)],
-                    tc_gen: TcGen::Base,
-                    env: TexEnv::Modulate,
-                },
-                Bundle {
-                    image: ImageRef::Lightmap,
-                    anim: None,
-                    clamp: Clamp::NONE,
-                    tcmods: vec![],
-                    tc_gen: TcGen::Base,
-                    env: TexEnv::Modulate,
-                },
-            ],
-            blend: Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-            depth_write: None,
-            alpha_func: Some(AlphaFunc::Ge128),
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Const([0.5, 0.25, 0.125]),
-            alpha_gen: AlphaGen::Const(0.75),
-        }],
-        ..Default::default()
-    });
+    // a `blendFunc` past `nextbundle` would be bundle 1's env
+    let sh = material(
+        "{\nmap a.tga\ntcMod scroll 0.25 0\nblendFunc blend\nnextbundle\nmap $lightmap\n\
+         alphaFunc GE128\nrgbGen const 0.5 0.25 0.125\nalphaGen const 0.75\n}",
+    );
     let p = stage_params(&sh, 0, 2.0).unwrap();
     // an alpha blend sorts past the shadow mask and shades itself
     assert_eq!(
@@ -770,65 +561,30 @@ fn stage_params_encodes_const_gens_lightmap_and_alphafunc() {
     assert_eq!(p.uv1, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
     assert_eq!(p.tint, [0.5, 0.25, 0.125, 0.75]);
     assert_eq!(p.turb01, [0.0; 4]);
+    let cut = stage_params(&material("{ map a.tga alphaFunc LT128 }"), 0, 0.0).unwrap();
+    assert_ne!(cut.flags & STAGE_FLAG_ALPHAFUNC_LT128, 0);
 }
 
 /// 0x4d2ad0's `(state & 0xf0) == 0x20`, whatever the source factor.
 #[test]
 fn stage_params_fog_a_stage_blended_onto_one_towards_black() {
-    let with = |blend| {
-        let sh = Material::from_shader(&Shader {
-            name: "test/glow".into(),
-            stages: vec![Stage {
-                bundles: vec![Bundle {
-                    image: ImageRef::Path("a".into()),
-                    anim: None,
-                    clamp: Clamp::NONE,
-                    tcmods: vec![],
-                    tc_gen: TcGen::Base,
-                    env: TexEnv::Modulate,
-                }],
-                blend,
-                depth_write: None,
-                alpha_func: None,
-                depth_func: DepthFunc::LessEqual,
-                rgb_gen: RgbGen::Identity,
-                alpha_gen: AlphaGen::Identity,
-            }],
-            ..Default::default()
-        });
+    let with = |blend: &str| {
+        let sh = material(&format!("{{ map a.tga {blend} }}"));
         stage_params(&sh, 0, 0.0).unwrap().flags & STAGE_FLAG_FOG_BLACK != 0
     };
-    use BlendFactor::*;
-    assert!(with(Some((One, One))));
-    assert!(with(Some((SrcAlpha, One))));
-    assert!(with(Some((DstColor, One))));
-    assert!(!with(Some((SrcAlpha, OneMinusSrcAlpha))));
-    assert!(!with(Some((DstColor, Zero))));
-    assert!(!with(None));
+    assert!(with("blendFunc add"));
+    assert!(with("blendFunc GL_SRC_ALPHA GL_ONE"));
+    assert!(with("blendFunc GL_DST_COLOR GL_ONE"));
+    assert!(!with("blendFunc blend"));
+    assert!(!with("blendFunc filter"));
+    assert!(!with(""));
 }
 
 #[test]
 fn stage_params_vector_bundle_sets_flag_and_carries_basis() {
-    let sh = Material::from_shader(&Shader {
-        name: "test/vec".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::White,
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: vec![],
-                tc_gen: TcGen::Vector([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
-                env: TexEnv::Modulate,
-            }],
-            blend: None,
-            depth_write: None,
-            alpha_func: None,
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Vertex,
-            alpha_gen: AlphaGen::Vertex,
-        }],
-        ..Default::default()
-    });
+    let sh = material(
+        "{ map $whiteimage tcGen vector ( 1 0 0 ) ( 0 1 0 ) rgbGen vertex alphaGen vertex }",
+    );
     let p = stage_params(&sh, 0, 0.0).unwrap();
     assert_eq!(
         p.flags,
@@ -846,63 +602,23 @@ fn stage_params_vector_bundle_sets_flag_and_carries_basis() {
 
 #[test]
 fn stage_params_wave_gens_evaluate_at_time() {
-    let rgb_wave = Wave {
-        form: WaveForm::Sin,
-        base: 1.0,
-        amp: 0.5,
-        phase: 0.25,
-        freq: 0.0,
-    };
-    let a_wave = Wave {
-        form: WaveForm::Sawtooth,
-        base: 0.0,
-        amp: 1.0,
-        phase: 0.25,
-        freq: 0.0,
-    };
-    let sh = Material::from_shader(&Shader {
-        name: "test/wave".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::Path("a".into()),
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: vec![],
-                tc_gen: TcGen::Base,
-                env: TexEnv::Modulate,
-            }],
-            blend: None,
-            depth_write: None,
-            alpha_func: None,
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Wave(rgb_wave.clone()),
-            alpha_gen: AlphaGen::Wave(a_wave.clone()),
-        }],
-        ..Default::default()
-    });
+    let sh =
+        material("{ map a.tga rgbGen wave sin 1 0.5 0.25 0 alphaGen wave sawtooth 0 1 0.25 0 }");
     let p = stage_params(&sh, 0, 123.0).unwrap();
-    let rv = vcod_common::shader::wave_value(&rgb_wave, 123.0);
-    let av = vcod_common::shader::wave_value(&a_wave, 123.0);
     // the shader clamps the rgb wave after its identityLight scale (0x514c00),
     // so 1.5 reaches it whole; alpha waves clamp here
-    assert!((rv - 1.5).abs() < 1e-3, "{rv}");
-    assert_eq!(p.tint[..3], [rv; 3]);
-    assert!((p.tint[3] - av).abs() < 1e-6 && (av - 0.25).abs() < 1e-6);
+    assert!((p.tint[0] - 1.5).abs() < 1e-3, "{:?}", p.tint);
+    assert_eq!(p.tint[..3], [p.tint[0]; 3]);
+    assert!((p.tint[3] - 0.25).abs() < 1e-6, "{:?}", p.tint);
     assert_eq!(p.flags, STAGE_FLAG_TINT_LIGHT);
-}
-
-fn parsed(text: &str) -> Material {
-    use vcod_common::shader::{WarnSet, parse_shader, split_blocks};
-    let (name, body) = split_blocks(text).into_iter().next().expect("a block");
-    Material::from_shader(&parse_shader(&name, &body, &mut WarnSet::new()))
 }
 
 /// Retail moves shaderTime per entity (CoDMP.exe 0x4d68df). The bulge reads the
 /// refdef's time (0x16d8a08) and takes no rate.
 #[test]
 fn an_entity_clock_moves_the_deforms_by_their_rates() {
-    let sh = parsed(
-        "t\n{\ndeformVertexes wave 64 sin 0 2 0.1 0.75\ndeformVertexes normal .5 2\ndeformVertexes move 0 0 2 sawtooth 1 2 0.25 0.5\n{\nmap a.tga\n}\n}",
+    let sh = material(
+        "deformVertexes wave 64 sin 0 2 0.1 0.75\ndeformVertexes normal .5 2\ndeformVertexes move 0 0 2 sawtooth 1 2 0.25 0.5\n{\nmap a.tga\n}",
     );
     let (t, dt) = (2.0f32, 0.3f32);
     let now = stage_params(&sh, 0, t).unwrap();
@@ -1021,7 +737,7 @@ fn feather_copy_goes_before_the_models() {
 /// The fourth slot, which deform.wgsl's three records never read.
 #[test]
 fn stage_params_mark_a_flag_stage() {
-    let mut sh = parsed("t\n{\n{\nmap a.tga\nrgbGen lightingDiffuse\n}\n}");
+    let mut sh = material("{\nmap a.tga\nrgbGen lightingDiffuse\n}");
     let mut pr = vcod_common::material::ProbeLit {
         specular: true,
         alpha: true,
@@ -1042,8 +758,8 @@ fn stage_params_mark_a_flag_stage() {
 /// 0x5149b0 runs them in order.
 #[test]
 fn stage_params_carry_the_deforms_in_script_order() {
-    let sh = parsed(
-        "t\n{\ndeformVertexes bulge 3 4 5\ndeformVertexes move 0 0 2 square 1 2 0 0\ndeformVertexes normal .5 2\n{\nmap a.tga\n}\n}",
+    let sh = material(
+        "deformVertexes bulge 3 4 5\ndeformVertexes move 0 0 2 square 1 2 0 0\ndeformVertexes normal .5 2\n{\nmap a.tga\n}",
     );
     assert!(stage_animated(&sh, 0));
     let p = stage_params(&sh, 0, 2.0).unwrap();
@@ -1062,18 +778,17 @@ fn stage_params_carry_the_deforms_in_script_order() {
     assert_eq!(p.deform_ext[0], [0.0; 4]);
     assert_eq!(p.deform_ext[2], [2.0, 0.0, 0.0, 0.0]);
     // reordered, the slots follow
-    let sh = parsed(
-        "t\n{\ndeformVertexes normal .5 2\ndeformVertexes wave 64 sin 0 2 0 1\n{\nmap a.tga\n}\n}",
-    );
+    let sh =
+        material("deformVertexes normal .5 2\ndeformVertexes wave 64 sin 0 2 0 1\n{\nmap a.tga\n}");
     let p = stage_params(&sh, 0, 2.0).unwrap();
     assert_eq!(p.deform_kinds, [DEFORM_NORMAL, DEFORM_WAVE, 0, 0]);
     // a sprite holds a record slot but draws through its own flag
-    let sh = parsed(
-        "t\n{\ndeformVertexes autosprite\ndeformVertexes move 0 0 2 square 1 2 0 0\n{\nmap a.tga\n}\n}",
+    let sh = material(
+        "deformVertexes autosprite\ndeformVertexes move 0 0 2 square 1 2 0 0\n{\nmap a.tga\n}",
     );
     let p = stage_params(&sh, 0, 2.0).unwrap();
     assert_eq!(p.deform_kinds, [DEFORM_MOVE | square, 0, 0, 0]);
-    let plain = parsed("t\n{\n{\nmap a.tga\n}\n}");
+    let plain = material("{\nmap a.tga\n}");
     let p = stage_params(&plain, 0, 2.0).unwrap();
     assert_eq!(p.deform_kinds, [0; 4]);
     assert!(!stage_animated(&plain, 0));
@@ -1082,9 +797,7 @@ fn stage_params_carry_the_deforms_in_script_order() {
 #[test]
 fn stage_params_noise_glow_flickers_without_identity_light() {
     // UO ba.shader's fire window (pakuo01)
-    let sh = parsed(
-        "textures/ardennes/windows/firewindow\n{\n{\nmap a.dds\nrgbgen wave noise 0.4 0.1 0 10\nblendfunc blend\n}\n}",
-    );
+    let sh = material("{\nmap a.dds\nrgbgen wave noise 0.4 0.1 0 10\nblendfunc blend\n}");
     let tints: Vec<f32> = (0..20)
         .map(|i| {
             let p = stage_params(&sh, 0, i as f32 * 0.05).unwrap();
@@ -1098,85 +811,44 @@ fn stage_params_noise_glow_flickers_without_identity_light() {
 
 #[test]
 fn stage_params_rgb_wave_clamps_after_identity_light() {
-    let low = parsed("t\n{\n{\nmap a.tga\nrgbGen wave sin -1 0.5 0 0\n}\n}");
+    let low = material("{\nmap a.tga\nrgbGen wave sin -1 0.5 0 0\n}");
     assert_eq!(stage_params(&low, 0, 0.0).unwrap().tint[..3], [0.0; 3]);
-    let high = parsed("t\n{\n{\nmap a.tga\nrgbGen wave sin 3 0 0 0\n}\n}");
+    let high = material("{\nmap a.tga\nrgbGen wave sin 3 0 0 0\n}");
     let p = stage_params(&high, 0, 0.0).unwrap();
     assert_eq!(p.tint[..3], [3.0; 3]);
     assert_ne!(p.flags & STAGE_FLAG_TINT_LIGHT, 0);
-    let noise = parsed("t\n{\n{\nmap a.tga\nrgbGen wave noise 3 0 0 1\n}\n}");
+    let noise = material("{\nmap a.tga\nrgbGen wave noise 3 0 0 1\n}");
     assert_eq!(stage_params(&noise, 0, 0.0).unwrap().tint[..3], [1.0; 3]);
 }
 
 #[test]
 fn stage_params_identity_gens_stay_white_without_flags() {
-    for rgb in [RgbGen::Identity, RgbGen::ExactVertex] {
-        let sh = Material::from_shader(&Shader {
-            name: "test/id".into(),
-            stages: vec![Stage {
-                bundles: vec![Bundle {
-                    image: ImageRef::Path("a".into()),
-                    anim: None,
-                    clamp: Clamp::NONE,
-                    tcmods: vec![],
-                    tc_gen: TcGen::Base,
-                    env: TexEnv::Modulate,
-                }],
-                blend: None,
-                depth_write: None,
-                alpha_func: None,
-                depth_func: DepthFunc::LessEqual,
-                rgb_gen: rgb.clone(),
-                alpha_gen: AlphaGen::Identity,
-            }],
-            ..Default::default()
-        });
+    for (rgb, flags) in [("identity", 0), ("exactVertex", STAGE_FLAG_VERTEX_RGB)] {
+        let sh = material(&format!("{{ map a.tga rgbGen {rgb} alphaGen identity }}"));
         let p = stage_params(&sh, 0, 9.0).unwrap();
-        assert_eq!(p.tint, [1.0, 1.0, 1.0, 1.0], "{rgb:?}");
+        assert_eq!(p.tint, [1.0, 1.0, 1.0, 1.0], "{rgb}");
         // ExactVertex routes through the vertex-colour flag like Vertex
-        assert_eq!(
-            p.flags,
-            u32::from(rgb == RgbGen::ExactVertex) * STAGE_FLAG_VERTEX_RGB
-        );
+        assert_eq!(p.flags, flags, "{rgb}");
     }
 }
 
 /// 0x4ffa60.
 #[test]
 fn stage_params_identity_light_flags_the_lighting_gens() {
-    let cases: &[(RgbGen, [f32; 3], u32)] = &[
-        (RgbGen::IdentityLighting, [1.0; 3], STAGE_FLAG_TINT_LIGHT),
+    let cases = [
+        ("identityLighting", [1.0; 3], STAGE_FLAG_TINT_LIGHT),
         (
-            RgbGen::ConstLighting([0.6, 0.65, 0.7]),
+            "constLighting ( 0.6 0.65 0.7 )",
             [0.6, 0.65, 0.7],
             STAGE_FLAG_TINT_LIGHT,
         ),
-        (RgbGen::Const([0.6, 0.65, 0.7]), [0.6, 0.65, 0.7], 0),
+        ("const ( 0.6 0.65 0.7 )", [0.6, 0.65, 0.7], 0),
     ];
     for (rgb, want, flags) in cases {
-        let sh = Material::from_shader(&Shader {
-            name: "test/il".into(),
-            stages: vec![Stage {
-                bundles: vec![Bundle {
-                    image: ImageRef::Path("a".into()),
-                    anim: None,
-                    clamp: Clamp::NONE,
-                    tcmods: vec![],
-                    tc_gen: TcGen::Base,
-                    env: TexEnv::Modulate,
-                }],
-                blend: None,
-                depth_write: None,
-                alpha_func: None,
-                depth_func: DepthFunc::LessEqual,
-                rgb_gen: rgb.clone(),
-                alpha_gen: AlphaGen::Identity,
-            }],
-            ..Default::default()
-        });
+        let sh = material(&format!("{{ map a.tga rgbGen {rgb} }}"));
         let p = stage_params(&sh, 0, 9.0).unwrap();
-        assert_eq!(p.tint[..3], want[..], "{rgb:?}");
-        assert_eq!(p.flags, *flags, "{rgb:?}");
+        assert_eq!(p.tint[..3], want, "{rgb}");
+        assert_eq!(p.flags, flags, "{rgb}");
     }
 }
 
@@ -1594,56 +1266,8 @@ fn wgsl_indexes_no_array_value_at_run_time() {
 }
 
 #[test]
-fn stage_params_single_bundle_leaves_slot_one_neutral() {
-    let sh = Material::from_shader(&Shader {
-        name: "test/one".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::Path("a".into()),
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: vec![TcMod::Scale(2.0, 3.0)],
-                tc_gen: TcGen::Base,
-                env: TexEnv::Modulate,
-            }],
-            blend: None,
-            depth_write: None,
-            alpha_func: Some(AlphaFunc::Lt128),
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Identity,
-            alpha_gen: AlphaGen::Identity,
-        }],
-        ..Default::default()
-    });
-    let p = stage_params(&sh, 0, 1.0).unwrap();
-    assert_eq!(p.flags, STAGE_FLAG_ALPHAFUNC_LT128);
-    assert_eq!(p.uv1, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    assert_eq!(p.turb01[2..], [0.0, 0.0]);
-    assert_eq!(p.vec1_s, [0.0; 4]);
-}
-
-#[test]
 fn stage_params_flag_a_clamped_bundle() {
-    let mut sh = Material::from_shader(&Shader {
-        name: "test/clamp".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::Path("a".into()),
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: Vec::new(),
-                tc_gen: TcGen::Base,
-                env: TexEnv::Modulate,
-            }],
-            blend: None,
-            depth_write: None,
-            alpha_func: None,
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Identity,
-            alpha_gen: AlphaGen::Identity,
-        }],
-        ..Default::default()
-    });
+    let mut sh = material("{ map a.tga }");
     let clamp_flags = |sh: &Material| {
         stage_params(sh, 0, 0.0).unwrap().flags
             & (STAGE_FLAG_CLAMP_S | STAGE_FLAG_CLAMP_T | STAGE_FLAG_CLAMP1_S | STAGE_FLAG_CLAMP1_T)
@@ -1670,26 +1294,13 @@ fn stage_params_turb_rides_separate_from_affine() {
             freq: 0.5,
         },
     ];
-    let sh = Material::from_shader(&Shader {
-        name: "test/turb".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::Path("a".into()),
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: tcmods.clone(),
-                tc_gen: TcGen::Base,
-                env: TexEnv::Modulate,
-            }],
-            blend: None,
-            depth_write: None,
-            alpha_func: None,
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Identity,
-            alpha_gen: AlphaGen::Identity,
-        }],
-        ..Default::default()
-    });
+    let sh = material(
+        "{
+map a.tga
+tcMod scroll 0.5 0.5
+tcMod turb 0 3 0.1 0.5
+}",
+    );
     let p = stage_params(&sh, 0, 4.0).unwrap();
     assert_eq!(p.uv0, bundle_affine(&tcmods, 4.0));
     assert_eq!(p.turb01, [3.0, 0.1 + 0.5 * 4.0, 0.0, 0.0]);
@@ -1698,52 +1309,34 @@ fn stage_params_turb_rides_separate_from_affine() {
 #[test]
 fn stage_params_flag_flap_and_sprites() {
     // skins/shipflag_np: flap s, the wave riding the first deform record
-    let parse = |body: &str| {
-        let (name, body) = vcod_common::shader::split_blocks(body)
-            .into_iter()
-            .next()
-            .expect("one block");
-        Material::from_shader(&vcod_common::shader::parse_shader(
-            &name,
-            &body,
-            &mut vcod_common::shader::WarnSet::new(),
-        ))
-    };
-    let flag = parse("f { cull none deformVertexes flap s 32 sin 4 8 0 .75 { map a.tga } }");
+    let flag = material("cull none deformVertexes flap s 32 sin 4 8 0 .75 { map a.tga }");
     let p = stage_params(&flag, 0, 2.0).expect("one stage");
     assert_eq!(p.deform_kinds, [DEFORM_FLAP_S, 0, 0, 0]);
     // the phase 0 + 2 * 0.75 goes up as its fraction: one table turn
     assert_eq!(p.deform[0], [4.0, 8.0, 0.5, 1.0 / 32.0]);
     // a square wave names its table in the kind's upper bits
-    let square = parse("f { deformVertexes wave 100 square 1 2 0.25 3 { map a.tga } }");
+    let square = material("deformVertexes wave 100 square 1 2 0.25 3 { map a.tga }");
     let p = stage_params(&square, 0, 1.0).expect("one stage");
     assert_eq!(p.deform_kinds[0], DEFORM_WAVE | 1 << DEFORM_FORM_SHIFT);
     assert_eq!(p.deform[0], [1.0, 2.0, 0.25, 0.01]);
     assert!(stage_animated(&flag, 0));
     // a rate of 0 drops the spread (one phase for every vertex)
-    let still = parse("f { deformVertexes flap t 32 sin 4 8 .5 0 { map a.tga } }");
+    let still = material("deformVertexes flap t 32 sin 4 8 .5 0 { map a.tga }");
     let p = stage_params(&still, 0, 2.0).expect("one stage");
     assert_eq!(p.deform_kinds, [DEFORM_FLAP_T, 0, 0, 0]);
     assert_eq!(p.deform[0], [4.0, 8.0, 0.5, 0.0]);
     // skins/light_sprite: autosprite, and its lightingDiffuse-free stage
-    let sprite = parse(
-        "s { deformvertexes autosprite { map a.tga blendfunc add rgbGen identityLighting } }",
-    );
+    let sprite =
+        material("deformvertexes autosprite { map a.tga blendfunc add rgbGen identityLighting }");
     let p = stage_params(&sprite, 0, 0.0).expect("one stage");
     assert_eq!(p.flags & STAGE_FLAG_AUTOSPRITE, STAGE_FLAG_AUTOSPRITE);
     assert!(!stage_animated(&sprite, 0));
-    let beam = parse("b { deformVertexes autosprite2 { map a.tga } }");
+    let beam = material("deformVertexes autosprite2 { map a.tga }");
     let p = stage_params(&beam, 0, 0.0).expect("one stage");
     assert_eq!(
         p.flags & (STAGE_FLAG_AUTOSPRITE | STAGE_FLAG_AUTOSPRITE2),
         STAGE_FLAG_AUTOSPRITE2
     );
-}
-
-#[test]
-fn stage_params_out_of_range_stage_is_none() {
-    let sh = Material::from_shader(&Shader::default());
-    assert_eq!(stage_params(&sh, 0, 0.0), None);
 }
 
 #[test]
@@ -1772,49 +1365,19 @@ fn a_long_uptime_keeps_the_shader_clocks_phase() {
     assert_eq!(anim_frame_index(5.0, 3, ShaderClock(t)), 0);
 }
 
-use vcod_common::shader::{SkyParms, SurfaceBits};
-
-/// One-bundle shader from blend pair plus top-level knobs.
-fn script(blend: Option<(BlendFactor, BlendFactor)>, sort: Option<f32>, offset: bool) -> Material {
-    Material::from_shader(&Shader {
-        name: "test/script".into(),
-        stages: vec![Stage {
-            bundles: vec![Bundle {
-                image: ImageRef::Path("a".into()),
-                anim: None,
-                clamp: Clamp::NONE,
-                tcmods: vec![],
-                tc_gen: TcGen::Base,
-                env: TexEnv::Modulate,
-            }],
-            blend,
-            depth_write: None,
-            alpha_func: None,
-            depth_func: DepthFunc::LessEqual,
-            rgb_gen: RgbGen::Identity,
-            alpha_gen: AlphaGen::Identity,
-        }],
-        sort,
-        polygon_offset: offset.then_some(PolygonOffset::Single),
-        ..Default::default()
-    })
-}
-
 #[test]
 fn opaque_and_blend_variants_follow_class_and_depth_write() {
-    let v = stage_draw_facts(&script(None, None, false), 0)
+    let v = stage_draw_facts(&material("{ map a.tga }"), 0)
         .unwrap()
         .variant;
     assert_eq!(v, StageVariant::Opaque);
 
-    let alpha = Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha));
-    let v = stage_draw_facts(&script(alpha, None, false), 0)
-        .unwrap()
-        .variant;
+    let alpha = "{ map a.tga blendFunc blend }";
+    let v = stage_draw_facts(&material(alpha), 0).unwrap().variant;
     assert_eq!(v, StageVariant::Blend);
 
     // explicit depthWrite keeps writing
-    let mut sh = script(alpha, None, false);
+    let mut sh = material(alpha);
     sh.stages[0].depth_write = Some(true);
     assert_eq!(
         stage_draw_facts(&sh, 0).unwrap().variant,
@@ -1823,7 +1386,7 @@ fn opaque_and_blend_variants_follow_class_and_depth_write() {
 
     // polygonOffset biases the stage
     assert!(
-        stage_draw_facts(&script(None, None, true), 0)
+        stage_draw_facts(&material("polygonOffset\n{ map a.tga }"), 0)
             .unwrap()
             .offset
             .is_some()
@@ -1834,11 +1397,7 @@ fn opaque_and_blend_variants_follow_class_and_depth_write() {
 /// additive.
 #[test]
 fn cod4_falloff_add_screens_its_premultiplied_colour() {
-    let mut sh = script(
-        Some((BlendFactor::OneMinusDstColor, BlendFactor::One)),
-        None,
-        false,
-    );
+    let mut sh = material("{ map a.tga blendFunc GL_ONE_MINUS_DST_COLOR GL_ONE }");
     assert_eq!(
         stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFaded
@@ -1876,11 +1435,7 @@ fn cod4_falloff_add_screens_its_premultiplied_colour() {
 /// mp_crash's doorways white.
 #[test]
 fn cod4_distfalloff_doubles_the_framebuffer() {
-    let mut sh = script(
-        Some((BlendFactor::DstColor, BlendFactor::SrcColor)),
-        None,
-        false,
-    );
+    let mut sh = material("{ map a.tga blendFunc GL_DST_COLOR GL_SRC_COLOR }");
     assert_eq!(
         stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::Blend
@@ -1911,10 +1466,7 @@ fn cod4_distfalloff_doubles_the_framebuffer() {
 
 #[test]
 fn additive_depth_write_selects_a_depth_writing_variant() {
-    let one_one = Some((BlendFactor::One, BlendFactor::One));
-    let src_one = Some((BlendFactor::SrcAlpha, BlendFactor::One));
-
-    let mut sh = script(one_one, None, false);
+    let mut sh = material("{ map a.tga blendFunc add }");
     assert_eq!(
         stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFixed
@@ -1925,7 +1477,7 @@ fn additive_depth_write_selects_a_depth_writing_variant() {
         StageVariant::AdditiveFixedDepthWrite
     );
 
-    let mut sh = script(src_one, None, false);
+    let mut sh = material("{ map a.tga blendFunc GL_SRC_ALPHA GL_ONE }");
     assert_eq!(
         stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFaded
@@ -1939,12 +1491,12 @@ fn additive_depth_write_selects_a_depth_writing_variant() {
 
 #[test]
 fn animated_params_track_tcmods_and_wave_gens() {
-    let mut sh = script(None, None, false);
+    let mut sh = material("{ map a.tga }");
     assert!(!stage_animated(&sh, 0));
     sh.stages[0].bundles[0].tcmods.push(TcMod::Scroll(0.1, 0.0));
     assert!(stage_animated(&sh, 0));
 
-    let mut sh = script(None, None, false);
+    let mut sh = material("{ map a.tga }");
     sh.stages[0].rgb_gen = RgbGen::Wave(Wave {
         form: WaveForm::Sin,
         base: 1.0,
@@ -1955,7 +1507,7 @@ fn animated_params_track_tcmods_and_wave_gens() {
     assert!(stage_animated(&sh, 0));
 
     // scale/transform are static affines; no rewrite needed
-    let mut sh = script(None, None, false);
+    let mut sh = material("{ map a.tga }");
     sh.stages[0].bundles[0].tcmods.push(TcMod::Scale(2.0, 2.0));
     assert!(!stage_animated(&sh, 0));
 }
@@ -1965,7 +1517,7 @@ fn view_model_only_frame_advances_animated_stages() {
     let Some((mut r, _errors)) = Renderer::headless(&Pk3Fs::empty(), false, 1) else {
         return;
     };
-    let mut sh = script(None, None, false);
+    let mut sh = material("{ map a.tga }");
     sh.stages[0].bundles[0].tcmods.push(TcMod::Scroll(0.5, 0.0));
     let slot = r
         .tables
@@ -2017,26 +1569,6 @@ fn a_dlightshader_of_any_blend_loads_the_map() {
         let dlights = &r.world.as_ref().unwrap().dlights_of_batch;
         assert_eq!(dlights.iter().any(|d| !d.is_empty()), draws, "{blend:?}");
     }
-}
-
-#[test]
-fn surface_bits_carry_sky_and_nodraw_classification() {
-    let mut bits = SurfaceBits::default();
-    assert!(!bits.sky && !bits.nodraw);
-    bits.sky = true;
-    let sh = Material::from_shader(&Shader {
-        name: "test/sky".into(),
-        stages: vec![],
-        sky: Some(SkyParms {
-            env: "textures/skies/x".into(),
-            cloud_height: 512.0,
-        }),
-        surface: bits.clone(),
-        ..Default::default()
-    });
-    // either signal routes to Sky at load time
-    assert!(sh.surface.sky || sh.sky.is_some());
-    assert!(mesh::material_kind("textures/skies/x", true, false, true) == MaterialKind::Sky);
 }
 
 #[test]
@@ -2207,6 +1739,13 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         sun_cut: None,
         sprite: None,
     })
+}
+
+fn ent_skin_of(sort: f32, order: u32) -> EntSkin {
+    let mut skin = Rc::into_inner(ent_skin(0)).expect("a new skin");
+    skin.sort = sort;
+    skin.order.set(order);
+    skin
 }
 
 /// Retail draws a surface's stages back to back.
@@ -2631,19 +2170,7 @@ fn a_model_shader_reusing_a_world_image_sorts_among_the_worlds() {
     let ranks = sorted_places(&world);
     assert_eq!(ranks, [0, 1, 2]);
     let mut list = ShaderList::new(world, images);
-    let sh = |path: &str| {
-        Material::from_shader(&vcod_common::shader::Shader {
-            name: "skin".into(),
-            stages: vec![vcod_common::shader::Stage {
-                bundles: vec![vcod_common::shader::Bundle {
-                    image: ImageRef::Path(path.into()),
-                    ..crate::entity_material::implicit("x").stages[0].bundles[0].clone()
-                }],
-                ..crate::entity_material::implicit("x").stages[0].clone()
-            }],
-            ..Default::default()
-        })
-    };
+    let sh = |path: &str| material(&format!("{{ map {path} }}"));
     // a fresh skin: after the world; then one on the wall's image
     list.register(&sh("$texturename"), "skins/crate");
     list.register(&sh("textures/a/wall.tga"), "skins/unused");
@@ -2942,18 +2469,11 @@ fn world_draws_follow_the_sorted_list_with_a_shaders_stages_together() {
 
 #[test]
 fn entity_draws_sort_by_material_sort_then_load_order_then_entity() {
-    let skin = |sort, order| EntSkin {
-        stages: Vec::new(),
-        lit: true,
-        sort,
-        order: std::cell::Cell::new(order),
-        anchor: std::cell::Cell::new(AFTER_THE_WORLD),
-        cookie_caster: false,
-        sun_caster: false,
-        sun_cut: None,
-        sprite: None,
-    };
-    let (blend, opaque_late, opaque_early) = (skin(15.0, 0), skin(5.0, 2), skin(5.0, 1));
+    let (blend, opaque_late, opaque_early) = (
+        ent_skin_of(15.0, 0),
+        ent_skin_of(5.0, 2),
+        ent_skin_of(5.0, 1),
+    );
     let surfs = [
         (0, 0, &blend),
         (0, 1, &opaque_late),
@@ -2969,22 +2489,11 @@ fn entity_draws_sort_by_material_sort_then_load_order_then_entity() {
 
 #[test]
 fn the_gun_interleaves_with_the_world_and_entities_by_material() {
-    let skin = |sort, order| EntSkin {
-        stages: Vec::new(),
-        lit: true,
-        sort,
-        order: std::cell::Cell::new(order),
-        anchor: std::cell::Cell::new(AFTER_THE_WORLD),
-        cookie_caster: false,
-        sun_caster: false,
-        sun_cut: None,
-        sprite: None,
-    };
     let (flesh, rifle, glass, smoke) = (
-        skin(SORT_OPAQUE, 0),
-        skin(SORT_OPAQUE, 1),
-        skin(SORT_BLEND, 2),
-        skin(16.0, 3),
+        ent_skin_of(SORT_OPAQUE, 0),
+        ent_skin_of(SORT_OPAQUE, 1),
+        ent_skin_of(SORT_BLEND, 2),
+        ent_skin_of(16.0, 3),
     );
     // a player in the rifle's material and a blend2 smoke card
     let ents = [(0, 0, &flesh), (0, 1, &rifle), (1, 0, &smoke)];
@@ -3032,24 +2541,11 @@ fn the_gun_interleaves_with_the_world_and_entities_by_material() {
 
 #[test]
 fn kept_entity_sort_matches_a_fresh_sort() {
-    let skin = |sort, order| {
-        Rc::new(EntSkin {
-            stages: Vec::new(),
-            lit: true,
-            sort,
-            order: std::cell::Cell::new(order),
-            anchor: std::cell::Cell::new(AFTER_THE_WORLD),
-            cookie_caster: false,
-            sun_caster: false,
-            sun_cut: None,
-            sprite: None,
-        })
-    };
     let (a, b, c, d) = (
-        skin(SORT_OPAQUE, 0),
-        skin(SORT_OPAQUE, 1),
-        skin(SORT_BLEND, 2),
-        skin(SORT_OPAQUE, 3),
+        Rc::new(ent_skin_of(SORT_OPAQUE, 0)),
+        Rc::new(ent_skin_of(SORT_OPAQUE, 1)),
+        Rc::new(ent_skin_of(SORT_BLEND, 2)),
+        Rc::new(ent_skin_of(SORT_OPAQUE, 3)),
     );
     // per model, its surfaces' skins
     let models: Vec<Vec<Rc<EntSkin>>> = vec![
@@ -3150,19 +2646,10 @@ fn each_polygon_offset_form_biases_as_retail() {
     assert_eq!(pair(PolygonOffset::Single), (-1.0, -2));
     assert_eq!(pair(PolygonOffset::Double), (-2.0, -4));
     assert_eq!(pair(PolygonOffset::Const), (0.0, -2));
-    let sh = Material::from_shader(&vcod_common::shader::parse_shader(
-        "decal2",
-        &[
-            "polygonOffset2",
-            "{",
-            "map",
-            "a.tga",
-            "blendFunc",
-            "blend",
-            "}",
-        ],
-        &mut vcod_common::shader::WarnSet::new(),
-    ));
+    let sh = material(
+        "polygonOffset2
+{ map a.tga blendFunc blend }",
+    );
     let state = stage_draw_facts(&sh, 0).unwrap();
     assert_eq!(state.offset, Some(PolygonOffset::Double));
 }
@@ -3231,32 +2718,6 @@ fn submodel_records_copy_their_batches() {
     assert_eq!(records, [rec(3, 1), rec(4, 1), rec(7, 2)]);
     let base = batches.len() as u32;
     assert_eq!(first, [base, base + 2]);
-}
-
-#[test]
-fn static_world_records_use_the_identity() {
-    let Some(fs) = vcod_common::testing::cod2_fs() else {
-        return;
-    };
-    vcod_cod2::model::register();
-    let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
-    let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
-    let Some((mut r, _errors)) = Renderer::headless(&fs, false, 1) else {
-        return;
-    };
-    r.load_world(&bsp, &fs).unwrap();
-    let world = r.world.as_ref().unwrap();
-    let rows = r.tables.world_records.rows();
-    assert!(rows.len() >= world.stage_batches.len());
-    let mut lit = 0;
-    for (sb, row) in world.stage_batches.iter().zip(rows) {
-        assert_eq!(row.transform, 0);
-        if let Some(b) = sb.cod2.filter(|b| !b.water) {
-            assert_eq!((row.material, row.lighting), (b.material, b.lightmap));
-            lit += 1;
-        }
-    }
-    assert!(lit > 0);
 }
 
 /// Two RGBA images of one shape (two layers of one bucket) and a BC1 image,

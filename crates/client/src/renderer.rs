@@ -96,8 +96,8 @@ pub(crate) mod headless;
 mod hud_pass;
 pub(crate) mod image_buckets;
 mod mark_pass;
-#[cfg(test)]
-mod material_keys;
+#[cfg(all(feature = "testing", not(test)))]
+pub(crate) mod material_keys;
 mod multidraw;
 #[cfg(test)]
 pub(crate) mod pipeline_check;
