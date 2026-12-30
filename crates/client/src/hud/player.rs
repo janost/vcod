@@ -18,7 +18,10 @@ use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::net::msg::{Objective, PsField};
 use vcod_common::pmove::aim::DamageKick;
-use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
+use vcod_common::pmove::weapon::{
+    SpreadStance, WEAPON_DROPPING, WEAPON_MELEE_RELAX, WEAPON_MELEE_WINDUP, WEAPON_RAISING,
+    WEAPON_RELOADING, hip_spread_min,
+};
 use vcod_common::rng::MsvcRand;
 use vcod_common::ui_menu::UiItem;
 use vcod_common::weapon::{SightDirection, WeaponDef};
@@ -78,6 +81,9 @@ pub struct PlayerView<'a> {
     pub turret: Option<&'a WeaponDef>,
     pub ammo: &'a [i16],
     pub ammoclip: &'a [i16],
+    pub weapon_state: u8,
+    /// `grenadeTimeLeft`, ms, 0 with no grenade pulled.
+    pub grenade_ms: i32,
     /// 0..255.
     pub aim_spread_scale: f32,
     /// What the hip minimum is read off, timed against retail's
@@ -158,97 +164,97 @@ impl PlayerHud {
         };
     }
 
-    /// Whether to draw at all is the caller's call.
-    pub fn build(
-        &mut self,
-        p: &PlayerView,
-        f: &HudFrame,
-        fonts: &UiFonts,
-        menu: &HudMenu,
-        v: &Virtual,
-        out: &mut Vec<HudQuad>,
-    ) {
-        let v = *v;
+    /// The 2D pass (0x30018810) up to the crosshair: the red flash, the hit icons, then a living
+    /// player's scope overlay and reticle (cod11-hud-protocol.md 9.3).
+    pub fn reticles(&mut self, p: &PlayerView, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) {
         let now = f.server_time;
-        let lit = v.faded(f.draw.alpha);
-        let screen = v.screen();
         let raising = self.sight.step(p.weapon, p.ads_frac);
-        // Drawn first, so the menu HUD sits on top of it.
+        let mounted = p.eflags & EF_MOUNTED != 0;
         let scoped = p
             .weapon
-            .filter(|_| p.eflags & EF_MOUNTED == 0)
+            .filter(|_| !mounted)
             .filter(|def| scope::overlay_frac(def, p.ads_frac, raising).is_some());
+        self.damage.build_flash(now, v, out);
+        // `cg_hudDamageIconInScope` 0.
+        if scoped.is_none() {
+            self.damage.build(p.view_yaw, now, v, out);
+        }
+        if !p.alive {
+            return;
+        }
+        if mounted {
+            // The gun's reticle replaces the weapon's, carried weapon or not.
+            if let Some(def) = p.turret.filter(|_| f.draw.crosshair) {
+                turret_reticle(def, v, out);
+            }
+            return;
+        }
+        let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
+        if let Some(seat) = seat.filter(|s| !s.jeep_passenger()) {
+            // Ahead of the `cg_drawCrosshair` test (uo cgame 0x30019cf0).
+            uo::vehicle_crosshair(seat, v, out);
+            return;
+        }
         if let Some(def) = scoped {
+            let screen = v.screen();
             let at = scope::gun_point(p.gun_dir.unwrap_or([1.0, 0.0, 0.0]), p.fov, screen);
             scope::build(def, scope::Layout::of(f.protocol), at, screen, out);
         }
-        // The 2D pass draws the flash ahead of the hit icons (0x3001884a).
-        self.damage.build_flash(now, &v, out);
-
-        // `cg_drawStatus` gates the `hud.menu` pass and every owner draw (0x30026bb0),
-        // `cg_drawCrosshair` only the reticles. The name's stamp is set outside the draw.
-        let name_alpha = self.weapon_name.step(now);
-        let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
-        if let Some(seat) = seat.filter(|s| !s.jeep_passenger()) {
-            if f.draw.crosshair && p.alive {
-                uo::vehicle_crosshair(seat, &v, out);
-            }
-        } else if f.draw.crosshair && p.alive {
-            if p.eflags & EF_MOUNTED == 0 {
-                if let Some(def) = p.weapon {
-                    crosshair(def, p, raising, &v, out);
-                }
-            } else if let Some(def) = p.turret {
-                // Mounted, the gun's reticle replaces the weapon's, carried
-                // weapon or not.
-                turret_reticle(def, &v, out);
-            }
-        }
-        // 1.1 draws the slot strip without `cg_drawStatus` (0x30018896); UO's
-        // 2D pass gates it (uo cgame 0x3001c066).
-        if p.alive && (p.uo.is_none() || f.draw.status) {
-            let view = StripView {
-                selected: p.selected,
-                slots: p.slots,
-                held: p.held,
-                weapons: f.weapons,
-                alpha: name_alpha,
-                uo: p.uo.is_some(),
-            };
-            self.strip.build(
-                &view,
-                now,
-                &fonts.console,
-                f.bound_key,
-                f.localized,
-                &lit.right(),
-                out,
-            );
-        }
-        if f.draw.status {
-            self.owner_draws(p, f, fonts, menu, name_alpha, &v, out);
-        }
-        // `cg_hudDamageIconInScope` 0.
-        if scoped.is_none() {
-            self.damage.build(p.view_yaw, now, &v, out);
+        if let Some(def) = p.weapon.filter(|_| f.draw.crosshair) {
+            crosshair(def, p, raising, v, out);
         }
     }
-}
 
-impl PlayerHud {
-    /// The `hud.menu` pass (0x3004a6f0). `cg_hudAlpha` scales each item's colour, not the
-    /// colours a draw makes itself (cod11-hud-protocol.md 9.17).
-    fn owner_draws(
+    /// The weapon-slot strip (0x30037790), between the crosshair's name and the chat. 1.1 draws
+    /// it without `cg_drawStatus` (0x30018896); UO's 2D pass gates it (uo cgame 0x3001c066).
+    pub fn slot_strip(
+        &mut self,
+        p: &PlayerView,
+        f: &HudFrame,
+        fonts: &UiFonts,
+        v: &Virtual,
+        out: &mut Vec<HudQuad>,
+    ) {
+        if !p.alive || (p.uo.is_some() && !f.draw.status) {
+            return;
+        }
+        let now = f.server_time;
+        let view = StripView {
+            selected: p.selected,
+            slots: p.slots,
+            held: p.held,
+            weapons: f.weapons,
+            alpha: self.weapon_name.step(now),
+            uo: p.uo.is_some(),
+        };
+        self.strip.build(
+            &view,
+            now,
+            &fonts.console,
+            f.bound_key,
+            f.localized,
+            &v.faded(f.draw.alpha).right(),
+            out,
+        );
+    }
+
+    /// The `hud.menu` pass (0x3004a6f0), which `cg_drawStatus` gates with every owner draw
+    /// (0x30026bb0). `cg_hudAlpha` scales each item's colour, not the colours a draw makes
+    /// itself (cod11-hud-protocol.md 9.17).
+    pub fn owner_draws(
         &mut self,
         p: &PlayerView,
         f: &HudFrame,
         fonts: &UiFonts,
         menu: &HudMenu,
-        name_alpha: Option<f32>,
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
         let now = f.server_time;
+        let name_alpha = self.weapon_name.step(now);
+        if !f.draw.status {
+            return;
+        }
         let north = f.configstrings.get(CS_NORTHYAW);
         let north = north.map_or(0.0, |s| vcod_common::text::cvar_float(s));
         // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
@@ -824,12 +830,19 @@ fn arm_offset(
 
 /// The images are sized in window pixels; only the arms' travel scales with the
 /// screen. `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`.
-/// Under a scope overlay it fades with the zoom tail.
+/// What hides, colours and swells it: cod11-hud-protocol.md 9.2.
 fn crosshair(def: &WeaponDef, p: &PlayerView, raising: bool, v: &Virtual, out: &mut Vec<HudQuad>) {
     let fade = 1.0 - scope::overlay_frac(def, p.ads_frac, raising).unwrap_or(0.0);
     if fade * CROSSHAIR_ALPHA < 0.01 || p.ads_frac >= 1.0 {
         return;
     }
+    if let WEAPON_RAISING | WEAPON_DROPPING | WEAPON_RELOADING | WEAPON_MELEE_WINDUP
+    | WEAPON_MELEE_RELAX = p.weapon_state
+    {
+        return;
+    }
+    let friendly = p.cursor_hint == hint_layout(p).friendly();
+    let rb = if friendly { 0.25 } else { 1.0 };
     let mut shrink = 1.0;
     let tail = if raising {
         def.ads_crosshair_in_frac
@@ -849,16 +862,18 @@ fn crosshair(def: &WeaponDef, p: &PlayerView, raising: bool, v: &Virtual, out: &
     };
 
     if let Some(center) = &def.reticle_center {
-        let s = def.reticle_center_size * shrink;
+        let cooking = def.weapon_type == "grenade" && def.cook_off_hold;
+        let pulse = if cooking { p.grenade_ms % 1000 } else { 0 };
+        let s = (def.reticle_center_size + pulse as f32 * 0.01) * shrink;
         let uvs = HudQuad::UNIT_UVS;
-        let rgba = [1.0, 1.0, 1.0, CROSSHAIR_ALPHA * fade];
+        let rgba = [rb, 1.0, rb, CROSSHAIR_ALPHA * fade];
         out.push(px_quad(cx - s / 2.0, cy - s / 2.0, s, uvs, rgba, center));
     }
     let Some(side) = &def.reticle_side else {
         return;
     };
     let (ox, oy) = arm_offset(def, &p.spread_stance, p.aim_spread_scale, shrink, p.fov);
-    let arm_rgba = [1.0, 1.0, 1.0, arm_alpha(p.aim_spread_scale, fade)];
+    let arm_rgba = [rb, 1.0, rb, arm_alpha(p.aim_spread_scale, fade)];
     let s = def.reticle_side_size * shrink;
     // Top, right, bottom, left: direction, the arm's corner in sizes, and a
     // one-pixel nudge on the top and left arms.
@@ -993,19 +1008,19 @@ pub const HINTS_V1: HintLayout = HintLayout {
 };
 
 impl HintLayout {
-    /// The number before the first weapon's icon.
-    fn weapon_base(&self) -> i32 {
+    /// `HINT_FRIENDLY`, the last of the named ones.
+    fn friendly(&self) -> i32 {
         1 + self.named.len() as i32
     }
 
     /// The weapon whose icon `hint` shows.
     pub fn weapon(&self, hint: i32) -> Option<usize> {
-        Self::slot(hint, self.weapon_base(), self.weapons)
+        Self::slot(hint, self.friendly(), self.weapons)
     }
 
     /// The weapon whose ammo icon `hint` shows.
     pub fn ammo(&self, hint: i32) -> Option<usize> {
-        Self::slot(hint, self.weapon_base() + self.weapons, self.weapons)
+        Self::slot(hint, self.friendly() + self.weapons, self.weapons)
     }
 
     fn slot(hint: i32, base: i32, count: i32) -> Option<usize> {
@@ -1383,6 +1398,8 @@ pub(crate) mod tests {
             turret: None,
             ammo,
             ammoclip: ammo,
+            weapon_state: 0,
+            grenade_ms: 0,
             aim_spread_scale: 0.0,
             spread_stance: SpreadStance::default(),
             ads_frac: 0.0,
@@ -1416,7 +1433,10 @@ pub(crate) mod tests {
 
     fn paint(hud: &mut PlayerHud, p: &PlayerView, f: &HudFrame, v: &Virtual) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        hud.build(p, f, &test_fonts(), &stock_menu(false), v, &mut out);
+        let fonts = test_fonts();
+        hud.reticles(p, f, v, &mut out);
+        hud.slot_strip(p, f, &fonts, v, &mut out);
+        hud.owner_draws(p, f, &fonts, &stock_menu(false), v, &mut out);
         out
     }
 
@@ -1502,22 +1522,67 @@ pub(crate) mod tests {
         }
     }
 
+    /// The crosshair `def` draws for `p` on a 640 by 480 window.
+    fn reticle(def: &WeaponDef, p: &PlayerView) -> Vec<HudQuad> {
+        let mut out = Vec::new();
+        crosshair(def, p, false, &Virtual::new((640.0, 480.0)), &mut out);
+        out
+    }
+
     #[test]
-    fn crosshair_hides_at_full_sight() {
+    fn crosshair_hides_at_full_sight_and_while_the_gun_is_not_ready() {
         let ammo = [0i16; 64];
         let p = PlayerView {
             ads_frac: 1.0,
             ..view(&ammo, &[])
         };
-        let mut out = Vec::new();
-        crosshair(
-            &carbine(),
-            &p,
-            false,
-            &Virtual::new((640.0, 480.0)),
-            &mut out,
-        );
-        assert!(out.is_empty());
+        assert!(reticle(&carbine(), &p).is_empty());
+        let hidden: Vec<u8> = (0..=13)
+            .filter(|&weapon_state| {
+                let p = PlayerView {
+                    weapon_state,
+                    ..view(&ammo, &[])
+                };
+                reticle(&carbine(), &p).is_empty()
+            })
+            .collect();
+        assert_eq!(hidden, [1, 2, 5, 10, 11], "raise, drop, reload, melee");
+    }
+
+    #[test]
+    fn a_friend_greens_the_crosshair_and_a_cooked_grenade_swells_it() {
+        let ammo = [0i16; 64];
+        let side = |uo: bool, cursor_hint: i32| {
+            let p = PlayerView {
+                cursor_hint,
+                uo: uo.then(UoView::default),
+                ..view(&ammo, &[])
+            };
+            reticle(&carbine(), &p)[0].rgba
+        };
+        let green = [0.25, 1.0, 0.25, 1.0];
+        assert_eq!([side(false, 9), side(false, 10)], [green, WHITE]);
+        assert_eq!([side(true, 9), side(true, 10)], [WHITE, green], "UO");
+
+        let frag = |cook_off_hold| WeaponDef {
+            weapon_type: "grenade".into(),
+            cook_off_hold,
+            reticle_center: Some("gfx/reticle/center_cross.tga".into()),
+            reticle_center_size: 32.0,
+            ..WeaponDef::default()
+        };
+        let width = |def: &WeaponDef, grenade_ms: i32| {
+            let p = PlayerView {
+                grenade_ms,
+                ..view(&ammo, &[])
+            };
+            let q = &reticle(def, &p)[0];
+            q.verts[1][0] - q.verts[0][0]
+        };
+        // Ten pixels wider at the start of each second of the fuse.
+        let sizes = [4000, 3500, 3000].map(|ms| width(&frag(true), ms));
+        assert_eq!(sizes, [32.0, 37.0, 32.0]);
+        assert_eq!(width(&frag(false), 3500), 32.0, "no cooking on 1.1");
     }
 
     #[test]
@@ -1617,7 +1682,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_raised_scope_draws_the_overlay_under_the_hud() {
+    fn a_raised_scope_draws_the_overlay_over_the_flash_and_under_the_hud() {
         let ammo = [0i16; 64];
         let def = WeaponDef {
             aim_down_sight: true,
@@ -1645,12 +1710,17 @@ pub(crate) mod tests {
         hud.damage.hit(hit(0), [0.0; 3], 0);
         hud.damage.hit(hit(1), [0.0; 3], 0);
         let out = paint(&mut hud, &p, &at(0), &Virtual::new((640.0, 480.0)));
-        assert_eq!(&*out[0].texture, "ui/assets/reticle_circle_quarter");
+        assert_eq!(out[0].rgba[..3], [0.2, 0.0, 0.0], "the flash");
+        assert_eq!(&*out[1].texture, "ui/assets/reticle_circle_quarter");
         let has = |t: &str| out.iter().any(|q| *q.texture == *t);
         assert!(has("hudSoftLineH"));
         assert!(has("gfx/hud/hud@health_back.tga"));
         assert!(!has("gfx/reticle/side_skinny.tga"), "no crosshair");
         assert!(!has("hudHitDirection"), "no damage icon in the scope");
+        let dead = PlayerView { alive: false, ..p };
+        let out = drawn(&dead, &at(0));
+        let mask = out.iter().filter(|q| q.texture.contains("quarter"));
+        assert_eq!(mask.count(), 0, "a dead player");
     }
 
     #[test]
@@ -1713,7 +1783,10 @@ pub(crate) mod tests {
 
     fn painted_in(p: &PlayerView, menu: &HudMenu, fonts: &UiFonts, v: &Virtual) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        spawned().build(p, &at(10_000), fonts, menu, v, &mut out);
+        let (mut hud, f) = (spawned(), at(10_000));
+        hud.reticles(p, &f, v, &mut out);
+        hud.slot_strip(p, &f, fonts, v, &mut out);
+        hud.owner_draws(p, &f, fonts, menu, v, &mut out);
         out
     }
 
@@ -1798,6 +1871,17 @@ pub(crate) mod tests {
         // the view's yaw less its own: its top points right.
         let top = out[1].verts[1];
         assert!(close(top[0], 150.0) && close(top[1], 434.375), "{top:?}");
+        let bars = |crosshair| {
+            let draw = DrawToggles {
+                crosshair,
+                ..Default::default()
+            };
+            let out = drawn(&p, &HudFrame { draw, ..at(0) });
+            out.iter()
+                .filter(|q| q.rgba == [0.0, 0.0, 0.0, 0.6])
+                .count()
+        };
+        assert_eq!([bars(true), bars(false)], [2, 2], "`cg_drawCrosshair` 0");
     }
 
     #[test]

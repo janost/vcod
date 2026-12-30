@@ -246,7 +246,10 @@ and `walker_draws_its_view_weapon`; the zones' census is
   shock's int at +0x14, at most 1 (0x454c49..0x454cae). VERIFIED.
 - `CG_Respawn` (0x445fa0) zeroes the sway (0x79b6b0..0x79b6d0), the move
   offset, the tilt and the stance factor (0x7975b4, 0x30 bytes), the
-  spring (0x79e780..0x79e794) and the idle clock (0x79e72c). VERIFIED.
+  spring (0x79e780..0x79e794) and the idle clock (0x79e72c). VERIFIED. So
+  after a prone death, or when the view goes from a prone man to a standing
+  one, an M16's first picture has it in its standing place. VERIFIED (two
+  films of retail).
 - A level's first frame: `cg.frametime` (0x79445c) is `cg.time` less the
   last one with no upper limit (0x4527df..0x452828), and the last one is 0.
   So a demo that opens in the middle of a life has the stance factor at 1 and

@@ -39,8 +39,8 @@ Joining and watching:
 - A bought vehicle's owner icon (`script_vehicle_owner_icon`) draws over
   it. No stock script turns the purchase on, so only a mod's does.
 - efx camera shakes shake the view. The HUD adds the sprint and fatigue
-  icon, vehicle status icons and crosshair, and vehicles on the compass
-  (coduo-diff.md 19).
+  icon, vehicle status icons and crosshair, vehicles on the compass
+  (coduo-diff.md 19), and a cross that pulses with a cooked grenade's fuse.
 - Every body's spine and lean ease toward the view as UO's do.
 - `record` writes `.dm_3`; `cg_autodemo 1` records on the server's
   `autoDemoStart`, `cg_autoscreenshot 1` shoots on its `autoScreenshot`.
