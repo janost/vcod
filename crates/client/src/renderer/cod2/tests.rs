@@ -417,6 +417,60 @@ pub(in crate::renderer) fn camera_layout(device: &wgpu::Device) -> wgpu::BindGro
     })
 }
 
+/// The CoD4 world paths cod4-client-perf.md 26 sets beside retail's
+/// techniques: (label, entry, flags, light).
+const WORLD_PATHS: &[(&str, LitEntry, u32, i8)] = &[
+    // M_COD4 | M_NORMAL | M_SPECULAR | M_SUN_SHADOW
+    (
+        "wc_l_sm_r0c0n0s0 t9 (sun, shadow map)",
+        LitEntry::Main,
+        16 | 32 | 1 | 256,
+        0,
+    ),
+    (
+        "wc_l_sm_r0c0n0s0 t7 (no primary)",
+        LitEntry::Main,
+        16 | 32 | 1 | 256,
+        -1,
+    ),
+    (
+        "wc_l_sm_r0c0n0s0 t8 (sun, no shadow map)",
+        LitEntry::Main,
+        16 | 32 | 1,
+        0,
+    ),
+    (
+        "wc_l_sm_r0c0n0s0 t11 (spot, shadow map)",
+        LitEntry::Main,
+        16 | 32 | 1 | 256,
+        2,
+    ),
+    (
+        "mc_l_sm_r0c0n0s0 t9",
+        LitEntry::Cod4Model,
+        16 | 32 | 1 | 256,
+        0,
+    ),
+    (
+        "mc_l_sm_r0c0n0s0 t11 (spot, shadow map)",
+        LitEntry::Cod4Model,
+        16 | 32 | 1 | 256,
+        2,
+    ),
+    (
+        "mc_l_sm_r0c0n0 t9 (no specular)",
+        LitEntry::Cod4Model,
+        16 | 32 | 256,
+        0,
+    ),
+    (
+        "mc_l_t0c0n0s0 t8 (no shadow map)",
+        LitEntry::Cod4Model,
+        16 | 32 | 1,
+        0,
+    ),
+];
+
 /// For a driver to report what each split path compiles to: a `LIT_REGS`
 /// line names it first (cod4-client-perf.md 29).
 #[test]
@@ -442,12 +496,7 @@ fn lit_pipeline_register_census() {
     };
     build("fs_main unsplit", LitEntry::Main, None);
     build("fs_cod4_model unsplit", LitEntry::Cod4Model, None);
-    for &(label, entry, flags, light) in super::super::shader_ops::WORLD_PATHS {
-        let entry = match entry {
-            "fs_main" => LitEntry::Main,
-            _ => LitEntry::Cod4Model,
-        };
-        let light = light.parse::<f32>().expect("a light kind") as i8;
+    for &(label, entry, flags, light) in WORLD_PATHS {
         let path = LitPath {
             flags,
             test: 0,

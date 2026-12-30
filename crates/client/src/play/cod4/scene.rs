@@ -606,6 +606,7 @@ impl Cod4Session {
             |pred: fn(&pm::PlayerState) -> u32, name: &str| armed.map_or(u(name), |p| pred(&p.ps));
         let view = crate::cod4_viewmodel::ViewPs {
             client_num: u("clientNum"),
+            owner: new.ps.view_owner(),
             pm_type: u("pm_type"),
             pm_flags: pick(|p| p.pm_flags, "pm_flags"),
             eflags: pick(|p| p.e_flags, "eFlags"),

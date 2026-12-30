@@ -74,8 +74,8 @@ pub struct JointDef {
 }
 
 /// `ragdoll_baselerp_bone <def> <bone> <msec> [<ragdoll bone>]` (0x20
-/// bytes from def +0x434, 0x5bb130): the msec clamped to 100..6000, the
-/// ragdoll bone it eases under 0 when left out.
+/// bytes from def +0x434, 0x5bb130): the msec clamped to 100..6000. With no
+/// ragdoll bone, or 0, it eases under the one that ends at it (0x5ba19c).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BaseLerp {
     pub bone: String,
@@ -104,6 +104,20 @@ pub fn parse_cfg(text: &str) -> [RagdollDef; RAGDOLL_DEFS] {
         };
         if let Err(e) = apply(&mut defs, cmd, args) {
             log::warn!("ragdoll.cfg:{}: {cmd}: {e}", n + 1);
+        }
+    }
+    for def in &mut defs {
+        let RagdollDef {
+            bones, base_lerp, ..
+        } = &mut *def;
+        for l in base_lerp.iter_mut().filter(|l| l.ragdoll_bone == 0) {
+            let Some(b) = bones.iter().position(|b| b.p1 == l.bone) else {
+                // 0x5ba1c8: 1.7 starts no ragdoll off such a def.
+                log::warn!("ragdoll.cfg: no ragdoll bone ends at {}", l.bone);
+                *def = RagdollDef::default();
+                break;
+            };
+            l.ragdoll_bone = b;
         }
     }
     defs
