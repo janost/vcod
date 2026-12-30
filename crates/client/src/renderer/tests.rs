@@ -899,18 +899,43 @@ fn hud_images_take_retail_flags_by_registration() {
     assert_eq!(image("$mip:images/x.iwi"), flags(true, false, Clamp::BOTH));
 }
 
+/// `shadertypes/2d/hud.stype` says `nomipmaps`, `headicon.stype` does not.
 #[test]
-fn weapon_icons_register_mipmapped() {
+fn a_typed_hud_image_uploads_as_its_stype_says() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    // configstring 7's table, not every weapon file
+    let Some((mut r, _)) = Renderer::headless(&fs, false, 1) else {
+        return;
+    };
     let weapons = vcod_common::weapon_table::from_configstring(&fs, "kar98k_mp luger_mp");
-    let names = hud_mip_names(&weapons);
+    r.set_hud_weapons(Some(&weapons));
+    let icons: Vec<&str> = weapons
+        .iter()
+        .flatten()
+        .flat_map(hud::weapon_icons)
+        .map(String::as_str)
+        .collect();
+    let head = "gfx/hud/headicon@allies";
+    let names = icons.iter().map(|n| n.to_string());
+    r.prewarm_hud(&fs, &names.chain([head.to_string()]).collect());
+    let how = |name: &str| r.hud_pass.textures[name].as_ref().expect(name).how;
+    let flags = |mip| HudImage {
+        mip,
+        picmip: false,
+        clamp: Clamp::BOTH,
+        nearest: false,
+    };
+    assert!(!icons.is_empty());
+    for icon in icons {
+        assert_eq!(how(icon), flags(false), "{icon}");
+    }
+    assert_eq!(how(head), flags(true));
+    // configstring 7's table, not every weapon file
+    let names = &r.hud_pass.mip_names;
     assert!(names.contains("gfx/hud/hud@death_kar98"));
     assert!(!names.contains("gfx/hud/hud@death_m1carbine"));
     assert!(names.contains("gfx/2d/net"));
-    assert!(hud_mip_names(&[]).contains("gfx/2d/net"));
 }
 
 /// Mesa computes what an `@invariant` output reads unfused, for every output
@@ -2439,14 +2464,34 @@ fn a_prop_skin_draws_as_its_template_says() {
         picmip2: 2,
         ..Default::default()
     };
-    for (skin, picmip, mipmap) in [
-        ("wood_masked@tableclock2.dds", 0, false),
-        ("metal@staffcartread.dds", 2, true),
-        ("kwagon.tga", 2, true),
+    for (skin, picmip, mipmap, on_sheet) in [
+        ("wood_masked@tableclock2.dds", 0, false, true),
+        ("metal@staffcartread.dds", 2, true, true),
+        ("kwagon.tga", 2, true, false),
     ] {
-        let rule = ImageRule { picmip, mipmap };
-        assert_eq!(prop_skin_rule(&fs, &t, skin), rule, "{skin}");
+        let rule = ImageRule {
+            picmip,
+            mipmap,
+            on_sheet,
+        };
+        assert_eq!(prop_skin_rule(&fs, &t, skin, false), rule, "{skin}");
     }
+    // one of the trunk's surfaces tiles, the leaves' do not
+    let tree = "{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/tree_wintertree2\"\n}\n";
+    let mut light = StaticLighting::new(&vcod_common::vis::two_cell_world());
+    let tree = props::Placed::load(&fs, tree);
+    let tree = props::build_placed(&tree, &mut light, &|_| props::SkinDraw::default());
+    let sheets = tree.batches.iter().map(|b| {
+        let rule = prop_skin_rule(&fs, &t, &b.skin, b.tiles);
+        (b.skin.as_str(), rule.on_sheet)
+    });
+    assert_eq!(
+        sheets.collect::<Vec<_>>(),
+        [
+            ("foliage_masked@wintertree2#0.tga", true),
+            ("wood@wintertree2#0.tga", false)
+        ]
+    );
 }
 
 #[test]

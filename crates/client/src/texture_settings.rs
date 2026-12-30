@@ -276,6 +276,9 @@ pub struct Mips<'a> {
     /// next level from `#<digits + 1>` when that exists at half the size
     /// (0x4eb1d0).
     pub custom: Option<(&'a str, LoadLevel<'a>)>,
+    /// The image goes on a texture sheet, whose mip chain retail filters from the whole sheet
+    /// (0x4ef8e0): only picmip reads `#N` files.
+    pub on_sheet: bool,
 }
 
 impl<'a> Mips<'a> {
@@ -284,6 +287,7 @@ impl<'a> Mips<'a> {
         Mips {
             chain: true,
             custom: Some((name, load)),
+            on_sheet: false,
         }
     }
 
@@ -292,6 +296,7 @@ impl<'a> Mips<'a> {
         Mips {
             chain: false,
             custom: Some((name, load)),
+            on_sheet: false,
         }
     }
 }
@@ -443,6 +448,9 @@ pub fn prepare(
     };
     let size = (img.width, img.height);
     drop_levels(img, picmip, &mut down);
+    if mips.on_sheet {
+        down.name = None;
+    }
     // 0x4ec004..0x4ec03c: an unmipped image at its own size skips 0x4eaa90
     if mips.chain || size != (img.width, img.height) {
         crate::gamma::bake_image(img, gamma);
@@ -494,8 +502,8 @@ pub fn prepare(
         // that asked draws the default image (cod11-front-end.md 14)
         *img = assets::default_image();
         let mips = Mips {
-            chain: mips.chain,
             custom: None,
+            ..mips
         };
         return prepare(img, 0, gamma, store, mips);
     }
@@ -943,6 +951,7 @@ mod tests {
         let chain = Mips {
             chain: true,
             custom: None,
+            on_sheet: false,
         };
         // size, picmip, size left, levels left: 16x8 stops at 8x4, as 4 is not above 4
         for ((w, h), picmip, want, left) in [
@@ -988,6 +997,7 @@ mod tests {
         let chain = Mips {
             chain: true,
             custom: None,
+            on_sheet: false,
         };
         prepare(&mut img, 0, None, Store::default(), chain);
         assert_eq!(levels(&img), 4);
@@ -1005,6 +1015,7 @@ mod tests {
         let chain = Mips {
             chain: true,
             custom: None,
+            on_sheet: false,
         };
         let mut img = rgba(1, 1, vec![100, 100, 100, 255]);
         prepare(&mut img, 0, gamma, Store::default(), Mips::default());
@@ -1199,6 +1210,14 @@ mod tests {
         assert_eq!((img.width, img.height), (2, 2));
         assert_eq!(px(&img), &[100; 16]);
         assert_eq!(levels, vec![vec![50; 4]]);
+        // on a sheet the chain leaves them, picmip does not
+        let mut img = rgba(4, 4, vec![0; 64]);
+        let sheet = Mips {
+            on_sheet: true,
+            ..Mips::chain("a#0", &load)
+        };
+        let levels = prepare(&mut img, 1, None, Store::default(), sheet);
+        assert_eq!((px(&img), levels), (&[100; 16][..], vec![vec![100; 4]]));
         // without a chain, picmip still takes the custom level
         let mut img = rgba(4, 4, vec![0; 64]);
         assert!(
