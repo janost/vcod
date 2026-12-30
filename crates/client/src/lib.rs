@@ -403,8 +403,32 @@ enum Phase {
     Loading {
         /// Boxed to keep the variants a similar size.
         loader: Box<loading::MapLoader>,
+        /// The pak on its way and its time left's estimates.
+        download: Option<Box<(cod4_loading::Download, cod4_hud::connect::TimeLeft)>>,
+        /// The last frame's screen, without the load bar.
+        screen: Vec<hud::HudQuad>,
     },
     Live(Box<LivePhase>),
+}
+
+/// `loadingnewmap`: the map and game type the server is about to load, and whether the wait for it
+/// shows yet.
+struct ServerLoads {
+    map: String,
+    gametype: String,
+    shown: bool,
+}
+
+impl ServerLoads {
+    fn parse(oob: &str) -> Option<ServerLoads> {
+        let mut words = oob.lines();
+        (words.next()? == "loadingnewmap").then_some(())?;
+        Some(ServerLoads {
+            map: words.next()?.to_string(),
+            gametype: words.next()?.to_string(),
+            shown: false,
+        })
+    }
 }
 
 /// Everything `--connect` needs to draw a map.
@@ -438,6 +462,7 @@ struct LivePhase {
     /// Last frame's predicted sight fraction in a UO seat (`play::seat::own_body_drawn`).
     seat_frac: f32,
     seat_fade: play::seat::SeatFade,
+    server_loads: Option<ServerLoads>,
 }
 
 /// `placed` is the map's props, `weapons_cs` configstring 7.
@@ -498,6 +523,7 @@ impl LivePhase {
             turret_sway: play::seat::GunnerSway::default(),
             seat_frac: 0.0,
             seat_fade: play::seat::SeatFade::default(),
+            server_loads: None,
         }
     }
 
@@ -1911,6 +1937,7 @@ fn prewarm_level(
     fs: &Pk3Fs,
     net: &net::NetClient<net::UdpTransport>,
     live: &mut LivePhase,
+    steps: Option<&online_frame::LoadSteps>,
 ) {
     let t0 = Instant::now();
     let mut laps = vcod_common::laps::Laps::new("cod1 level prewarm");
@@ -1919,6 +1946,9 @@ fn prewarm_level(
         .scene
         .prewarm(r, fs, net.configstrings(), &live.weapons, p);
     laps.lap("models");
+    if let Some(steps) = steps {
+        steps.draw(r, fs, 0.84);
+    }
     let paths = fx::registry::level_effects(net.configstrings(), &p.cs, &live.weapons, p.is_uo());
     let fx::sim::LevelAssets {
         mut marks,
@@ -2317,6 +2347,7 @@ fn load_map(
     r: &mut Renderer,
     window: Option<&Window>,
     title: &mut String,
+    steps: &online_frame::LoadSteps,
 ) -> Result<Phase> {
     let mut laps = vcod_common::laps::Laps::new(format!("cod1 map {map}"));
     let bsp = read_map(fs, map)?;
@@ -2335,10 +2366,12 @@ fn load_map(
     let phase = live_phase(fs, &bsp, &placed, net.configstring(7))
         .with_context(|| format!("cannot load map '{map}'"))?;
     laps.lap("collision and weapons");
+    steps.draw(r, fs, 0.08);
     r.load_world_placed(&bsp, fs, Some(&placed))?;
     drop(placed);
     laps.lap("renderer");
     laps.finish();
+    steps.draw(r, fs, 0.36);
     if let Phase::Live(live) = &phase {
         r.set_hud_weapons(Some(&live.weapons));
     }
@@ -2349,27 +2382,6 @@ fn load_map(
         MapSource::Cod1(map.to_string()),
     ));
     Ok(phase)
-}
-
-/// `size == 0` means no block has named the pak's size yet.
-fn loading_text(map: &str, progress: Option<loading::Progress>) -> String {
-    match progress {
-        None => format!("Loading {map}"),
-        Some(p) => {
-            let size_kb = if p.size == 0 {
-                "?".to_string()
-            } else {
-                format!("{}", p.size as u64 / 1024)
-            };
-            format!(
-                "Downloading {map}: pak {}/{}  {} / {} KB",
-                p.pak,
-                p.paks,
-                p.received / 1024,
-                size_kb
-            )
-        }
-    }
 }
 
 struct App {
@@ -4517,7 +4529,7 @@ impl App {
             }
             prewarm_viewmodels(view, r, &self.fs, net.configstrings());
             if let Phase::Live(live) = &mut *phase {
-                prewarm_level(&mut self.fx, r, &self.fs, net, live);
+                prewarm_level(&mut self.fx, r, &self.fs, net, live, None);
             }
         }
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);

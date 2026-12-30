@@ -24,7 +24,6 @@ use super::{
     UI_NETMAPCINEMATIC, UI_NETMAPPREVIEW, UI_NETSOURCE, UI_SERVERREFRESHDATE, UI_STARTMAPCINEMATIC,
     Ui, UiEffect, cod2, listbox,
 };
-use crate::cod4_hud::connect::message_lines;
 use crate::console::shell::Shell;
 use crate::hud::font::{Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::{Virtual, full_width};
@@ -256,36 +255,6 @@ impl Ui {
         if let Some(cursor) = self.assets.cursor.as_ref().filter(|_| self.active()) {
             let [x, y] = self.cursor;
             p.quad([x - 16.0, y - 16.0, 32.0, 32.0], [1.0; 4], cursor, &mut out);
-        }
-        out
-    }
-
-    /// `UI_DrawConnectScreen` (1.1 0x4000e4e0): the `Connect` menu, `head` and `stage` centred
-    /// under each other and the server's `message` in yellow over the picture.
-    pub(crate) fn connect_screen(
-        &self,
-        (w, h): (f32, f32),
-        head: &str,
-        stage: &str,
-        message: &str,
-    ) -> Vec<HudQuad> {
-        let mut out = Vec::new();
-        let p = Painter {
-            v: Virtual::new((w, h)),
-            fonts: self.fonts.as_ref(),
-            exact: false,
-        };
-        if let Some(m) = self.find("connect") {
-            menu_window(&p, &self.menus[m], &mut out);
-        }
-        let mut line = |text: &str, y: f32, color| {
-            let x = 320.0 - (p.width(text, 0.5) / 2.0).trunc();
-            p.text(text, x, y, 0.5, color, 6, &mut out);
-        };
-        line(head, 55.0, [1.0; 4]);
-        line(stage, 85.0, [1.0; 4]);
-        for (i, text) in message_lines(message).iter().enumerate() {
-            line(text, 265.0 + 22.0 * i as f32, [1.0, 1.0, 0.0, 1.0]);
         }
         out
     }
@@ -671,7 +640,7 @@ fn text_extents(item: &UiItem, kept: Option<[f32; 4]>, widths: TextWidths) -> [f
 /// `Menu_Paint` (ui_mp_x86.dll 1.1 0x40016cf0) paints the menu's own
 /// window over its rect before the items (0x40016d8d); `Window_Paint`
 /// draws nothing for style 0 with no border (0x4000f961..0x4000f96d).
-fn menu_window(p: &Painter, menu: &UiMenu, out: &mut Vec<HudQuad>) {
+pub(super) fn menu_window(p: &Painter, menu: &UiMenu, out: &mut Vec<HudQuad>) {
     let w = &menu.window;
     if w.style == 0 && w.border == 0 {
         return;

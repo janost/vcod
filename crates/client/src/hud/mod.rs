@@ -57,6 +57,7 @@ use scoreboard::Scoreboard;
 
 /// One screen-space textured quad, pixel coordinates with the origin at
 /// the top-left of the window. The renderer converts to clip space.
+#[derive(Clone)]
 pub struct HudQuad {
     pub verts: [[f32; 2]; 4], // ring order [0,1,2, 0,2,3]: TL, TR, BR, BL
     pub uvs: [[f32; 2]; 4],

@@ -5,12 +5,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vcod_common::net::{JoinError, NetEvent};
 
-/// Bytes so far of pak `pak` (1-based) of `paks`; `size` is 0 until the
-/// first block names it.
+/// Bytes so far of the pak on its way; `size` is 0 until the first block
+/// names it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
-    pub pak: usize,
-    pub paks: usize,
     pub received: u64,
     pub size: u32,
 }
@@ -88,6 +86,15 @@ impl MapLoader {
 
     pub fn map(&self) -> &str {
         &self.map
+    }
+
+    /// Whether paks are still to come, or the gamestate after them.
+    pub fn fetches(&self) -> bool {
+        match self.state {
+            State::Resolve => self.next < self.candidates.len(),
+            State::Done => false,
+            _ => true,
+        }
     }
 
     /// The load is for the gamestate whose systeminfo is `systeminfo`.
@@ -174,8 +181,6 @@ impl MapLoader {
                     return Action::Failed(e.to_string());
                 }
                 Action::Wait(Some(Progress {
-                    pak: idx + 1,
-                    paks: self.candidates.len(),
                     received: got,
                     size,
                 }))
@@ -243,8 +248,6 @@ mod tests {
         assert_eq!(
             l.step(&[], Some((1000, 5000)), false, t0 + Duration::from_secs(1)),
             Action::Wait(Some(Progress {
-                pak: 1,
-                paks: 1,
                 received: 1000,
                 size: 5000
             }))

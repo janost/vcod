@@ -100,9 +100,11 @@ Joining:
   only on a server that uses it, where retail takes them from then on
   ([usage](../usage.md#paks-that-servers-sent)).
 - While a server does not answer yet, shows the connect screen of retail: its
-  picture, the address, the stage of the join and the server's message.
-- Follows a map change: loading screen, downloads, new map. Open menus
-  close.
+  picture, the address, the stage of the join and the server's message. A pak
+  on its way shows its name, share, time left and rate there.
+- While a map loads, shows its picture, the game type, its name and a load bar.
+- Follows a map change: the wait for the server, downloads, loading screen, new
+  map. Open menus close.
 - Keeps a server that answers, however long a map loads. A silent one shows
   `Connection Interrupted` and is left after 200 s, as retail's `cl_timeout`.
 

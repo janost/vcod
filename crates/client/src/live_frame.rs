@@ -2,6 +2,7 @@
 //! and drawn.
 
 use super::*;
+use crate::frontend::connect::map_picture;
 use crate::play::third_person;
 use crate::redraw::Tick;
 use vcod_common::fguard;
@@ -59,6 +60,7 @@ impl App {
             turret_sway,
             seat_frac,
             seat_fade,
+            server_loads,
         } = &mut **live;
         let viewer = Viewer::of(net, clock);
         let Viewer { p, drawn, .. } = viewer;
@@ -372,6 +374,22 @@ impl App {
                 let screen = [0.0, 0.0, screen_w, screen_h];
                 hud_quads.push(hud::HudQuad::rect(screen, [0.0, 0.0, 0.0, black], "white"));
             }
+        }
+        // `CG_DrawActiveFrame` (cgame 0x30033980) draws this alone from the first silent frame on
+        if interrupted && let Some(new) = server_loads {
+            if !std::mem::replace(&mut new.shown, true) {
+                let closes = play::join::RestartCloses {
+                    popups: true,
+                    escapes: 1,
+                    skip_on_main: p.is_v1(),
+                };
+                self.ui_pending
+                    .extend(self.ui.map_restart(closes, &self.shell));
+            }
+            let picture = map_picture(&self.fs, &new.map);
+            let titles = [picture.as_str(), &new.gametype, &new.map];
+            let (size, ms) = ((screen_w, screen_h), tick.local_ms as i32);
+            *hud_quads = (self.ui).server_loads_screen(size, titles, ms, &self.localized);
         }
         // After the HUD, which borrows the snapshot ring.
         if let Some(n) = fdc {
