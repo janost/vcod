@@ -1211,6 +1211,15 @@ caster's own sampler. It keeps the `sm` path's offset and draws both faces:
 with the device's offset the two shots below moved by under 0.5% of their mean
 difference, with the back faces culled not at all.
 
+The offset stays on purpose. The device takes the larger of the caster's two
+slopes, the `sm` path their sum, and under the larger one a lit side at a
+grazing angle shadows itself. In retail that darkens the window posts of
+`farm_fog`. With `sm_polygonOffsetScale` 8 or `sm_enable` 0 retail lights them
+as vcod does, and with the larger slope vcod darkens them as retail does.
+VERIFIED (shots). Blocks off with the sum and with the larger slope:
+`farm_fog` 0.4% and 0.1%, `crash_cars` 1.4% and 1.1%, `overgrown_grass` 0.1%
+and 0.0%, the other six the same.
+
 Against retail's shots, share of blocks off: `bloc_shaft` 5.4% before, 5.1%
 with the filter, 4.8% with the casters' samplers too, 4.3% with the light's
 axes (3.5.1); `bloc_stairs` (mp_bloc, eye 1191 -4574 358, pitch 35, yaw 270,
