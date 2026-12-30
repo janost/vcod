@@ -3231,15 +3231,24 @@ collmap there (`place_collmaps`), traces the client's world under mask
 `SnapshotMovers` gives every UO vehicle its own copy too
 (`CollisionWorld::set_model_instance`), so prediction and the vehicle
 round's second trace meet each tank of a model, not the last placed. The
-direction's per-axis scale leaves it off unit length; vcod's spawn
-normalizes it, and whether CoDUOMP.exe's 0xe8 does is not checked
-(INFERRED, CoDUOMP.exe not read).
+direction's per-axis scale leaves it off unit length, and the length stays:
+syscall 0xe8 (CoDUOMP.exe 0x4a03f0) copies the direction to axis[0] and runs
+`MakeNormalVectors` (0x431be0) on it, which normalizes axis[1] alone, and the
+spawner (0x4a7770) multiplies the sampled `velocity` by those axes (VERIFIED
+(the instructions)). So the dust flies at 0.25 to 0.75 of its file's speed.
 `the_uo_driver_captures_throw_dust_off_the_ground_they_cross` replays
 `*-uo-tank.bin` over mp_cassino and `*-uo-jeep.bin` over mp_peaks: 191
 tread plays, all `mp_tanktread_rock` (the square's cobblestone), and 179
 wheel plays, all `mp_jeepwheel_snow`, from the driven vehicle only
 (VERIFIED, replay; the parked tanks throw none). Every table effect is in
 the UO paks and parses.
+
+A dust sprite that meets the jeep's body is cut along the body's faces, so a
+pale patch with straight edges lies on its floor and rear wall for some frames.
+Retail shows it too (VERIFIED, films of one demo on mp_peaks with other random
+numbers). Two plays of a demo in retail draw the same numbers: the cgame's
+`rand` starts at 1 (0x3005e27a) and the effects' generator at 0x89abcdef
+(CoDUOMP.exe 0x5c5150), so films with those values changed show what is chance.
 
 ### 15.2 A vehicle's death
 
@@ -3254,6 +3263,13 @@ No engine code draws a death. `_tankdrive_gmi::init_tank` threads
    10 s on) deletes the loop and plays `2nd_exp.efx` on `tag_origin`;
 3. waits 0.5 s, clears its contents, runs `radiusDamage(origin + (0, 0,
    25), 300, 150, 10)` and deletes itself.
+
+`1st_exp_v2.efx`'s fire (`delay 1000 7000`, `evenDistribution`) starts a second
+after the death (`efx-grammar.md` R6). `2nd_exp.efx` leaves one scorch on the
+ground (`fx/explosions/impacts/generic_a.efx`, 300 s), its half side drawn from
+100 to 250 and its alpha from 0.5 to 0.75, so how dark the ground stays is
+chance. VERIFIED, film: with the shader, turn, size and alpha of five retail
+plays, vcod's ground has retail's brightness within 0.1 of 255.
 
 The `deathmodel` swap is commented out (VERIFIED, the scripts in
 `pakuo0*.pk3`). The four tank types share these effects.

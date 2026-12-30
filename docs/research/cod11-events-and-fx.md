@@ -176,6 +176,12 @@ draw).
 VERIFIED (pictures, `cl_avidemo 20`): a grenade's explosion, a brass and a flash
 first show in the same frames in both clients on 1.1's `street_scene` demo.
 
+VERIFIED (pictures, `cl_avidemo 60`): a flash's `Light` shows in the same
+picture in both clients too, on 1.1, 1.5 and UO. Trap: the first bazooka shot of
+a UO run lights the walls one picture late in retail, though the client hands
+the light over at age 0 (memory, 0x4a3d60); the later shots do not. vcod leaves
+that out.
+
 vcod: `event_ids::plays_ahead` holds the first list, `play::events::SnapshotEvents`
 the two passes, and `live_frame` steps the effects after the events. An own
 predicted shot plays in the frame that predicts it, as before. `Resolved::Spawn`'s

@@ -1838,6 +1838,17 @@ chunks against its own box and reports the burn (section 21,
     step comes `step / 2 + rand * step` on (0x3007bde8) (VERIFIED (the instructions)).
   - The report tests these type 2 flames besides the stream (above), so a
     residue burns for its own life plus 1.4 s (INFERRED).
+  - **A spent flame.** Such a flame takes the first-hit branch above too: its
+    first strike, with `+0x124` 0, on what is no client and not ice, snow or
+    water sets `+0x14` to 0 (0x3002655e). The report then skips it, and it
+    draws white (0x30026bbd). Any other first strike sets `+0x124` alone
+    (0x30026565), and the flame burns on through every later one. The copy
+    takes the residue's `+0x124`, 0 only until the residue itself strikes, so
+    the flames shed after that are never spent (VERIFIED (the instructions)).
+    VERIFIED (memory, three plays of a wall fire): of the residue flames in the
+    pool 7.8 % were spent and 3.5 % had bounced with `+0x14` still -1; the
+    report was handed type 2 chunks with -1 alone. vcod: `Kind::SpentFlame`,
+    6.5 % and 4.6 % on the same demo.
   - A residue whose face is gone dies (VERIFIED (the instructions),
     0x300281af..0x300282b2). In each trail step, after the type 2 flame,
     the check runs when the residue's speed `+0x94` is under 1.0
@@ -2559,8 +2570,8 @@ copies keep their parent's (INFERRED, no other store).
   by that result before it stores it (VERIFIED (the instructions)). So a
   chunk grows at its present rate, as vcod's does, and the cache changes
   nothing drawn (INFERRED, the uses).
-- **The colour** (0x30026b08..0x30026c4f): a stream chunk and its trail
-  are white; a residue's flame greys `min(2 frac, 1) * 255` (0x3007bd64);
+- **The colour** (0x30026b08..0x30026c4f): a stream chunk, its trail and a
+  spent flame are white; a residue's other flame greys `min(2 frac, 1) * 255` (0x3007bd64);
   smoke is `g = (1 - 2 max(frac - 0.5, 0)) * 80 + 20` (0x3007bfb0,
   0x3007be04) times 0.97647, 0.93725, 0.85882 (0x3007c22c..0x3007c224,
   249, 239 and 219 over 255) with an alpha of the tent's half times 76.5
@@ -4800,9 +4811,14 @@ VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawn
   under 1 puts the eye at the trace's end: 8 above the surface. Only water is
   in the mask, so a roof or a bridge between the two does not count. Where the
   box starts in water, the trace ends at its start and the eye goes up 200.
-- What is drawn off the eye goes with it: the view weapon, the crosshair's
-  name scan (0x3001a4d9 reads the same refdef origin). The rounds do not: the
-  server fires from the player's own eye.
+- The crosshair's name scan goes with it (0x3001a4d9 reads the same refdef
+  origin). The rounds do not: the server fires from the player's own eye.
+- No gun is drawn. `CG_CalcViewValues` returns 1 when it lifted the eye or
+  when the eye it leaves is in water (0x300402b0), and `CG_DrawActiveFrame`
+  then skips `CG_AddViewWeapon` (0x30042620..0x30042629), which plays the
+  flash too. VERIFIED (pictures, `mp40_mp` in mp_italy's water): no gun, no
+  flash, no shell case. 1.1 (0x30033dff) and 1.5 (0x3003564d) add the gun
+  without that test.
 - 1.1's (0x300333b0) and 1.5's cgame test water for the field of view alone
   (1.1 0x30032f52 and 0x30032fa5, 1.5 0x300345f2 and 0x30034645); neither
   moves the eye.
@@ -4812,7 +4828,7 @@ VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawn
   though his eye is 6 above the water. So the lift is mostly a spectator's
   and a dead player's.
 
-vcod: `play::view::above_water`.
+vcod: `play::view::above_water`, `OnlineView::submerged`.
 
 ## Tools
 

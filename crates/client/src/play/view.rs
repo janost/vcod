@@ -60,19 +60,19 @@ pub fn eye_height(pm_type: i32, view_height: f32) -> f32 {
 }
 
 /// UO's `CG_CalcViewValues` (cgame 0x30041cdc): an eye with water 8 below it draws from the water's
-/// top, where a box of 8 dropped from 200 above the eye lands (coduo-diff.md 28).
-pub fn above_water(p: &Cod1Wire, pm_type: i32, eye: Vec3, world: &CollisionWorld) -> Vec3 {
+/// top, where a box of 8 dropped from 200 above the eye lands (coduo-diff.md 28). `None`: it stays.
+pub fn above_water(p: &Cod1Wire, pm_type: i32, eye: Vec3, world: &CollisionWorld) -> Option<Vec3> {
     if !p.is_uo() || pm_type == PM_NOCLIP || pm_type == PM_INTERMISSION {
-        return eye;
+        return None;
     }
     let world = MoveWorld::new(world, &[], u32::MAX);
     let low = eye - Vec3::Z * 8.0;
     if world.point_contents(low) & CONTENTS_WATER == 0 {
-        return eye;
+        return None;
     }
     let half = Vec3::splat(8.0);
     let t = world.box_trace(eye + Vec3::Z * 200.0, low, -half, half, CONTENTS_WATER);
-    if t.fraction < 1.0 { t.endpos } else { eye }
+    (t.fraction < 1.0).then_some(t.endpos)
 }
 
 impl ViewPs {
@@ -352,6 +352,8 @@ impl DrawGun {
 pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
+    /// UO's eye is in water or was lifted out of it: no gun, no flash, no case. Set by the caller.
+    pub submerged: bool,
     /// `pm_type` is `PM_INTERMISSION`, set by the caller each frame.
     pub intermission: bool,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
@@ -699,14 +701,16 @@ impl OnlineView {
             ))
         };
         self.flash = tag("tag_flash");
-        self.brass = tag("tag_brass").map(|(pos, axis)| (pos, axis[0]));
+        self.brass = tag("tag_brass")
+            .filter(|_| !self.submerged)
+            .map(|(pos, axis)| (pos, axis[0]));
         // Posed all the same, so the clips run on under the scope.
         let drawn = match self.draw_gun {
             DrawGun::Never => false,
             DrawGun::Unscoped => !self.scoped,
             DrawGun::Always => true,
         };
-        if !drawn {
+        if !drawn || self.submerged {
             self.flash = None;
             return (None, fov);
         }
@@ -914,24 +918,28 @@ mod tests {
             &[(0, [100.0, -100.0, -316.0], [300.0, 100.0, 36.0])],
         );
         let eye = |p: &Cod1Wire, pm_type, x: f32, z: f32| {
-            above_water(p, pm_type, Vec3::new(x, 0.0, z), &world).z
+            above_water(p, pm_type, Vec3::new(x, 0.0, z), &world).map(|at| at.z)
         };
         for (z, want, what) in [
-            (-60.0, 44.0, "under water"),
-            (43.0, 44.0, "just above it"),
-            (45.0, 45.0, "clear of it"),
-            (-250.0, -50.0, "water still 200 above"),
+            (-60.0, Some(44.0), "under water"),
+            (43.0, Some(44.0), "just above it"),
+            (45.0, None, "clear of it"),
+            (-250.0, Some(-50.0), "water still 200 above"),
         ] {
             for pm_type in [0, PM_SPECTATOR] {
                 let got = eye(&UO, pm_type, 200.0, z);
-                assert!((got - want).abs() < 0.2, "{what}: {got}, not {want}");
+                let near = match (got, want) {
+                    (Some(got), Some(want)) => (got - want).abs() < 0.2,
+                    _ => got.is_none() && want.is_none(),
+                };
+                assert!(near, "{what}: {got:?}, not {want:?}");
             }
         }
-        assert_eq!(eye(&UO, 0, 0.0, 20.0), 20.0, "beside the pool");
-        assert_eq!(eye(&UO, PM_NOCLIP, 200.0, 0.0), 0.0, "noclip");
-        assert_eq!(eye(&UO, PM_INTERMISSION, 200.0, 0.0), 0.0, "intermission");
-        assert_eq!(eye(&PROTOCOL_V6, 0, 200.0, 0.0), 0.0, "1.5");
-        assert_eq!(eye(&PROTOCOL_V1, 0, 200.0, 0.0), 0.0, "1.1");
+        assert_eq!(eye(&UO, 0, 0.0, 20.0), None, "beside the pool");
+        assert_eq!(eye(&UO, PM_NOCLIP, 200.0, 0.0), None, "noclip");
+        assert_eq!(eye(&UO, PM_INTERMISSION, 200.0, 0.0), None, "intermission");
+        assert_eq!(eye(&PROTOCOL_V6, 0, 200.0, 0.0), None, "1.5");
+        assert_eq!(eye(&PROTOCOL_V1, 0, 200.0, 0.0), None, "1.1");
     }
 
     #[test]
@@ -1247,6 +1255,11 @@ mod tests {
 
         assert!(view.flash.is_some(), "the gun has a tag_flash");
         assert!(view.brass.is_some(), "and a tag_brass");
+        // uo cgame 0x30042620: no gun is added with the eye in water.
+        view.submerged = true;
+        let (draw, _) = view.frame(CG_FOV, &weapons, Some(&hip), 16.0, None, [0.0; 2], Vec3::Z);
+        assert!(draw.is_none() && view.flash.is_none() && view.brass.is_none());
+        view.submerged = false;
 
         let mut sighted = ps(1, 82);
         sighted.ads_frac = 1.0;

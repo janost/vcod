@@ -617,18 +617,28 @@ fn opening(map: &str) -> (Gamestate, Vec<u8>) {
 
 /// The message of a full snapshot of `entities`.
 fn snapshot(gs: &Gamestate, time: i32, entities: Vec<EntityState>) -> Vec<u8> {
+    snapshot_of(gs, time, 0, Default::default(), entities)
+}
+
+fn snapshot_of(
+    gs: &Gamestate,
+    time: i32,
+    snap_flags: u8,
+    ps: PlayerState,
+    entities: Vec<EntityState>,
+) -> Vec<u8> {
     use vcod_cod4::net::wire::{EOF, Frame4, write_snapshot};
     let mut w = vcod_common::net::codec::MsgWriter::new();
     let frame = Frame4 {
         server_time: Msec::from_raw(time),
         map_center: gs.map_center,
-        ps: Default::default(),
+        ps,
         entities,
         clients: Vec::new(),
     };
     let head = vcod_common::net::protocol::SnapshotHead {
         delta_num: 0,
-        snap_flags: 0,
+        snap_flags: snap_flags.into(),
     };
     write_snapshot(&mut w, None, &frame, head, &BTreeMap::new());
     w.write_byte(EOF);
@@ -687,6 +697,76 @@ fn a_gamestate_leaves_nothing_of_the_last_level() {
         assert_eq!(s.level.last_frame.is_none(), new_level, "a round's aim");
         assert_eq!(s.level_snapshot().is_none(), new_level, "its snapshots");
         assert_eq!(s.scene().is_none(), new_level, "its bodies");
+    }
+}
+
+/// `CG_SetNextSnap` (`iw3mp.exe` 0x44dcc4).
+#[test]
+fn a_view_starts_over_by_whose_it_is() {
+    let (gs, opening) = opening("mp_crash");
+    use vcod_cod4::ps_word;
+    // pm_type, otherFlags, eFlags, clientNum, stats[4], snapFlags
+    type View = [i32; 6];
+    let (spectator, follower) = ([4, 0, 0, 0, 1, 0], [0, 2, 0, 3, 1, 0]);
+    let (player, watcher) = ([0, 4, 0, 0, 1, 0], [5, 0, 0, 0, 1, 0]);
+    let rows: [(&str, View, View, bool); 11] = [
+        (
+            "a spectator turned by a script",
+            spectator,
+            [4, 0, 2, 0, 1, 0],
+            false,
+        ),
+        ("a follower let go", follower, spectator, false),
+        ("a spectator's restart", spectator, [4, 0, 2, 0, 1, 4], true),
+        ("a player who walks", player, player, false),
+        ("a player teleported", player, [0, 4, 2, 0, 1, 0], true),
+        ("a player's next life", player, [0, 4, 0, 0, 2, 0], true),
+        ("a spectator's spawn", spectator, player, true),
+        (
+            "a followed player teleported",
+            follower,
+            [0, 2, 2, 3, 1, 0],
+            true,
+        ),
+        ("another one followed", follower, [0, 2, 0, 5, 1, 0], true),
+        (
+            "an intermission teleported",
+            watcher,
+            [5, 0, 2, 0, 1, 0],
+            false,
+        ),
+        ("a follower's intermission", follower, watcher, true),
+    ];
+    for (case, from, to, cut) in rows {
+        let mut demo = RetailDemo::default();
+        demo.message(1, &opening);
+        for (k, (v, x, yaw)) in [(from, 0.0f32, 350.0f32), (to, 100.0, 10.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let mut ps = PlayerState::default();
+            let mut set = |w: usize, v: u32| ps.words[w] = v;
+            set(ps_word!("pm_type"), v[0] as u32);
+            set(ps_word!("otherFlags"), v[1] as u32);
+            set(ps_word!("eFlags"), v[2] as u32);
+            set(ps_word!("clientNum"), v[3] as u32);
+            set(ps_word!("origin[0]"), x.to_bits());
+            set(ps_word!("viewangles[1]"), yaw.to_bits());
+            ps.stats[4] = v[4];
+            let time = 1000 + 100 * k as i32;
+            let snap = snapshot_of(&gs, time, v[5] as u8, ps, Vec::new());
+            demo.message(2 + k as i32, &snap);
+        }
+        demo.stop();
+        let mut s = Cod4Session::play_demo(demo.0, false).unwrap();
+        for ms in [0.0, 16.0, 66.0] {
+            s.step(ms).unwrap();
+        }
+        let sc = s.scene().expect(case);
+        let (x, yaw) = if cut { (100.0, 10.0) } else { (50.0, 0.0) };
+        assert_eq!(sc.eye.x, x, "{case}");
+        let off = (sc.angles.y - yaw + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(off.abs() < 0.01, "{case}: yaw {}", sc.angles.y);
     }
 }
 

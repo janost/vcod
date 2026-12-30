@@ -3,7 +3,7 @@
 //! drawn vehicle as it travels, gated by `cg_vehicletrails`
 //! (docs/research/coduo-vehicles.md 15).
 
-use crate::fx::sim::Rng;
+use crate::fx::sim::{Rng, SpawnAt, tangent_basis};
 use glam::Vec3;
 use std::collections::HashMap;
 use vcod_common::collision::{CollisionWorld, Pusher, Trace, sound_material};
@@ -84,12 +84,11 @@ pub fn place_collmaps(world: &CollisionWorld, vehicles: &[Wheels]) {
     }
 }
 
-/// One effect to play, on `dir` as syscall 0xe8 takes it.
-#[derive(Clone, Debug, PartialEq)]
+/// One effect to play.
+#[derive(Clone, Debug)]
 pub struct TrailPlay {
     pub path: &'static str,
-    pub pos: Vec3,
-    pub dir: Vec3,
+    pub at: SpawnAt,
 }
 
 /// `cent+0x23c`: each wheel's last play, per entity number, kept until a
@@ -174,10 +173,15 @@ impl VehicleTrails {
                 for k in 0..3 {
                     dir[k] *= unit() * 0.5 + 0.25;
                 }
+                // Syscall 0xe8 (CoDUOMP.exe 0x4a03f0) keeps the direction's length, so a
+                // short one throws the dust slower.
+                let (forward, right, up) = tangent_basis(dir);
                 out.push(TrailPlay {
                     path: EFFECTS[s - 1],
-                    pos,
-                    dir,
+                    at: SpawnAt::Oriented {
+                        pos,
+                        axis: [forward, right, up],
+                    },
                 });
             }
         }
@@ -203,6 +207,14 @@ mod tests {
         }
     }
 
+    /// Where a play lies and what it is thrown along.
+    fn thrown(p: &TrailPlay) -> (Vec3, Vec3) {
+        match p.at {
+            SpawnAt::Oriented { pos, axis } => (pos, axis[0]),
+            at => panic!("{at:?}"),
+        }
+    }
+
     fn run(t: &mut VehicleTrails, at: Vec3) -> Vec<TrailPlay> {
         t.frame(true, &[tank(at)], |_, _, _| Some(DIRT))
     }
@@ -222,9 +234,13 @@ mod tests {
         assert_eq!(plays.len(), 1);
         let p = &plays[0];
         assert_eq!(p.path, "fx/map_mp/mp_tanktread_dirt.efx");
-        assert!((0.0..8.0).contains(&p.pos.z), "{:?}", p.pos);
-        assert!(p.dir.x <= -0.25 && p.dir.x >= -0.75, "{:?}", p.dir);
-        assert_eq!((p.dir.y, p.dir.z), (-0.0, -0.0));
+        let (pos, dir) = thrown(p);
+        assert!((0.0..8.0).contains(&pos.z), "{pos:?}");
+        assert!(
+            (-0.75..=-0.25).contains(&dir.x),
+            "the throw keeps its length: {dir:?}"
+        );
+        assert_eq!((dir.y, dir.z), (-0.0, -0.0));
         assert!(
             run(&mut t, Vec3::new(150.0, 0.0, 0.0)).is_empty(),
             "marked at 140"
@@ -278,12 +294,12 @@ mod tests {
                 .iter()
                 .all(|p| p.path == "fx/map_mp/mp_jeepwheel_sand.efx")
         );
-        assert_eq!(plays[0].pos.z, -10.0, "the front wheel");
-        assert!(plays[1].pos.z >= 0.0, "a back wheel rolling forward");
+        assert_eq!(thrown(&plays[0]).0.z, -10.0, "the front wheel");
+        assert!(thrown(&plays[1]).0.z >= 0.0, "a back wheel rolling forward");
         // backing up drops the back wheel too
         let plays = t.frame(true, &[jeep(0.0)], |_, _, _| Some(sand));
-        assert_eq!(plays[1].pos.z, -10.0);
-        assert!(plays[1].dir.x > 0.0, "thrown against the travel");
+        assert_eq!(thrown(&plays[1]).0.z, -10.0);
+        assert!(thrown(&plays[1]).1.x > 0.0, "thrown against the travel");
     }
 
     #[test]
@@ -441,7 +457,9 @@ mod tests {
                         }) {
                             let num = wheels
                                 .iter()
-                                .find(|w| w.points.iter().flatten().any(|q| q.x == play.pos.x))
+                                .find(|w| {
+                                    w.points.iter().flatten().any(|q| q.x == thrown(&play).0.x)
+                                })
                                 .unwrap()
                                 .entity;
                             plays.entry(num).or_default().push(play);
@@ -462,7 +480,7 @@ mod tests {
                 for play in &own {
                     assert_eq!(play.path, driven, "{tag}");
                     assert!(
-                        play.dir.length() > 0.2 && play.dir.length() < 0.8,
+                        (0.2..0.8).contains(&thrown(play).1.length()),
                         "{tag}: {play:?}"
                     );
                 }
