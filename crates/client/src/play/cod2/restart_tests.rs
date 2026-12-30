@@ -43,7 +43,6 @@ fn a_fast_restart_stops_the_rounds_sounds() {
         csv: String::new(),
         order: 0,
         subtitle: None,
-        no_wet: false,
     };
     let table = AliasTable {
         rows: HashMap::from([("a".into(), vec![row])]),

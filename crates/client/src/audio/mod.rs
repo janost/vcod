@@ -781,7 +781,7 @@ impl AudioSystem {
         self.shock_sound(
             fs,
             s.volumes,
-            (&s.room, 1.0, s.wet),
+            (&s.room, s.wet),
             s.loop_blend.map(|b| ("shellshock_loop", b)),
             s.cue,
             "shellshock_end_abort",
@@ -799,21 +799,20 @@ impl AudioSystem {
         self.shock_sound(
             fs,
             s.volumes,
-            (&s.room, s.dry, s.wet),
+            (&s.room, s.wet),
             s.loop_blend.as_ref().map(|(a, _, b)| (a.as_str(), *b)),
             s.cue.as_ref().map(|(a, ms)| (a.as_str(), *ms)),
             "",
         );
     }
 
-    /// The shellshock mix: `volumes` by channel, the room at `(name, dry,
-    /// wet)`, the `loop` alias at `1 - blend` of its volume while `Some`,
+    /// The shellshock mix: `volumes` by channel, the room at `(name, wet)`, the `loop` alias at `1 - blend` of its volume while `Some`,
     /// and a one-shot `cue` (`abort`, the end's abort, stops the end).
     fn shock_sound(
         &mut self,
         fs: &dyn AssetSource,
         volumes: [f32; 11],
-        (room, dry, wet): (&str, f32, f32),
+        (room, wet): (&str, f32),
         looping: Option<(&str, f32)>,
         cue: Option<(&str, i32)>,
         abort: &str,
@@ -828,7 +827,7 @@ impl AudioSystem {
             // the environment's priority 2 (`CG_UpdateShellShock`, Mac
             // 0x1d7528, cod2-sound.md 7.12); `step` applies the level in force
             if wet > 0.0 {
-                self.env.set(2, room, dry, wet, 0);
+                self.env.set(2, wet, 0);
             } else {
                 self.env.deactivate(2, 0);
             }
@@ -1854,8 +1853,8 @@ impl AudioSystem {
 
     /// CoD2's `r` (`setReverb`, `CG_ServerCommand` Mac 0x1e2ea4):
     /// [`cod2::EnvEffects::set`].
-    pub fn set_environment(&mut self, prio: usize, room: &str, dry: f32, wet: f32, fade_ms: i32) {
-        self.env.set(prio, room, dry, wet, fade_ms);
+    pub fn set_environment(&mut self, prio: usize, wet: f32, fade_ms: i32) {
+        self.env.set(prio, wet, fade_ms);
     }
 
     /// CoD2's `D` (`deactivateReverb`): [`cod2::EnvEffects::deactivate`].
@@ -3955,7 +3954,7 @@ mod tests {
     fn a_scripts_reverb_ends_with_its_level() {
         let none = HashMap::new();
         let mut a = cod2_silent("name,file\n");
-        a.set_environment(1, "hangar", 1.0, 0.5, 0);
+        a.set_environment(1, 0.5, 0);
         a.step(&none, &none, None);
         std::thread::sleep(Duration::from_millis(2));
         a.step(&none, &none, None);

@@ -244,7 +244,6 @@ fn row(a: &Alias, channels: &[ChannelDef]) -> AliasRow {
         csv: String::new(),
         order: 0,
         subtitle: None,
-        no_wet: a.flags & vcod_cod4::sound::FLAG_NO_WET != 0,
     }
 }
 
