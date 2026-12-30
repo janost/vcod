@@ -657,6 +657,16 @@ colour codes in names pass through.
   instructions): the chat lines (`0x300150b0`, `0x30018877` and
   `0x3001889b`) draw ahead of both calls, so the board leaves them up;
   `0x30018913` is `0x30017120`, after both gates.
+- VERIFIED (the instructions), both of those calls draw: `0x3002b650` keeps
+  no word of a board drawn this frame, so in play the whole board (panel,
+  rules, banners, text, icons) lands twice, at the alpha above each time,
+  and the panel leaves `0.45 * 0.45` of the picture behind it. 1.1 calls at
+  `0x300188b8` and `0x300188e4`, 1.5 `0x3002cae0` at `0x30019a88` and
+  `0x30019ab9`, UO `0x30037d90` at `0x3001c091` and `0x3001c0c2`. The vote
+  lines and the lagometer with `Connection Interrupted` (9.16) draw between
+  the two, so one board covers them. At intermission `0x30018530`'s call is
+  the only one. VERIFIED (screenshots, 1.1 and UO under Wine): with `+scores`
+  held in play the panel is the darker one. vcod: `Hud::build`.
 
 **Frame.** VERIFIED, `0x30029ac0`: `black` at alpha `0.55 * a`
 (`0x300696f8`) over (120, 22, 400, 430) (`0x30069690`, `0x30069560`,
@@ -908,18 +918,14 @@ allies, matching the cgame's `g_TeamColor_Axis` (team 1) /
 VERIFIED: `DeathmatchScoreboardMessage` pushes `level[+0x1fc]` before `level[+0x200]`,
 so `b`'s token 2 is axis and token 3 allies, the CS 5, CS 6 order.
 
-### 5.2 Header vs. scoreboard totals can disagree in the same frame
+### 5.2 The team score configstrings and `b` can disagree in the same frame
 
-VERIFIED, live capture (2026-08-24, a public TDM server, mp_chateau): it caught vcod's
-status header, read off CS 5/6, at `219 tdm 214` while the same frame's `b`
-reply carried axis 221 / allies 231. INFERRED: both are legitimate wire values; a `d`
-for 5/6 and the next `b` (or the client's own `score` re-request, section 4)
-do not land in the same tick, so the two can read a few points apart.
-
-vcod's header is its own, drawn while the client's own team is 3; INFERRED,
-off section 3.1: retail draws team totals only on the scoreboard. While the
-board is up it prefers the latest `b` reply's totals over CS 5/6, since a `b`
-reply is the more current (INFERRED, section 4's 2 s re-request).
+VERIFIED, live capture (2026-08-24, a public TDM server, mp_chateau): CS 5/6
+read 219 / 214 while the same frame's `b` reply carried axis 221 / allies
+231. INFERRED: both are legitimate wire values; a `d` for 5/6 and the next
+`b` (or the client's own `score` re-request, section 4) do not land in the
+same tick, so the two can read a few points apart. The board draws the `b`
+totals (3.1); nothing in vcod's HUD reads CS 5/6.
 
 ### 5.3 There is no round-timer configstring
 
@@ -2917,11 +2923,10 @@ by its own rect as above, the weapon name and its back by their right edge:
 | Chat lines and the chat field | from 0 and 8 | left |
 | Vote and complaint lines | from 8 | left |
 | Crosshair, turret reticle, UO seat crosshair, cursor hint, damage direction icons | centre | centre |
-| Prone-blocked text, centre print, bold messages, match timeout text | centred on 320 | centre |
+| Prone-blocked text, centre print, bold messages, match timeout text, `SPECTATOR` | centred on 320 | centre |
 | Scoreboard | 129..511 | centre |
 | Damage flash | -10..650 by -10..490 | whole window |
 | Scope overlay | window px | already window-wide (`hud::scope::build`) |
-| vcod's spectator status header | window px | already window-wide |
 
 The weapon name and ammo move as one block though the name's rect reaches
 past the middle, since its back butts onto the ammo backdrop.

@@ -28,8 +28,8 @@
 # crates/common/tests/fixtures/shots/, for cod2 (.dm_1) in
 # crates/cod2/tests/fixtures/shots/, for cod4 (.dm_1) in
 # crates/cod4/tests/fixtures/shots/, or on 1.1 carentan_trees, the net fixture
-# demo.dm_1; none named runs them all. With fp the spots are a playing client's, in
-# shots/fp/, and the HUD is compared too. Both clients hold the demo's first frame
+# demo.dm_1; none named runs them all. CoD2's spectator HUD is masked. With fp the
+# spots are a playing client's, in shots/fp/. Both clients hold the demo's first frame
 # under cl_freezeDemo 1; CoD4's fp is the 25th picture of a cl_avidemo 20 run. On
 # CoD4 neither draws its effects, which start at random, nor the spectator's HUD.
 #
@@ -47,8 +47,7 @@ REPO=$(cd "$HERE/.." && pwd)
 BUILD=1.1
 [[ ${1:-} == 1.[15] || ${1:-} == uo || ${1:-} == cod[24] ]] && { BUILD=$1; shift; }
 SRC=${COD_DIR:-} FIX=$REPO/crates/common/tests/fixtures
-# the spectator HUD, which differs from retail's
-MASKS=(--mask "270,0,530,70" --mask "280,505,560,600")
+MASKS=()
 case $BUILD in
 1.1) WG=cod1 N=1 STATE=COD1_WINE_DIR G=main GARGS=() ;;
 1.5) WG=cod15 N=2 STATE=COD15_WINE_DIR G=main GARGS=() ;;

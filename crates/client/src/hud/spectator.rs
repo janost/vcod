@@ -1,6 +1,6 @@
-//! A spectator's lines while the board is down (cgame 1.1 0x30018550 and
-//! 0x30018710, 1.5 0x30019740 and 0x300198e0, UO 0x3001bd50 and 0x3001bee0;
-//! docs/research/cod11-spectator-follow.md 11.2).
+//! `SPECTATOR` in free flight, and a spectator's lines while the board is down
+//! (cgame 1.1 0x30018550 and 0x30018710, 1.5 0x30019740 and 0x300198e0, UO
+//! 0x3001bd50 and 0x3001bee0; docs/research/cod11-spectator-follow.md 11.2).
 
 use super::HudQuad;
 use super::font::{Pen, Slot, TextStyle, UiFonts};
@@ -95,6 +95,22 @@ pub fn build(
     }
 }
 
+/// 1.1 0x30018070, 1.5 0x30019100, UO 0x3001b720. 1.1 centres font 4's text by
+/// its width in font 0.
+pub fn label(p: &Cod1Wire, fonts: &UiFonts, loc: &Localized, v: &Virtual, out: &mut Vec<HudQuad>) {
+    let (y, measured) = if p.is_v1() {
+        (458.0, Slot::Default)
+    } else if p.is_uo() {
+        (443.0, Slot::BigFixed)
+    } else {
+        (453.0, Slot::BigFixed)
+    };
+    let pen = |slot| Pen::pick(fonts, slot, NAME_SCALE, TextStyle::SHADOWED, v);
+    let text = loc.get("CGAME_SPECTATOR").unwrap_or("CGAME_SPECTATOR");
+    let x = (640.0 - pen(measured).trap_width(text)) * 0.5;
+    pen(Slot::BigFixed).text(text, (x, y), [1.0; 4], out);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,5 +197,31 @@ mod tests {
             texts(&PROTOCOL_V6, PMF_FOLLOW | PMF_FORCED_FOLLOW, &run),
             ["414 following: Bob"]
         );
+    }
+
+    /// 1.1 0x300180a5 and 0x30018103, 1.5 0x30019144, UO 0x3001b764.
+    #[test]
+    fn the_free_flights_label_draws_in_font_4_and_1_1_centres_it_by_font_0() {
+        let mut fonts = crate::hud::hudelem::tests::test_fonts();
+        // What handles 0 and 4 pick at 600 lines; the letters are 8 wide in 0, 10 in 4.
+        fonts.big = crate::hud::font::tests::named("0");
+        fonts.bold = crate::hud::font::tests::named("4");
+        fonts.bold.glyphs.iter_mut().for_each(|g| g.advance = 10.0);
+        let mut loc = Localized::default();
+        loc.insert("CGAME_SPECTATOR", "WATCHER");
+        let v = Virtual::new((800.0, 600.0));
+        let place = |p: &Cod1Wire| {
+            let mut out = Vec::new();
+            label(p, &fonts, &loc, &v, &mut out);
+            // A shadow and a glyph a letter.
+            assert_eq!(out.len(), 14);
+            assert!(out.iter().all(|q| &*q.texture == "4"));
+            let [x, bottom] = out[1].verts[3];
+            (x / v.scale, (bottom / v.scale).round())
+        };
+        // Seven letters: 8 units wide each by font 0, 10 by font 4.
+        assert_eq!(place(&PROTOCOL_V1), (292.0, 458.0));
+        assert_eq!(place(&PROTOCOL_V6), (285.0, 453.0));
+        assert_eq!(place(&PROTOCOL_V22), (285.0, 443.0));
     }
 }
