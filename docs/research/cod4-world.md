@@ -1866,7 +1866,7 @@ mp_crash's sun and the light sets an entity drew under.
   world normal for the sun, a spot, an omni and the reflection, and technique 22's light.
   So a layer that fades out also loses its relief. `r0` and `t0` do not. VERIFIED
   (bytecode of `wc_l_sm_b0c0n0`, `wc_l_sm_b0c0n0s0` and `mc_l_sm_b0c0n0s0` in `common_mp`,
-  techniques 7, 9 and 22).
+  techniques 7 to 13 and 21 to 23).
 - Where it shows: the half faded grounds. On mp_backlot's `me_ground_dirt04_decal` seen
   from above half the picture moves by 2 levels or more, at most by 39; an opaque layer
   hardly moves. VERIFIED (vcod, the bend scaled and whole).
