@@ -419,6 +419,10 @@ drop. It does not run `updategamerprofile`, nor `closemenu` (only
   cod4-fastfile.md 13). `fs_game` is the session's only: vcod does not
   write it to a config. `mods_menu`'s Launch Without Mods row is visible
   only under a mod. VERIFIED (the walk, its `visible when`).
+- After a server's mod vcod's front end reads the stock zones and iwds,
+  where retail's keeps the mod's. `fs_game` stays the server's, so the
+  stats, demos and shots do not move. The mod is the player's when he picked
+  it, also when the server then names the same one (`App::cod4_menu_mod`).
 - A server's systeminfo `fs_game` that is rooted, names a drive or holds
   `..` names no directory for vcod's demos or the profile's
   stats; they go where they would with none.

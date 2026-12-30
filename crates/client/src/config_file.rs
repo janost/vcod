@@ -10,8 +10,8 @@ use vcod_common::game_dir::confined;
 
 use crate::console::shell::{CONFIG_HEADER, Shell};
 
-/// The least time between two writes: a server can ask for hundreds a
-/// second (`v` of an archived cvar), and each is synced to the disk.
+/// The least time between two writes: a dragged slider or a held bind can
+/// ask for one a frame, and each is synced to the disk.
 const WRITE_EVERY: Duration = Duration::from_secs(1);
 
 pub(crate) struct ConfigFile {
@@ -199,21 +199,18 @@ mod tests {
     use super::*;
     use crate::CONFIG_FILE;
     use crate::console::shell::Effect;
-    use crate::play::cvars::ClientCvars;
 
     fn on_disk(c: &ConfigFile) -> String {
         std::fs::read_to_string(c.path()).unwrap()
     }
 
     #[test]
-    fn a_server_that_sets_cvars_all_frame_makes_one_write() {
+    fn a_cvar_that_changes_all_the_time_makes_one_write_a_second() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = ConfigFile::new(dir.path().join(CONFIG_FILE));
         let mut shell = Shell::new();
-        let mut cvars = ClientCvars::default();
-        let mut v = |config: &mut ConfigFile, shell: &mut Shell, rate: u32| {
-            let cmd = ["v", "rate", &rate.to_string()].map(str::to_string);
-            let effects = cvars.on_server_command(&cmd, shell).unwrap();
+        let v = |config: &mut ConfigFile, shell: &mut Shell, rate: u32| {
+            let effects = shell.execute(&format!("rate {rate}"));
             assert!(effects.contains(&Effect::SaveConfig));
             crate::save_config_effects(config, &effects);
         };

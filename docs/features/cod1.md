@@ -89,7 +89,10 @@ Joining:
   (`cl_allowDownload`, `rate`, `snaps`, `fs_game`, ...), but for
   `cl_avidemo`, `cl_forceavidemo`, `winvoice_save_voice`, `rconAddress`
   and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
-  where retail lets a server write screenshots to disk. A forced
+  where retail lets a server write screenshots to disk. What a systeminfo,
+  a `v` or a server's menu writes over one of your saved settings
+  (`r_drawSun`, `sensitivity`, `rate`, ...) lasts until you leave or set it
+  yourself, and `vcod_mp.cfg` keeps your value; retail saves the server's. A forced
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
   and stays after you leave, as retail's does. A mod's script menus show
   up, and its `hud.menu` lays out the HUD.
