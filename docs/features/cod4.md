@@ -234,6 +234,9 @@ The weapon byte is the client's own pick
 - Exp fog (`setExpFog`) and the vision set's film tweak and glow:
   `mpintro`'s grey easing to the map's over 2 s, and the night set under
   night vision. `r_glow 0` and `r_fog 0` are cheats, as on 1.7 (11).
+- The sun of the eleven maps that have one: its flare, and a screen that
+  darkens in a look at it. A wall in front of the sun fades both out.
+  `r_drawSun 0` hides them (14).
 - Water as 1.7's `water_l_sun` over a moving height map. The world's
   distortion glass (mp_overgrown's bricks) and `zfeather` sets
   (floodlight beams, lens flares) (9).
@@ -640,6 +643,7 @@ Pending human checks: pixel and by-ear comparisons with retail.
   4:3 view, with the HUD unstretched: compass, score and weapon info at
   the window's edges, centred pieces in the middle
   ([cod4-front-end.md](../research/cod4-front-end.md) 10).
+- `vc_sunShafts` draws on the maps with a sun, as on CoD1.
 - Esc on the connect screen calls the join off. 1.7's Esc does nothing
   there, which never made sense.
 - The view of a rider on a turning mover turns with the mover as it is

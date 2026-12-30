@@ -11,8 +11,8 @@ use crate::material::{Material, MaterialLib};
 use crate::mesh::{self, MaterialKind};
 
 /// `scripts/<name>.sun`, the cvar dump a sky block's `sunfile <name>` token
-/// names (loaded by CoDMP.exe via `"scripts/%s.sun"`, 0x4e7f30). The file
-/// sets every field ([`SunFile::parse`]).
+/// names (loaded by CoDMP.exe via `"scripts/%s.sun"`, 0x4e7f30), as 0x4e7be0
+/// keeps it. The file sets every field ([`SunFile::parse`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SunFile {
     /// `r_sunsprite_shader`; `None` draws no disc ("0" is how mp_harbor.sun
@@ -26,28 +26,24 @@ pub struct SunFile {
     pub flare: Option<String>,
     pub flare_min_size: f32,
     pub flare_max_size: f32,
-    pub flare_min_angle: f32,
-    pub flare_max_angle: f32,
-    pub flare_max_alpha: f32,
-    /// Seconds.
-    pub flare_fade_in: f32,
-    pub flare_fade_out: f32,
+    /// `r_sunflare_*`: `max` is `max_alpha`.
+    pub flare_fade: SunFade,
     /// `r_sunblind_*`: darkens the screen, `max` is `max_darken`.
     pub blind: SunFade,
     /// `r_sunglare_*`: lightens the screen, `max` is `max_lighten`.
     pub glare: SunFade,
 }
 
-/// The blind and glare screen washes: full strength within `max_angle`
-/// degrees of the sun, none past `min_angle`, eased in and out over the
-/// fade times in seconds.
+/// How the flare or a screen wash follows the view: `max` within the angle of
+/// `cos_max` of the sun, nothing past that of `cos_min`, eased in and out over
+/// whole milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SunFade {
-    pub min_angle: f32,
-    pub max_angle: f32,
+    pub cos_min: f32,
+    pub cos_max: f32,
     pub max: f32,
-    pub fade_in: f32,
-    pub fade_out: f32,
+    pub fade_in_ms: f32,
+    pub fade_out_ms: f32,
 }
 
 /// The view angles that look into CoD2's sun, degrees.
@@ -102,26 +98,22 @@ impl SunFile {
     fn of(v: &[String]) -> SunFile {
         let shader = |i: usize| (!v[i].is_empty() && v[i] != "0").then(|| v[i].clone());
         let num = |i: usize| crate::text::cvar_float(&v[i]);
-        let fade = |i: usize| SunFade {
-            min_angle: num(i),
-            max_angle: num(i + 1),
-            max: num(i + 2),
-            fade_in: num(i + 3),
-            fade_out: num(i + 4),
+        let fade = |[min, max, most, fade_in, fade_out]: [usize; 5]| SunFade {
+            cos_min: num(min).to_radians().cos(),
+            cos_max: num(max).to_radians().cos(),
+            max: num(most),
+            fade_in_ms: (num(fade_in) * 1000.0).round(),
+            fade_out_ms: (num(fade_out) * 1000.0).round(),
         };
         SunFile {
             sprite: shader(0),
             sprite_size: num(1),
             flare: shader(2),
             flare_min_size: num(3),
-            flare_min_angle: num(4),
             flare_max_size: num(5),
-            flare_max_angle: num(6),
-            flare_max_alpha: num(7),
-            flare_fade_in: num(8),
-            flare_fade_out: num(9),
-            blind: fade(10),
-            glare: fade(15),
+            flare_fade: fade([4, 6, 7, 8, 9]),
+            blind: fade([10, 11, 12, 13, 14]),
+            glare: fade([15, 16, 17, 18, 19]),
         }
     }
 }
@@ -191,9 +183,9 @@ pub fn sun_light(bsp: &MapWorld) -> Option<Vec3> {
         .map(|w| Vec3::from_array([7, 8, 9].map(|i| f32::from_bits(w[i]))))
 }
 
-/// The sun a map draws: its sky block's `.sun` file, the lump-30 light the
-/// flare sits on and the worldspawn `sundirection` the disc and the flare's
-/// angle test follow.
+/// The sun a map draws: its `.sun` file, the lump-30 light the flare sits on
+/// and the worldspawn `sundirection` the disc and the flare's angle test
+/// follow. CoD2 and CoD4 have one direction for all of it.
 #[derive(Debug, Clone)]
 pub struct MapSun {
     pub file: SunFile,
@@ -337,9 +329,11 @@ mod tests {
         assert_eq!(sf.sprite.as_deref(), Some("gfx/sun/moon_full"));
         assert_eq!(sf.sprite_size, 32.0);
         assert_eq!(sf.flare.as_deref(), Some("gfx/sun/moon_flare"));
-        assert_eq!((sf.flare_max_size, sf.flare_fade_out), (120.0, 0.2));
-        assert_eq!((sf.blind.min_angle, sf.blind.max), (1.0, 0.01));
-        assert_eq!((sf.glare.max, sf.glare.fade_in), (0.005, 0.1));
+        assert_eq!(sf.flare_max_size, 120.0);
+        assert_eq!((sf.flare_fade.max, sf.flare_fade.fade_out_ms), (1.0, 200.0));
+        assert_eq!((sf.blind.max, sf.glare.max), (0.01, 0.005));
+        assert_eq!(sf.glare.fade_in_ms, 100.0);
+        assert!((sf.glare.cos_min - 0.75f32.sqrt()).abs() < 1e-6);
         // "0" draws no disc (mp_harbor.sun); a value atof reads no number in is
         // 0; a comment behind a value is no part of it
         let harbor = moon
@@ -348,7 +342,7 @@ mod tests {
             .replace("max_size \"120\"", "max_size \"big\"");
         let sf = SunFile::parse(&harbor, "x").unwrap();
         assert_eq!((sf.sprite, sf.flare_max_size), (None, 0.0));
-        assert_eq!(sf.flare_max_alpha, 0.5, "a comment behind a value");
+        assert_eq!(sf.flare_fade.max, 0.5, "a comment behind a value");
         // 0x438eb0 fails a file that leaves any cvar out, so no sun draws
         let partial = moon.replace("r_sunglare_fadeout \"3\"\n", "");
         assert_eq!(SunFile::parse(&partial, "x"), None);

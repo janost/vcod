@@ -21,7 +21,7 @@ use crate::hud_text::{self, HudVert};
 use crate::lightmap_blocks::{self, LightmapPage};
 use crate::shadows;
 use crate::sky;
-use crate::sun_flare::{FlareParams, SunFlareGpu};
+use crate::sun_flare::{Rules, SunFlareGpu};
 use crate::texture_settings::{self, TexSamplers, TextureSettings};
 use vcod_common::assets::{self, Image, ImageData};
 use vcod_common::bsp::{self, DrawVert};

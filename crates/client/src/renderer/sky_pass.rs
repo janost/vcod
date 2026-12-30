@@ -311,7 +311,7 @@ pub(super) fn build_sun_sprite(
         bind_group,
         dir,
         half_extent,
-        rows_up: fs.game() == vcod_common::game::Game::Cod2,
+        rows_up: fs.game().uses_iwds(),
     })
 }
 
