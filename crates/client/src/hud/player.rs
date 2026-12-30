@@ -144,8 +144,8 @@ pub struct PlayerHud {
 
 impl PlayerHud {
     /// The HUD is not drawn this frame. The damage feedback, fed whether
-    /// the HUD draws or not, the stance flash, the weapon name's stamp and
-    /// the compass spring keep their own, as retail's statics do.
+    /// the HUD draws or not, the stance flash, the weapon name's stamp, the
+    /// compass spring and the gun keep their own, as retail's statics do.
     pub fn hidden(&mut self) {
         *self = PlayerHud {
             damage: std::mem::take(&mut self.damage),
@@ -153,6 +153,7 @@ impl PlayerHud {
             weapon_name: std::mem::take(&mut self.weapon_name),
             strip: std::mem::take(&mut self.strip),
             compass_spring: std::mem::take(&mut self.compass_spring),
+            gun: std::mem::take(&mut self.gun),
             ..PlayerHud::default()
         };
     }

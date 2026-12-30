@@ -38,7 +38,8 @@ pub fn overlay_frac(def: &WeaponDef, ads_frac: f32, raising: bool) -> Option<f32
 pub struct GunAim {
     state: AimState,
     moved: GunMove,
-    last_ms: Option<i32>,
+    /// `cg.oldTime`, 0 in a fresh cgame.
+    last_ms: i32,
     /// The gun-kick spring's angles this frame (`play::recoil`).
     pub gun_kick: [f32; 2],
     /// How long the shellshock has left at this frame's clock, ms
@@ -56,6 +57,13 @@ impl GunAim {
         self.moved = GunMove::default();
     }
 
+    /// `cg.frametime` (`0x300339dc`), every frame whether the gun is stepped or not. The first
+    /// frame's is the whole server time, so a demo opens with the gun's idle at its full amount.
+    pub fn frametime(&mut self, now_ms: i32) -> i32 {
+        let last = std::mem::replace(&mut self.last_ms, now_ms);
+        now_ms.wrapping_sub(last).max(0)
+    }
+
     /// The gun's angles off the view for `ps` (whose yaw and pitch are the
     /// view) and its position, stepped to `now_ms` with the last hit's
     /// `kick`.
@@ -65,9 +73,8 @@ impl GunAim {
         ps: &PlayerState,
         now_ms: i32,
         kick: DamageKick,
+        msec: i32,
     ) -> Option<GunPose> {
-        let msec = self.last_ms.map_or(0, |last| (now_ms - last).clamp(0, 200));
-        self.last_ms = Some(now_ms);
         let input = AimInput {
             def,
             view: [-ps.pitch.to_degrees(), ps.yaw.to_degrees(), 0.0],
