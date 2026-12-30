@@ -333,8 +333,11 @@ keeps `cg_fov`.
   four-wheel seat while the predicted `fWeaponPosFrac` is 0, and a tank's
   seat 2. So the jeep driver and passengers 4..6 see their own body with
   the sight up (when the view leaves for the chase camera), and an
-  artillery crew always (INFERRED from the branches). INFERRED (decompile):
-  `CG_Player` runs the anim routine (0x30005860) before 0x30032fe0, whose
+  artillery crew always (INFERRED from the branches). A demo's recorder and a followed rider draw
+  by the same rule: both bits of 0xc0000 count, and 0x30032fe0 asks only for
+  `cg.snap`'s `clientNum` (INFERRED (decompile)); in a retail film of a jeep
+  driver's demo he sits at the wheel once the sight is up (VERIFIED, film).
+  INFERRED (decompile): `CG_Player` runs the anim routine (0x30005860) before 0x30032fe0, whose
   refusals return before it writes `lerpOrigin` (`cent+0x208`), so a
   hidden body's DObj is stepped where the entity pass left it; vcod poses
   it there undrawn for its tags (`cod11-events-and-fx.md` 2,
@@ -521,8 +524,8 @@ its trajectory fields.
   builds the entity `BG_PlayerStateToEntityState` would, drawn by the seat
   path of `entities::build_instances`. The gunner's snap and the
   four-wheel's turn go through `PlayInput::set_view`, the trap 0xf7 write.
-  A followed rider gets the seat camera on the snapshot's view, without
-  the writes.
+  A followed rider, a demo's recorder too, gets his own body and the seat
+  camera on the snapshot's view, without the writes.
 - **Other riders.** The cgame's seat placement 0x30032fe0 reruns the
   server's `G_PlayerVehiclePositionAndBlend` on the drawn vehicle:
   - It writes `AxisToAngles` of the seat tag's axis into the entity's

@@ -1012,4 +1012,100 @@ mod tests {
         assert!(quads.iter().any(allies), "the console's team colour");
         assert_eq!(frame(&mut app).2, Some(couldnt_load("mp_x")), "loaded late");
     }
+
+    mod uo {
+        use super::*;
+        use vcod_common::net::snapshot::Snapshot;
+
+        /// Each frame of a retail UO capture played as its recorder's demo: the newest snapshot and the
+        /// app.
+        fn play_seat_demo(name: &str, mut each: impl FnMut(&Snapshot, &mut App)) {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let Some(mut app) = capture_demo(&PROTOCOL_V22, fs, name) else {
+                return;
+            };
+            let mut t = tick();
+            t.dt = 0.05;
+            loop {
+                t.local_ms += 50.0;
+                t.time += 0.05;
+                t.now += std::time::Duration::from_millis(50);
+                let (mut quads, mut fatal, mut over) = (Vec::new(), None, false);
+                app.online_frame(&t, &mut quads, &mut fatal, &mut over);
+                assert!(fatal.is_none(), "{fatal:?}");
+                if over {
+                    return;
+                }
+                let Mode::Online { net, .. } = &app.mode else {
+                    unreachable!()
+                };
+                if let Some(s) = net.snapshots().newest().cloned() {
+                    each(&s, &mut app);
+                }
+            }
+        }
+
+        /// A demo's recorder draws as a followed player (`CG_InterpolatePlayerState`), by the rules of
+        /// his own seat.
+        #[test]
+        fn a_demo_shows_its_recorder_s_seat() {
+            let p = &PROTOCOL_V22;
+            // The jeep's driver at the wheel, once his view has left it with the sight button: the
+            // capture never presses it, so the last frame's sight is put up here.
+            let mut drawn = Vec::new();
+            play_seat_demo("uo-jeep", |s, app| {
+                let Mode::Online {
+                    phase: Phase::Live(live),
+                    ..
+                } = &mut app.mode
+                else {
+                    unreachable!()
+                };
+                if seat_of(s) == 1 {
+                    let own = s.ps.get(p, PsField::ClientNum) as u32;
+                    drawn.push(live.drawn_pos.contains_key(&own));
+                    live.seat_frac = f32::from(drawn.len() > 10);
+                }
+            });
+            if drawn.is_empty() {
+                return;
+            }
+            assert_eq!(drawn[10..12], [false, true], "his body in the view");
+        }
+
+        fn seat_of(s: &Snapshot) -> i32 {
+            play::seat::of_snapshot(&PROTOCOL_V22, s).map_or(0, |(seat, ..)| seat.pos)
+        }
+
+        /// An app on a retail capture played as a demo, past its map load.
+        fn capture_demo(p: &'static Cod1Wire, fs: Pk3Fs, name: &str) -> Option<App> {
+            let gs =
+                vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate-{name}.bin"));
+            let msg = net::demo::gamestate_message(p, &net::huffman::Huffman::new(), 0, &gs);
+            let mut w = net::demo::DemoWriter::new(Vec::new());
+            w.write_message(0, &msg).unwrap();
+            let mut data = w.finish().unwrap();
+            data.truncate(data.len() - 8);
+            data.extend(vcod_common::testing::fixture(&format!(
+                "net/snapshots-{name}.bin"
+            )));
+            data.extend([0xff; 8]);
+            let mut net =
+                net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), p, data);
+            net.pump_demo(Instant::now(), None);
+            let weapons = live_weapons(&fs, net.configstring(7));
+            let mut app = crate::tests::bare_app_on(fs);
+            app.renderer = Some(Renderer::headless_sized(&app.fs, false, 1, (64, 64))?.0);
+            app.hud = Some(hud::tests::bare_hud());
+            app.mode = online_mode(net, None, None);
+            let Mode::Online { phase, .. } = &mut app.mode else {
+                unreachable!()
+            };
+            let live = LivePhase::new(vcod_common::collision::test_world(&[]), weapons);
+            *phase = Phase::Live(Box::new(live));
+            Some(app)
+        }
+    }
 }

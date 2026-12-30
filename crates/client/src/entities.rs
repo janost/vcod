@@ -1395,7 +1395,7 @@ fn stale_shot_points(
 const MAX_CLIENTS: u32 = vcod_common::net::protocol::MAX_CLIENTS as u32;
 
 /// A snapshot as the frame draws it: its entities plus the body `cg.predictedPlayerEntity` adds
-/// (`play::seat::adds_view_body`), which stands in for any entity of its number.
+/// (`play::seat::own_body`), which stands in for any entity of its number.
 #[derive(Clone, Copy)]
 pub struct SnapView<'a> {
     pub snap: &'a Snapshot,

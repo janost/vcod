@@ -286,18 +286,6 @@ pub fn own_body_drawn(seat: Seat, frac: f32) -> bool {
     }
 }
 
-/// Whether the frame adds [`own_body`]: the cgame poses `cg.predictedPlayerEntity` under `pm_flags`
-/// 0x50000 (1.1 0x3001bd00), undrawn in first person (0x30028210), so `playFxOnTag` finds its tags.
-/// A followed body in a seat is not added.
-pub fn adds_view_body(pm_flags: i32, seat_body: bool, following: bool) -> bool {
-    use vcod_common::net::flags::{PMF_FOLLOW, PMF_OWN_VIEW};
-    if seat_body {
-        !following
-    } else {
-        pm_flags & (PMF_OWN_VIEW | PMF_FOLLOW) != 0
-    }
-}
-
 /// `BG_PlayerStateToEntityState` (game 0x28004), enough for `entities::build_instances` to pose it,
 /// with the seat packed into `surfType` and the vehicle in `otherEntityNum`.
 pub fn own_body(
@@ -415,19 +403,6 @@ fn mat(axis: [Vec3; 3]) -> Mat3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_view_body_is_added_in_its_own_view_or_a_copied_follow_frame() {
-        use vcod_common::net::flags::{PMF_FOLLOW, PMF_FORCED_FOLLOW, PMF_OWN_VIEW};
-        assert!(adds_view_body(PMF_OWN_VIEW, false, false));
-        assert!(adds_view_body(PMF_FOLLOW | PMF_FORCED_FOLLOW, false, true));
-        // A free spectator's frame carries neither bit.
-        assert!(!adds_view_body(0, false, false));
-        assert!(!adds_view_body(PMF_FORCED_FOLLOW, false, true));
-        // A UO seat that draws its body: ours, never a followed one.
-        assert!(adds_view_body(0, true, false));
-        assert!(!adds_view_body(PMF_FOLLOW, true, true));
-    }
 
     #[test]
     fn the_view_body_carries_the_lean_and_the_body_pitches() {

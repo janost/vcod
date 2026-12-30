@@ -445,7 +445,6 @@ struct Viewer<'a> {
     client_num: i32,
     ps_client: i32,
     demo: bool,
-    following: bool,
     pm_type: i32,
     snapshot_view: bool,
     skip_num: i32,
@@ -483,7 +482,6 @@ impl<'a> Viewer<'a> {
             client_num,
             ps_client,
             demo,
-            following,
             pm_type,
             snapshot_view,
             skip_num,
@@ -548,7 +546,6 @@ impl LiveCx<'_> {
             drawn,
             p,
             client_num,
-            following,
             pm_type,
             snapshot_view,
             skip_num,
@@ -576,19 +573,18 @@ impl LiveCx<'_> {
                 let (y, pt, r) = own_view(input.cmd_angles(), delta);
                 [-pt.to_degrees(), y.to_degrees(), r.to_degrees()]
             });
-            // In a UO seat the view leaves, the ridden body draws (cgame 0x3003392b). It is not in
-            // the snapshot, so it is built from the playerstate, as `cg.predictedPlayerEntity` is.
+            // `cg.predictedPlayerEntity` (1.1 0x3001bd00): undrawn in first person, for its tags;
+            // drawn once the view leaves its UO seat (cgame 0x3003392b).
             let seat_body = b.ps.get(p, PsField::PmType) != 5
                 && play::seat::of_snapshot(p, b)
                     .is_some_and(|(seat, ..)| play::seat::own_body_drawn(seat, *seat_frac));
-            let own_pair =
-                play::seat::adds_view_body(b.ps.get(p, PsField::PmFlags), seat_body, following)
-                    .then(|| {
-                        (
-                            play::seat::own_body(p, &a.ps),
-                            play::seat::own_body(p, &b.ps),
-                        )
-                    });
+            let view_body = b.ps.get(p, PsField::PmFlags) & net::flags::PMF_VIEW_BODY != 0;
+            let own_pair = view_body.then(|| {
+                (
+                    play::seat::own_body(p, &a.ps),
+                    play::seat::own_body(p, &b.ps),
+                )
+            });
             let view = |s, own| entities::SnapView { snap: s, own };
             let mut built = entities::build_instances(
                 scene,
