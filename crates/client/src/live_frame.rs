@@ -1389,8 +1389,7 @@ impl LiveCx<'_> {
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
         });
-        // The events run before the effects' clock takes the frame's time (trap 0xea), a flash
-        // with its gun's draw after it.
+        // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);
         if let Some(newest) = newest.filter(|_| !evs.is_empty()) {
             let ctx = fx::registry::ResolveCtx {
@@ -1558,6 +1557,7 @@ impl LiveCx<'_> {
                             nomarks,
                             bolt,
                             brass,
+                            with_draw,
                         } => {
                             // `cullrange` counts from the case's last `tag_brass` or the shooter's
                             // `lerpOrigin` (syscall 0xe5).
@@ -1567,10 +1567,7 @@ impl LiveCx<'_> {
                                 bolt.filter(|&n| n != u32::MAX)
                                     .and_then(|n| scene.drawn_origin(n))
                             };
-                            let start = match bolt {
-                                Some(_) if !brass => time,
-                                _ => last_time,
-                            };
+                            let start = if with_draw { time } else { last_time };
                             let sounds = self.fx.spawn_marked_from(
                                 self.fs,
                                 &path,
