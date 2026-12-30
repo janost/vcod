@@ -171,6 +171,8 @@ pub struct Parent {
     /// When the first effect of the chain ends its loops, on the fx clock: that ends every loop
     /// it started by then (0x4a19a0).
     pub stop: f64,
+    /// The entity its bullet struck, which a runner hands on (0x4a1f89) and a decal marks (0x4a2683).
+    pub struck: Option<u32>,
 }
 
 impl Parent {
@@ -185,6 +187,7 @@ impl Default for Parent {
         Parent {
             runner: None,
             stop: f64::INFINITY,
+            struck: None,
         }
     }
 }
@@ -1001,6 +1004,8 @@ struct SpawnCx {
     sort: Option<u8>,
     /// [`Parent::stop`].
     stop: f64,
+    /// [`Parent::struck`].
+    struck: Option<u32>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -1159,6 +1164,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                     parent: Parent {
                         runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
                         stop: cx.stop,
+                        struck: cx.struck,
                     },
                 });
             }
@@ -1166,7 +1172,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         }
         let life = sample_r1(rng, em.life) / 1000.0;
         if behavior == Behavior::Decal {
-            let mut req = decal_request(rng, em, at, life);
+            let mut req = decal_request(rng, em, at, life, cx.struck);
             let repose = posed.filter(|_| spawn > now);
             if let Some((_, f)) = repose {
                 req.origin = f.unrotate(req.origin - f.origin);
@@ -1480,7 +1486,13 @@ fn emit_spacing(rng: &mut Rng, density: f32, variance: f32) -> f32 {
 
 /// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
 /// `size` is the radius.
-fn decal_request(rng: &mut Rng, em: &Emitter, at: SpawnAt, life: f32) -> MarkRequest {
+fn decal_request(
+    rng: &mut Rng,
+    em: &Emitter,
+    at: SpawnAt,
+    life: f32,
+    entity: Option<u32>,
+) -> MarkRequest {
     let dir = match at {
         SpawnAt::Surface { normal, .. } => normal,
         SpawnAt::Directed { dir, .. } => dir,
@@ -1506,6 +1518,7 @@ fn decal_request(rng: &mut Rng, em: &Emitter, at: SpawnAt, life: f32) -> MarkReq
         alpha_fade: true,
         radius,
         life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
+        entity,
     }
 }
 
@@ -2843,6 +2856,7 @@ impl FxSystem {
             owner: parent.runner.map_or(instance, |(owner, _)| owner),
             sort: parent.runner.map(|(_, sort)| sort),
             stop: parent.stop,
+            struck: parent.struck,
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2924,7 +2938,12 @@ impl FxSystem {
                 };
                 let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
                 self.chained_loops.push(ChainedLoops {
-                    play: crate::cod4_fx::Play { key, at, bolt },
+                    play: crate::cod4_fx::Play {
+                        key,
+                        at,
+                        bolt,
+                        struck: None,
+                    },
                     parent: c.parent,
                     begin: c.due,
                 });
@@ -3042,6 +3061,7 @@ impl FxSystem {
             owner: 0,
             sort: None,
             stop: f64::INFINITY,
+            struck: None,
             depth: 0,
             bolt: None,
         };
@@ -3702,6 +3722,7 @@ mod tests {
         assert_eq!(
             marks,
             vec![MarkRequest {
+                entity: None,
                 shader: "gfx/effects/test".into(),
                 origin: Vec3::new(0.0, 0.0, 10.0),
                 dir: Vec3::Z,

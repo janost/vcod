@@ -365,6 +365,7 @@ fn own_shots_strike_mark_and_trace() {
     let (mut shots, mut impacts, mut cues, mut marks, mut placed) = (0, 0, 0, Vec::new(), 0);
     let mut pierced: BTreeMap<(bool, bool), usize> = BTreeMap::new();
     let mut bodies = 0;
+    let mut last = None;
     let mut now = 0.0f64;
     let mut ms = 0.0;
     while !s.finished() {
@@ -430,6 +431,9 @@ fn own_shots_strike_mark_and_trace() {
                 effects.start(&mut fx, &fs, &p, now, None);
             }
             cues += sounds.bullet_cues(f, &weapons, &hit, Some(scene.eye)).len();
+            if hit.body.is_none() {
+                last = Some((f.clone(), weapons.clone(), hit));
+            }
         }
         fx.step(1.0 / 60.0, now, None);
         fx.spawn_chained(&fs, now);
@@ -456,6 +460,17 @@ fn own_shots_strike_mark_and_trace() {
     );
     assert_eq!(marks.len(), impacts, "{marks:?}");
     assert_eq!(placed, impacts);
+    // cod4-effects.md 21.1, the last round as if a car had stopped it
+    let (f, weapons, mut hit) = last.unwrap();
+    hit.entity = Some(70);
+    for p in effects.bullet_plays(&f, &weapons, &hit) {
+        effects.start(&mut fx, &fs, &p, now, None);
+    }
+    now += 1.0 / 60.0;
+    fx.step(1.0 / 60.0, now, None);
+    fx.spawn_chained(&fs, now);
+    let on: Vec<_> = fx.take_marks(now).iter().map(|m| m.entity).collect();
+    assert!(on.contains(&Some(70)), "a hole names what it hit: {on:?}");
     // cod4-effects.md 21: the world's of a mark's two materials
     let on_the_world = |m: &String| {
         let lit = map.materials.get(m).and_then(|m| m.phong?.cod4);

@@ -644,13 +644,11 @@ impl ViewTail<'_> {
             false => Default::default(),
         };
         r.set_fx_clouds(fs, session.map_name(), &clouds, time);
-        r.set_marks(
-            fs,
-            &fx.take_marks(time),
-            &[],
-            time,
-            shell.cvar_bool("cg_marks"),
-        );
+        let (marks, cg_marks) = (fx.take_marks(time), shell.cvar_bool("cg_marks"));
+        if let Some(c) = session.cod4_mut() {
+            c.mark_entities(fs, if cg_marks { &marks } else { &[] }, time, r);
+        }
+        r.set_marks(fs, &marks, &[], time, cg_marks);
         let mut lights = fx.lights(cam.pos, time);
         // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe 0x62b34d)
         if let Some(limit) = shell.cvar("r_dlightLimit") {

@@ -196,6 +196,8 @@ pub struct Cod4Session {
     /// `eFlags` stance stands in, never sighted.
     pub legs_movetypes: Option<Arc<[u64]>>,
     rings: HashMap<u32, u32>,
+    /// Entities the snapshots stopped naming, with the first that did (0x44dfeb).
+    gone: Vec<(u32, i32)>,
     /// Event entities in the last walked snapshot.
     temps: HashSet<u32>,
     fired: Vec<Fired>,
@@ -364,6 +366,7 @@ impl Cod4Session {
             shot_solids: Vec::new(),
             legs_movetypes: None,
             rings: HashMap::new(),
+            gone: Vec::new(),
             temps: HashSet::new(),
             fired: Vec::new(),
             lines: Vec::new(),
@@ -1086,6 +1089,11 @@ impl Cod4Session {
     pub fn take_fired(&mut self) -> Vec<Fired> {
         self.kick_seen = 0;
         std::mem::take(&mut self.fired)
+    }
+
+    /// The entities a snapshot up to server time `t` stopped naming, since the last call.
+    pub(crate) fn take_gone(&mut self, t: i32) -> impl Iterator<Item = u32> {
+        self.gone.extract_if(.., move |g| g.1 <= t).map(|g| g.0)
     }
 
     /// Console lines (obituaries, rcon's answers) since the last call.

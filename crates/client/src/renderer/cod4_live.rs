@@ -287,6 +287,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
     ] {
         let bare = shot(&mut l, at, 1.0, None, &format!("crash_{what}_bare"));
         let hole = crate::marks::MarkRequest {
+            entity: None,
             shader: "wc/gfx_impact_metal02".into(),
             origin,
             dir,
@@ -406,9 +407,10 @@ fn cod4_live_cinderblock_wall_shows_relief() {
     assert!(a > b + b / 5, "detail {a} against {b}");
 }
 
-/// The height map is stepped at the frame's time (cod4-world.md 9.8).
+/// The height map is stepped at the frame's time (cod4-world.md 9.8), a hole in a brush model is
+/// drawn where that stands (cod4-effects.md 21.1).
 #[test]
-fn cod4_live_bog_water_ripples_over_time() {
+fn cod4_live_bog_water_ripples_and_a_brush_model_carries_its_hole() {
     let Some(mut l) = live("mp_bog", &[], &[]) else {
         return;
     };
@@ -446,6 +448,63 @@ fn cod4_live_bog_water_ripples_over_time() {
     let (n, sum) = diff(&a, &b);
     eprintln!("water at {open}: {n} pixels differ, by {sum}");
     assert!(n > (SIZE.0 * SIZE.1 / 4) as usize, "{n} pixels differ");
+
+    // `*18`, one surface, its largest triangle ahead of the eye above the water, then higher
+    let bsp = &l.map.bsp;
+    let m = &bsp.models[18];
+    let soups = &bsp.soups[m.first_soup as usize..][..m.num_soups as usize];
+    let tris = soups.iter().flat_map(|s| {
+        let of = &bsp.indices[s.first_index as usize..][..s.index_count as usize];
+        let at = |i: u16| Vec3::from(bsp.verts[s.first_vertex as usize + usize::from(i)].pos);
+        (of.as_chunks::<3>().0.iter()).map(move |t| t.map(at))
+    });
+    let area = |t: &[Vec3; 3]| (t[0] - t[1]).cross(t[2] - t[1]);
+    let tri = tris.max_by(|a, b| area(a).length().total_cmp(&area(b).length()));
+    let tri = tri.expect("its triangles");
+    let turned = glam::Quat::from_rotation_arc(area(&tri).normalize(), Vec3::X);
+    let (eye, mid) = (view.0, view.0 + Vec3::new(-60.0, 0.0, 10.0));
+    let stands = [0.0, 15.0].map(|up| {
+        let to = mid + Vec3::Z * up - turned * (tri.iter().sum::<Vec3>() / 3.0);
+        (18, glam::Mat4::from_rotation_translation(turned, to))
+    });
+    let hole = crate::marks::MarkRequest {
+        entity: Some(70),
+        shader: "wc/gfx_impact_metal02".into(),
+        origin: mid,
+        dir: Vec3::X,
+        orientation: 0.0,
+        rgba: [1.0; 4],
+        alpha_fade: true,
+        radius: 8.0,
+        life_ms: None,
+    };
+    let mut frame = |(model, pose), requests: &[crate::marks::MarkRequest], name: &str| {
+        let state = |_| {
+            Some(crate::marks::MarkEntity {
+                body: crate::marks::MarkBody::Brush { model, pose },
+                hidden: [0; 4],
+            })
+        };
+        l.r.set_submodels(&[(model, pose)]);
+        l.r.mark_entities(&l.fs, requests, 1.0, std::iter::empty(), &state);
+        l.r.set_marks(&l.fs, requests, &[], 1.0, true);
+        shot(&mut l, (eye, 180.0, 0.0), 1.0, None, name)
+    };
+    let bare = stands.map(|s| frame(s, &[], "bog_brush"));
+    let holed = [
+        frame(stands[0], &[hole], "bog_brush_hole"),
+        frame(stands[1], &[], "bog_brush_hole_higher"),
+    ];
+    // the rows of the picture the hole is on
+    let rows = [0, 1].map(|i| {
+        let px = bare[i].chunks(4).zip(holed[i].chunks(4)).enumerate();
+        let differ = px.filter(|(_, (a, b))| a != b);
+        let of: Vec<usize> = differ.map(|(i, _)| i / SIZE.0 as usize).collect();
+        assert!(of.len() > 50, "the hole at stand {i}: {} pixels", of.len());
+        of.iter().sum::<usize>() / of.len()
+    });
+    eprintln!("the hole's rows: {rows:?}");
+    assert!(rows[0] > rows[1] + 40, "it goes up with the wall: {rows:?}");
 }
 
 /// cod4-front-end.md 9.3.

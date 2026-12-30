@@ -15,7 +15,7 @@ use vcod_common::turretpose::angles_quat;
 use crate::camera::{FlyCamera, PITCH_MAX, PITCH_MIN};
 use crate::cod2_viewmodel::ViewFrame;
 use crate::cod4_audio::{self, Cod4Sounds};
-use crate::cod4_fly::{LevelParts, WeaponModels};
+use crate::cod4_fly::{LevelParts, Part, WeaponModels};
 use crate::cod4_fx::{self, Cod4Effects};
 use crate::cod4_hud::Cod4Hud;
 use crate::cod4_loading::{Loader, MapLoaded};
@@ -23,6 +23,7 @@ use crate::cod4_vehicles::Cod4Vehicles;
 use crate::cod4_viewmodel::{Cod4View, ViewPs, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
+use crate::marks::{MarkBody, MarkEntity, MarkRequest};
 use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
     weapon_list,
@@ -90,7 +91,7 @@ pub(crate) struct Cod4Client {
     /// the replay rather than skipping it.
     played_ms: f64,
     models: HashMap<String, Model>,
-    /// `models`' surfaces' `partBits` (`LevelParts::parts`).
+    /// [`LevelParts::parts`].
     parts: crate::cod4_fly::Parts,
     weapons: HashMap<String, WeaponModels>,
     found: Found,
@@ -104,6 +105,9 @@ pub(crate) struct Cod4Client {
     drawn: (usize, usize, usize),
     /// The axes each entity's voices turn with ([`Self::entity_angles`]).
     drawn_angles: HashMap<u32, Vec3>,
+    /// The entities the last frame drew, but for the bodies, and of each with a model its place in
+    /// `Renderer::set_dynamic_models`: what the marks on them stand on.
+    marked: (Vec<Drawn>, Vec<(u32, usize)>),
     time: i32,
     ended: bool,
     /// The fly keys held this frame ([`Self::set_keys`]).
@@ -266,6 +270,7 @@ impl Cod4Client {
             players: Cod4Players::default(),
             drawn: (0, 0, 0),
             drawn_angles: HashMap::new(),
+            marked: Default::default(),
             time: 0,
             ended: false,
             keys: FlyKeys::default(),
@@ -762,7 +767,42 @@ impl Cod4Client {
         self.events(cx, now);
         prof.next(Stage::Fx);
         self.effects_frame(cx, &scene);
+        self.marked.0 = scene.entities;
         true
+    }
+
+    /// The marks on the frame's entities, those `requests` put there too (cod4-effects.md 21.1).
+    pub(crate) fn mark_entities(
+        &mut self,
+        fs: &vcod_common::pk3::Pk3Fs,
+        requests: &[MarkRequest],
+        time: f64,
+        r: &mut Renderer,
+    ) {
+        let gone: Vec<u32> = self.session.take_gone(self.time).collect();
+        let state = |n: u32| {
+            let (drawn, instances) = &self.marked;
+            let d = drawn.iter().find(|d| d.number == n)?;
+            let body = match d.visual {
+                Visual::Submodel(model) => MarkBody::Brush {
+                    model,
+                    pose: entity_pose(d),
+                },
+                _ => {
+                    let name = self.model_of(d)?;
+                    MarkBody::Model {
+                        model: self.models.get(&name)?,
+                        parts: self.parts.get(&name)?,
+                        instance: instances.iter().find(|i| i.0 == n)?.1,
+                    }
+                }
+            };
+            Some(MarkEntity {
+                body,
+                hidden: d.part_bits,
+            })
+        };
+        r.mark_entities(fs, requests, time, gone.into_iter(), &state);
     }
 
     /// The level's first-use builds behind the loading screen (cod4-client-perf.md 17); a second
@@ -1828,6 +1868,7 @@ impl Cod4Client {
         let posed = self.pose_bodies(cx, scene, cam, &mut instances);
         drop(bodies);
         self.vehicles.begin();
+        self.marked.1.clear();
         self.turret_tags.clear();
         self.drawn_angles = scene
             .entities
@@ -1840,7 +1881,7 @@ impl Cod4Client {
             if posed.contains(&d.number) {
                 continue;
             }
-            let pose = Mat4::from_rotation_translation(angles_quat(d.angles.to_array()), d.origin);
+            let pose = entity_pose(d);
             // A model's tags for the effects on them, a helicopter's
             // rotors and gun.
             let bones = match self.model_of(d).and_then(|m| self.models.get(&m)) {
@@ -1902,9 +1943,7 @@ impl Cod4Client {
                 None => None,
             };
             if let Visual::Submodel(n) = d.visual {
-                let still =
-                    d.origin.abs().max_element() < 0.01 && d.angles.abs().max_element() < 0.01;
-                submodels.push((n, if still { Mat4::IDENTITY } else { pose }));
+                submodels.push((n, pose));
                 continue;
             }
             let Some(handle) = self.handle(cx, d) else {
@@ -1917,6 +1956,7 @@ impl Cod4Client {
                 d.number,
                 d.origin,
             ));
+            self.marked.1.push((d.number, instances.len()));
             instances.push(DynamicModelInstance {
                 model: handle,
                 transform: pose * lie_down(d),
@@ -2198,7 +2238,7 @@ impl Cod4Client {
     /// 15), so a newly broken part builds no GPU data in play (cod4-client-perf.md 18).
     fn handle(&mut self, cx: &mut ClientFrame, d: &Drawn) -> Option<ModelHandle> {
         let name = self.model_of(d)?;
-        let hides = |p: &[u32; 4]| p.iter().zip(d.part_bits).any(|(p, h)| p & h != 0);
+        let hides = |p: &Part| p.bits.iter().zip(d.part_bits).any(|(p, h)| p & h != 0);
         let keep: Option<Vec<bool>> = self
             .parts
             .get(&name)
@@ -2563,6 +2603,16 @@ const IMPACT_QUEUE: usize = 32;
 fn vehicles(bodies: Option<&BodySource>) -> Cod4Vehicles {
     let rotors = bodies.and_then(|b| b.decoded_anim(vcod_cod4::anim::ENTITY_CLIPS[0])?.ok());
     Cod4Vehicles::new(rotors)
+}
+
+/// Where `d`'s model stands; a brush model that has not moved at the identity, which draws with the
+/// world.
+fn entity_pose(d: &Drawn) -> Mat4 {
+    let still = d.origin.abs().max_element() < 0.01 && d.angles.abs().max_element() < 0.01;
+    match d.visual {
+        Visual::Submodel(_) if still => Mat4::IDENTITY,
+        _ => Mat4::from_rotation_translation(angles_quat(d.angles.to_array()), d.origin),
+    }
 }
 
 /// Its bind pose laid on its back along its yaw, for a body that could not be posed.
@@ -3056,7 +3106,7 @@ mod new_map_tests {
             std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
         let s = Cod4Session::open_capture(&text).unwrap();
         let level = |name: &str| LevelParts {
-            parts: HashMap::from([(name.to_string(), vec![[1; 4]])]),
+            parts: HashMap::from([(name.to_string(), vec![Default::default()])]),
             ..Default::default()
         };
         let mut c = Cod4Client::new(s, level("old"));

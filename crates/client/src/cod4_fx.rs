@@ -564,6 +564,8 @@ pub struct Play {
     pub key: String,
     pub at: SpawnAt,
     pub bolt: Option<TagBolt>,
+    /// [`Parent::struck`].
+    pub struck: Option<u32>,
 }
 
 /// The tags a CoD4 effect is bolted to, keyed in the fx system's
@@ -767,7 +769,12 @@ impl Cod4Effects {
                     self.spawned += 1;
                     self.named.insert(name);
                     let at = self.rolled(at);
-                    out.push(Play { key, at, bolt });
+                    out.push(Play {
+                        key,
+                        at,
+                        bolt,
+                        struck: None,
+                    });
                 }
                 None => {
                     self.missing.insert(name);
@@ -789,7 +796,12 @@ impl Cod4Effects {
             Some(key) => {
                 self.spawned += 1;
                 self.named.insert(name.to_string());
-                Some(Play { key, at, bolt })
+                Some(Play {
+                    key,
+                    at,
+                    bolt,
+                    struck: None,
+                })
             }
             None => {
                 self.missing.insert(name.to_string());
@@ -844,7 +856,10 @@ impl Cod4Effects {
         if play.key == SMOKE_GRENADE {
             self.running.smokes.push(fx.plays + 1);
         }
-        let mut parent = Parent::default();
+        let mut parent = Parent {
+            struck: play.struck,
+            ..Parent::default()
+        };
         let Some(specs) = self.loops.get(&play.key) else {
             return self.spawn_one(fx, fs, &play.key, play.at, play.bolt, parent, begin);
         };
@@ -1060,6 +1075,7 @@ impl Cod4Effects {
                     axis: offset_frame(normal.into(), true),
                 },
                 bolt: None,
+                struck: None,
             };
             let begin = now + f64::from(lit.wrapping_sub(render_ms)) / 1000.0;
             sounds.extend(self.start(fx, fs, &play, begin, None));
@@ -1088,6 +1104,7 @@ impl Cod4Effects {
             key,
             at: on_axes(origin_of(e), angles_of(e)),
             bolt: None,
+            struck: None,
         })
     }
 
@@ -1206,6 +1223,7 @@ fn createfx(zones: &[&Assets], map: &str) -> Ambience {
                 key: key(file),
                 at: on_axes(Vec3::from(e.origin), e.angles),
                 bolt: None,
+                struck: None,
             };
             Some((play, e.delay))
         })
@@ -1429,6 +1447,8 @@ pub struct Pierce {
     pub normal: Vec3,
     pub surf: u32,
     pub exit: bool,
+    /// [`BulletHit::entity`] of this contact.
+    pub entity: Option<u32>,
 }
 
 /// Five penetrations, an exit and an entry each.
@@ -1721,6 +1741,7 @@ impl Played {
             normal,
             surf,
             exit,
+            entity: l.entity,
         });
         self.len += 1;
     }
@@ -2254,15 +2275,15 @@ impl Cod4Effects {
         let first = hit
             .body
             .is_none()
-            .then_some((hit.end, hit.normal, hit.surf, 0));
+            .then_some((hit.end, hit.normal, hit.surf, 0, hit.entity));
         let contacts = first.into_iter().chain(
             hit.pierced
                 .iter()
                 .flatten()
-                .map(|p| (p.at, p.normal, p.surf, if p.exit { 4 } else { 0 })),
+                .map(|p| (p.at, p.normal, p.surf, if p.exit { 4 } else { 0 }, p.entity)),
         );
         let mut out = Vec::new();
-        for (at, normal, surf, flags) in contacts {
+        for (at, normal, surf, flags, struck) in contacts {
             let Some(name) = impact_effect(&self.impacts, w.impact_type, surf, flags) else {
                 continue;
             };
@@ -2270,8 +2291,12 @@ impl Cod4Effects {
                 Some(key) => {
                     self.spawned += 1;
                     let at = self.rolled(directed(at, normal));
-                    let bolt = None;
-                    out.push(Play { key, at, bolt });
+                    out.push(Play {
+                        key,
+                        at,
+                        bolt: None,
+                        struck,
+                    });
                 }
                 None => {
                     self.missing.insert(name);
@@ -2495,6 +2520,7 @@ mod tests {
             normal: Vec3::X,
             surf: 1,
             exit: true,
+            entity: None,
         });
         let most = (0..200)
             .map(|_| e.tracers(&mut fx, &[pierced], 0.0, 16))
@@ -2862,6 +2888,7 @@ mod tests {
                     dir,
                 },
                 bolt: None,
+                struck: None,
             };
             e.start(&mut sim, &fs, &play, 0.0, None);
             let mut grains = Vec::new();
@@ -2930,6 +2957,7 @@ mod tests {
                 key: key(name),
                 at: SpawnAt::Point { pos: Vec3::ZERO },
                 bolt: None,
+                struck: None,
             };
             e.start(&mut sim, &fs, &play, 0.0, None);
             let loopers = [0.5, 11.1, 11.3].map(|now| {
@@ -2964,6 +2992,7 @@ mod tests {
             key: SMOKE_GRENADE.into(),
             at: SpawnAt::Point { pos: Vec3::X * x },
             bolt: None,
+            struck: None,
         };
         let run = |fx: &mut FxSystem, e: &mut Cod4Effects, ms: i32| {
             let now = f64::from(ms) / 1000.0;
@@ -3294,6 +3323,7 @@ mod tests {
             key: key("t"),
             at: SpawnAt::Point { pos: Vec3::ZERO },
             bolt: None,
+            struck: None,
         }
     }
 
