@@ -423,9 +423,9 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   so two runs of retail differ in them, and with them off the two are equal to
   the pixel. The script clears `fx_draw` and `cg_draw2D` in the client's memory
   and sets `VCOD_SCENE_ONLY`. So rain, snow, smoke and fire are not compared.
-- On CoD2 and CoD4 every edge differs by a thin line: vcod's picture lies about
-  half a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
-  The blocks average it out.
+- On CoD2 and CoD4 a level or upright edge can still be a row or a column off:
+  Wine moves the 3D picture a little less than Direct3D 9's half pixel
+  (`cod2-materials.md` 9.17).
 - CoD4 writes a picture a frame under `cl_avidemo` too, and they are not black, so
   its scenes (`shots/scenes/`) play whole: `DEMOS=<demo> SECS=240
   tools/cod4_wine/run.sh +set r_mode 800x600 +set r_gamma 1 +set r_aaSamples 1 +set

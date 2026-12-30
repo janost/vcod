@@ -751,6 +751,19 @@ mod tests {
         }
     }
 
+    /// The submodel of all of `two_cell_world`'s soups.
+    fn whole_model() -> bsp::Model {
+        bsp::Model {
+            mins: [-100.0; 3],
+            maxs: [100.0; 3],
+            first_soup: 0,
+            num_soups: 3,
+            first_brush: 0,
+            num_brushes: 0,
+            partitions: (0, 0),
+        }
+    }
+
     /// One lightmapped wall under a script or a pak4 `.stype`, at the default single sample.
     #[test]
     fn a_world_surface_draws_its_stages_blends() {
@@ -824,15 +837,7 @@ mod tests {
         // a map of sky alone does not load
         world.materials.push(world.materials[0].clone());
         world.soups[0].material = 1;
-        world.models = vec![bsp::Model {
-            mins: [-100.0; 3],
-            maxs: [100.0; 3],
-            first_soup: 0,
-            num_soups: 3,
-            first_brush: 0,
-            num_brushes: 0,
-            partitions: (0, 0),
-        }];
+        world.models = vec![whole_model()];
         for (v, pos) in world.verts[3..6].iter_mut().zip([
             [50.0, 200.0, -100.0],
             [50.0, 0.0, 300.0],
@@ -928,6 +933,78 @@ mod tests {
                 materials: materials.iter().map(|m| m.to_string()).collect(),
             }],
             collision: Vec::new(),
+        }
+    }
+
+    /// cod2-materials.md 9.17. Each thing's left and top edge lies a quarter of a pixel past the
+    /// middle, on 64 pixels of 90 degrees.
+    #[test]
+    fn a_direct3d_games_scene_and_gun_lie_half_a_pixel_right_and_down() {
+        use vcod_common::game::Game;
+        const UNITS_A_PIXEL: f32 = 50.0 / 32.0;
+        let edge = -0.25 * UNITS_A_PIXEL;
+        for (game, scene) in [(Game::Cod1, 32), (Game::Cod2, 33), (Game::Cod4, 33)] {
+            let mut fs = vcod_common::pk3::Pk3Fs::empty_of(game);
+            fs.overlay(IMAGE, gray_tga(0xff));
+            let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+                return;
+            };
+            r.set_gamma(1.0, 0);
+            let mut world = vcod_common::vis::two_cell_world();
+            world.models = vec![whole_model()];
+            r.load_world(&world, &fs).unwrap();
+            let mut corner = shell(0, [2, 1, 0]);
+            for (v, pos) in corner.verts.iter_mut().zip([
+                [0.0, edge, -90.0],
+                [0.0, edge, edge],
+                [0.0, -90.0, edge],
+            ]) {
+                v.pos = pos;
+            }
+            r.set_viewmodel(&fs, &[Arc::new(skin("gun", vec![corner], &[IMAGE]))]);
+            // the first column and row the thing changes
+            let bare = std::cell::OnceCell::new();
+            let first = |r: &mut Renderer, gun: bool| {
+                let vm = gun.then(|| VmDraw {
+                    transform: crate::cod2_viewmodel::view_axes()
+                        * glam::Mat4::from_translation(Vec3::X * 50.0),
+                    light_origin: Vec3::ZERO,
+                    fov_x: 90.0,
+                    bone_sets: vec![vec![glam::Mat4::IDENTITY]],
+                });
+                r.render(Frame::new(Vec3::ZERO, (0.0, 0.0), 90.0, 1.0, 1.0), vm);
+                let (w, _, px) = r.read_offscreen().unwrap();
+                let bare = bare.get_or_init(|| px.clone());
+                let changed = (px.chunks(4).zip(bare.chunks(4)).enumerate())
+                    .filter(|(_, (a, b))| a != b)
+                    .map(|(i, _)| (i as u32 % w, i as u32 / w));
+                changed.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1)))
+            };
+            assert_eq!(first(&mut r, false), None);
+            assert_eq!(
+                first(&mut r, true),
+                Some((scene, scene)),
+                "{game:?}, the gun"
+            );
+            let mut quad = fx_quad();
+            quad.verts = [
+                [50.0, edge, -90.0],
+                [50.0, -90.0, -90.0],
+                [50.0, -90.0, edge],
+                [50.0, edge, edge],
+            ];
+            r.set_fx_quads(&fs, vec![quad], 1.0);
+            assert_eq!(
+                first(&mut r, false),
+                Some((scene, scene)),
+                "{game:?}, the scene"
+            );
+            r.set_fx_quads(&fs, Vec::new(), 1.0);
+            let mut quad = hud_quad();
+            quad.verts = [[32.25, 32.25], [64.0, 32.25], [64.0, 64.0], [32.25, 64.0]];
+            r.set_hud_quads(&fs, vec![quad], 1.0);
+            assert_eq!(first(&mut r, false), Some((32, 32)), "{game:?}, the 2D");
+            assert!(errors.lock().unwrap().is_empty());
         }
     }
 

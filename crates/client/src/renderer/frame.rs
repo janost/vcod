@@ -418,7 +418,8 @@ impl Renderer {
 
     /// `vm` is `None` to draw the world only. Skips the frame if no
     /// swapchain texture can be acquired.
-    pub fn render(&mut self, frame: Frame, vm: Option<VmDraw>) {
+    pub fn render(&mut self, mut frame: Frame, vm: Option<VmDraw>) {
+        frame.view_proj = self.on_pixels(frame.view_proj);
         let lod_view = model::LodView {
             forced: self.lod_force,
             ..model::LodView::new(
@@ -1938,7 +1939,8 @@ impl Renderer {
                     }
                     (None, None) => GpuLightSet::default(),
                 };
-                let uniform = vm_uniform(draw.transform, draw.fov_x, frame.aspect);
+                let proj = crate::camera::perspective(draw.fov_x, frame.aspect, VM_NEAR, VM_FAR);
+                let uniform = vm_uniform(draw.transform, self.on_pixels(proj));
                 self.queue.write_buffer(
                     &self.vm_pass.uniform_buf,
                     0,

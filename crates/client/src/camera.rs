@@ -157,6 +157,12 @@ pub fn perspective(fov_x: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     )
 }
 
+/// `proj` as CoD2 and CoD4 draw a view `w` by `h` pixels with it: half a pixel right and down,
+/// for Direct3D 9's pixel centres are whole numbers (cod2-materials.md 9.17).
+pub fn d3d9_pixels(proj: Mat4, (w, h): (f32, f32)) -> Mat4 {
+    Mat4::from_translation(Vec3::new(1.0 / w, -1.0 / h, 0.0)) * proj
+}
+
 /// Positive roll (only the kick moves it; a lean never rolls the view) rotates
 /// the world counterclockwise, as CoD does. `fov_x` is horizontal.
 pub fn view_proj_from(pos: Vec3, yaw: f32, pitch: f32, roll: f32, fov_x: f32, aspect: f32) -> Mat4 {

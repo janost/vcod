@@ -393,6 +393,14 @@ impl Renderer {
             .unwrap_or(self.config.width as f32 / self.config.height.max(1) as f32)
     }
 
+    /// `proj` on the pixels the world's game puts it on.
+    pub(super) fn on_pixels(&self, proj: glam::Mat4) -> glam::Mat4 {
+        match &self.world {
+            Some(w) if !w.cod1 => crate::camera::d3d9_pixels(proj, self.screen_size()),
+            _ => proj,
+        }
+    }
+
     /// Pixels.
     pub fn screen_size(&self) -> (f32, f32) {
         (self.config.width as f32, self.config.height as f32)
