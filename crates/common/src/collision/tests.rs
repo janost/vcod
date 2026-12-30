@@ -1075,7 +1075,7 @@ fn leaf_order_trace(
     };
     let sweep = TraceInput {
         boxed,
-        long: false,
+        long: None,
         ..TraceInput::new(start, end, mins, maxs, capsule, MASK_PLAYERSOLID)
     };
     let mut trace = Trace::clear(end);
