@@ -2260,7 +2260,7 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
     );
     let got = templated_world_types(&fs, &bsp, &lib, 4);
     let got: Vec<&str> = got.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(got, [names[0], names[2]]);
+    assert_eq!(got, [names[0], names[2], names[4]], "a decal blends too");
     let single = templated_world_types(&fs, &bsp, &lib, 1);
     let got: Vec<&str> = single.iter().map(|m| m.name.as_str()).collect();
     assert_eq!(got, [names[0], names[2], names[4], names[6]], "one sample");

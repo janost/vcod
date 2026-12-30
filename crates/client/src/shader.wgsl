@@ -404,11 +404,13 @@ fn fs_prop_solid(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(apply_fog(albedo.rgb * in.color.rgb, in), 1.0);
 }
 
-// Alpha-to-coverage: sampled alpha drives MSAA coverage for antialiased cutout edges.
+// Alpha-to-coverage: full inside the alpha test's cut, falling off over one pixel at its edge.
+// A card dithers the coverage of an alpha just under 1, as a stock flag's 238.
 @fragment
 fn fs_overlay(in: VsOut) -> @location(0) vec4<f32> {
     let albedo = sample_image(t_diffuse, in.uv, 0u);
-    return vec4<f32>(apply_fog(shade(in, albedo), in), albedo.a);
+    let cut = (albedo.a - ATEST128) / max(fwidth(albedo.a), 0.0001) + 0.5;
+    return vec4<f32>(apply_fog(shade(in, albedo), in), saturate(cut));
 }
 
 // polygonOffset terrain blends, weighted by vertex alpha (`alphagen vertex`).

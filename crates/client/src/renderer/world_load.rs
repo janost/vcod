@@ -2162,8 +2162,8 @@ fn world_type(fs: &dyn AssetSource, name: &str) -> Option<Shader> {
 }
 
 /// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
-/// [`world_type`]: those that blend, alpha-test or are overlays. With more samples than one the last
-/// two keep the world pass's cut and coverage.
+/// [`world_type`]: those that blend, alpha-test or are overlays. With more samples than one the
+/// alpha-tested ones keep the world pass's cut and coverage.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -2177,10 +2177,10 @@ pub(super) fn templated_world_types(
         .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
             let sh = world_type(fs, &m.name)?;
-            let (overlay, st) = (mesh::is_overlay(m), &sh.stages[0]);
-            let own = match samples {
-                1 => overlay || st.blend.is_some() || st.alpha_func.is_some(),
-                _ => !overlay && st.blend.is_some(),
+            let st = &sh.stages[0];
+            let own = match st.alpha_func {
+                Some(_) => samples == 1,
+                None => st.blend.is_some() || mesh::is_overlay(m),
             };
             own.then(|| Material::from_shader(&sh))
         })

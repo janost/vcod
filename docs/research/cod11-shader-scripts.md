@@ -997,8 +997,8 @@ images; so shaders of one sort order by their texture's first load, then
 by lightmap page.
 
 vcod's `sorted_places` replays this order at the map load. Three things are
-its own: the props and, at more than one sample, the script-less overlays
-(`decal@`, `*_masked@`) keep sort 5 and sort after every other opaque;
+its own: the props and, at more than one sample, the script-less
+`*_masked@` overlays keep sort 5 and sort after every other opaque;
 images loaded before the map (the UI's, the console's) are not numbered, so a
 world shader that reuses one sorts later than in retail; and of CollapseMultitexture's table vcod folds the
 (none, `filter`) row and a lit window's (none, `add`).
@@ -1825,8 +1825,12 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   wires of mp_carentan and mp_depot come out as in retail's shots (llvmpipe,
   windowed).
 - Trap: alpha to coverage with a single sample is a dither on llvmpipe, about
-  every second pixel of a bar. Above one sample the overlays keep
+  every second pixel of a bar. Above one sample the `*_masked` overlays keep
   `fs_overlay`'s coverage and the fences the mipmapped cut.
+- Trap: a stock cutout's solid part is not at alpha 255: `flag_kriegs1_np`
+  stores 238, and its coverage at 4 samples is a dither too. So the coverage is
+  the cut at 128, one pixel wide at its edge. VERIFIED (llvmpipe, 4 samples
+  against 1): inside mp_depot's flag at most 1 step off, 17 with the raw alpha.
 
 ### 8.4 The sun: disc, flare, blind and glare
 

@@ -321,4 +321,12 @@ fn cod1_spots_show_retails_colours() {
             assert!(off < 6.0, "{what}: {got:?}, retail {want:?}");
         }
     }
+    // mp_depot's flag stores alpha 238 and is cut at 128: every sample inside it is cloth
+    let flag = |samples| shot("mp_depot", samples, [-2660.0, 800.0, 85.0], (3.0, 270.0));
+    let (Some(one), Some(four)) = (flag(1), flag(4)) else {
+        return;
+    };
+    let cloth = (322..342).flat_map(|y| (y * 800 + 390) * 4..(y * 800 + 410) * 4);
+    let dots = cloth.map(|i| one[i].abs_diff(four[i])).max();
+    assert!(dots <= Some(2), "the flag at 4 samples is off by {dots:?}");
 }
