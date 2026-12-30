@@ -12,6 +12,7 @@ use vcod_cod4::xanimcalc::Parts;
 use vcod_cod4::xanimtree::{Clock, FlatTree};
 use vcod_common::fguard::clamp;
 use vcod_common::model::Model;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::playerpose::Cod4Arith;
 use vcod_common::{skeleton, xanim::XAnim};
 
@@ -51,6 +52,7 @@ const CG_FOV_MIN: f32 = 10.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewPs {
     pub client_num: u32,
+    pub owner: ViewOwner,
     pub pm_type: u32,
     pub pm_flags: u32,
     pub eflags: u32,
@@ -103,6 +105,7 @@ impl Default for ViewPs {
     fn default() -> Self {
         ViewPs {
             client_num: 0,
+            owner: ViewOwner::default(),
             pm_type: PM_SPECTATOR,
             pm_flags: 0,
             eflags: 0,
@@ -620,8 +623,9 @@ pub(crate) fn notes_crossed(clip: &XAnim, from: f32, to: f32) -> Vec<&str> {
 /// verified).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct GunState {
-    /// Forward, left, up.
+    /// Forward, left, up; `CG_Respawn` (0x445fa0) zeroes it.
     move_offset: [f32; 3],
+    owner: ViewOwner,
     /// The sight-up flag: the sight is going up.
     to_ads: bool,
     /// `cg.oldTime`, 0 in a fresh cgame.
@@ -683,6 +687,9 @@ impl GunState {
 
     /// The offset (forward, left, up) off the eye (0x455340).
     fn place(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) -> Vec3 {
+        if std::mem::replace(&mut self.owner, ps.owner) != ps.owner {
+            self.move_offset = [0.0; 3];
+        }
         let slot = stance_slot(ps);
         let mut goal = ps
             .run_share(n.move_min_speed[slot])
@@ -1648,5 +1655,11 @@ mod tests {
         let first = g.frametime(18_550);
         let opened = g.place(&ps, &n, first).to_array();
         assert_eq!(opened, [0.0, -0.25, -0.5], "a demo opens");
+        let ps = ViewPs {
+            owner: ViewOwner::life(3, 1),
+            ..ps
+        };
+        let killcam = g.place(&ps, &n, 0).to_array();
+        assert_eq!(killcam, [0.0, -0.25, 0.5], "another man's gun");
     }
 }
