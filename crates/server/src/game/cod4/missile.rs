@@ -1,6 +1,6 @@
 //! CoD4 1.7's grenades and rockets on a [`Cod4Level`] (cod4-combat.md 10; the rockets' steering
 //! cod4-gsc.md 3.2, "Missiles under 1.7"). A live grenade's pickup and throw back are `use_key`'s
-//! (cod4-gsc.md 9.3). Left out: water (`missileWaterMaxDepth`, the splash), glass, Javelin's climb,
+//! (cod4-gsc.md 9.3). Left out: water (`missileWaterMaxDepth`, the splash), Javelin's climb,
 //! the actors' grenade danger, and the notify a stuck grenade sends each client near it.
 
 use crate::game::combat::Attacker;
@@ -19,6 +19,7 @@ use super::clip::Cod4Clip;
 use super::combat::{BULLET_PRIORITY, WEAPTYPE_PROJECTILE};
 use super::level::{Cod4Level, PsExt, ps, ring_words, write_ring};
 use super::radius::{self, Blast4, MASK_RADIUS_LOS, NO_CONE, RADIUS_DFLAGS};
+use super::vehicle::heli_trace;
 use crate::game::blast_walk::Victim;
 
 /// `ET_GENERAL`, a burst.
@@ -38,7 +39,7 @@ const MASK_FLASH_LOS: u32 = 0x801;
 /// The explode's ground trace's mask.
 const MASK_EXPLODE_DOWN: u32 = 0x811;
 use vcod_common::contents::cod4::MASK_GRENADE;
-use vcod_common::contents::{SURF_FLESH, SURF_SKY};
+use vcod_common::contents::{SURF_FLESH, SURF_GLASS, SURF_MATERIAL_MASK, SURF_SKY};
 /// The `nextthink` `G_ExplodeMissile` gives a smoke grenade still in the
 /// air: 50 itself, not `level.time + 50`, so it runs again next frame
 /// whatever `sv_fps` (0x80940f1).
@@ -626,6 +627,7 @@ impl Cod4Level {
         start: Vec3,
         end: Vec3,
         pass: Option<usize>,
+        gone: Option<EntId>,
         mask: u32,
     ) -> Hit {
         let mut best = match self.clip.as_deref() {
@@ -641,7 +643,7 @@ impl Cod4Level {
                     end,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    NONE,
+                    gone.map_or(NONE, |g| g.0),
                     mask & !vcod_cod4::pmove::CONTENTS_BODY,
                 );
                 // A point trace meets the static models too
@@ -766,11 +768,12 @@ impl Cod4Level {
     }
 
     /// `G_RunMissile`'s trace of missile `m` (0x80b4020): [`Self::missile_trace`] passing its
-    /// `r.ownerNum`, then the script models (cod4-combat.md 10.2.4) and the other grenades by their
-    /// model's collision, all but those its owner threw (cod4-collision.md 3.4.1.4).
-    fn run_trace(&mut self, m: &Missile4, start: Vec3, end: Vec3) -> Hit {
+    /// `r.ownerNum`, then the script models (cod4-combat.md 10.2.4), the other grenades but those
+    /// its owner threw (cod4-collision.md 3.4.1.4) and the helicopters by their model's collision,
+    /// all without `gone`.
+    fn run_trace(&mut self, m: &Missile4, start: Vec3, end: Vec3, gone: Option<EntId>) -> Hit {
         let thrower = m.owner.and_then(Attacker::client);
-        let mut hit = self.missile_trace(start, end, thrower, MASK_GRENADE);
+        let mut hit = self.missile_trace(start, end, thrower, gone, MASK_GRENADE);
         let pass = crate::game::builtins::cod4_trace::owner_num(&self.rt.host, m.id.0);
         let models = (self.rt)
             .with_host(|h, cx| super::entity_damage::script_model_boxes(h, cx, MASK_GRENADE));
@@ -778,7 +781,10 @@ impl Cod4Level {
         let grenades = grenades.into_iter().map(|(b, owner, _)| (b, owner));
         // A start in solid already reads fraction 0 (`missile_trace`).
         for (b, owner) in models.into_iter().map(|b| (b, None)).chain(grenades) {
-            if b.id == m.id || pass.is_some_and(|p| b.id.0 == p || owner == Some(p)) {
+            if b.id == m.id
+                || Some(b.id) == gone
+                || pass.is_some_and(|p| b.id.0 == p || owner == Some(p))
+            {
                 continue;
             }
             if let Some(h) = b
@@ -796,7 +802,20 @@ impl Cod4Level {
                 };
             }
         }
-        hit
+        let launcher = m.owner.and_then(|o| self.rt.attacker_entity(o));
+        let skip: Vec<EntId> = launcher.into_iter().chain(gone).collect();
+        match heli_trace(&self.rt.host, start, end, hit.fraction, &skip, MASK_GRENADE) {
+            Some(h) => Hit {
+                fraction: h.fraction,
+                normal: h.normal,
+                surface_flags: h.surface_flags,
+                entity: h.id.0,
+                startsolid: false,
+                hit_location: 0,
+                part: String::new(),
+            },
+            None => hit,
+        }
     }
 
     /// `G_RunMissile` (0x809727e; cod4-combat.md 10.2), one frame of a missile. A grenade resting
@@ -828,7 +847,7 @@ impl Cod4Level {
         if (goal - start).length() < 0.001 {
             return self.keep_missile(m);
         }
-        let (mut hit, mut stop) = self.step_trace(&m, goal);
+        let (mut hit, mut stop) = self.step_trace(&m, &d, goal);
         m.origin = stop;
         let bouncing = m.e_flags & BOUNCING != 0;
         let settles = hit.fraction == 1.0 || hit.normal.z > 0.7;
@@ -870,43 +889,53 @@ impl Cod4Level {
     }
 
     /// Whether a resting grenade's ground has gone: nothing within
-    /// [`GROUND_PROBE`] behind its surface normal, a helicopter's
-    /// collision included (a grenade riding one, `vehicle::carry_riders`).
+    /// [`GROUND_PROBE`] behind its surface normal.
     fn lost_ground(&mut self, m: &Missile4) -> bool {
         let below = m.origin - m.surface_normal * GROUND_PROBE;
-        self.run_trace(m, m.origin, below).fraction == 1.0
-            && self
-                .heli_trace(m.origin, below, 1.0, None, MASK_GRENADE)
-                .is_none()
+        self.run_trace(m, m.origin, below, None).fraction == 1.0
     }
 
-    /// The frame's step from `r.currentOrigin` to `goal`: the contact (a
-    /// helicopter's when it is nearer than the world's and the bodies')
-    /// and where the step stops.
-    fn step_trace(&mut self, m: &Missile4, goal: Vec3) -> (Hit, Vec3) {
-        let mut hit = self.run_trace(m, m.origin, goal);
-        let launcher = m.owner.and_then(|o| self.rt.attacker_entity(o));
-        if let Some(h) = self.heli_trace(m.origin, goal, hit.fraction, launcher, MASK_GRENADE) {
-            hit = Hit {
-                fraction: h.fraction,
-                normal: h.normal,
-                surface_flags: h.surface_flags,
-                entity: h.id.0,
-                startsolid: false,
-                hit_location: 0,
-                part: String::new(),
-            };
+    /// The frame's step from `r.currentOrigin` to `goal`: the contact and where the step stops.
+    /// Past a pane it breaks the step runs again without the pane's whole entity.
+    fn step_trace(&mut self, m: &Missile4, d: &WeaponDef, goal: Vec3) -> (Hit, Vec3) {
+        let mut hit = self.run_trace(m, m.origin, goal, None);
+        if let Some(ent) = self.break_pane(m, d, &hit) {
+            hit = self.run_trace(m, m.origin, goal, Some(ent));
         }
         // Rounded once (0x809744a..0x809748e).
         let stop = vcod_common::x87::lerp_stored(m.origin, goal, hit.fraction);
         (hit, stop)
     }
 
+    /// `G_RunMissile`'s glass arm (0x809827d; cod4-combat.md 10.2.4): a pane of an entity open to
+    /// damage takes the weapon's `damage` at the step's start, whatever the weapon and its speed;
+    /// `MOD_IMPACT` never hurts a helicopter (0x80cca1d). The entity, if a pane was struck.
+    fn break_pane(&mut self, m: &Missile4, d: &WeaponDef, hit: &Hit) -> Option<EntId> {
+        let v = m.pos.delta_at(self.level_time());
+        if hit.surface_flags & SURF_MATERIAL_MASK != SURF_GLASS
+            || d.damage == 0
+            || v.length_squared() < 1.0
+        {
+            return None;
+        }
+        self.struck_heli(hit).or_else(|| {
+            let ent = self.takedamage_entity(hit.entity)?;
+            let names = ["", "", &hit.part];
+            self.damage_entity(ent, m.owner, d.damage, 0, "MOD_IMPACT", v, m.origin, names);
+            Some(ent)
+        })
+    }
+
+    fn struck_heli(&self, hit: &Hit) -> Option<EntId> {
+        let helis = &self.rt.host.cod4().helis;
+        helis.iter().map(|h| h.id).find(|id| id.0 == hit.entity)
+    }
+
     /// The floor a bouncing grenade is set onto: the contact of the trace
     /// [`snap_ends`] spans, if any.
     fn floor_below(&mut self, m: &Missile4) -> Option<Hit> {
         let (top, bottom) = snap_ends(m.origin);
-        let floor = self.run_trace(m, top, bottom);
+        let floor = self.run_trace(m, top, bottom, None);
         (floor.fraction != 1.0).then_some(floor)
     }
 
@@ -915,7 +944,7 @@ impl Cod4Level {
     /// trace's ends.
     fn face_under(&mut self, m: &Missile4, n: Vec3) -> Option<(Hit, (Vec3, Vec3))> {
         let (out, back) = sticky_ends(m.origin, n);
-        let face = self.run_trace(m, out, back);
+        let face = self.run_trace(m, out, back, None);
         (face.fraction != 1.0).then_some((face, (out, back)))
     }
 
@@ -1258,15 +1287,7 @@ impl Cod4Level {
         player: Option<usize>,
     ) {
         let id = m.id;
-        let heli = self
-            .rt
-            .host
-            .cod4()
-            .helis
-            .iter()
-            .find(|h| h.id.0 == tr.entity)
-            .map(|h| h.id);
-        if let Some(hid) = heli
+        if let Some(hid) = self.struck_heli(tr)
             && load.armed
             && d.damage != 0
         {
@@ -1443,7 +1464,7 @@ impl Cod4Level {
     /// `SnapVector`, 10.3), with the normal (straight up with `projExplosionNormalUp`) and type of
     /// the surface a 16-unit trace down meets.
     fn raise_burst(&mut self, at: Vec3, weapon: u32, d: &WeaponDef, now: i32) {
-        let floor = self.missile_trace(at, at - Vec3::Z * 16.0, None, MASK_EXPLODE_DOWN);
+        let floor = self.missile_trace(at, at - Vec3::Z * 16.0, None, None, MASK_EXPLODE_DOWN);
         let normal = if d.proj_explosion_normal_up {
             Vec3::Z
         } else {

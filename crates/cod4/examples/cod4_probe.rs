@@ -74,6 +74,9 @@ enum Script {
     Sticky,
     /// `sticky` on the attack key.
     Plant,
+    /// Holds the frag key 0.2 s every 5 s from 5 s on, along `--face` and `--pitch`
+    /// (cod4-combat.md 10.2.4).
+    Lobs,
     /// Walks along `--face` into what is ahead, strafes, backs off and walks in again
     /// (cod4-pmove.md 15.2).
     Push,
@@ -188,6 +191,15 @@ fn script_cmd(
                     Script::Plant => buttons::ATTACK,
                     _ => buttons::DETONATE,
                 };
+            }
+        }
+        Script::Lobs => {
+            // Nothing before the spawn, as `sticky`.
+            if let Some(s) = s {
+                [pitch, yaw] = [aim.pitch, face];
+                if s >= 5.0 && s % 5.0 < 0.2 {
+                    c.buttons |= buttons::FRAG;
+                }
             }
         }
         Script::Nvg => {
@@ -741,6 +753,7 @@ fn main() -> Result<()> {
         Some("rocket") => Script::Rocket,
         Some("sticky") => Script::Sticky,
         Some("plant") => Script::Plant,
+        Some("lobs") => Script::Lobs,
         Some("push") => Script::Push,
         Some("sprint") => Script::Sprint,
         Some("sprintend") => Script::SprintEnd,

@@ -45,6 +45,7 @@ pub const SURF_MANTLE_OVER: u32 = 0x400_0000;
 pub const SURF_MATERIAL_MASK: u32 = 0x1f0_0000;
 /// The sound material a body reads.
 pub const SURF_FLESH: u32 = 7 << 20;
+pub const SURF_GLASS: u32 = 9 << 20;
 
 /// A live player's `pm->tracemask` in every game (cod11-mantle.md, "The player is a capsule"):
 /// SOLID, GLASS, PLAYERCLIP, BODY and 0x800000, which no material carries.

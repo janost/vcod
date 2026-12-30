@@ -2093,9 +2093,48 @@ last cmd (0x80a7e2a). `ClientConnect` (0x80a83d4) memsets the whole client
 grenade mask 0x2806891 by its collision surfaces, as a round does
 (cod4-collision.md 3.4.1.1): 0x2080 shares 0x2000 and 0x80 with it. VERIFIED,
 the sedan of cod4-pmove.md 21.4, whose hood a C4 strikes, sticks to and rests
-on. So a frag bounces off a parked car's script model, and an entity open to
-damage takes the impact's `damage` (10.2). INFERRED. vcod:
-`Cod4Level::run_trace`. The bots' lob probe knows the clip map alone.
+on. A frag bounces off a parked car's doors and body, off a plastic case and
+off a helicopter's hull, and an entity open to damage takes the impact's
+`damage` (10.2). VERIFIED (the capture below). vcod: `Cod4Level::run_trace`.
+The bots' lob probe knows the clip map alone.
+
+Glass is no obstacle on an entity open to damage. Right after the step's trace
+(0x809740c), a contact of surface type 9 (`surfaceFlags & 0x1f00000` equal to
+0x900000, 0x809743f) goes to 0x809827d:
+
+- It asks for a struck entity (`Trace_GetEntityHitId` up to 0x3fd) with
+  `takedamage` (+0x16b), a weapon `damage` (+0x34c) not 0, and a speed of at
+  least 1. Any miss takes the contact as it is (0x809744a). Neither the weapon
+  type nor `g_minGrenadeDamageSpeed` is asked.
+- `G_Damage` (0x80983a8): the weapon's `damage`, the velocity as direction,
+  `r.currentOrigin` (the step's start) as point, means of death 15
+  (`MOD_IMPACT`), the struck bone's name.
+- The entity's `r.contents` go to 0, the same step is traced again, and the
+  contents come back (0x80983ad..0x8098415). So the missile passes the whole
+  entity in that step, not the pane alone; the next step starts wherever this
+  one ended and meets the entity again, from the inside too.
+
+VERIFIED (the instructions). A vehicle is open to damage from its spawn
+(0x80cdb7f), but `G_VehImmuneToDamage` (0x80cc9f2) lets nothing past means of
+death 14 (0x80cca1d), so a helicopter's cockpit lets a missile through unhurt.
+VERIFIED (the instructions, the capture).
+
+The capture is `play-1.7-modelfrag-lobber.txt` (recipe in its header, probe
+`fixtures/gsc/model_frag`), seven frags along one line on mp_crash:
+
+| In the way | Observed |
+|---|---|
+| The map's sedan at (408, 25, 130) | `damage` 15 on `tag_glass_front` with the point (409.5, 52.75, 188.5); on through the cabin to the body at (400.6, -19.9, 173.1), back and out through `tag_glass_right_back` |
+| The same car side on | in through a side window, off the far door from inside, at rest in the cabin |
+| The same, further off | off a door |
+| Another sedan on the first one's place, `setCanDamage` never called | off its windscreen at (408.0, 40.7, 187.6), up and over |
+| `com_plasticcase_beige_big` | off its side |
+| A hovering `cobra_mp`, its cockpit | straight through, no `damage`; its third bounce, 340 units on, is off the tail boom, which the floor snap (10.2) meets |
+| The same, its hull | off it, no `damage` |
+
+VERIFIED live. `cod4::capture_ab`'s `cod4_model_frag_ab` replays it, every word.
+vcod: `Cod4Level::break_pane`. The step, both snaps and the resting check share
+one trace (0x80b4020), helicopters included.
 
 ### 10.3 The burst
 
@@ -2171,7 +2210,7 @@ for no location, so its splash did 1 point. VERIFIED live.
 
 Elsewhere: the live grenade's pickup and throw back (cod4-gsc.md 9.3),
 damage to entities other than players (13), rockets (12), the flashbang
-and concussion (10.8). Not run: water and glass.
+and concussion (10.8), glass (10.2.4). Not run: water.
 
 #### 10.3.1 A missile whose thrower left
 
@@ -2705,6 +2744,8 @@ the `damage` notify alone, counting their own health per part.
   there (the same `Bullet_Trace`, INFERRED).
 
 ### 13.2 Glass
+
+Rounds alone; a missile's rule is 10.2.4.
 
 `Bullet_FireExtended`'s only glass rule in 1.7 is the contents bit: a leg
 that struck contents 0x10 (0x808a8f4) advances 0.135 (0x3e0a3d71,

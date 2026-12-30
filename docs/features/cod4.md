@@ -492,8 +492,9 @@ against a retail kill capture, entity numbers included:
   ammo draws, to be taken like a dropped one; an unknown class is
   retail's script error (6.1.1).
 - Frag, smoke and flash grenades are pulled, cooked, thrown and bounce,
-  off static models and script models too, and a C4 sticks to a car
-  (10.2.4). A replayed frag matches retail word for word,
+  off static models and script models too, a C4 sticks to a car, and a
+  missile flies on through the windows of a car that takes damage and of a
+  helicopter (10.2.4). A replayed frag matches retail word for word,
   spin included: the server draws glibc `rand()` as 1.7's one stream
   (10.9). Blasts do radius damage; flashbangs blind and concussions shock
   and slow (10.8). The grenade launcher and the rocket launcher fire.

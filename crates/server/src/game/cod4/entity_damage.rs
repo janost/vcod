@@ -85,16 +85,6 @@ impl DamageBox {
         }
     }
 
-    /// `p` in the entity's frame as `SV_PointTraceToEntity` moves the line
-    /// (`cod4_lnxded` 0x819211a): `p - origin` kept, each dot on the stack,
-    /// stored.
-    fn local(&self, p: Vec3) -> Vec3 {
-        let f = F80::from_f32;
-        let d: [F80; 3] = std::array::from_fn(|i| f(p[i]) - f(self.origin[i]));
-        let dot = |r: Vec3| ((d[0] * f(r.x) + d[1] * f(r.y)) + d[2] * f(r.z)).to_f32();
-        Vec3::new(dot(self.axis[0]), dot(self.axis[1]), dot(self.axis[2]))
-    }
-
     /// Where `start` to `end` first crosses a collision triangle under `mask` before `limit`
     /// (`DObjGeomTraceline` on the bind pose). An attachment counts whatever its `ignoreCollision`;
     /// a hidden bone's surfaces are skipped.
@@ -111,7 +101,7 @@ impl DamageBox {
         }
         let mut tr = vcod_common::clipmap::ClipTrace::clear();
         tr.fraction = limit;
-        let (a, b) = (self.local(start), self.local(end));
+        let [a, b] = [start, end].map(|p| entity_frame(p, self.origin, &self.axis));
         let mut found = None;
         for (k, p) in self.parts.iter().enumerate() {
             let inv = p.rot.inverse();
@@ -139,6 +129,15 @@ impl DamageBox {
             part: p.bones.get(bone).map_or("", String::as_str).into(),
         })
     }
+}
+
+/// `p` in an entity's frame as `SV_PointTraceToEntity` moves the line (`cod4_lnxded` 0x819211a):
+/// `p - origin` kept, each dot on the stack, stored.
+pub(super) fn entity_frame(p: Vec3, origin: Vec3, axis: &[Vec3; 3]) -> Vec3 {
+    let f = F80::from_f32;
+    let d: [F80; 3] = std::array::from_fn(|i| f(p[i]) - f(origin[i]));
+    let dot = |r: Vec3| ((d[0] * f(r.x) + d[1] * f(r.y)) + d[2] * f(r.z)).to_f32();
+    Vec3::new(dot(axis[0]), dot(axis[1]), dot(axis[2]))
 }
 
 /// What a round or a swing under one mask can meet besides the world, the
