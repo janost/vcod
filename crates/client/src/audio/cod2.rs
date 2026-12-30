@@ -11,12 +11,11 @@ use vcod_common::text::latin1;
 
 use vcod_common::text::atoi;
 
-use crate::audio::alias::{AliasRow, AliasTable, Channel, MAX_PROBABILITY, MasterSlave, split_csv};
+use crate::audio::alias::{
+    AliasRow, AliasTable, Channel, DEFAULT_DIST_MIN, DIST_MAX_FACTOR, MAX_PROBABILITY, MasterSlave,
+    Rules, split_csv,
+};
 
-/// `Com_LoadSoundAliasFile`'s blank `dist_min` (Mac 0xb969a).
-pub const DEFAULT_DIST_MIN: f32 = 120.0;
-/// A blank or 0 `dist_max` is `dist_min` times this (`FLOAT_0032628c`).
-pub const DIST_MAX_FACTOR: f32 = 5.0;
 /// `probability` is a float weight; the table keeps it as an integer
 /// weight this many times larger, so the pick's ratios hold.
 pub const PROBABILITY_SCALE: f32 = 1000.0;
@@ -222,7 +221,7 @@ pub struct Ctx<'a> {
 /// name or file ends the file, as retail's does.
 pub fn parse_csv(text: &str, source: &str, ctx: &Ctx) -> AliasTable {
     let mut table = AliasTable {
-        cod2: true,
+        rules: Rules::Cod2,
         ..AliasTable::default()
     };
     let mut cols: Option<Vec<usize>> = None;
@@ -291,7 +290,6 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
     let mut curve: Option<Arc<VfCurve>> = None;
     let mut start_delay_ms = 0u32;
     let mut subtitle = None;
-    let mut no_wet = false;
     for (i, &key) in cols.iter().enumerate() {
         let cell = cells.get(i).map_or("", |c| c.trim());
         if key == 0 || cell.is_empty() {
@@ -394,11 +392,8 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
                 }
             }
             "startdelay" => start_delay_ms = atoi(cell).max(0) as u32,
-            // Flag 0x10; `fulldrylevel` (0x8) is read only by the blend's
-            // validation (cod2-sound.md 7.12).
-            "reverb" => no_wet = cell.contains("nowetlevel"),
-            // `speakermap` has no arm in the MP loader; `lfe percentage`
-            // is stored and read by no mixer path (7.12).
+            // `reverb`'s flags and `lfe percentage` reach no mixer path of vcod's;
+            // `speakermap` has no arm in the MP loader (cod2-sound.md 7.12).
             _ => {}
         }
     }
@@ -468,7 +463,6 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
         csv: source.to_string(),
         order: 0,
         subtitle,
-        no_wet,
     })
 }
 
@@ -504,9 +498,8 @@ pub fn loadspec_admits(cell: &str, map: &str) -> bool {
 /// the csv whose name sorts later wins.
 pub fn for_map(all: &AliasTable, map: &str) -> AliasTable {
     let mut out = AliasTable {
-        cod2: true,
+        rules: Rules::Cod2,
         skipped: all.skipped,
-        errors: all.errors.clone(),
         ..AliasTable::default()
     };
     for (name, rows) in &all.rows {
@@ -522,8 +515,7 @@ pub fn for_map(all: &AliasTable, map: &str) -> AliasTable {
                 Some(l) if l.sequence == r.sequence => {
                     let (lc, rc) = (l.csv.to_ascii_lowercase(), r.csv.to_ascii_lowercase());
                     if lc == rc {
-                        out.errors
-                            .push(format!("{}: duplicate alias '{name}'", r.csv));
+                        log::debug!("sound alias file {}: duplicate alias '{name}'", r.csv);
                         group.pop();
                     } else if rc > lc {
                         group.pop();
@@ -581,7 +573,7 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
         curves: &curves,
     };
     let mut table = AliasTable {
-        cod2: true,
+        rules: Rules::Cod2,
         errors,
         ..AliasTable::default()
     };
@@ -603,15 +595,13 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
 /// are (current, target, change per ms).
 #[derive(Clone, Debug, PartialEq)]
 struct Env {
-    room: String,
-    dry: [f32; 3],
     wet: [f32; 3],
     active: bool,
 }
 
-/// CoD2's environment priorities (default, 1 level, 2 shellshock) and the one in force:
-/// the highest active, slot 0 always on (Mac 0x4b496). The wet level is the reverb send
-/// (Mac 0x568fa); no mixer path reads the dry one (cod2-sound.md 7.12).
+/// CoD2's environment priorities (default, 1 level, 2 shellshock) and the one in force: the
+/// highest active, slot 0 always on (Mac 0x4b496). The wet level is the reverb send (Mac
+/// 0x568fa); vcod's one reverb stands in for every room type (cod2-sound.md 7.12).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvEffects {
     slots: [Env; 3],
@@ -621,8 +611,6 @@ pub struct EnvEffects {
 impl Default for EnvEffects {
     fn default() -> Self {
         let off = Env {
-            room: String::new(),
-            dry: [1.0, 1.0, 0.0],
             wet: [0.0; 3],
             active: false,
         };
@@ -635,20 +623,15 @@ impl Default for EnvEffects {
 impl EnvEffects {
     /// `SND_SetEnvironmentEffects` (Mac 0x4a782): `prio` fades from the levels
     /// in force over `fade_ms` and takes over unless a higher one is active.
-    pub fn set(&mut self, prio: usize, room: &str, dry: f32, wet: f32, fade_ms: i32) {
+    pub fn set(&mut self, prio: usize, wet: f32, fade_ms: i32) {
         if prio > 2 {
             return;
         }
         let f = if fade_ms > 0 { fade_ms as f32 } else { 1.0 };
-        let (cur_dry, cur_wet) = (
-            self.slots[self.active].dry[0],
-            self.slots[self.active].wet[0],
-        );
+        let cur = self.slots[self.active].wet[0];
         let s = &mut self.slots[prio];
         s.active = true;
-        s.room = room.to_string();
-        s.dry = [cur_dry, dry, (dry - cur_dry) / f];
-        s.wet = [cur_wet, wet, (wet - cur_wet) / f];
+        s.wet = [cur, wet, (wet - cur) / f];
         if prio == self.active || !self.slots[prio + 1..].iter().any(|s| s.active) {
             self.active = prio;
         }
@@ -666,39 +649,29 @@ impl EnvEffects {
         }
         let next = (0..prio).rev().find(|&i| self.slots[i].active).unwrap_or(0);
         let f = if fade_ms > 0 { fade_ms as f32 } else { 1.0 };
-        let (cur_dry, cur_wet) = (self.slots[prio].dry[0], self.slots[prio].wet[0]);
+        let cur = self.slots[prio].wet[0];
         let s = &mut self.slots[next];
-        s.dry = [cur_dry, s.dry[1], (s.dry[1] - cur_dry) / f];
-        s.wet = [cur_wet, s.wet[1], (s.wet[1] - cur_wet) / f];
+        s.wet = [cur, s.wet[1], (s.wet[1] - cur) / f];
         self.active = next;
     }
 
     /// `SND_Update`'s step of the levels in force over `ms` (Mac 0x4df64):
     /// each moves by its rate and stops on its target.
     pub fn advance(&mut self, ms: f32) {
-        let s = &mut self.slots[self.active];
-        for l in [&mut s.dry, &mut s.wet] {
-            if l[2] == 0.0 {
-                continue;
-            }
-            l[0] += l[2] * ms;
-            if (l[2] < 0.0 && l[0] <= l[1]) || (l[2] > 0.0 && l[1] <= l[0]) {
-                l[0] = l[1];
-                l[2] = 0.0;
-            }
+        let l = &mut self.slots[self.active].wet;
+        if l[2] == 0.0 {
+            return;
+        }
+        l[0] += l[2] * ms;
+        if (l[2] < 0.0 && l[0] <= l[1]) || (l[2] > 0.0 && l[1] <= l[0]) {
+            l[0] = l[1];
+            l[2] = 0.0;
         }
     }
 
     /// The wet level in force.
     pub fn wet(&self) -> f32 {
         self.slots[self.active].wet[0]
-    }
-
-    /// The room in force, `""` for slot 0's. vcod's one reverb stands in
-    /// for every Miles room type, so only the tests read it.
-    #[cfg(test)]
-    pub fn room(&self) -> &str {
-        &self.slots[self.active].room
     }
 }
 
@@ -855,7 +828,6 @@ mod tests {
             .collect();
         assert_eq!(n, ["c.wav", "b.wav"]);
         assert!(t.get("m").is_none());
-        assert_eq!(t.errors.len(), 1);
         assert!(matches!(t.pick("n", 0.9, None).0, Pick::Row(r) if r.file == "b.wav"));
         let mut fs = vcod_common::pk3::Pk3Fs::empty_of(vcod_common::game::Game::Cod2);
         let csv = format!("{HEADER}\nn,1,t\u{fc}r.wav\n");
@@ -883,10 +855,6 @@ mod tests {
             .collect();
         maps.sort();
         assert!(maps.len() >= 13, "{maps:?}");
-        for map in &maps {
-            let t = all.for_map(map);
-            assert!(t.errors.is_empty(), "{map}: {:#?}", t.errors);
-        }
         let t = all.for_map("mp_toujane");
         let fire = &t.get("weap_kar98k_fire").unwrap()[0];
         assert_eq!(fire.curve.as_ref().unwrap().name, "weapon2");
@@ -943,21 +911,21 @@ mod tests {
     #[test]
     fn environment_priorities_fade_and_hand_back() {
         let mut e = EnvEffects::default();
-        assert_eq!((e.wet(), e.room()), (0.0, ""));
-        e.set(1, "stonecorridor", 1.0, 0.5, 1000);
+        assert_eq!(e.wet(), 0.0);
+        e.set(1, 0.5, 1000);
         e.advance(500.0);
         assert!((e.wet() - 0.25).abs() < 1e-6);
         e.advance(600.0);
-        assert_eq!((e.wet(), e.room()), (0.5, "stonecorridor"));
+        assert_eq!(e.wet(), 0.5);
         // The shellshock priority starts from the level in force.
-        e.set(2, "underwater", 1.0, 0.9, 0);
+        e.set(2, 0.9, 0);
         e.advance(16.0);
-        assert_eq!((e.wet(), e.room()), (0.9, "underwater"));
+        assert_eq!(e.wet(), 0.9);
         // A level change under it waits its turn.
-        e.set(1, "hangar", 1.0, 0.1, 0);
-        assert_eq!(e.room(), "underwater");
+        e.set(1, 0.1, 0);
+        assert_eq!(e.wet(), 0.9);
         e.deactivate(2, 400);
-        assert_eq!((e.wet(), e.room()), (0.9, "hangar"));
+        assert_eq!(e.wet(), 0.9);
         e.advance(200.0);
         assert!((e.wet() - 0.5).abs() < 1e-6);
         e.advance(300.0);
@@ -968,21 +936,20 @@ mod tests {
         // Slot 0 takes over from the level in force, at once for fade 0.
         e.deactivate(1, 0);
         e.advance(1.0);
-        assert_eq!((e.wet(), e.room()), (0.0, ""));
+        assert_eq!(e.wet(), 0.0);
     }
 
     #[test]
-    fn subtitle_and_nowetlevel_reach_the_row() {
+    fn a_subtitle_reaches_the_row() {
         let ctx = Ctx {
             groups: &[],
             curves: &[],
         };
-        let csv = "name,file,subtitle,reverb\nvo_a,a.wav,SUBTITLE_VO_A,nowetlevel fulldrylevel\nvo_b,b.wav,,\n";
+        let csv = "name,file,subtitle\nvo_a,a.wav,SUBTITLE_VO_A\nvo_b,b.wav,\n";
         let t = parse_csv(csv, "t.csv", &ctx);
         let a = &t.rows["vo_a"][0];
         assert_eq!(a.subtitle.as_deref(), Some("SUBTITLE_VO_A"));
-        assert!(a.no_wet);
         let b = &t.rows["vo_b"][0];
-        assert_eq!((b.subtitle.as_deref(), b.no_wet), (None, false));
+        assert_eq!(b.subtitle, None);
     }
 }

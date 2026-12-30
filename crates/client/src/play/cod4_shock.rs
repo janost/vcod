@@ -43,7 +43,6 @@ pub struct Sound {
     /// By `audio::alias::Channel` index, each `1 + (v - 1) * k`.
     pub volumes: [f32; 11],
     pub room: String,
-    pub dry: f32,
     pub wet: f32,
     /// `SND_PlayBlendedSoundAliases(loop, loopSilent, fade)`.
     pub loop_blend: Option<(String, String, f32)>,
@@ -56,7 +55,6 @@ impl Sound {
         Sound {
             volumes: [1.0; 11],
             room: "generic".into(),
-            dry: 1.0,
             wet: 0.0,
             loop_blend: None,
             cue,
@@ -294,7 +292,6 @@ impl Cod4Shock {
         Sound {
             volumes: CHANNELS.map(|c| toward(p.volume(c), share)),
             room: p.room.clone(),
-            dry: toward(p.dry, share),
             wet: p.wet * share,
             loop_blend,
             cue,

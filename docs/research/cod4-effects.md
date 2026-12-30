@@ -1681,10 +1681,10 @@ that bends a copy of the frame behind it.
   is off. INFERRED (`RB_Draw3DInternal`,
   `R_SetupMaterial`).
 
-vcod differs in two ways: its split copies the unlit opaque surfaces too,
-which retail draws in the emissive pass after its copy, and it leaves out
-D3D9's half texel offset in `lookupOffset`. The fx tangent is INFERRED (the
-sprite's own frame is not read). To see the world set, `sv_cheats 1` and
+vcod differs in one way: its split copies the unlit opaque surfaces too,
+which retail draws in the emissive pass after its copy. D3D9's half texel in
+`lookupOffset` (0x632a6f) is in vcod's projection (cod4-world.md 15). The fx
+tangent is INFERRED (the sprite's own frame is not read). To see the world set, `sv_cheats 1` and
 `setviewpos -525 77 -116 -90 -5` on mp_overgrown face the window of glass
 bricks from inside the building.
 

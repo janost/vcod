@@ -50,7 +50,7 @@ const TALKING: &str = "headicontalkballoon";
 /// The signs' own materials.
 pub(crate) const SIGNS: [&str; 3] = [YOU, DISCONNECTED, TALKING];
 
-/// The view the scene is drawn with.
+/// The view CoD2's or CoD4's scene is drawn with, on their pixels.
 pub struct WorldView {
     pub view_proj: Mat4,
     /// The camera's right and up, which a sprite faces along.
@@ -74,7 +74,7 @@ impl WorldView {
     pub fn of(view_proj: Mat4, (yaw, pitch, roll): (f32, f32, f32), size: (f32, f32)) -> WorldView {
         let (_, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
         WorldView {
-            view_proj,
+            view_proj: crate::camera::d3d9_pixels(view_proj, size),
             right,
             up,
             size,
@@ -339,12 +339,8 @@ mod tests {
 
     fn view() -> WorldView {
         let (w, h) = (640.0, 480.0);
-        WorldView {
-            view_proj: crate::camera::view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, 80.0, w / h),
-            right: Vec3::new(0.0, -1.0, 0.0),
-            up: Vec3::Z,
-            size: (w, h),
-        }
+        let camera = crate::camera::view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, 80.0, w / h);
+        WorldView::of(camera, (0.0, 0.0, 0.0), (w, h))
     }
 
     fn height(q: &HudQuad) -> f32 {
@@ -373,8 +369,8 @@ mod tests {
         // 2 x 0.0301 of 480 rows.
         assert!((height(&near) - 28.9).abs() < 0.1, "{}", height(&near));
         assert!((height(&far) - height(&near)).abs() < 0.01);
-        // Raised by its radius: the bottom edge on the point's row.
-        assert!((near.verts[3][1] - 240.0).abs() < 0.01, "{:?}", near.verts);
+        // Raised by its radius: the bottom edge on the point's row, half a pixel down.
+        assert!((near.verts[3][1] - 240.5).abs() < 0.01, "{:?}", near.verts);
     }
 
     #[test]

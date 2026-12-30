@@ -1595,8 +1595,10 @@ vcod's port.
   below the horizon; half a texel in every pass is up to 13 too bright there. The
   best factor on the radii is 1.20 to 1.25 at 600 high and 1.0 at 480. What
   vcod's glow adds to the ground is retail's to 0.4 of a level in the mean on five
-  spots. At mp_harbor it is 1.2 less: retail's whole 3D picture lies half a pixel
-  lower and to the right, which puts its horizon a row down. VERIFIED (shots of both).
+  spots. At mp_harbor it was 1.2 less while vcod's 3D picture lay half a pixel off
+  (9.17), which put the horizon a row up. On retail's pixels rows 120 to 150 there are
+  retail's to 0.1 of a level in the mean: no pass has a shift of its own. VERIFIED (shots
+  of both).
 
 ### 9.10 The shellshock material
 
@@ -2057,6 +2059,46 @@ edge, behind a wall and out again. Once a fade is over, the mean difference to
 retail's pictures is under 3 of 255; without the sun it was up to 101. Without
 the glow in either client the moon is retail's to 3 levels, with it to 4 but for
 the disc's rim.
+
+### 9.17 The half pixel
+
+Direct3D 9 samples a pixel at the whole number of its window coordinate, not in its
+middle. Retail corrects that for its 2D and not for its 3D, so the 3D picture lies half a
+pixel right of and below what the same projection gives on wgpu or OpenGL.
+
+- The projection has no term for it. `InfinitePerspectiveMatrix` (0x1005c000) clears the
+  matrix and stores `[0][0]`, `[1][1]`, `[2][2]`, `[2][3]` and `[3][2]`. Its two callers
+  are the view (0x10025a48) and `RB_TestFillPass3D` (0x10033608). VERIFIED (the
+  instructions).
+- Nothing adds one later. `RB_Set3D` (0x1002e7b0) goes through 0x1003e710, which copies
+  the view, the projection, their product and its inverse as they stand (`viewParms`
+  + 0x48, + 0x88, + 0xc8, + 0x108). The view weapon swaps `[3][2]` for its near plane
+  and nothing else (0x1002fc16..0x1002fc38). VERIFIED (the instructions).
+- 3D, so half a pixel off: the world, the models, the sky, the marks, the effects and
+  `floatZ`, all on that projection; the view weapon; the sun's disc, flare and query,
+  whose corners are clip coordinates of the same product under an identity matrix
+  (0x1003b330, 0x1003b520); the head icons and the waypoints (`RB_DrawSpriteCmd`, whose
+  Mac twin 0xd6a32 calls `RB_Set3D`). VERIFIED (the instructions, the Mac's calls).
+- 2D, so on its pixels: `RB_Set2D` (0x1002e460) takes `1/w` and `1/h` of the bound
+  target off (9.9). Its callers are the stretched, turned and four cornered pictures and
+  the saved screen's blend: the HUD, the text and every full screen pass. VERIFIED (the
+  calls).
+- A 3D surface that reads the screen finds its own pixel: `clipSpaceLookupOffset`
+  (0x10981af0, set at 0x1003ec47..0x1003ec64) is half the target and half a texel more.
+  VERIFIED (the instructions).
+- Measured at 800x600 on one held frame of the eight spots: the shift that fits vcod's
+  old picture best to retail's is 0.38 to 0.54 of a pixel right and 0.40 to 0.54 down,
+  and 0.11 at most on either axis since vcod has it. The rms difference falls from 3.0 to
+  10.3 levels to 1.3 to 4.1. VERIFIED (shots of both).
+- Under Wine the shift is a little less than a half: at 0.984 and at 0.99 of it a few
+  level edges change rows and meet retail's. INFERRED: wined3d keeps a sample off an
+  edge that way, and a Direct3D 9 card takes the whole half. vcod takes the whole half,
+  so such an edge can be a row off in a comparison (harbor_ship's shed roof).
+
+vcod: `camera::d3d9_pixels`, on the frame's and the view weapon's projection in
+`Renderer::render` on a CoD2 or CoD4 map, and in `WorldView::of` for the sprites it puts
+on the 2D layer. Passes that read the depth or the scene read by pixel and need nothing.
+The shadow maps have their own (9.8, cod4-world.md 3.6).
 
 ## 10. Images
 
