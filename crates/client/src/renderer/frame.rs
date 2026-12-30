@@ -434,10 +434,11 @@ impl Renderer {
         let mut prof = crate::frame_prof::span(crate::frame_prof::Stage::Cull);
         self.cull_and_gather(&frame, &lod_view, t0, &mut prof);
         let hud_quads = self.upload_hud_text(&frame);
-        self.upload_entities(&frame, vm.as_ref());
+        let seen = self.instances_seen(&frame);
+        self.upload_entities(&frame, vm.as_ref(), &seen);
         self.relight_props();
         let draw_vm = self.upload_view_model(&frame, vm.as_ref(), &camera);
-        let ent_draws = self.frame_ent_draws(&frame, draw_vm);
+        let ent_draws = self.frame_ent_draws(&seen, draw_vm);
         prof.next(crate::frame_prof::Stage::Acquire);
         let Some((surface_tex, view)) = self.acquire() else {
             return;
@@ -1790,9 +1791,18 @@ impl Renderer {
         }
     }
 
+    /// The instances the view can see. The shadow casters keep them all.
+    pub(super) fn instances_seen(&self, frame: &Frame) -> Vec<bool> {
+        let frustum = vcod_common::vis::Frustum::from_view_proj(frame.view_proj);
+        let d = &self.dynamic;
+        (0..d.instances.len())
+            .map(|k| instance_seen(d, k, &frustum))
+            .collect()
+    }
+
     /// The animated stage params of the entities and the view model, then
     /// the entities' lights, instances and bones.
-    pub(super) fn upload_entities(&mut self, frame: &Frame, vm: Option<&VmDraw>) {
+    pub(super) fn upload_entities(&mut self, frame: &Frame, vm: Option<&VmDraw>, seen: &[bool]) {
         let vm_draws = vm.is_some() && !self.vm_pass.models.is_empty();
         if vm_draws || !self.dynamic.instances.is_empty() {
             let m = &self.dynamic.materials;
@@ -1810,7 +1820,7 @@ impl Renderer {
         // Instance i is row i of the instances table.
         if !self.dynamic.instances.is_empty() {
             // the spans that changed since the last write
-            self.write_entity_lights();
+            self.write_entity_lights(seen);
             let instances = &mut self.tables.instances;
             instances.truncate(0);
             for (_, r) in &self.dynamic.instances {
@@ -2007,16 +2017,10 @@ impl Renderer {
         draw_vm && self.vm_pass.skins.len() == self.vm_pass.models.len()
     }
 
-    /// The frame's entity and view model surfaces in draw order; the
-    /// shadow casters keep every instance.
-    fn frame_ent_draws(&mut self, frame: &Frame, draw_vm: bool) -> Vec<EntDraw> {
+    /// The surfaces of the entities `seen` and of the view model in draw order.
+    fn frame_ent_draws(&mut self, seen: &[bool], draw_vm: bool) -> Vec<EntDraw> {
         let vm_skins: &[Vec<Rc<EntSkin>>] = if draw_vm { &self.vm_pass.skins } else { &[] };
-        // the instances the view can see; the shadow casters keep them all
-        let frustum = vcod_common::vis::Frustum::from_view_proj(frame.view_proj);
         let d = &mut self.dynamic;
-        let seen: Vec<bool> = (0..d.instances.len())
-            .map(|k| instance_seen(d, k, &frustum))
-            .collect();
         // a model shader registered since reorders the kept sort
         if d.ent_sorted_epoch != d.materials.order_epoch() {
             d.ent_sorted = Default::default();

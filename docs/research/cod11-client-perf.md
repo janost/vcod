@@ -168,3 +168,34 @@ ours).
   and the eye alone, and the walk visits mp_carentan's 22 cells 137 times.
   The visits themselves are retail's, each path narrowing the frustum
   differently.
+
+## 8. What a frame lights
+
+- A model off the grid samples of the map's compile traces up to eight
+  points (cod11-light-grid-and-leaf-lights.md 7), a ray a leaf light and
+  nine to the sky each. That was 80% of the main thread on mp_kursk and 94%
+  on mp_rhinevalley. The rays start in the leaf walk
+  (bsp-ibsp59-format.md, "The leaf walk"), and only a model in the view has
+  them traced (`StaticLighting::settle`, `Renderer::write_entity_lights`).
+- A placement under a flash is lit again at the LOD the frame draws
+  (`renderer/prop_relight.rs`).
+- Instructions of the main thread before and after, millions a frame,
+  mean / 99th percentile / worst, `timedemo 1` and `cl_avidemo 20` on
+  lavapipe. No pixel moves. VERIFIED (all 7063 pictures compared, ours). In
+  "turns" the player turns half round every 1.25 s.
+
+| Demo | `build` before | after | main thread before | after |
+|---|---|---|---|---|
+| UO mp_rhinevalley ctf, 30 bots, turns | 135.9 / 553 / 901 | 6.8 / 60 / 92 | 143.9 | 14.8 |
+| UO mp_kursk ctf, 20 bots, turns | 17.9 / 67.6 / 195 | 2.1 / 22.9 / 53 | 22.2 | 6.4 |
+| UO mp_kursk ctf, 20 bots | 14.9 / 64.4 / 236 | 0.9 / 5.8 / 31 | 18.6 | 4.6 |
+| UO mp_carentan, 60 bots | 8.4 / 24.0 / 28 | 1.2 / 1.6 / 2 | 16.6 | 9.4 |
+| 1.1 mp_carentan, 40 bots, turns | 2.4 / 13.7 / 26 | 0.8 / 4.0 / 8 | 8.6 | 7.0 |
+| 1.1 mp_carentan, 60 bots | 2.2 / 12.0 / 21 | 1.2 / 3.6 / 9 | 10.8 | 9.8 |
+| 1.1 mp_carentan, 12 bots | 1.2 / 9.1 / 14 | 0.4 / 1.3 / 2 | 4.8 | 4.1 |
+
+- The worst frames left are those after a respawn or a turn, in which many
+  models come into the view at points nobody has read.
+- Measured, not kept: tracing up to four waiting points a frame for models
+  outside the view. At 100 frames a second it took 15% off the 99th
+  percentile on both UO maps and added 25 to 46% to the mean.

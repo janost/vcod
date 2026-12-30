@@ -316,6 +316,14 @@ Read with gdb off the retail clients under Wine
   light in its eight slots (section 11).
 - Misses trace through a `CollisionWorld` built from the world brushes
   alone, no static models, the first time a sample is missing.
+- For a model outside the view a miss settles only whether its grid point is
+  open (`StaticLighting::settle`); the rays wait for the first model in
+  the view that reads the point. The first model near a point settles it (the
+  trace of section 7 starts at that model's centre), so leaving such a model
+  out would move the light of a later one. The rays read the point and its
+  cluster's lights alone. VERIFIED (census of the 183 lit maps of the 1.1, 1.5
+  and UO paks and 23 third-party ones, SP included): every leaf of a cluster
+  has the same light list.
 - `shadow_*` placements are not drawn (section 12).
 
 VERIFIED, vcod measurement (release build, all 12 stock maps): most
@@ -794,7 +802,7 @@ vcod (`StaticLighting::entity_lights`, `client/src/entity_light.rs`,
 
 - The renderer keeps the map's `StaticLighting` after the props are lit,
   so entity samples share the props' cache. Each frame every distinct
-  lighting origin (`entities.rs` `light_origin`, the table above) is
+  lighting origin in the view (`entities.rs` `light_origin`, the table above) is
   picked once (a player's parts share one) with the fx lights as scene
   lights, and the vertex shader applies the GL formula above per vertex.
   The viewmodel's lights are moved into view space.

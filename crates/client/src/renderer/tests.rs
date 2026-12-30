@@ -1992,7 +1992,7 @@ fn view_model_only_frame_advances_animated_stages() {
     };
     let frame = |time: f64| Frame::new(glam::Vec3::ZERO, (0.0, 0.0), 80.0, 1.0, time);
     let mut row_at = |time: f64| {
-        r.upload_entities(&frame(time), Some(&vm));
+        r.upload_entities(&frame(time), Some(&vm), &[]);
         *r.tables.stages.get(slot)
     };
     let (a, b) = (row_at(1.0), row_at(2.0));
