@@ -193,8 +193,14 @@ snapshot entity.
 `CG_CalcViewValues` (0x30041a30) runs 0x30040580, then, unless rendering
 third person, `CG_VehicleView` (0x30040810) for a seat with a valid
 `viewlocked_entNum`, else `CG_OffsetFirstPersonView` (0x3003fb60)
-(INFERRED (decompile)). A seat takes no kick, bob, landing dip or lean
-(INFERRED). `cg_thirdPerson` plays no part: the cgame only registers it
+(INFERRED (decompile)). So a seat takes no damage kick, bob, landing dip or
+lean: all four are in 0x3003fb60, and the branch at 0x30041cb8..0x30041cd7
+runs one or the other (VERIFIED (the instructions)). In a retail film of a
+tank driver struck by a bazooka rocket the picture holds still under the red
+flash (VERIFIED, film). What still moves a seated view runs after
+`CG_CalcViewValues` for every view, the earthquakes (0x3001b550) and the
+shellshock (0x3003b670); the vehicle's own bumps come with its tags
+(INFERRED (decompile)). `cg_thirdPerson` plays no part: the cgame only registers it
 and resets it to 0 (VERIFIED (the instructions)).
 
 `CG_VehicleView` poses the vehicle first (0x30021d30), so every tag comes
@@ -518,7 +524,7 @@ its trajectory fields.
   off configstring 7's `thompson_mp`) and firing shake
   (`play::seat::gunner_shakes`, `shake_phase`). The four-wheel riders'
   roll is `play::seat::seat_roll`, drawn in first person, a followed
-  rider's included.
+  rider's included. `LiveCx::view` leaves the kick and the bob out in a seat.
 - **The own body.** `play::seat::own_body_drawn` is 0x30032fe0's gate,
   read on the previous frame's predicted sight; `play::seat::own_body`
   builds the entity `BG_PlayerStateToEntityState` would, drawn by the seat

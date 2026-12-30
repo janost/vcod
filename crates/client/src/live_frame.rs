@@ -895,10 +895,19 @@ impl LiveCx<'_> {
         if let Some(ps) = first_person {
             cam.pos = ps.bipod_eye(weapons, cam.pos, world);
         }
-        // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick and the sight's
-        // bob.
+        if let Some(hud) = &mut self.hud {
+            // A 1.5 server sets the bob's amplitudes (cod15-movement.md 6).
+            hud.bob = if pmove::MoveRules::for_protocol(p).v15() {
+                pmove::BobCvars::from_cvars(|c| join.cvars.get(c, net.configstrings(), self.shell))
+            } else {
+                pmove::BobCvars::default()
+            };
+        }
+        // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick, the sight's bob
+        // and the walk's. A UO seat's view skips it (0x30041cb8).
         let mut damage_kick = [0.0; 3];
         if pm_type != 5
+            && seat_now.is_none()
             && let (Some(hud), Some(s)) = (&mut self.hud, newest)
         {
             let own = pmove::predict::on_foot(pm_type);
@@ -909,12 +918,6 @@ impl LiveCx<'_> {
             cam.pitch -= kp.to_radians();
             cam.yaw += ky.to_radians();
             view_roll += kr.to_radians();
-            // Then the walk bob, whose amplitudes a 1.5 server sets (cod15-movement.md 6).
-            hud.bob = if pmove::MoveRules::for_protocol(p).v15() {
-                pmove::BobCvars::from_cvars(|c| join.cvars.get(c, net.configstrings(), self.shell))
-            } else {
-                pmove::BobCvars::default()
-            };
             let kicked = [
                 -cam.pitch.to_degrees(),
                 cam.yaw.to_degrees(),

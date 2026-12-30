@@ -1048,10 +1048,36 @@ mod tests {
         }
 
         /// A demo's recorder draws as a followed player (`CG_InterpolatePlayerState`), by the rules of
-        /// his own seat.
+        /// his own seat. The tank's driver takes three shells.
         #[test]
         fn a_demo_shows_its_recorder_s_seat() {
             let p = &PROTOCOL_V22;
+            let view = |s: &Snapshot| [0, 1].map(|i| s.ps.viewangles(p)[i]);
+            let (mut hits, mut last) = (0, None::<Snapshot>);
+            play_seat_demo("uo-shellveh", |s, app| {
+                let Mode::Online { cam, .. } = &app.mode else {
+                    unreachable!()
+                };
+                let pos = seat_of(s);
+                let was = last.replace(s.clone());
+                let Some(was) = was.filter(|w| seat_of(w) == pos) else {
+                    return;
+                };
+                if pos == 1 {
+                    let hit = |s: &Snapshot| s.ps.get(p, PsField::DamageEvent);
+                    hits += i32::from(hit(&was) != hit(s));
+                    // Drawn between the two newest snapshots' views, a hit's kick left out.
+                    let drawn = [-cam.pitch, cam.yaw].map(f32::to_degrees);
+                    for ((a, b), at) in view(&was).into_iter().zip(view(s)).zip(drawn) {
+                        let out = (a.min(b) - at).max(at - a.max(b));
+                        assert!(out < 0.02, "the driver's view {drawn:?} at a hit");
+                    }
+                }
+            });
+            if last.is_none() {
+                return;
+            }
+            assert_eq!(hits, 3);
             // The jeep's driver at the wheel, once his view has left it with the sight button: the
             // capture never presses it, so the last frame's sight is put up here.
             let mut drawn = Vec::new();
@@ -1069,9 +1095,6 @@ mod tests {
                     live.seat_frac = f32::from(drawn.len() > 10);
                 }
             });
-            if drawn.is_empty() {
-                return;
-            }
             assert_eq!(drawn[10..12], [false, true], "his body in the view");
         }
 
