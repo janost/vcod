@@ -602,6 +602,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 legs_anim: 127,
                 ..Default::default()
             },
+            tr_base: glam::Vec3::ZERO,
             character: None,
             team: 1,
             weapon: None,

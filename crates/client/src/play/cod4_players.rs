@@ -287,6 +287,27 @@ impl Cod4Players {
         })
     }
 
+    /// How far in the legs and torso clips `frame` names are, as [`Self::posed`] last stepped body
+    /// `n`: the engine's node time.
+    #[cfg(test)]
+    pub(crate) fn clip_times(
+        &mut self,
+        src: &BodySource,
+        n: u32,
+        frame: &vcod_cod2::player::BodyFrame,
+        render_time: i32,
+    ) -> Option<[Option<f32>; 2]> {
+        let body = self.bodies.get(&n)?.body.clone();
+        let names = [frame.legs_anim, frame.torso_anim].map(|w| self.anim_name(src, w));
+        let set = self.anims.as_mut()?.as_mut()?;
+        let nodes = body.leaves(set, src, frame, render_time, false)?;
+        Some([0, 1].map(|k| {
+            let name = names[k].as_ref()?;
+            let leaf = nodes[k].1.iter().find(|l| l.clip == *name)?;
+            Some(leaf.time)
+        }))
+    }
+
     /// The bodies world 2 holds.
     pub fn ragdoll_bodies(&self) -> usize {
         self.ragdolls.as_ref().map_or(0, |(_, r)| r.body_count())
@@ -453,7 +474,6 @@ impl Cod4Players {
             // follows its client state.
             if body.corpse.is_none() && body.character != v.character {
                 body.character = v.character.clone();
-                body.body = PlayerBody::default();
                 body.rig = None;
             }
             let held = held_model(weapons, v);
@@ -480,7 +500,7 @@ impl Cod4Players {
                 &mut body.body,
                 &mut body.seen_ms,
                 &set.anims,
-                &v.frame,
+                (&v.frame, v.tr_base),
                 render_time,
                 frametime_ms,
                 snapshot_ms,

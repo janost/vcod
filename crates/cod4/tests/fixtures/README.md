@@ -86,6 +86,7 @@ view 0 200, but for `crash_shade` (120 200 200, 0 20) and `ship_nvg`
 | `scenes/crash_melee` | m4_mp; 0.3 s in `+melee` |
 | `scenes/crash_smoke` | m4_mp, `smoke_grenade_mp`, pitch 5; 0.3 s in `+smoke` for 0.5 s, 18 s |
 | `scenes/crash_blasts` | beretta_mp; `probe_fx` `explosions/grenadeexp_concrete_1`, `explosions/grenadeexp_dirt_1`, `explosions/small_vehicle_explosion`, `smoke/car_damage_blacksmoke_fire` at 235 245 197; 24 s |
+| `scenes/crash_clips` | a spectator at 470 330 260 watches client 1, whom a probe drives: he stands, changes his model, runs, changes it in the run, is set elsewhere and turned, spawns again in place, changes model and gun, crouches, changes it crouched, fires, reloads, changes it in the reload, and mantles over the wall at -39.8 -1376.2 124.5. `crash_clips.txt` has 1.7's clips and node times per picture |
 
 ## `ragdoll/` lines
 

@@ -243,6 +243,44 @@ not yet confirmed on 1.7.
   (`BG_FinalizePlayerAnims`); `hideWeapon` and the knife model; turret gunners' placement.
   Death ragdolls are section 10.
 
+### 6.1 When a watched body's clips start
+
+- `CG_ResetEntity` (0x44d210) takes a third argument, which its callers in
+  `CG_SetNextSnap` set to 1 for an entity the last snapshot does not list
+  (0x44d6a6, 0x44ddbc, 0x44ddf8, 0x44de37, 0x44df01) and to 0 for one of
+  which only the teleport bit (`eFlags & 2`) flipped (0x44dd7e, 0x44df20).
+  `CG_ResetPlayerEntity` (0x445700) tests it at 0x44572f: with 0 it clears
+  neither the clips nor the legs' and the torso's angles. So a man who
+  teleports, or spawns again before he leaves the snapshot, keeps his clips
+  at their times and swings on. VERIFIED (the instructions, and the node
+  times below: his idle goes from 0.0794 to 0.0822 over a respawn). CoD1
+  and CoD2 have no such argument (cod11-movers.md 15.8.4).
+- A change of his model, like one of his weapon, rebuilds the DObj on the
+  same anim tree (`BG_UpdatePlayerDObj`, 0x4073a0; CoD2 Mac 0x182312,
+  `CoD2MP_s.exe` 0x4fb250), so his clips go on. VERIFIED (the same).
+- A clip's rate (0x405ff0) is measured from snapshot to snapshot on the
+  newest state's `pos.trBase`, not on the place he is drawn at: the first
+  pictures of a run play at the run's rate. VERIFIED (the same). CoD2's
+  cgame does so too (0x4f9e32).
+- The move is measured upward when the clip played until then climbs (anim
+  +0x50 bit 2, read at 0x405ffc before the change is taken over).
+  `BG_ParseCommands` zeroes the `moveSpeed` of the mantles' clips
+  (movetypes 22..31, 0x4047e6), which run at rate 1. Both are CoD2's
+  (cod2-player-anims.md 7). VERIFIED (the instructions). It zeroes a
+  reload's too (0x4047d3); no stock reload clip travels.
+- 1.7's lerp frames and node times over whole demos, read under gdb, against
+  vcod's: a man who changes model and gun, runs, crouches, fires, reloads,
+  mantles, is set elsewhere and spawns again (506 pictures, of which 395
+  were off before the first three rules), one who leaves the snapshot and
+  returns, a killcam, a round restart, and 100 pictures a second instead of
+  20: no node time is 0.002 of a cycle off. VERIFIED (gdb).
+  `shots/scenes/crash_clips` keeps the first.
+- Still apart: when a man lets go of a mounted gun, 1.7 fades his gunner's
+  pose out over 400 ms into the stand (goal weights 0.001, 0.126, 0.251 and
+  on, a snapshot each), as nothing clears the leaves of the turret's group.
+  VERIFIED (gdb and pictures, an SAW on mp_overgrown). vcod drops the group
+  in one picture, CoD2's look (`playerpose::left_bare`).
+
 ## 7. The anim script in pmove
 
 The server's step (`pmove::player_step_animated`, `pmove::anim`) picks

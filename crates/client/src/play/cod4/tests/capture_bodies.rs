@@ -7,6 +7,66 @@ use vcod_cod2::player::eflags as cod2_eflags;
 
 use super::*;
 
+/// A man whose model and place change under his clips, who runs, shoots, reloads and mantles, beside
+/// 1.7's own node times (cod4-player-anims.md 6.1).
+#[test]
+fn a_watched_mans_clips_run_as_in_retail() {
+    use crate::play::cod4_players::Cod4Players;
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let clips = format!("{FIXTURES}/../shots/scenes/crash_clips");
+    let text = std::fs::read_to_string(format!("{clips}.txt")).unwrap();
+    // cg.time, then `(wire, time)` of the legs and the torso
+    let rows: BTreeMap<i32, [(i32, Option<f32>); 2]> = (text.lines())
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            let clip = |k: usize| (w[k].parse().unwrap(), w[k + 1].parse().ok());
+            (w[0].parse().unwrap(), [clip(1), clip(3)])
+        })
+        .collect();
+    let data = std::fs::read(format!("{clips}.dm_1")).unwrap();
+    let mut s = Cod4Session::play_demo(data, false).unwrap();
+    let mut loaded = None;
+    let mut players = Cod4Players::default();
+    let (mut ms, mut seen) = (0.0, 0);
+    while !s.finished() {
+        ms += 50.0;
+        s.step(ms).unwrap();
+        let Some(scene) = s.scene() else { continue };
+        let (_, weapons, src) = loaded.get_or_insert_with(|| {
+            crate::cod4_fly::load_bodies(install.home(), "mp_crash", &s.entity_assets()).unwrap()
+        });
+        let views: Vec<(u32, &BodyView)> = (scene.entities.iter())
+            .filter_map(|d| Some((d.number, d.body.as_ref()?)))
+            .collect();
+        let t = scene.render_time;
+        players.posed(src, weapons, &views, &[], t, scene.server_time);
+        let him = views.iter().find(|(n, _)| *n == 1);
+        let (Some((_, v)), Some(clips)) = (him, rows.get(&t)) else {
+            continue;
+        };
+        seen += 1;
+        let frame = &v.frame;
+        assert_eq!(
+            [frame.legs_anim, frame.torso_anim],
+            clips.map(|c| c.0),
+            "{t}"
+        );
+        let ours = players.clip_times(src, 1, frame, t).unwrap();
+        for (ours, (wire, want)) in ours.into_iter().zip(clips) {
+            let Some(want) = want else { continue };
+            let off = (ours.unwrap() - want).abs();
+            assert!(
+                off.min(1.0 - off) < 0.002,
+                "{t}: clip {wire} at {ours:?}, 1.7 {want}"
+            );
+        }
+    }
+    assert!(seen > 500, "{seen} frames of {}", rows.len());
+}
+
 /// The spectator capture's walker with its entity's pitch and `leanf` overridden
 /// (cod4-player-anims.md 8).
 #[test]

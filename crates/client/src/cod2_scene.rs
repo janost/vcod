@@ -200,12 +200,14 @@ pub fn players(frame: &Frame) -> Vec<Cod2PlayerView> {
         .map(|e| {
             let (origin, angles) = frame.entity_place(e);
             let mut body = BodyFrame::from_entity(&e.raw);
+            let tr_base = body.origin;
             body.origin = origin;
             body.angles = angles.to_array();
             let (character, team) = dressed(frame, e.client_num);
             Cod2PlayerView {
                 number: e.number,
                 frame: body,
+                tr_base,
                 character,
                 team,
                 // `BG_UpdatePlayerDObj` (Mac 0x182312) holds no weapon on a
@@ -240,6 +242,7 @@ fn first_person_body(frame: &Frame, origin: Vec3) -> Cod2PlayerView {
             angles: ps.viewangles,
             ..Default::default()
         },
+        tr_base: origin,
         character,
         team,
         weapon: (ps.eflags & EF_TURRET_STANCE == 0)
@@ -933,6 +936,18 @@ pub(crate) mod tests {
         let e = snap.entity(0).unwrap();
         assert_eq!(body.frame.origin, f.entity_origin(e));
         assert!(body.frame.origin.is_finite());
+        // Drawn on the way to his newest place, which his clips' rate takes.
+        let mut moved = snap.clone();
+        let him = moved.entities.iter_mut().find(|e| e.number == 0).unwrap();
+        let to = Vec3::from(e.raw.origin()) + Vec3::X * 40.0;
+        him.raw.f[field_index(&ENTITY_STATE_FIELDS, "pos.trBase[0]")] = to.x.to_bits();
+        *him = EntityView::new(&him.raw);
+        let him = &players(&Frame { snap: &moved, ..f })[0];
+        assert!(
+            him.tr_base == to && him.frame.origin.x < to.x,
+            "{}",
+            him.tr_base
+        );
 
         // A floor tilts a corpse; the wall that stopped one does not (cod2-protocol.md 12.5), nor a
         // steep view a living body.
