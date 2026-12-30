@@ -6,7 +6,7 @@ use crate::entity_material::wgpu_blend_factor;
 use crate::renderer::gpu_util;
 use std::collections::BTreeSet;
 use vcod_common::game::Game;
-use vcod_common::material::TexFilter;
+use vcod_common::material::{Blend2d, TexFilter};
 
 /// Debug-HUD glyph budget per frame; lines past it are cut.
 pub(super) const MAX_HUD_GLYPHS: usize = 1024;
@@ -25,7 +25,7 @@ pub(super) struct HudTextPass {
 /// On-screen HUD (chat, killfeed, scoreboard, status). Same lazy texture
 /// cache and run pattern as [`FxPass`]; no depth test.
 pub(super) struct HudPass {
-    /// [`HUD_ALPHA`], [`HUD_ADDITIVE`], then a script stage's own blend on its first draw.
+    /// Straight alpha and additive, then a script stage's or a material's own on its first draw.
     pub(super) pipelines: Vec<HudPipelines>,
     pub(super) shader: wgpu::ShaderModule,
     pub(super) layout: wgpu::PipelineLayout,
@@ -45,29 +45,21 @@ pub(super) struct HudPass {
     pub(super) quad_count: usize,
 }
 
-/// A stage's `blendFunc`, `None` for none.
-type HudBlend = Option<(BlendFactor, BlendFactor)>;
-
 pub(super) struct HudPipelines {
-    blend: HudBlend,
+    blend: Blend2d,
     /// For the map pass, which carries the depth target.
     map: wgpu::RenderPipeline,
     /// For the single-sample pass after the bloom.
     after: wgpu::RenderPipeline,
 }
 
-const HUD_ALPHA: usize = 0;
-const HUD_ADDITIVE: usize = 1;
-
 impl HudPass {
     /// The pipelines that blend as `blend`, built on the first ask.
-    fn blend(&mut self, device: &wgpu::Device, blend: &HudBlend) -> usize {
-        if let Some(i) = self.pipelines.iter().position(|p| p.blend == *blend) {
+    fn blend(&mut self, device: &wgpu::Device, blend: Blend2d) -> usize {
+        if let Some(i) = self.pipelines.iter().position(|p| p.blend == blend) {
             return i;
         }
-        let (src, dst) = blend
-            .as_ref()
-            .unwrap_or(&(BlendFactor::One, BlendFactor::Zero));
+        let (src, dst) = (blend.factors.as_ref()).unwrap_or(&(BlendFactor::One, BlendFactor::Zero));
         let state = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu_blend_factor(src),
@@ -81,7 +73,7 @@ impl HudPass {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let made = self.pipelines_of(device, *blend, state);
+        let made = self.pipelines_of(device, blend, state);
         self.pipelines.push(made);
         self.pipelines.len() - 1
     }
@@ -89,13 +81,13 @@ impl HudPass {
     fn pipelines_of(
         &self,
         device: &wgpu::Device,
-        blend: HudBlend,
+        blend: Blend2d,
         state: wgpu::BlendState,
     ) -> HudPipelines {
         HudPipelines {
             blend,
-            map: self.pipeline(device, self.samples, true, state),
-            after: self.pipeline(device, 1, false, state),
+            map: self.pipeline(device, self.samples, true, blend.cutout, state),
+            after: self.pipeline(device, 1, false, blend.cutout, state),
         }
     }
 
@@ -104,6 +96,7 @@ impl HudPass {
         device: &wgpu::Device,
         samples: u32,
         depth: bool,
+        cutout: bool,
         blend: wgpu::BlendState,
     ) -> wgpu::RenderPipeline {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -125,7 +118,7 @@ impl HudPass {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if cutout { "fs_cutout" } else { "fs_main" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: self.format,
@@ -557,15 +550,20 @@ impl HudUpload<'_> {
                         let rgba = fx_stage_rgba(Some(st), quad.rgba, self.identity_light, time);
                         verts.extend(self.quad_verts(quad, rgba, uv));
                     }
-                    let blend = pass.blend(self.device, &st.blend);
+                    let blend = Blend2d {
+                        factors: st.blend,
+                        cutout: false,
+                    };
+                    let blend = pass.blend(self.device, blend);
                     runs.push((key, group.len(), blend));
                 }
                 continue;
             }
-            let (key, blend) = match texture.strip_prefix(hud::ADDITIVE) {
-                Some(k) => (Arc::from(k), HUD_ADDITIVE),
-                None => (texture.clone(), HUD_ALPHA),
+            let (key, blend) = match hud::split_blend(texture) {
+                (Blend2d::ALPHA, _) => (texture.clone(), Blend2d::ALPHA),
+                (own, k) => (Arc::from(k), own),
             };
+            let blend = pass.blend(self.device, blend);
             let default = self.texture(pass, fs, &key).is_some_and(|t| t.default);
             let name = default_shader_fallback(&key).unwrap_or(&key);
             let scale = colour_scale(self.lib.get(name), self.identity_light);
@@ -655,14 +653,11 @@ pub(super) fn create_hud_pass(
         runs: Vec::new(),
         quad_count: 0,
     };
-    for (dst, state) in [
-        (
-            BlendFactor::OneMinusSrcAlpha,
-            wgpu::BlendState::ALPHA_BLENDING,
-        ),
-        (BlendFactor::One, add),
+    for (blend, state) in [
+        (Blend2d::ALPHA, wgpu::BlendState::ALPHA_BLENDING),
+        (Blend2d::of(BlendFactor::SrcAlpha, BlendFactor::One), add),
     ] {
-        let made = pass.pipelines_of(device, Some((BlendFactor::SrcAlpha, dst)), state);
+        let made = pass.pipelines_of(device, blend, state);
         pass.pipelines.push(made);
     }
     pass

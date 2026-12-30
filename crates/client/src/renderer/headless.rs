@@ -401,7 +401,7 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
     }
 
-    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds.
+    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds, and a name's own blend.
     #[test]
     fn a_2d_quad_draws_its_scripts_stages() {
         let mut fs = fs_with(0xff);
@@ -420,6 +420,24 @@ mod tests {
         let cyan = quad("white", [0.0, 1.0, 1.0, 1.0]);
         r.set_hud_quads(&fs, vec![cyan, quad("gfx/red.dds", [1.0; 4])], 0.0);
         assert_eq!(middle(&mut r), [0xff, 0, 0xff], "red added, green filtered");
+        let grey = |a| [0.4, 0.4, 0.4, a];
+        for (texture, alpha, want) in [
+            ("white", 0.25, [0x66, 0x40, 0x40]),
+            ("$opaque:white", 0.25, [0x66; 3]),
+            ("$cutout:white", 0.25, [0x66, 0x33, 0x33]),
+            ("$cutout:white", 0.75, [0x66; 3]),
+            ("$screen:white", 0.25, [0xa3, 0x85, 0x85]),
+            ("$sum:white", 0.25, [0xcc, 0x99, 0x99]),
+        ] {
+            let under = quad("$opaque:white", [0.2, 0.2, 0.4, 1.0]);
+            r.set_hud_quads(&fs, vec![under, quad(texture, grey(alpha))], 0.0);
+            let got = middle(&mut r);
+            let off = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 1;
+            assert!(
+                !got.iter().zip(&want).any(off),
+                "{texture} {alpha}: {got:x?}"
+            );
+        }
         assert!(errors.lock().unwrap().is_empty());
     }
 

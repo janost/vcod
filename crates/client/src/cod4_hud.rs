@@ -598,10 +598,9 @@ fn image_of(l: &Loaded, material: &str) -> Option<String> {
     }
     let name = material.to_ascii_lowercase();
     let img = l.images.get(&name)?;
-    let blend = match l.additive.contains(&name) {
-        true => crate::hud::ADDITIVE,
-        false => "",
-    };
+    let own = l.blends.get(&name);
+    let blend = own.and_then(|b| crate::hud::BLENDS.iter().find(|(_, of)| of == b));
+    let blend = blend.map_or("", |(prefix, _)| prefix);
     Some(format!("{blend}{}", texture_name(img)))
 }
 
@@ -813,11 +812,7 @@ pub(crate) mod tests {
         images: &std::collections::BTreeSet<String>,
         quads: &[HudQuad],
     ) -> Vec<String> {
-        let name = |q: &HudQuad| {
-            q.texture
-                .trim_start_matches(crate::hud::ADDITIVE)
-                .to_string()
-        };
+        let name = |q: &HudQuad| crate::hud::split_blend(&q.texture).1.to_string();
         let names = quads.iter().map(name);
         names.filter(|n| !images.contains(n)).collect()
     }
