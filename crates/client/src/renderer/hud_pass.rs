@@ -372,6 +372,30 @@ pub(super) fn create_hud_text_pass(
     }
 }
 
+/// OpenGL's window leaves out the row whose centre is on a box's top edge and draws the one on its
+/// bottom edge, wgpu the reverse (cod11-hud-protocol.md 8.4.1): the corners of such an edge go
+/// down by 1/256 px, the step a GPU rounds a vertex to. An upright box's texture stays in place.
+fn gl_rows(quad: &HudQuad) -> ([[f32; 2]; 4], [[f32; 2]; 4]) {
+    let (mut verts, mut uvs) = (quad.verts, quad.uvs);
+    for i in 0..4 {
+        let [x, y] = quad.verts[i];
+        let step = (y * 256.0).round();
+        if step.rem_euclid(256.0) != 128.0 {
+            continue;
+        }
+        verts[i][1] = (step + 1.0) / 256.0;
+        let [other_x, other_y] = quad.verts[3 - i];
+        if other_x == x && other_y != y {
+            let k = (verts[i][1] - y) / (other_y - y);
+            uvs[i] = std::array::from_fn(|n| {
+                let from = quad.uvs[i][n];
+                from + (quad.uvs[3 - i][n] - from) * k
+            });
+        }
+    }
+    (verts, uvs)
+}
+
 /// [`Renderer::set_hud_quads`]'s inputs, apart from the renderer for the
 /// offscreen tests.
 pub(super) struct HudUpload<'a> {
@@ -491,11 +515,17 @@ impl HudUpload<'_> {
         quad: &HudQuad,
         color: [f32; 4],
         [a, b, c, d, tx, ty]: [f32; 6],
+        gl: bool,
     ) -> [HudVert; 4] {
         let (w, h) = self.size;
+        let (verts, uvs) = if gl {
+            gl_rows(quad)
+        } else {
+            (quad.verts, quad.uvs)
+        };
         std::array::from_fn(|i| {
-            let [px, py] = quad.verts[i];
-            let [s, t] = quad.uvs[i];
+            let [px, py] = verts[i];
+            let [s, t] = uvs[i];
             HudVert {
                 // pixel coords, origin top-left -> clip space
                 pos: [px / w * 2.0 - 1.0, 1.0 - py / h * 2.0],
@@ -529,6 +559,7 @@ impl HudUpload<'_> {
             quads
         };
 
+        let gl = fs.game() == Game::Cod1;
         let mut verts: Vec<HudVert> = Vec::with_capacity(quads.len() * 4);
         let mut runs: Vec<(Arc<str>, usize, usize)> = Vec::new();
         // A run of glyphs on one font page asks the same of every quad.
@@ -548,7 +579,7 @@ impl HudUpload<'_> {
                     let uv = bundle_affine(&st.bundles[0].tcmods, time);
                     for quad in group {
                         let rgba = fx_stage_rgba(Some(st), quad.rgba, self.identity_light, time);
-                        verts.extend(self.quad_verts(quad, rgba, uv));
+                        verts.extend(self.quad_verts(quad, rgba, uv, gl));
                     }
                     let blend = Blend2d {
                         factors: st.blend,
@@ -577,7 +608,7 @@ impl HudUpload<'_> {
                 } else {
                     hud_colour(quad.rgba, scale)
                 };
-                verts.extend(self.quad_verts(quad, rgba, UV_AFFINE_IDENTITY));
+                verts.extend(self.quad_verts(quad, rgba, UV_AFFINE_IDENTITY, gl));
             }
             runs.push((key, group.len(), blend));
         }

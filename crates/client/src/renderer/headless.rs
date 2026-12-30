@@ -517,6 +517,40 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
     }
 
+    /// Retail at 800x600 (cod11-hud-protocol.md 8.4.1); CoD2 and CoD4 draw by Direct3D's rule.
+    #[test]
+    fn a_2d_box_covers_the_pixels_its_games_api_gives_it() {
+        use vcod_common::game::Game;
+        for game in [Game::Cod1, Game::Cod2, Game::Cod4] {
+            let fs = vcod_common::pk3::Pk3Fs::empty_of(game);
+            let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+                return;
+            };
+            // Columns and rows covered by a box of `side` from (`at`, `at`).
+            let mut covered = |at: f32, side: f32| {
+                let quad = crate::hud::HudQuad::rect([at, at, side, side], [1.0; 4], "white");
+                r.set_hud_quads(&fs, vec![quad], 0.0);
+                let white = middle(&mut r);
+                let (w, _, px) = r.read_offscreen().unwrap();
+                let lit = |x: usize, y: usize| px[4 * (y * w as usize + x)..][..3] == white;
+                let span = |on: &dyn Fn(usize) -> bool| {
+                    let mut hits = (0..64).filter(|&i| on(i));
+                    let first = hits.next().unwrap();
+                    (first, hits.last().unwrap())
+                };
+                (span(&|x| lit(x, 32)), span(&|y| lit(32, y)))
+            };
+            let rows = if game == Game::Cod1 {
+                (21, 40)
+            } else {
+                (20, 39)
+            };
+            assert_eq!(covered(20.5, 20.0), ((20, 39), rows), "{game:?}");
+            // No edge on a centre: every API agrees.
+            assert_eq!(covered(20.25, 20.5), ((20, 40), (20, 40)), "{game:?}");
+        }
+    }
+
     /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds, and a name's own blend.
     #[test]
     fn a_2d_quad_draws_its_scripts_stages() {
