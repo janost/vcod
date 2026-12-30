@@ -426,11 +426,13 @@ pub struct PlayerBody {
 }
 
 impl PlayerBody {
-    /// `CG_ResetPlayerEntity` (Mac 0x1e62e4, 1.7 0x445700) on a player's first drawn frame and
-    /// where his teleport bit flips; a dead one is left alone.
+    /// `CG_ResetPlayerEntity` (Mac 0x1e62e4, 1.7 0x445700) on a player's first drawn frame, and on
+    /// CoD2 where his teleport bit flips (cod4-player-anims.md 6.1); a dead one is left alone.
     pub fn enter(&mut self, f: &BodyFrame) {
         let bit = f.eflags & crate::net::flags::EF_TELEPORT_BIT;
-        if self.teleport.replace(bit) != Some(bit) && f.eflags & eflags::DEAD == 0 && !f.corpse {
+        let last = self.teleport.replace(bit);
+        let resets = last.is_none() || self.cod4_lean.is_none() && last != Some(bit);
+        if resets && f.eflags & eflags::DEAD == 0 && !f.corpse {
             self.legs = ChannelClock::default();
             self.torso = ChannelClock::default();
             self.angles.face(f.angles);
@@ -439,16 +441,17 @@ impl PlayerBody {
 
     /// Steps the body one frame to `at.clock_ms`, `frametime_ms` after the last, in
     /// `BG_PlayerAnimation`'s order (Mac 0x183ef2; the controls `BG_Player_DoControllers`,
-    /// 0x182b82).
+    /// 0x182b82). `f` is lerped to that time, `tr_base` the newest state's `pos.trBase`.
     pub fn advance(
         &mut self,
         anims: &PlayerAnims,
         f: &BodyFrame,
+        tr_base: Vec3,
         at: Times,
         frametime_ms: i32,
         swing_speed: f32,
     ) {
-        self.animate(anims, f, at, frametime_ms, swing_speed);
+        self.animate_at(anims, f, tr_base, at, frametime_ms, swing_speed);
         self.ease_controls(anims, f, frametime_ms);
     }
 
@@ -463,10 +466,22 @@ impl PlayerBody {
         frametime_ms: i32,
         swing_speed: f32,
     ) {
+        self.animate_at(anims, f, f.origin, at, frametime_ms, swing_speed);
+    }
+
+    fn animate_at(
+        &mut self,
+        anims: &PlayerAnims,
+        f: &BodyFrame,
+        tr_base: Vec3,
+        at: Times,
+        frametime_ms: i32,
+        swing_speed: f32,
+    ) {
         let (flags, _) = body_flags(f.eflags);
         let seen = Seen {
             client_num: f.client_num,
-            tr_base: f.origin,
+            tr_base,
             eflags: flags,
         };
         let flavour = match self.cod4_lean {
@@ -752,23 +767,33 @@ mod tests {
     #[test]
     fn a_reset_ends_the_clips_a_player_had() {
         use crate::net::flags::EF_TELEPORT_BIT as BIT;
-        let mut body = PlayerBody::default();
-        for (eflags, corpse, reset, case) in [
-            (0, false, true, "first drawn"),
-            (0, false, false, "still there"),
-            (BIT, false, true, "teleported"),
-            (eflags::DEAD, false, false, "dead"),
-            (BIT, true, false, "a corpse, which took his clips over"),
+        let cod4 = PlayerBody {
+            cod4_lean: Some(LeanDvars::default()),
+            ..PlayerBody::default()
+        };
+        let mut bodies = [PlayerBody::default(), cod4];
+        for (k, eflags, corpse, reset, case) in [
+            (0, 0, false, true, "first drawn"),
+            (0, 0, false, false, "still there"),
+            (0, BIT, false, true, "teleported"),
+            (0, eflags::DEAD, false, false, "dead"),
+            (0, BIT, true, false, "a corpse, which took his clips over"),
+            (1, 0, false, true, "first drawn on CoD4"),
+            (1, BIT, false, false, "teleported on CoD4"),
         ] {
+            let body = &mut bodies[k];
             body.legs = ChannelClock::started(77, 0);
             body.torso = ChannelClock::started(78, 0);
+            body.angles = BodyAngles::default();
             body.enter(&BodyFrame {
                 eflags,
                 corpse,
+                angles: [0.0, 90.0, 0.0],
                 ..Default::default()
             });
-            let left = [body.legs.anim(), body.torso.anim()];
-            assert_eq!(left, if reset { [0, 0] } else { [77, 78] }, "{case}");
+            let left = (body.legs.anim(), body.torso.anim(), body.angles.legs_yaw);
+            let want = if reset { (0, 0, 90.0) } else { (77, 78, 0.0) };
+            assert_eq!(left, want, "{case}");
         }
     }
 

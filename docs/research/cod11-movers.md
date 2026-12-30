@@ -2136,6 +2136,10 @@ the snapshot") writes the evaluated `apos` into the record's view
 | CoD2 Mac | 0x1e62e4 (dead bit 0x20000) |
 | CoD4 `iw3mp.exe` | 0x445700 (dead bit 0x20000) |
 
+CoD4 leaves out both the clips and the angles when the entity was in the last
+snapshot and only its teleport bit flipped (cod4-player-anims.md 6.1). The
+other four reset there too.
+
 So a body stands along its view on its first drawn frame, and swings only from
 there. The server has no such reset: its swings carry across a respawn
 (cod11-combat.md 16.4). His first clip starts there too, with nothing to blend
@@ -2154,7 +2158,7 @@ vcod: `entities::reset_bodies` compares each new snapshot's bodies with the last
 one's ahead of every read of their clips; the gunner's placement reads the legs
 clock before the body's own step. CoD2's and CoD4's bodies end with their stay
 in the snapshot and the view's own is not among them, so
-`vcod_cod2::player::PlayerBody::enter` has the teleport bit left.
+`vcod_cod2::player::PlayerBody::enter` has CoD2's teleport bit left.
 
 A gunner's release flips the bit while his legs anim is still the turret's group
 (cod2-turrets.md 15): the reset has cleared the leaves under it, and nothing
@@ -2163,7 +2167,8 @@ the one snapshot between draws the bare group, the arms spread as in the bind.
 VERIFIED for CoD2 (its Windows client on a demo of a release: spread arms for one
 50 ms picture, then the standing pose). vcod keeps the gunner's pose for that
 picture and drops the group from the next (`playerpose::left_bare`), on every
-game. INFERRED for the other four, off the same function.
+game. INFERRED for CoD1 and UO, off the same function. CoD4 has no reset here
+and fades the pose out (cod4-player-anims.md 6.1).
 
 #### 15.8.5 A corpse that enters the view
 

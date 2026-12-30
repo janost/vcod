@@ -171,7 +171,7 @@ impl Rig {
         let opts = AudioOpts {
             enabled: false,
             volume: shell.cvar_f32("mss_volume"),
-            rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
+            rate: bank::mixer_rate(crate::sound_khz(&shell)),
         };
         let (ui, mut audio) = match fs.game() {
             Game::Cod4 => (

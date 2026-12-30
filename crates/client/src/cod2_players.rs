@@ -27,6 +27,8 @@ pub struct Cod2PlayerView {
     pub number: u32,
     /// Interpolated by the caller ([`BodyFrame::from_entity`] per snapshot).
     pub frame: BodyFrame,
+    /// The newest state's `pos.trBase`, which the clips' rate is measured on.
+    pub tr_base: Vec3,
     /// [`Character::from_client_state`]; `None` draws the team's default.
     pub character: Option<Character>,
     /// The client state's `team`, for the default.
@@ -197,13 +199,12 @@ impl Cod2Players {
             });
             if body.character != *character {
                 body.character = character.clone();
-                body.body = PlayerBody::default();
             }
             step_body(
                 &mut body.body,
                 &mut body.seen_ms,
                 &set.anims,
-                &p.frame,
+                (&p.frame, p.tr_base),
                 render_time,
                 frametime_ms,
                 snapshot_ms,
@@ -392,7 +393,7 @@ pub(crate) fn step_body(
     body: &mut PlayerBody,
     seen_ms: &mut i32,
     anims: &vcod_common::animtree::PlayerAnims,
-    frame: &BodyFrame,
+    (frame, tr_base): (&BodyFrame, Vec3),
     render_time: i32,
     frametime_ms: i32,
     snapshot_ms: i32,
@@ -410,7 +411,7 @@ pub(crate) fn step_body(
         snapshot_ms,
     };
     body.enter(frame);
-    body.advance(anims, frame, at, frametime_ms, swing_speed);
+    body.advance(anims, frame, tr_base, at, frametime_ms, swing_speed);
 }
 
 /// The height stays the server's trace. Returns the turret rows the pose blends.
@@ -491,6 +492,7 @@ mod tests {
                     origin: before.2,
                     ..Default::default()
                 },
+                tr_base: Vec3::ZERO,
                 character: None,
                 team: 1,
                 weapon: None,
@@ -527,6 +529,7 @@ mod tests {
                 angles: [0.0, yaw, 0.0],
                 ..Default::default()
             },
+            tr_base: Vec3::ZERO,
             character: None,
             team: 1,
             weapon: Some("kar98k_mp".into()),
@@ -564,6 +567,7 @@ mod tests {
                     angles: [0.0, yaw, 0.0],
                     ..Default::default()
                 },
+                tr_base: Vec3::ZERO,
                 character: None,
                 team: 1,
                 weapon: Some(weapon.into()),
@@ -615,6 +619,7 @@ mod tests {
             Cod2PlayerView {
                 number: 0,
                 frame: frame(127),
+                tr_base: Vec3::ZERO,
                 character: Some(named),
                 team: 2,
                 weapon: None,
@@ -623,6 +628,7 @@ mod tests {
             Cod2PlayerView {
                 number: 3,
                 frame: frame(153),
+                tr_base: Vec3::ZERO,
                 character: None,
                 team: 1,
                 weapon: None,
@@ -677,6 +683,34 @@ mod tests {
                 .fold(0.0, f32::max);
             assert_eq!(off < 0.1, near, "{case}: {off}");
         }
+
+        // His run goes by his newest place, wherever he is drawn, and his model's change leaves
+        // his clip where it is.
+        let ran = |by: f32, dressed_at: usize, wire: i32| {
+            let mut scene = Cod2Players::new();
+            let mut last = Vec::new();
+            for k in 0..12 {
+                let mut him = players[1].clone();
+                him.frame.legs_anim = wire;
+                him.tr_base = Vec3::X * by * k as f32;
+                if k >= dressed_at {
+                    him.character = players[0].character.clone();
+                }
+                let t = 3000 + 50 * k as i32;
+                last = scene.posed(&none, &fs, &[him], t, 50, t).remove(0).2.models;
+            }
+            last[0].1.clone()
+        };
+        let off = |a: Vec<glam::Mat4>, b: Vec<glam::Mat4>| {
+            (a.iter().zip(&b))
+                .map(|(a, b)| a.w_axis.distance(b.w_axis))
+                .fold(0.0, f32::max)
+        };
+        assert!(off(ran(12.0, 0, 127), ran(0.0, 0, 127)) > 1.0, "a run");
+        assert!(
+            off(ran(12.0, 11, 127), ran(12.0, 0, 127)) < 0.1,
+            "his model"
+        );
     }
 
     /// `CG_ResetEntity`'s tree clone; one whose client has no body drawn starts cold.
@@ -694,6 +728,7 @@ mod tests {
                 client_num,
                 ..Default::default()
             },
+            tr_base: Vec3::ZERO,
             character: None,
             team: 1,
             weapon: None,

@@ -94,6 +94,8 @@ pub struct VehicleView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyView {
     pub frame: BodyFrame,
+    /// The newest state's `pos.trBase`, which the clips' rate is measured on.
+    pub tr_base: Vec3,
     pub character: Character,
     /// The weapon list's name (`m16_gl_mp`), `None` empty handed.
     pub weapon: Option<String>,
@@ -1072,6 +1074,7 @@ fn body_view(
     };
     Some(BodyView {
         frame,
+        tr_base: vec3(|k| ent_f32(e, &format!("lerp.pos.trBase[{k}]"))),
         character: Character {
             body,
             attachments,

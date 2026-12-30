@@ -265,8 +265,19 @@ session; the lerp frame's +0x1c, +0x28 and +0x2c at each build). vcod
 runs it so on CoD2 bodies (`animclock::rate_cod2`); on three fresh runs
 every leaf's node time and weight at every build of the target matches
 vcod's word for word (209, 209 and 206 builds). VERIFIED (the dumps
-against the replays). The drawn body takes the same rate; the cgame's
-(`CoD2MP_s.exe`) is not read. INFERRED.
+against the replays). The drawn body takes the same rate: the client's
+copy (`CoD2MP_s.exe`) measures on the newest state's `pos.trBase`
+(0x4f9e32), not on the lerped place. VERIFIED (the instructions, and gdb on
+three demos, 7044 updates of a watched body whose rates vcod's match).
+
+Whether the move is measured upward or along the ground is the flag of the
+clip the lerp frame held before the update, so the first step onto a ladder
+clip still measures along the ground and the first off it upward; the cap
+reads the new clip. VERIFIED (the instructions: `cod2_lnxded` 0x80da42a and
+its Mac twin; 1.1 cgame 0x30003be0 and `game.mp` 0x2aba0 alike).
+`BG_ParseCommands` zeroes `moveSpeed` for the clips of the movetypes 21..30,
+the mantles, as for a death's (0x80d7b48), so a mantle plays at rate 1.
+VERIFIED (the instructions, and gdb on a demo of climbs).
 
 A frame the server runs with no packet before it measures nothing:
 `SV_Frame` runs every frame due back to back and sends one snapshot after
