@@ -188,7 +188,7 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
             draw = crate::cod2_scene::Cod2Draw::new();
         }
         let events = s.take_events();
-        let (cues, _) = s.sound_cues(&events, fs, cam.pos, draw.muzzles());
+        let (cues, _) = s.sound_cues(&events, cam.pos, draw.muzzles());
         let plays = s.effects(&events, fs, cam.pos, draw.fx_scene(true));
         events_all += events.len();
         cues_all += cues.len();
@@ -398,7 +398,6 @@ pub fn probe(
         for path in s.take_fetched() {
             println!("cod2: downloaded {}", path.display());
         }
-        s.ensure_weapons(fs);
         let events = s.take_events();
         if let Some(f) = s.frame() {
             for ev in events
@@ -419,7 +418,7 @@ pub fn probe(
                 }
             }
         }
-        let (cues, _) = s.sound_cues(&events, fs, cam.pos, draw.muzzles());
+        let (cues, _) = s.sound_cues(&events, cam.pos, draw.muzzles());
         let plays = s.effects(&events, fs, cam.pos, draw.fx_scene(true));
         let now = start.elapsed().as_secs_f32();
         fx.set_view(cam.pos);
@@ -508,7 +507,7 @@ pub fn probe(
                 ps.raw.i32("weaponTime"),
                 nz(&ps.raw.ammoclip),
                 nz(&ps.raw.ammo),
-                s.sent.back().map_or(0, |c| c.buttons),
+                s.level.sent.back().map_or(0, |c| c.buttons),
                 shown,
             );
         }
@@ -591,7 +590,7 @@ pub fn probe(
                     ps.pm_flags,
                     ps.raw.i32("weaponstate"),
                     ps.raw.ammoclip.iter().sum::<i32>() + ps.raw.ammo.iter().sum::<i32>(),
-                    s.sent.back().map_or(0, |c| c.buttons),
+                    s.level.sent.back().map_or(0, |c| c.buttons),
                 );
                 predict_all.frames += pl.frames;
                 predict_all.misses += pl.misses;
