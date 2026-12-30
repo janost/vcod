@@ -20,18 +20,14 @@ pub(super) fn prepare_skin(
     fs: &Pk3Fs,
     lib: &MaterialLib,
     images: &assets::DecodedImages,
-    textures: &TextureSettings,
+    store: texture_settings::Store,
     gamma: Option<&[u8; 256]>,
-    skin: &str,
+    (skin, rule): (&str, ImageRule),
 ) -> PreparedImage {
     let mut img = model_skin_image(fs, lib, images, skin);
-    let levels = texture_settings::prepare(
-        &mut img,
-        textures.picmip2,
-        gamma,
-        textures.store(),
-        texture_settings::Mips::chain(skin, &texture_settings::skin_levels(fs)),
-    );
+    let load = texture_settings::skin_levels(fs);
+    let levels =
+        texture_settings::prepare(&mut img, rule.picmip, gamma, store, rule.mips(skin, &load));
     (img, levels)
 }
 
@@ -379,11 +375,7 @@ fn decode_bundle(
     let levels = if path == "$dlight" {
         Vec::new()
     } else {
-        let mips = if rule.mipmap {
-            texture_settings::Mips::chain(path, &load)
-        } else {
-            texture_settings::Mips::single(path, &load)
-        };
+        let mips = rule.mips(path, &load);
         texture_settings::prepare(&mut img, picmip, cache.table, cache.store, mips)
     };
     (img, levels)
@@ -393,7 +385,7 @@ fn decode_bundle(
 /// whether it gets a mip chain. A cached image keeps its first rule, as
 /// retail's image cache does (0x4ee7ff warns on the mix).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct ImageRule {
+pub(crate) struct ImageRule {
     pub(super) picmip: u32,
     pub(super) mipmap: bool,
 }
@@ -417,10 +409,22 @@ impl ImageRule {
     }
 
     /// A model shader's images: `r_picmip2` in `r_picmip`'s place.
-    pub(super) fn model(t: &TextureSettings, sh: &Material) -> ImageRule {
+    pub(crate) fn model(t: &TextureSettings, sh: &Material) -> ImageRule {
         ImageRule {
             picmip: t.model_picmip(sh.nopicmip),
             mipmap: !sh.nomipmaps,
+        }
+    }
+
+    /// The levels of the image `name` under this rule.
+    pub(super) fn mips<'a>(
+        self,
+        name: &'a str,
+        load: texture_settings::LoadLevel<'a>,
+    ) -> texture_settings::Mips<'a> {
+        match self.mipmap {
+            true => texture_settings::Mips::chain(name, load),
+            false => texture_settings::Mips::single(name, load),
         }
     }
 

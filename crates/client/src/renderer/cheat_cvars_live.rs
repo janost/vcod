@@ -1,4 +1,4 @@
-//! CoD1's `r_zfar`, a linear fog's end and `r_flares` 2 on the live draw path.
+//! CoD1's `r_zfar`, a linear fog's end, `r_flares` 2 and the sun's flare on the live draw path.
 
 use glam::Vec3;
 use vcod_common::game::Game;
@@ -183,5 +183,86 @@ fn cod1_r_flares_2_draws_a_flare_on_an_unoccluded_dlight() {
         corner(&flared_frame),
         corner(&plain_frame),
         "nothing else moved"
+    );
+}
+
+/// cod11-shader-scripts.md 8.4.
+#[test]
+fn cod1_sun_flare_stands_behind_the_gun_and_fogs() {
+    let Some(_slot) = cod1_slot() else {
+        return;
+    };
+    let Some((mut r, _, _)) = carentan() else {
+        return;
+    };
+    let fs = vcod_common::testing::game_fs().expect("carentan() read it");
+    let (gun, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
+    r.set_viewmodel(&fs, &gun);
+    let flare = r.level.sky.as_ref().and_then(|s| s.flare.as_ref());
+    let ang = crate::fx::vectoangles(flare.expect("mp_carentan.sun").dir());
+    let view = (ang.y.to_radians(), -ang.x.to_radians());
+    let eye = Vec3::new(-300.0, 1250.0, 400.0);
+    // every shot ends at one time, as the clouds move; 8 s end the fades
+    let fog = vcod_common::net::protocol::FogParams {
+        near: 0.0,
+        far: 500.0,
+        density: 1.0,
+        color: [0.8; 3],
+        fade_ms: 0,
+        start: 0.0,
+    };
+    let mut shot = |held: bool, flares: i32, fog| {
+        r.flares = flares;
+        r.set_fog(fog, 0.0);
+        for time in [1.0, 1.0, 1.0, 9.0] {
+            let vm = held.then(|| VmDraw {
+                // its barrel off the sun's own window
+                transform: glam::Mat4::from_translation(Vec3::X * 2.0),
+                light_origin: eye,
+                fov_x: 80.0,
+                bone_sets: (gun.iter())
+                    .map(|m| vec![glam::Mat4::IDENTITY; m.bones.len().max(1)])
+                    .collect(),
+            });
+            r.render(Frame::new(eye, view, 80.0, r.aspect(), time), vm);
+            r.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("the frame finishes");
+        }
+        r.read_offscreen().unwrap().2
+    };
+    let (sky, held, flared) = (
+        shot(false, 0, None),
+        shot(true, 0, None),
+        shot(true, 1, None),
+    );
+    // the washes alone: 0.3 darker and 0.1 lighter
+    let washed = |c: u8| f32::from(c) * 0.7 + 25.5;
+    let (mut on_gun, mut on_sky) = (0, 0);
+    for (i, px) in flared.chunks(4).enumerate() {
+        let p = i * 4..i * 4 + 3;
+        let over = px[1] as f32 - washed(held[p.start + 1]);
+        if sky[p.clone()] == held[p] {
+            on_sky += usize::from(over > 20.0);
+        } else {
+            assert!(
+                over.abs() < 2.0,
+                "pixel {i}: the flare adds {over} to the gun"
+            );
+            on_gun += 1;
+        }
+    }
+    assert!(on_gun > 500 && on_sky > 500, "{on_gun} gun, {on_sky} sky");
+    // the quad's corners are 153 pixels off the middle, so on its diagonal, 30
+    // pixels up and right, GL's eye distance is 262 window pixels
+    let fogged = shot(true, 1, Some(fog));
+    let at = ((95 - 30) * SIZE.0 as usize + 190) * 4;
+    let light = |f: &[u8]| f32::from(f[at + 1]) - washed(held[at + 1]);
+    let (clear, fogged) = (light(&flared), light(&fogged));
+    let want = clear * (1.0 - 262.0 / 500.0);
+    assert!(clear > 40.0, "the flare adds {clear}");
+    assert!(
+        (fogged - want).abs() < 2.0,
+        "{fogged} for {want} of {clear}"
     );
 }
