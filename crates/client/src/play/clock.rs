@@ -95,19 +95,19 @@ impl ServerClock {
     /// `CL_SetCGameTime` for one frame: `realtime` is local ms, `nudge` `cl_timeNudge`, which CoD2
     /// and CoD4 do not register.
     pub fn update(&mut self, realtime: i32, snaps: SnapTimes, nudge: i32) -> i32 {
-        let new_snapshot = self.last_snap.replace(snaps.num) != Some(snaps.num);
-        self.frame(realtime, snaps, new_snapshot, nudge)
+        // `CL_FirstSnapshot` (CoDMP.exe 0x404d00) consumes the new snapshot flag of the first, but
+        // keeps it when the snapshot clock runs backwards.
+        let seen = self.last_snap.replace(snaps.num) == Some(snaps.num) || self.delta.is_none();
+        self.frame(realtime, snaps.newest, nudge);
+        if !seen {
+            self.adjust_delta(realtime, snaps);
+        }
+        self.end_frame(realtime, snaps.newest);
+        self.server_time
     }
 
-    fn frame(&mut self, realtime: i32, snaps: SnapTimes, new_snapshot: bool, nudge: i32) -> i32 {
-        let snap = snaps.newest;
-        // `CL_FirstSnapshot` (CoDMP.exe 0x404d00) consumes the new snapshot flag; the same again,
-        // flag kept, when the snapshot clock runs backwards.
-        let mut new_snapshot = new_snapshot;
-        if self.delta.is_none() {
-            self.first_snapshot(realtime, snap);
-            new_snapshot = false;
-        } else if snap < self.old_frame_snap {
+    fn frame(&mut self, realtime: i32, snap: i32, nudge: i32) {
+        if self.delta.is_none() || snap < self.old_frame_snap {
             self.first_snapshot(realtime, snap);
         }
         let delta = self.delta.expect("seeded above");
@@ -121,11 +121,6 @@ impl ServerClock {
             self.extrapolated = true;
             self.stats.extrapolated += 1;
         }
-        if new_snapshot {
-            self.adjust_delta(realtime, snaps);
-        }
-        self.end_frame(realtime, snap);
-        self.server_time
     }
 
     /// `CG_MapRestart` runs `CL_FirstSnapshot` (CoDMP.exe 0x4041b6) after the frame's time is set,
@@ -150,15 +145,10 @@ impl ServerClock {
                 self.server_time = snap;
             }
             self.old_frame_snap = snap;
-            self.end_frame(realtime, snap);
         } else {
-            let snaps = SnapTimes {
-                newest: snap,
-                prev: None,
-                num: 0,
-            };
-            self.frame(realtime, snaps, false, nudge);
+            self.frame(realtime, snap, nudge);
         }
+        self.end_frame(realtime, snap);
         if let Some(n) = how.timedemo_frames {
             self.server_time = self.demo_base.wrapping_add(n.wrapping_mul(TIMEDEMO_MS));
         }
