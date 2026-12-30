@@ -74,8 +74,6 @@ pub use capture::Capture;
 pub(crate) use cod2::specularity_map;
 pub use cod2_cookie::{CookieEntity, CookieSettings};
 mod fx_cloud;
-#[cfg(test)]
-mod shader_ops;
 pub use fx_cloud::OutdoorSource;
 #[cfg(all(feature = "testing", not(test)))]
 pub(crate) mod cod2_profile;
