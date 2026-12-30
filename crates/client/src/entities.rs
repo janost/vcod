@@ -655,7 +655,8 @@ impl EntityScene {
             weapons
                 .iter()
                 .flatten()
-                .filter_map(|d| d.world_model.clone()),
+                .flat_map(|d| [d.world_model.clone(), d.pickup_model.clone()])
+                .flatten(),
         );
         names.extend(
             (0..p.max_weapons + 8).filter_map(|i| static_item_model(p, i).map(str::to_string)),
@@ -1256,6 +1257,19 @@ fn world_model<'a>(
         log::warn!("weapon {index} {missing}, drawing nothing for it");
     }
     None
+}
+
+/// What item `index` lies on the ground as (UO's `BG_FillItems`, cgame 0x300103e0): the ammo and
+/// health rows past the weapons (1.1 65-69, UO 129-133) carry a model of their own.
+fn item_model<'a>(
+    p: &Cod1Wire,
+    weapons: &'a [Option<WeaponDef>],
+    warned_weapons: &mut HashSet<usize>,
+    index: usize,
+) -> Option<&'a str> {
+    static_item_model(p, index)
+        .or_else(|| weapons.get(index)?.as_ref()?.pickup_model.as_deref())
+        .or_else(|| world_model(weapons, warned_weapons, index))
 }
 
 /// A player anim clip, cached by name.
@@ -2506,8 +2520,7 @@ fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, inde
         renderer,
         ..
     } = c;
-    // Ammo and health rows (1.1 65-69, UO 129-133) carry their own world model.
-    let model = static_item_model(p, index).or_else(|| world_model(weapons, warned_weapons, index));
+    let model = item_model(p, weapons, warned_weapons, index);
     if let Some(model) = model
         && let Some(handle) = resolve_model(model_cache, renderer, fs, model)
     {
@@ -3628,6 +3641,21 @@ mod tests {
 
     mod uo {
         use super::*;
+
+        /// The flamethrower with its fuel tank, which its `worldModel` leaves out; a kar98k names
+        /// no pickup model.
+        #[test]
+        fn an_item_lies_as_its_pickup_model() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let p = &vcod_common::net::protocol::PROTOCOL_V22;
+            let names = "flamethrower_mp kar98k_mp";
+            let weapons = vcod_common::weapon_table::from_configstring(&fs, names);
+            let lies = [1, 2].map(|i| item_model(p, &weapons, &mut HashSet::new(), i).unwrap());
+            let kar98k = weapons[2].as_ref().unwrap().world_model.as_deref();
+            assert_eq!(lies, ["w_ge_prj_flamethrower_pickup", kar98k.unwrap()]);
+        }
 
         /// The server's hull-only pose (`vehicle::seat::posed_as`) and `BodyPose` controllers, but
         /// for the cgame's steer scale.

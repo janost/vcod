@@ -3326,6 +3326,14 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   flamethrower's `xmodel/c_ge_eqp_tank` sits at 528, between 527's
   `w_ge_prj_flamethrower_game` and 529's pickup (VERIFIED, mp_foy `bas`
   capture `mp_foy-bas-uo.txt`).
+  The cgame's `BG_FillItems` (0x300103e0) gives a weapon's row its
+  `pickupModel`, the `worldModel` where that is empty
+  (0x3001041a..0x3001042f), and `CG_Item` (0x3001e680) draws the row's model
+  (VERIFIED (the instructions)). Nine stock files name one: `dp28_mp`,
+  `flamethrower_mp`, `mg30cal_mp`, `mg34_mp`, `smokegrenade_mp`, `sten_mp`,
+  `sten_silenced_mp` and, the same as their `worldModel`, `svt40_mp` and
+  `tt33_mp`; no 1.1, 1.5 or CoD2 file has the key, nor CoD4's field table
+  (VERIFIED, the paks and the tables). vcod: `entities::item_model`.
 - **Means of death.** `modNames` is UO's (section 12). The obituary sends
   `0x80 | mod` for 7, 8, 13, 15, 16, 17, 18, 20, 21 and 26, the weapon index
   otherwise (`obituary` 0x6a819, INFERRED (decompile)).
