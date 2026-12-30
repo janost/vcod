@@ -210,9 +210,6 @@ pub struct AudioSystem {
     /// mixer ([`Self::mix`]).
     #[cfg(test)]
     rows: HashMap<VoiceId, AliasRow>,
-    /// Set across [`Self::play_as_master`]: every voice the call starts
-    /// plays as a master.
-    as_master: bool,
 }
 
 /// How [`AudioSystem::reopen`] reloads the alias table.
@@ -493,18 +490,14 @@ impl AudioSystem {
         let (aliases, profile) = match fs.game() {
             Game::Cod1 => (AliasTable::load(fs), AudioProfile::COD1),
             Game::Cod2 => (cod2::load(fs), AudioProfile::COD2),
-            Game::Cod4 => return Self::with_aliases(fs, opts, AliasTable::default()),
+            Game::Cod4 => return Self::with_aliases(opts, AliasTable::default()),
         };
         Self::build(opts, aliases, profile)
     }
 
     /// CoD4's system over a table read off its zones; a session's own comes
     /// with [`Self::set_cod4_aliases`].
-    pub fn with_aliases(
-        _fs: &dyn AssetSource,
-        opts: AudioOpts,
-        aliases_all: AliasTable,
-    ) -> AudioSystem {
+    pub fn with_aliases(opts: AudioOpts, aliases_all: AliasTable) -> AudioSystem {
         Self::build(opts, aliases_all, AudioProfile::COD4)
     }
 
@@ -569,7 +562,6 @@ impl AudioSystem {
             subtitles: Vec::new(),
             #[cfg(test)]
             rows: HashMap::new(),
-            as_master: false,
         }
     }
 
@@ -726,7 +718,7 @@ impl AudioSystem {
         self.subtitles.clear();
     }
 
-    /// `CG_MapRestart`'s syscall 0xd3 (`S_StopAllSounds`). The caller restarts
+    /// `S_StopAllSounds` (0x44fa40; `CG_MapRestart`'s syscall 0xd3). The caller restarts
     /// the ambient from CS 3; a loop restarts with the next snapshot.
     pub fn stop_all(&mut self) {
         // The table too, so a sound started this frame meets clean pools.
@@ -868,7 +860,12 @@ impl AudioSystem {
                     self.stop_voice(id);
                 }
                 let cue = shock_cue(alias, self.listener.pos);
-                self.shock_end = self.play_from(fs, cue, ms.max(0) as f32 / 1000.0);
+                crate::frame_digest::cue(&cue);
+                // Starts as far in as the frame came late (syscall 0xc2's last argument).
+                let from_s = ms.max(0) as f32 / 1000.0;
+                self.shock_end = self
+                    .pick_row(&cue, false)
+                    .and_then(|row| self.start_picked(fs, row, cue, true, from_s));
             }
             None => {}
         }
@@ -1300,10 +1297,7 @@ impl AudioSystem {
     /// `SND_PlaySoundAliasAsMaster` (CoD4's `EV_SOUND_ALIAS_AS_MASTER`,
     /// cod4-sound.md 4): the voices duck the slaves whatever their rows say.
     pub fn play_as_master(&mut self, fs: &dyn AssetSource, cue: Cue) -> Option<VoiceId> {
-        self.as_master = true;
-        let id = self.play(fs, cue);
-        self.as_master = false;
-        id
+        self.play_pair(fs, cue, true, false, true).0
     }
 
     /// `SND_StopSoundsOnEnt` (CoD4's `EV_STOPSOUNDS`, cod4-sound.md 4). A loop
@@ -1336,27 +1330,6 @@ impl AudioSystem {
         }
     }
 
-    /// A 2D cue started `from_s` seconds in: the shellshock end cue, which
-    /// starts as far in as the frame came late (syscall 0xc2's last
-    /// argument).
-    fn play_from(&mut self, fs: &dyn AssetSource, cue: Cue, from_s: f32) -> Option<VoiceId> {
-        crate::frame_digest::cue(&cue);
-        let row = self.pick_row(&cue, false)?;
-        let volume = self.rng.range(row.vol.0, row.vol.1) * self.profile.volume_scale;
-        let pitch = self.rng.range(row.pitch.0, row.pitch.1) as f64;
-        self.start_row(
-            fs,
-            Resumable {
-                row,
-                source: cue.source,
-                volume,
-                pitch,
-                from_s: f64::from(from_s),
-            },
-            0.0,
-        )
-    }
-
     /// `count_cull` is false on the loop-sound path, which retries every
     /// snapshot and would otherwise tick `culled` per snapshot.
     /// `menu` picks from the menu set.
@@ -1367,17 +1340,19 @@ impl AudioSystem {
         count_cull: bool,
         menu: bool,
     ) -> Option<VoiceId> {
-        self.play_pair(fs, cue, count_cull, menu).0
+        self.play_pair(fs, cue, count_cull, menu, false).0
     }
 
     /// [`Self::play_inner`], with the voices its row's secondary aliases
-    /// started beside it, which the loop path stops with the primary.
+    /// started beside it, which the loop path stops with the primary. `master` makes each of
+    /// them a master.
     fn play_pair(
         &mut self,
         fs: &dyn AssetSource,
         cue: Cue,
         count_cull: bool,
         menu: bool,
+        master: bool,
     ) -> (Option<VoiceId>, Vec<VoiceId>) {
         crate::frame_digest::cue(&cue);
         let emitter = cue.source.pos();
@@ -1390,9 +1365,12 @@ impl AudioSystem {
             }
             return (None, Vec::new());
         }
-        let Some(row) = self.pick_row(&cue, menu) else {
+        let Some(mut row) = self.pick_row(&cue, menu) else {
             return (None, Vec::new());
         };
+        if master {
+            row.master_slave = alias::MasterSlave::Master;
+        }
         // the secondary starts first, from the same place: CoD2 refuses one with its own
         // (cod2-sound.md 3), CoD4 goes down the chain (0x5c3b5f, cod4-sound.md 4)
         let mut secondary = Vec::new();
@@ -1403,9 +1381,12 @@ impl AudioSystem {
                 alias: second.clone(),
                 ..cue.clone()
             };
-            let Some(r) = self.pick_row(&sub, menu) else {
+            let Some(mut r) = self.pick_row(&sub, menu) else {
                 break;
             };
+            if master {
+                r.master_slave = alias::MasterSlave::Master;
+            }
             if self.profile.chain_secondaries {
                 let name = r.name.to_ascii_lowercase();
                 if seen.contains(&name) || seen.len() > MAX_SECONDARY_CHAIN {
@@ -1425,7 +1406,7 @@ impl AudioSystem {
                 );
                 break;
             }
-            secondary.extend(self.start_picked(fs, r, sub, count_cull));
+            secondary.extend(self.start_picked(fs, r, sub, count_cull, 0.0));
         }
         // In a game the end-of-frame reaper (syscall 0xd2, 0x44e600) ends a
         // loop nobody refreshes, so a menu's looping music stops at once.
@@ -1436,7 +1417,7 @@ impl AudioSystem {
             self.menu_loop = Some(cue.alias.clone());
         }
         let subtitle = row.subtitle.clone();
-        let Some(started) = self.start_picked(fs, row, cue, count_cull) else {
+        let Some(started) = self.start_picked(fs, row, cue, count_cull, 0.0) else {
             return (None, secondary);
         };
         // `CG_PlaySoundAliasByName` (Mac 0x144474) prints the subtitle for
@@ -1457,13 +1438,14 @@ impl AudioSystem {
 
     /// [`Self::play_inner`] past the pick: the volume and pitch drawn, the
     /// start-time cull, then [`Self::start_row`] after the cue's delay and
-    /// a CoD2 row's `startdelay`.
+    /// a CoD2 row's `startdelay`, `from_s` seconds in.
     fn start_picked(
         &mut self,
         fs: &dyn AssetSource,
         row: AliasRow,
         cue: Cue,
         count_cull: bool,
+        from_s: f32,
     ) -> Option<VoiceId> {
         let emitter = cue.source.pos();
         // Sampled before the device check so the rng path is device
@@ -1486,7 +1468,7 @@ impl AudioSystem {
                 source: cue.source,
                 volume,
                 pitch,
-                from_s: 0.0,
+                from_s: f64::from(from_s),
             },
             cue.delay_s + row_delay_s,
         )
@@ -1526,11 +1508,7 @@ impl AudioSystem {
                 volume,
                 dist: row.dist,
                 curve: row.curve.clone(),
-                master_slave: if self.as_master {
-                    alias::MasterSlave::Master
-                } else {
-                    row.master_slave
-                },
+                master_slave: row.master_slave,
                 looping: row.looping,
                 streamed: row.streamed,
                 duration_ms,
@@ -1637,11 +1615,6 @@ impl AudioSystem {
         }
     }
 
-    /// Ends a voice [`Self::play`] started (CoD4's `stopLocalSound`).
-    pub fn stop(&mut self, id: VoiceId) {
-        self.stop_voice(id);
-    }
-
     /// CoD4 (cod4-sound.md 4): once a frame, a looping voice nothing refreshed
     /// stops, so a looping row a one-shot path started plays a frame. Returns
     /// how many it stopped.
@@ -1688,7 +1661,8 @@ impl AudioSystem {
         }
     }
 
-    fn stop_voice(&mut self, id: VoiceId) {
+    /// Ends a voice [`Self::play`] started (CoD4's `stopLocalSound`).
+    pub fn stop_voice(&mut self, id: VoiceId) {
         self.table.remove(id);
         self.resumable.remove(&id);
         if let Some(mut h) = self.handles.remove(&id) {
@@ -2008,7 +1982,7 @@ impl AudioSystem {
             // A start rides its last voice's end and the picks' draws, so the digest
             // takes `wanted` instead; the next snapshot retries a failed one.
             let (started, secondary) =
-                crate::frame_digest::unfed(|| self.play_pair(fs, cue, false, false));
+                crate::frame_digest::unfed(|| self.play_pair(fs, cue, false, false, false));
             let Some(id) = started else {
                 // Nothing would ever stop it: the next snapshot retries
                 // both.
@@ -2177,14 +2151,8 @@ impl AudioSystem {
         }
         self.fade.rate = delta;
         if target == 0.0 {
-            self.stop_everything();
+            self.stop_all();
         }
-    }
-
-    /// `S_StopAllSounds(0)` (0x44fa40): every voice ends, the ambient and
-    /// the music with it.
-    fn stop_everything(&mut self) {
-        self.stop_all();
     }
 
     /// Linear master gain: `mss_volume` times the `soundFade` level, as
@@ -2211,7 +2179,7 @@ impl AudioSystem {
                 f.rate = 0.0;
             }
             if f.level == 0.0 && f.rate == 0.0 {
-                self.stop_everything();
+                self.stop_all();
             }
         }
         if let Some(Music {
@@ -2933,9 +2901,8 @@ mod tests {
     }
 
     /// [`silent`] built as a CoD4 session builds it, before its table.
-    fn cod4_silent(fs: &dyn AssetSource) -> AudioSystem {
+    fn cod4_silent() -> AudioSystem {
         let mut a = AudioSystem::with_aliases(
-            fs,
             AudioOpts {
                 enabled: false,
                 volume: 1.0,
@@ -3723,7 +3690,7 @@ mod tests {
     fn reopen_keeps_a_cod4_zone_table() {
         let csv = "name,file\nweap_m4_fire,weapons/m4.wav\n";
         let fs = Pk3Fs::empty();
-        let mut a = cod4_silent(&fs);
+        let mut a = cod4_silent();
         a.set_cod4_aliases(AliasTable::parse_csv(csv, "zone"));
         a.on_gamestate("mp_crash");
         assert!(a.aliases.get("weap_m4_fire").is_some());
@@ -3737,7 +3704,7 @@ mod tests {
         use crate::audio::bank::tests::wav;
         let mut fs = Pk3Fs::empty();
         fs.overlay("sound/weapons/shot.wav", wav(100));
-        let mut a = cod4_silent(&fs);
+        let mut a = cod4_silent();
         a.set_cod4_aliases(AliasTable::default());
         assert_eq!(
             a.bank.get(&fs, "weapons/shot.wav").unwrap().frames.len(),

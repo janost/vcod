@@ -969,7 +969,7 @@ impl Cod4Client {
                     self.round.local_voices.insert(alias, id);
                 }
             } else if let Some(id) = self.round.local_voices.remove(&alias) {
-                cx.audio.stop(id);
+                cx.audio.stop_voice(id);
             }
         }
         // The script menus' `play` (cod4-hud.md 20).
@@ -3077,7 +3077,6 @@ mod new_map_tests {
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = crate::audio::AudioSystem::with_aliases(
-            &fs,
             crate::audio::AudioOpts {
                 enabled: false,
                 volume: 1.0,
