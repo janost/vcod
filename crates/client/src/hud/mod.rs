@@ -577,7 +577,7 @@ impl Hud {
         let native = f.ps.filter(|_| view.is_some_and(View::native));
         let friends = native.map_or(Vec::new(), |ps| compass_friends(ps, f));
         let mut player = native.map(|ps| player_view(ps, &friends, f));
-        // The order is the 2D pass's (cod11-hud-protocol.md 9.1).
+        // The order is the 2D pass's (cod11-hud-protocol.md 9.3).
         match &mut player {
             Some(player) => {
                 let kick = crate::play::shock::unkicked(self.player.gun.shock_kick);
