@@ -1116,7 +1116,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("post", include_str!("../post.wgsl")),
     ("screen_blend", include_str!("../screen_blend.wgsl")),
     ("ssao", crate::ssao::SSAO_WGSL),
-    ("sun_flare", include_str!("../sun_flare.wgsl")),
+    ("sun_flare", crate::sun_flare::SUN_FLARE_WGSL),
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
     ("cod4_dof", include_str!("../cod4_dof.wgsl")),

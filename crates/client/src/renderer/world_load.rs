@@ -1591,6 +1591,7 @@ impl Renderer {
                         upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
                     flare = Some(SunFlareGpu::new(
                         device,
+                        &self.camera_layout,
                         (self.world_format, self.samples),
                         sf.clone(),
                         Rules::of(fs.game()),
@@ -1621,6 +1622,7 @@ impl Renderer {
                 let view = upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
                 self.level.light_flares = Some(crate::light_flare::LightFlareGpu::new(
                     device,
+                    &self.camera_layout,
                     (self.world_format, self.samples),
                     &view,
                     &self.tex_samplers,

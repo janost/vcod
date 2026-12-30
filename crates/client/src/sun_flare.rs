@@ -25,6 +25,12 @@ const COD2_WINDOW: i32 = 16;
 /// A new flare's first fade step is 10 ms (0x4d8ca0 backdates it).
 const FIRST_STEP_MS: f32 = 10.0;
 
+pub(crate) const SUN_FLARE_WGSL: &str = concat!(
+    include_str!("sun_flare.wgsl"),
+    include_str!("fog.wgsl"),
+    include_str!("camera_fog.wgsl"),
+);
+
 /// A CoD1 flare quad's depth: `r_znear` (4) deep in a glOrtho of -99999..99999 (0x4d94b0,
 /// 0x4d98f3). What is nearer than twice the near plane covers it, the view weapon first.
 pub(crate) const QUAD_DEPTH: f32 = 0.5 - crate::camera::Z_NEAR / 199_998.0;
@@ -319,6 +325,8 @@ pub(crate) struct Vert {
     pos: [f32; 3],
     uv: [f32; 2],
     color: [f32; 4],
+    /// The distance GL fogs it by, 0 for none.
+    fog: f32,
 }
 
 /// Six vertices per quad: the depth probe, the wash, the flare.
@@ -346,10 +354,14 @@ impl Pipelines {
     /// `after_post` into the 2D's pass.
     pub(crate) fn new(
         device: &wgpu::Device,
+        camera: &wgpu::BindGroupLayout,
         (format, scene_samples): (wgpu::TextureFormat, u32),
         after_post: bool,
     ) -> Self {
-        let module = device.create_shader_module(wgpu::include_wgsl!("sun_flare.wgsl"));
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun flare shader"),
+            source: wgpu::ShaderSource::Wgsl(SUN_FLARE_WGSL.into()),
+        });
         let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sun flare layout"),
             entries: &[
@@ -360,7 +372,7 @@ impl Pipelines {
         });
         let textured = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sun flare pipeline layout"),
-            bind_group_layouts: &[Some(&tex_layout)],
+            bind_group_layouts: &[Some(camera), Some(&tex_layout)],
             immediate_size: 0,
         });
         let plain = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -381,7 +393,7 @@ impl Pipelines {
                         array_stride: std::mem::size_of::<Vert>() as u64,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4
+                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32
                         ],
                     })],
                 },
@@ -484,6 +496,7 @@ impl SunFlareGpu {
     /// The pipelines draw into the scene's format at its sample count.
     pub fn new(
         device: &wgpu::Device,
+        camera: &wgpu::BindGroupLayout,
         (format, scene_samples): (wgpu::TextureFormat, u32),
         file: SunFile,
         rules: Rules,
@@ -493,7 +506,7 @@ impl SunFlareGpu {
         samplers: &TexSamplers,
     ) -> Self {
         let after_post = rules != Rules::Cod1;
-        let pipes = Pipelines::new(device, (format, scene_samples), after_post);
+        let pipes = Pipelines::new(device, camera, (format, scene_samples), after_post);
         let image_view = image.clone();
         let image = image_group(device, &pipes.image_layout, &image_view, samplers);
         let verts = device.create_buffer(&wgpu::BufferDescriptor {
@@ -617,6 +630,13 @@ impl SunFlareGpu {
                 for v in &mut quads[2] {
                     v.uv = [1.0 - v.uv[1], 1.0 - v.uv[0]];
                 }
+            } else {
+                // the eye distance of glOrtho's window pixels: retail's own, so a flare
+                // under fog is weaker in a larger window
+                for v in &mut quads[2] {
+                    let at = |ndc: f32, size: f32| (ndc + 1.0) * 0.5 * size;
+                    v.fog = at(v.pos[0], width).hypot(at(v.pos[1], height));
+                }
             }
         }
         queue.write_buffer(&self.verts, 0, bytemuck::cast_slice(&quads));
@@ -656,7 +676,7 @@ impl SunFlareGpu {
     }
 
     /// The wash, then the flare (0x4d9770); CoD2's flare comes first.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup) {
         pass.set_vertex_buffer(0, self.verts.slice(..));
         let wash = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&self.pipes.wash);
@@ -667,7 +687,8 @@ impl SunFlareGpu {
         }
         if self.draw_flare {
             pass.set_pipeline(&self.pipes.flare);
-            pass.set_bind_group(0, &self.image, &[]);
+            pass.set_bind_group(0, camera, &[]);
+            pass.set_bind_group(1, &self.image, &[]);
             pass.draw(12..18, 0..1);
         }
         if self.draw_wash && self.after_post() {
@@ -724,6 +745,7 @@ pub(crate) fn quad(r: [f32; 4], z: f32, color: [f32; 4], width: f32, height: f32
         pos: [x / width * 2.0 - 1.0, y / height * 2.0 - 1.0, z],
         uv: [s, t],
         color,
+        fog: 0.0,
     };
     let [x0, y0, x1, y1] = r;
     let (a, b, c, d) = (

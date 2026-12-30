@@ -250,11 +250,12 @@ impl LightFlareGpu {
     /// scene's format at its sample count.
     pub fn new(
         device: &wgpu::Device,
+        camera: &wgpu::BindGroupLayout,
         (format, scene_samples): (wgpu::TextureFormat, u32),
         image: &wgpu::TextureView,
         samplers: &TexSamplers,
     ) -> Self {
-        let pipes = Pipelines::new(device, (format, scene_samples), false);
+        let pipes = Pipelines::new(device, camera, (format, scene_samples), false);
         let image_view = image.clone();
         let image = image_group(device, &pipes.image_layout, &image_view, samplers);
         let verts = device.create_buffer(&wgpu::BufferDescriptor {
@@ -374,7 +375,7 @@ impl LightFlareGpu {
 
     /// Inside the scene pass, after the sun's flare: each probe in its
     /// query (1 on), then the flare quads.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, camera: &wgpu::BindGroup) {
         let probes = self.issued.as_ref().map_or(0, |(_, ids)| ids.len() as u32);
         if probes == 0 && self.draws == 0 {
             return;
@@ -390,7 +391,8 @@ impl LightFlareGpu {
         }
         if self.draws > 0 {
             pass.set_pipeline(&self.pipes.flare);
-            pass.set_bind_group(0, &self.image, &[]);
+            pass.set_bind_group(0, camera, &[]);
+            pass.set_bind_group(1, &self.image, &[]);
             pass.draw(probes * 6..(probes + self.draws) * 6, 0..1);
         }
     }

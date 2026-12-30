@@ -366,8 +366,8 @@ The dlight pass in detail, all CoDMP.exe 1.1:
 - VERIFIED (the decompile), what fogs: 0x500810 sets the scene's fog and
   asks for nothing but the view's refdef flags, so entities and the view
   model fog as the world does. Without fog: `nofog` shaders, among them the
-  `flareShader` of the coronas and flares, the sky and the sun (8.4.2), and
-  the 2D.
+  `flareShader` of the coronas and dlight flares, the sky with the sun's disc
+  (8.4.2), and the 2D. The sun's flare fogs (8.4).
 - VERIFIED, GL_State 0x4d57b0, the blend: a state whose low byte is 0
   disables `GL_BLEND`; otherwise the low nibble picks the source factor
   (1 `GL_ZERO`, 2 `GL_ONE`, 3 `GL_DST_COLOR`, 4 `GL_ONE_MINUS_DST_COLOR`,
@@ -1870,6 +1870,14 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   pictures of mp_carentan: the view weapon (depth 0..0.2, section 5) covers
   the flare and takes the washes. 0x4d9770 is called at the end of the draw
   loop 0x4d6710, after the weapon's surfaces.
+- VERIFIED, `scripts/sun.shader`: no flare block says `nofog`, so its stage
+  carries the fog bit (section 3, 0x4fbc71) and, blended onto `GL_ONE`,
+  fogs towards black. INFERRED, off the `glOrtho` at 0x4d98f3 and 0x4d94b0's
+  vertices: the eye space is the window's pixels, its origin at the bottom
+  left, so under `GL_EYE_RADIAL_NV` a corner's fog distance is its distance
+  from that window corner. The flare's strength then falls with the
+  resolution. On mp_harbor (`setCullFog` 0..6500) at 800 x 600 the flare's
+  middle keeps about 0.9 of its light, and less at a larger size.
 - VERIFIED, `pak4.pk3 scripts/sun.shader`: the three flare blocks
   (`gfx/sun/global_flare`, `lowsun_flare`, `moon_flare`) are one clamped
   stage with `blendFunc gl_src_alpha gl_one`, `rgbgen vertex`,
@@ -2120,7 +2128,7 @@ All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
   their `GetProcAddress` strings: `glDepthRange` 0x16c46bc
   (0x4c9065..0x4c907e), `glClear` 0x16c46a4 (0x4c8b8d..0x4c8ba4),
   `glClearColor` 0x16c4838 (0x4c8bbc..0x4c8bdf).
-- So neither fog kind reaches the sky, its clouds or the sun. VERIFIED:
+- So neither fog kind reaches the sky, its clouds or the sun's disc. VERIFIED:
   retail's shots under `setExpFog` (1.5's mp_neuville and mp_bocage, UO's
   mp_kursk and mp_rhinevalley) hold the sky images' own colours, and
   vcod's match them to a step.
