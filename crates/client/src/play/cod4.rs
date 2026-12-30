@@ -525,6 +525,7 @@ impl Cod4Session {
         self.level_defs = None;
         self.rings.clear();
         self.temps.clear();
+        self.gone.clear();
         self.cg_time = None;
         self.own_delta = None;
         self.cmd_angles = None;
