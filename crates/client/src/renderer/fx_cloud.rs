@@ -546,6 +546,7 @@ fn instance(
 mod tests {
     use super::*;
     use crate::fx::cod2_cloud::FxCloud;
+    use crate::renderer::headless::{shoot, test_device};
     use glam::{Vec2, Vec4};
     use vcod_common::fguard;
 
@@ -590,10 +591,6 @@ mod tests {
         assert!(roofed(&mut second), "the rebuilt one's");
     }
 
-    fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device()
-    }
-
     const N: u32 = 128;
     /// The 2 x 2 colour map, rgba bytes, row-major.
     const TEX: [[u8; 4]; 4] = [
@@ -633,8 +630,7 @@ mod tests {
 
     #[test]
     fn a_cloud_draws_its_flakes_as_the_hlsl_does() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let mut entries = vec![gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
@@ -729,68 +725,9 @@ mod tests {
         pass.upload(&queue, &[inst], right, up);
         pass.spheres = vec![(cloud.origin, cloud.cull_radius)];
 
-        let target = gpu_util::plain_texture(
-            &device,
-            None,
-            (N, N),
-            SCENE_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
-        let view = target.create_view(&Default::default());
-        let depth = create_depth_view(&device, N, N, 1);
-        let mut enc = device.create_command_encoder(&Default::default());
-        {
-            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.draw(&mut rp, &cam_bg, &tex_bg, FxBlend::Alpha, 0..1, vp);
-        }
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(N * N * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
+        let px = shoot((&device, &queue), (SCENE_FORMAT, 1), (N, N), |rp| {
+            pass.draw(rp, &cam_bg, &tex_bg, FxBlend::Alpha, 0..1, vp);
         });
-        enc.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(N * 4),
-                    rows_per_image: None,
-                },
-            },
-            wgpu::Extent3d {
-                width: N,
-                height: N,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let px = readback.slice(..).get_mapped_range().unwrap().to_vec();
 
         // The CPU side: each triangle in index order onto an 8-bit target.
         let (verts, indices) = flake_buffer();

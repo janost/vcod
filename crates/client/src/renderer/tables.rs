@@ -618,7 +618,7 @@ fn make_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::test_device;
+    use crate::renderer::headless::{read_buffer, test_device};
     use wgpu::naga;
 
     /// The span of tables.wgsl's struct `name`.
@@ -698,28 +698,6 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     }
 
-    fn read<T: Pod>(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        from: &wgpu::Buffer,
-        n: usize,
-    ) -> Vec<T> {
-        let size = (n * size_of::<T>()) as u64;
-        let out = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(from, 0, &out, 0, size);
-        queue.submit([enc.finish()]);
-        out.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let mapped = out.get_mapped_range(..).unwrap();
-        bytemuck::cast_slice(&mapped).to_vec()
-    }
-
     fn world(n: u32) -> WorldRecord {
         WorldRecord {
             material: n,
@@ -742,12 +720,15 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
         assert!(t.reserve(&device, 3));
         assert!(!t.reserve(&device, 3), "a fit does not replace the buffer");
         t.flush(&queue);
-        assert_eq!(read::<WorldRecord>(&device, &queue, t.buffer(), 3), rows);
+        assert_eq!(
+            read_buffer::<WorldRecord>((&device, &queue), t.buffer(), 0, 3),
+            rows
+        );
         // a later set writes only its row, over the earlier ones
         t.set(1, world(9));
         t.flush(&queue);
         assert_eq!(
-            read::<WorldRecord>(&device, &queue, t.buffer(), 3),
+            read_buffer::<WorldRecord>((&device, &queue), t.buffer(), 0, 3),
             [world(1), world(9), world(3)]
         );
     }

@@ -356,7 +356,8 @@ impl WaterBuilder {
 #[cfg(test)]
 mod tests {
     use super::super::cod2::SunUniform;
-    use super::super::cod2::tests::{camera_bytes, camera_group, camera_layout, headless};
+    use super::super::cod2::tests::{camera_bytes, camera_group, camera_layout};
+    use super::super::headless::{shoot, test_device};
     use super::*;
     use glam::{Vec3, Vec4};
     use vcod_common::fguard;
@@ -498,8 +499,7 @@ mod tests {
     /// Within 4 of 255 on 99% of the channels, as the CPU takes no cube seam.
     #[test]
     fn water_plane_matches_the_hlsl() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -610,7 +610,8 @@ mod tests {
         let inv = view_proj.inverse();
         for fog in [None, Some(([0.5, 0.55, 0.6], 0.0008))] {
             let cam = camera_group(&device, &queue, &camera, &camera_bytes(view_proj, eye, fog));
-            let img = render(&device, &queue, format, |pass| {
+            let size = (W as u32, H as u32);
+            let img = shoot((&device, &queue), (format, 4), size, |pass| {
                 pass.set_pipeline(waters.pipeline(state));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &waters.material_bgs[i as usize], &[]);
@@ -662,101 +663,5 @@ mod tests {
         }
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");
-    }
-
-    /// Runs `draw` into a `W` x `H` multisampled target of `format` and
-    /// returns its resolved texels, four bytes each, row by row.
-    fn render(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        format: wgpu::TextureFormat,
-        draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
-    ) -> Vec<u8> {
-        let target = |samples, format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width: W as u32,
-                    height: H as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        };
-        let att = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        // the count the test pipelines take
-        let samples = 4;
-        let msaa = target(samples, format, att);
-        let depth = target(samples, super::super::DEPTH_FORMAT, att);
-        let resolved = target(1, format, att | wgpu::TextureUsages::COPY_SRC);
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 256 * H as u64,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let (mv, dv, rv) = (
-            msaa.create_view(&Default::default()),
-            depth.create_view(&Default::default()),
-            resolved.create_view(&Default::default()),
-        );
-        let mut enc = device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: None,
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: if samples > 1 { &mv } else { &rv },
-                    depth_slice: None,
-                    resolve_target: (samples > 1).then_some(&rv),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &dv,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            draw(&mut pass);
-        }
-        enc.copy_texture_to_buffer(
-            resolved.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(H as u32),
-                },
-            },
-            wgpu::Extent3d {
-                width: W as u32,
-                height: H as u32,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = readback.slice(..).get_mapped_range().unwrap();
-        let mut out = Vec::with_capacity(W * H * 4);
-        for row in 0..H {
-            out.extend_from_slice(&data[row * 256..][..W * 4]);
-        }
-        out
     }
 }

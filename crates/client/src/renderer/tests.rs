@@ -1,5 +1,6 @@
 //! The renderer's unit tests, a few of them on a headless renderer.
 
+use super::headless::read_texture;
 use super::*;
 use glam::Mat4;
 use vcod_common::fguard;
@@ -3294,12 +3295,7 @@ fn an_own_texture_fills_from_its_layer() {
         "textures/fill/c.dds",
     ];
     let mut tables = tables::Tables::new(&device, &queue);
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
+    let mut views = BundleViews::default();
     let rule = ImageRule::FULL;
     let placed: Vec<_> = paths
         .iter()
@@ -3325,54 +3321,7 @@ fn an_own_texture_fills_from_its_layer() {
         placed[2].1.format,
         wgpu::TextureFormat::Bc1RgbaUnorm
     ));
-    // mip `mip` of array layer `layer` of `t`, row by row
-    let read = |t: &wgpu::Texture, layer: u32, mip: u32| {
-        let (bw, bh) = t.format().block_dimensions();
-        let block = u64::from(t.format().block_copy_size(None).unwrap());
-        let (w, h) = ((t.width() >> mip).max(bw), (t.height() >> mip).max(bh));
-        let row = u64::from(w / bw) * block;
-        let rows = h / bh;
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 256 * u64::from(rows),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: t,
-                mip_level: mip,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: layer,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(rows),
-                },
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([enc.finish()]);
-        let slice = buf.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        (0..rows as usize)
-            .flat_map(|r| data[r * 256..r * 256 + row as usize].to_vec())
-            .collect::<Vec<u8>>()
-    };
+    let read = |t: &wgpu::Texture, layer, mip| read_texture((&device, &queue), t, layer, mip);
     let mut tops = Vec::new();
     for ((path, (h, shape)), view) in paths.iter().zip(&placed).zip(&own) {
         let t = view.texture();

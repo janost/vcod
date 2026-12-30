@@ -1479,51 +1479,16 @@ pub(crate) mod tests {
         })
     }
 
-    /// Submits `enc` with a copy of `target` (32-bit float depth) and returns its texels, row by
-    /// row.
+    /// `target` (32-bit float depth) once `enc` has run, row by row.
     pub(crate) fn read_cut_depth(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        mut enc: wgpu::CommandEncoder,
+        enc: wgpu::CommandEncoder,
         target: &wgpu::Texture,
     ) -> Vec<f32> {
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(256 * CUT_SIDE),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::DepthOnly,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(CUT_SIDE),
-                },
-            },
-            wgpu::Extent3d {
-                width: CUT_SIDE,
-                height: CUT_SIDE,
-                depth_or_array_layers: 1,
-            },
-        );
         queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let bytes = readback.slice(..).get_mapped_range().unwrap().to_vec();
-        (0..CUT_SIDE * CUT_SIDE)
-            .map(|i| {
-                let at = ((i / CUT_SIDE) * 256 + (i % CUT_SIDE) * 4) as usize;
-                f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-            })
-            .collect()
+        let depth = crate::renderer::headless::read_texture((device, queue), target, 0, 0);
+        bytemuck::pod_collect_to_vec(&depth)
     }
 
     /// A texel off the middle either way, clear of the filter's blend.
