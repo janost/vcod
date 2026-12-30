@@ -622,6 +622,9 @@ impl Cod4Client {
             let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
             let m = &mut self.session.menus;
             (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
+            if self.menu_has_mouse() {
+                self.session.menu_mouse(None, None, cx.r.screen_size());
+            }
         }
         let (team, map) = (self.session.own_team(), self.session.map_name());
         self.session.menus.team = team;
@@ -945,6 +948,7 @@ impl Cod4Client {
     /// Configstring 9's fog faded to when it changes, 824's vision set blended, 825's while `night`
     /// (cod4-world.md 11).
     fn look_frame(&mut self, cx: &mut ClientFrame, night: bool) {
+        cx.r.set_world_blur(self.session.menus.blur_world());
         if self.session.gamestate().is_some() {
             let cs = |n: u16| self.session.configstring(n);
             if let Some(fog) = self.look.configstrings(cs, self.render_time) {

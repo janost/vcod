@@ -223,6 +223,8 @@ pub struct ScriptMenus {
     budget: Budget,
     /// The cursor in window pixels, once a menu has had the mouse.
     cursor: Option<[f32; 2]>,
+    /// A key stepped the focus: it stays off the cursor until the mouse moves (vcod's own).
+    keyed: bool,
     /// vcod's console and the players, as the client last gave them.
     pub host: Host,
     /// Joined to the server Start New Server's Dedicated No started: retail's listen server, so
@@ -332,6 +334,18 @@ impl ScriptMenus {
             .rposition(|o| o.layout.as_ref().is_some_and(|l| l.fullscreen))
             .unwrap_or(0);
         all[from..].to_vec()
+    }
+
+    /// The drawn menus' `blurWorld`s added in quadrature, in 480-high virtual units (`Menu_Paint`,
+    /// iw3mp.exe 0x554790).
+    pub fn blur_world(&self) -> f32 {
+        self.drawn()
+            .into_iter()
+            .filter_map(|o| o.layout.as_ref())
+            .filter(|l| l.shows(&Ctx(self)))
+            .map(|l| l.blur_world.powi(2))
+            .sum::<f32>()
+            .sqrt()
     }
 
     /// The aliases the menus' `play` played since the last call.
@@ -533,6 +547,7 @@ impl ScriptMenus {
         }
         self.waiting = None;
         self.editing = None;
+        self.keyed = false;
         (self.capture, self.last_list_click) = (None, None);
         let key = name.to_ascii_lowercase();
         let Some(def) = self.defs.get(&key).cloned() else {
@@ -722,6 +737,7 @@ impl ScriptMenus {
         for _ in 0..n {
             i = (i + if next { 1 } else { -1 }).rem_euclid(n);
             if self.can_focus(&layout.items[i as usize]) {
+                self.keyed = true;
                 self.set_focus(i as usize, gs, out, 0);
                 return;
             }
@@ -811,7 +827,9 @@ impl ScriptMenus {
         self.cursor.unwrap_or([0.5 * size.0, 0.5 * size.1])
     }
 
-    /// The mouse moved by raw counts `d` (a captured pointer) or to `at`.
+    /// The mouse moved by raw counts `d` (a captured pointer) or to `at`; with neither it rests.
+    /// 1.7 polls it each frame (`IN_MouseMove`, iw3mp.exe 0x575fb0), so an item that came under the
+    /// cursor takes the focus, and a menu's `setfocus` off the cursor lasts one frame.
     pub fn mouse_move(
         &mut self,
         d: Option<[f32; 2]>,
@@ -819,6 +837,10 @@ impl ScriptMenus {
         size: (f32, f32),
         gs: &Gamestate,
     ) -> Vec<String> {
+        if d.is_none() && at.is_none() && self.keyed {
+            return Vec::new();
+        }
+        self.keyed = false;
         let c = self.cursor(size);
         let c = at.unwrap_or_else(|| {
             let d = d.unwrap_or_default();
@@ -846,9 +868,12 @@ impl ScriptMenus {
         self.capture = None;
     }
 
-    /// `Menu_HandleMouseMove`: the topmost item under the cursor that takes the focus gets it; a
-    /// focus the cursor left with no other taking it clears.
+    /// `Menu_HandleMouseMove` (0x554400): the topmost item under the cursor that takes the focus
+    /// gets it; a focus the cursor left with no other taking it clears. None while a bind waits.
     fn hover(&mut self, size: (f32, f32), gs: &Gamestate, out: &mut Vec<String>) {
+        if self.waiting.is_some() {
+            return;
+        }
         let Some(open) = &self.open else {
             return;
         };
