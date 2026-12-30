@@ -599,7 +599,8 @@ otherwise.
   terrain capsule clip can part from 1.5's. Its terrain position test reads
   a triangle of no area as inside (8.5).
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
-  retail's BSP leaf order (`leafwalk.rs`). A patch clips only from a leaf on
+  retail's BSP leaf order (`leafwalk.rs`); a long ray off the axes takes that
+  order from the start. A patch clips only from a leaf on
   the path that lists it: mp_carentan's 69, 109, 283 and 284 are in no list
   and never clip; mp_railyard's 120 is missing from leaves its facets cross.
   A point tests its unpushed fraction against the trace's, so a brush or

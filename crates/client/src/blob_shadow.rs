@@ -24,6 +24,7 @@ pub fn player_shadow(world: &CollisionWorld, viewer: Vec3, origin: Vec3) -> Opti
     }
     let grey = distance_fade(viewer.distance(origin))? * (1.0 - tr.fraction);
     Some(MarkRequest {
+        entity: None,
         shader: SHADOW_SHADER.to_string(),
         origin: tr.endpos,
         dir: tr.normal,

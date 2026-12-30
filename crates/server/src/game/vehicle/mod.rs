@@ -1399,7 +1399,7 @@ pub fn dismount_spot(
                 pmins,
                 short,
                 solid,
-                Some(vcod_common::collision::Pusher::Copy(id.0)),
+                vcod_common::collision::Pusher::Copy(id.0),
             ),
             None => col.move_trace(origin + lift, p + lift, pmins, short, solid),
         };

@@ -2463,10 +2463,8 @@ impl GameHost {
     /// configstring 8. A new item is an error once `initializing` is clear. The alt mode gets the
     /// item's own model pair; no stock alt file tells retail's reading apart.
     pub fn register_item(&mut self, name: &str) -> Result<(), ErrorKind> {
-        // CoD2's `RegisterItem` of a weapon is `G_GetWeaponIndexForName`, and configstring 8 waits
-        // for the end of the load.
-        let listed = self.profile.weapons == WeaponNumbering::Registered;
-        if listed && !crate::items::is_item(&self.defs, name) {
+        // CoD2's `RegisterItem` of a weapon is `G_GetWeaponIndexForName`.
+        if self.profile.weapons == WeaponNumbering::Registered {
             builtins::cod2::register_weapon(self, name);
             return Ok(());
         }
@@ -2486,9 +2484,7 @@ impl GameHost {
                 }
             }
         }
-        if !listed {
-            self.configstrings.set(8, self.items.bitstring());
-        }
+        self.configstrings.set(8, self.items.bitstring());
         Ok(())
     }
 

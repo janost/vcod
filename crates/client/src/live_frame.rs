@@ -1389,8 +1389,7 @@ impl LiveCx<'_> {
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
         });
-        // The events run before the effects' clock takes the frame's time (trap 0xea), a flash
-        // with its gun's draw after it.
+        // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);
         if let Some(newest) = newest.filter(|_| !evs.is_empty()) {
             let ctx = fx::registry::ResolveCtx {
@@ -1558,6 +1557,7 @@ impl LiveCx<'_> {
                             nomarks,
                             bolt,
                             brass,
+                            with_draw,
                         } => {
                             // `cullrange` counts from the case's last `tag_brass` or the shooter's
                             // `lerpOrigin` (syscall 0xe5).
@@ -1567,10 +1567,7 @@ impl LiveCx<'_> {
                                 bolt.filter(|&n| n != u32::MAX)
                                     .and_then(|n| scene.drawn_origin(n))
                             };
-                            let start = match bolt {
-                                Some(_) if !brass => time,
-                                _ => last_time,
-                            };
+                            let start = if with_draw { time } else { last_time };
                             let sounds = self.fx.spawn_marked_from(
                                 self.fs,
                                 &path,
@@ -1666,8 +1663,7 @@ impl LiveCx<'_> {
         self.fx.step(dt, time, Some(&*world));
         prof.next(frame_prof::Stage::Fx);
         let chained = self.fx.spawn_chained(self.fs, time);
-        // Placed by the wall-clock step (the brass).
-        frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
+        self.audio.play_fx(self.fs, chained);
         // A UO effect's `CameraShake` shakes as an earthquake does (uo cgame vmMain 16,
         // 0x3002b0e0).
         for sh in self.fx.take_shakes() {
@@ -1692,7 +1688,7 @@ impl LiveCx<'_> {
             && *last_loop_snap != Some(newest.message_num)
         {
             *last_loop_snap = Some(newest.message_num);
-            let loops: HashMap<u32, (i32, Vec3)> = newest
+            let loops: BTreeMap<u32, (i32, Vec3)> = newest
                 .entities
                 .iter()
                 .filter_map(|(&num, e)| {
@@ -1709,9 +1705,8 @@ impl LiveCx<'_> {
         // UO's sound blend entities, every frame
         // off the drawn pair (uo cgame 0x30021860).
         if let Some(Drawn { a, b, f, .. }) = drawn {
-            // A blend restarts when its voice ran out,
-            // on the wall clock.
-            frame_digest::clocked(|| {
+            // A blend restarts when its voice ran out.
+            frame_digest::unfed(|| {
                 self.audio.step_sound_blends(
                     self.fs,
                     p,
@@ -1728,7 +1723,7 @@ impl LiveCx<'_> {
         self.audio.step(entity_pos, entity_angles, Some(&*world));
 
         prof.next(frame_prof::Stage::Pose);
-        // The brass below steps on wall-clock time.
+        // Without the effects' models below.
         frame_digest::models(instances);
         // After the events, so a case ejected this frame
         // draws this frame.

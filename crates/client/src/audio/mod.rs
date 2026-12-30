@@ -12,7 +12,7 @@ pub mod spatial;
 mod stream;
 pub mod voices;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
@@ -168,7 +168,7 @@ pub struct AudioSystem {
     /// Live missile `projectileSound` voices, keyed by entity.
     projectile_voices: HashMap<u32, LoopVoice>,
     /// United Offensive's per-body MG fire loops, keyed by entity.
-    fire_loops: HashMap<u32, FireLoop>,
+    fire_loops: BTreeMap<u32, FireLoop>,
     /// United Offensive's sound blend voices, keyed by entity.
     blends: HashMap<u32, BlendVoice>,
     held: HashMap<u32, VoiceId>,
@@ -342,6 +342,10 @@ struct Resumable {
     /// Where it started, in seconds; the position when no handle reports one.
     from_s: f64,
 }
+
+/// One looping voice per entity: a key whose change restarts it, the alias (`None` when it names
+/// none) and where it plays. In the snapshot's order: the starts draw from one random stream.
+pub type LoopSounds = BTreeMap<u32, (i32, Option<String>, Vec3)>;
 
 /// One live `es.loopSound` or `projectileSound`; `idx` is the `CS_SOUNDS` index
 /// or the weapon. Only a `looping` row's voice is restarted when it is lost.
@@ -544,7 +548,7 @@ impl AudioSystem {
             ambient_asked: None,
             loop_voices: HashMap::new(),
             projectile_voices: HashMap::new(),
-            fire_loops: HashMap::new(),
+            fire_loops: BTreeMap::new(),
             blends: HashMap::new(),
             held: HashMap::new(),
             resumable: HashMap::new(),
@@ -1896,7 +1900,7 @@ impl AudioSystem {
         &mut self,
         fs: &dyn AssetSource,
         configstrings: &[String],
-        loops: &HashMap<u32, (i32, Vec3)>,
+        loops: &BTreeMap<u32, (i32, Vec3)>,
     ) {
         // Resolved per snapshot; the `CS_SOUNDS` block fills lazily
         // (research doc, section 9).
@@ -1923,7 +1927,7 @@ impl AudioSystem {
         &mut self,
         fs: &dyn AssetSource,
         weapons: &[Option<WeaponDef>],
-        missiles: &HashMap<u32, (i32, Vec3)>,
+        missiles: &BTreeMap<u32, (i32, Vec3)>,
     ) {
         let wanted = missiles
             .iter()
@@ -1939,11 +1943,7 @@ impl AudioSystem {
 
     /// [`Self::set_loop_sounds`] with the aliases already resolved, per entity
     /// `(key, alias, origin)`.
-    pub fn set_loop_aliases(
-        &mut self,
-        fs: &dyn AssetSource,
-        wanted: &HashMap<u32, (i32, Option<String>, Vec3)>,
-    ) {
+    pub fn set_loop_aliases(&mut self, fs: &dyn AssetSource, wanted: &LoopSounds) {
         let mut voices = std::mem::take(&mut self.loop_voices);
         self.reconcile_loops(fs, &mut voices, wanted, "loopSound");
         self.loop_voices = voices;
@@ -1951,11 +1951,7 @@ impl AudioSystem {
 
     /// [`Self::set_projectile_sounds`] with the aliases already resolved, keyed
     /// by weapon.
-    pub fn set_projectile_aliases(
-        &mut self,
-        fs: &dyn AssetSource,
-        wanted: &HashMap<u32, (i32, Option<String>, Vec3)>,
-    ) {
+    pub fn set_projectile_aliases(&mut self, fs: &dyn AssetSource, wanted: &LoopSounds) {
         let mut voices = std::mem::take(&mut self.projectile_voices);
         self.reconcile_loops(fs, &mut voices, wanted, "projectileSound");
         self.projectile_voices = voices;
@@ -1968,7 +1964,7 @@ impl AudioSystem {
         &mut self,
         fs: &dyn AssetSource,
         voices: &mut HashMap<u32, LoopVoice>,
-        wanted: &HashMap<u32, (i32, Option<String>, Vec3)>,
+        wanted: &LoopSounds,
         what: &str,
     ) {
         crate::frame_digest::loops(what, wanted);
@@ -2014,7 +2010,7 @@ impl AudioSystem {
             // A start rides its last voice's end and the picks' draws, so the digest
             // takes `wanted` instead; the next snapshot retries a failed one.
             let (started, secondary) =
-                crate::frame_digest::clocked(|| self.play_pair(fs, cue, false, false));
+                crate::frame_digest::unfed(|| self.play_pair(fs, cue, false, false));
             let Some(id) = started else {
                 // Nothing would ever stop it: the next snapshot retries
                 // both.
@@ -2436,7 +2432,7 @@ pub fn volume_cvar(shell: &crate::console::shell::Shell) -> &'static str {
 /// Every missile `snap` draws, as `(CS7 weapon index, origin)` (1.1 cgame
 /// 0x3001b3f0, 1.5's 0x3001c670, UO's 0x3001edb0). The explode rides the
 /// missile's own entity as `eType` 0, so the frame it blows stops the sound.
-pub fn missile_sounds(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, (i32, Vec3)> {
+pub fn missile_sounds(p: &Cod1Wire, snap: &Snapshot) -> BTreeMap<u32, (i32, Vec3)> {
     snap.entities
         .iter()
         .filter(|(_, e)| {
@@ -2569,7 +2565,7 @@ mod tests {
         let (fs, mut a) = system(ROWS, "mp_carentan");
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();
-        let mut loops = HashMap::new();
+        let mut loops = BTreeMap::new();
         loops.insert(12u32, (3, Vec3::new(1.0, 2.0, 3.0)));
         a.set_loop_sounds(&fs, &cs, &loops);
         assert_eq!(a.loop_voices.len(), 1);
@@ -2588,9 +2584,15 @@ mod tests {
         assert_ne!(a.loop_voices[&12].id, id);
         assert_eq!(a.table.len(), 1);
 
+        // The starts draw from one random stream, in the snapshot's order.
+        loops.extend((20..40).map(|n| (n, (3, Vec3::ZERO))));
+        a.set_loop_sounds(&fs, &cs, &loops);
+        let ids: Vec<_> = (20..40).map(|n| a.loop_voices[&n].id).collect();
+        assert!(ids.is_sorted(), "{ids:?}");
+
         // The entity leaves the snapshot; live stops arrive this way
         // (research doc, section 9).
-        a.set_loop_sounds(&fs, &cs, &HashMap::new());
+        a.set_loop_sounds(&fs, &cs, &BTreeMap::new());
         assert!(a.loop_voices.is_empty());
         assert_eq!(a.table.len(), 0);
     }
@@ -2649,7 +2651,7 @@ mod tests {
         }
         a.on_gamestate("mp_crash");
         let wanted = |x: f32| {
-            HashMap::from([(
+            BTreeMap::from([(
                 5u32,
                 (3, Some("veh_loop".to_string()), Vec3::new(x, 0.0, 0.0)),
             )])
@@ -2658,7 +2660,7 @@ mod tests {
         assert_eq!(a.table.len(), 2, "the loop and its secondary");
         a.set_loop_aliases(&fs, &wanted(100.0));
         assert_eq!(a.table.len(), 2, "refreshed, not started again");
-        a.set_loop_aliases(&fs, &HashMap::new());
+        a.set_loop_aliases(&fs, &BTreeMap::new());
         assert_eq!(a.table.len(), 0, "the entity left: both stop");
         // Past the primary's 500, inside the secondary's 5000: each
         // snapshot's retry leaves nothing behind.
@@ -2692,7 +2694,7 @@ mod tests {
                 }
             }
         };
-        let wanted = HashMap::from([(
+        let wanted = BTreeMap::from([(
             5u32,
             (3, Some("jet_dist".to_string()), Vec3::new(100.0, 0.0, 0.0)),
         )]);
@@ -2706,12 +2708,12 @@ mod tests {
             1,
             "CoD2's rule: jet_mid has its own, refused"
         );
-        a.set_loop_aliases(&fs, &HashMap::new());
+        a.set_loop_aliases(&fs, &BTreeMap::new());
         a.profile.chain_secondaries = true;
         a.set_loop_aliases(&fs, &wanted);
         assert_eq!(a.table.len(), 4, "the loop and its three links");
         assert_eq!(a.loop_voices[&5].secondary.len(), 3);
-        a.set_loop_aliases(&fs, &HashMap::new());
+        a.set_loop_aliases(&fs, &BTreeMap::new());
         assert_eq!(a.table.len(), 0, "the entity left: all stop");
         // The last link back to the second: the chain ends there.
         chain(&mut a, "jet_mid");
@@ -2739,7 +2741,7 @@ mod tests {
         let shot = a.play(&fs, cue("shot")).unwrap();
         a.set_loop_aliases(
             &fs,
-            &HashMap::from([(5u32, (3, Some("veh_loop".to_string()), Vec3::X * 100.0))]),
+            &BTreeMap::from([(5u32, (3, Some("veh_loop".to_string()), Vec3::X * 100.0))]),
         );
         // The stray loop and its secondary go; the shot plays out.
         assert_eq!(a.reap_loops(), 2);
@@ -2818,7 +2820,7 @@ mod tests {
         a.on_gamestate("mp_crash");
         let on = |num: u32| Cue::on("shot", num, Vec3::X * 100.0);
         // A brush model's loop 32 above its origin at 0.
-        let wanted = HashMap::from([(5u32, (3, Some("veh_loop".to_string()), Vec3::Z * 32.0))]);
+        let wanted = BTreeMap::from([(5u32, (3, Some("veh_loop".to_string()), Vec3::Z * 32.0))]);
         a.mock_mixer();
         a.set_loop_aliases(&fs, &wanted);
         a.step(&HashMap::from([(5, Vec3::ZERO)]), &HashMap::new(), None);
@@ -2850,7 +2852,7 @@ mod tests {
         let mut cs = vec![String::new(); 800];
         // `MP_bomb_plant` is `all_mp`, one-shot, channel `auto`.
         cs[CS_LAYOUT_V1.sounds() + 4] = "MP_bomb_plant".to_string();
-        let mut loops = HashMap::new();
+        let mut loops = BTreeMap::new();
         loops.insert(13u32, (4, Vec3::ZERO));
         a.set_loop_sounds(&fs, &cs, &loops);
         let id = a.loop_voices[&13].id;
@@ -2860,7 +2862,7 @@ mod tests {
         a.set_loop_sounds(&fs, &cs, &loops);
         assert_eq!(a.loop_voices[&13].id, id); // not restarted
         assert_eq!(a.table.len(), 0);
-        a.set_loop_sounds(&fs, &cs, &HashMap::new());
+        a.set_loop_sounds(&fs, &cs, &BTreeMap::new());
         assert!(a.loop_voices.is_empty());
     }
 
@@ -2870,7 +2872,7 @@ mod tests {
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();
         cs[CS_LAYOUT_V1.sounds() + 4] = "ambient_mp_carentan".to_string();
-        let mut loops = HashMap::new();
+        let mut loops = BTreeMap::new();
         loops.insert(12u32, (3, Vec3::ZERO));
         a.set_loop_sounds(&fs, &cs, &loops);
         let first = a.loop_voices[&12].id;
@@ -3196,7 +3198,7 @@ mod tests {
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();
         cs[CS_LAYOUT_V1.sounds() + 4] = "no_such_loop_alias".to_string();
-        let mut loops = HashMap::new();
+        let mut loops = BTreeMap::new();
         loops.insert(12u32, (3, far));
         loops.insert(13u32, (4, Vec3::ZERO));
         for _ in 0..3 {
@@ -3596,6 +3598,19 @@ mod tests {
             a.stop_voice(id);
         }
         assert!(drawn.iter().any(|v| *v > 1.26), "the start draws {drawn:?}");
+        // Many bodies draw in the entities' order.
+        for n in 10..30 {
+            let (weapon, left, voice) = (4, 1000.0, None);
+            let l = FireLoop {
+                weapon,
+                left,
+                voice,
+            };
+            a.fire_loops.insert(n, l);
+        }
+        a.step_fire_loops(&fs, &weapons, 1.0, &at, &HashMap::new());
+        let ids: Vec<_> = (10..30).map(|n| a.fire_loops[&n].voice.unwrap()).collect();
+        assert!(ids.is_sorted(), "{ids:?}");
     }
 
     /// 0x452870.

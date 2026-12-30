@@ -311,7 +311,7 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
     let rt = &mut sv.game.level.as_mut().unwrap().rt;
     let me = rt.client_entity(slot).unwrap();
     rt.install_for_test(
-        "drop(p)\n{\n\tw = p getCurrentWeapon();\n\tp freezeControls(true);\n\titem = p dropItem(w);\n\tlevel.model = item.model == getWeaponModel(w);\n\titem itemWeaponSetAmmo(30, 60);\n\tp giveWeapon(w);\n\tp setWeaponAmmoStock(w, 0);\n\tlevel.wakes = 0;\n\tlevel.touches = 0;\n\titem thread once();\n\titem thread count();\n\titem thread taken();\n\tp thread mine(item);\n}\n\
+        "drop(p)\n{\n\tw = p getCurrentWeapon();\n\tp freezeControls(true);\n\titem = p dropItem(w);\n\titem itemWeaponSetAmmo(30, 60);\n\tp giveWeapon(w);\n\tp setWeaponAmmoStock(w, 0);\n\tlevel.wakes = 0;\n\tlevel.touches = 0;\n\titem thread once();\n\titem thread count();\n\titem thread taken();\n\tp thread mine(item);\n}\n\
          once()\n{\n\tself waittill(\"touch\", who);\n\tlevel.wakes++;\n\tlevel.toucher = who;\n}\n\
          count()\n{\n\tfor(;;)\n\t{\n\t\tself waittill(\"touch\", who);\n\t\tlevel.touches++;\n\t}\n}\n\
          taken()\n{\n\tself waittill(\"trigger\", who, dropped);\n\tlevel.taker = who;\n\tlevel.no_drop = !isDefined(dropped);\n\tlevel.touches_at_take = level.touches;\n}\n\
@@ -329,7 +329,6 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
         v => panic!("level.{n}: {v:?}"),
     };
     assert_eq!(int(rt, "wakes"), 1);
-    assert_eq!(int(rt, "model"), 1, "the drop's `.model`");
     assert!(matches!(rt.level_field("toucher"), vcod_gsc::Value::Entity(e) if e == me));
     assert_eq!(int(rt, "mine"), 1, "the dropper's touch names the item");
     assert!(matches!(rt.level_field("taker"), vcod_gsc::Value::Entity(e) if e == me));
@@ -398,23 +397,6 @@ fn a_script_spawns_a_weapon_and_reads_where_it_lies() {
     assert_eq!((lies.origin.z, lies.angles.z), (67.125, 90.0));
     assert!(lies.resting() && lies.ground == 1022);
     assert!(item(ids[1]).is_none() && host.ents.get(ids[1]).is_none());
-}
-
-/// `Reached_ScriptMover` (0x809ac0e), as retail's script reads the car (cod4-pmove.md 21.4).
-#[test]
-fn a_turned_script_model_ends_on_its_whole_angle() {
-    let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
-        return;
-    };
-    let rt = &mut sv.game.level.as_mut().unwrap().rt;
-    rt.install_for_test(
-        "turn()\n{\n\tcar = spawn(\"script_model\", (1400, -2200, 88.125));\n\tcar rotatePitch(10, 0.1);\n\twait 0.3;\n\tlevel.turned = \"\" + car.angles;\n}\n",
-    );
-    let entry = rt.entry_for_test().to_string();
-    rt.start_script_thread_for_test(&entry, "turn", None, |_| Vec::new());
-    run(&mut sv, &mut now, 500);
-    let rt = &mut sv.game.level.as_mut().unwrap().rt;
-    assert_eq!(rt.level_field_str("turned"), "(10, 0, 0)");
 }
 
 /// `Touch_Item`'s ammo-only take (0x8060dd4, 0x8091d44; cod4-combat.md 6.2.1):

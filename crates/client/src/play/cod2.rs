@@ -28,6 +28,7 @@ use vcod_common::net::meter::NetMeter;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
+use crate::audio::LoopSounds;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
 use crate::play::clock::ServerClock;
@@ -38,7 +39,7 @@ use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
-use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, ShotCues, SoundCommand};
+use crate::play::cod2_sound::{Cod2Sounds, ShotCues, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
 use crate::play::third_person;
