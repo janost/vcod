@@ -434,8 +434,7 @@ and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and tors
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches. A brush model a script moves carries, shoves and
 stops at players, takes dropped weapons, grenades and corpses along, and
-carries the players linked to it (21). No stock map moves one. A moved
-script model takes along a grenade that rests on it (21.4).
+carries the players linked to it (21). No stock map moves one.
 The server and the prediction move by the movement dvars a script sets
 (`jump_height`, the sprint, the speeds, the fall heights), so Old School
 mode jumps 64 units and falls 256 unhurt (12); the console sets them only
@@ -480,8 +479,7 @@ against a retail kill capture, entity numbers included:
   ammo draws, to be taken like a dropped one; an unknown class is
   retail's script error (6.1.1).
 - Frag, smoke and flash grenades are pulled, cooked, thrown and bounce,
-  off static models and script models too, and a C4 sticks to a car
-  (10.2.4). A replayed frag matches retail word for word,
+  off static models too. A replayed frag matches retail word for word,
   spin included: the server draws glibc `rand()` as 1.7's one stream
   (10.9). Blasts do radius damage; flashbangs blind and concussions shock
   and slow (10.8). The grenade launcher and the rocket launcher fire.

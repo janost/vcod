@@ -1419,25 +1419,11 @@ VERIFIED (the instructions).
 
 vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
 map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
-once. The health items' rows are registered, refused past the start and named
-in configstring 8, but nobody can take one: `Touch_Item`'s health arm is not
-measured on CoD2. Gates `game::cod2_movers_ab` (the gun's rows from its
-fall to the end), `game::cod2_pickup_ab` (hung with flags 1, taken with the
-use key) and `game::cod2_gaps` (the names and the errors).
-
-A weapon's name with no file. `BG_LoadWeaponDef` (0x80f2844) loads the file
-(0x80f3382) and, when that fails, `defaultweapon_mp`'s, then writes the asked
-name into the def (0x80f32c2). VERIFIED (the instructions). So while the level
-starts every lookup by name registers a new weapon: `precacheItem`,
-`getWeaponModel` and `spawn` of a `nosuch_mp` each read
-`xmodel/defaultweapon`, with no script error. VERIFIED live, the same runs. An
-empty name and `none` stay 0 (0x80ebc2d, 0x80ebc45). VERIFIED (the
-instructions). vcod: `vcod_cod2::weapon::load`, `builtins::cod2::register_weapon`.
-
-`.model` of an item is `G_SetModel` (0x811d87a) off its row, in `G_SpawnItem`
-(0x8107394) and in `LaunchItem` (0x810634d), so a dropped weapon has one too.
-VERIFIED (the instructions). 1.1, 1.5, UO and 1.7 do the same:
-cod11-gsc-object-model.md 20, "`spawn` is two builtins under one name".
+once. `.model` reads empty, a weapon with no file makes no item at the start
+where retail takes the default weapon, and another unknown class makes a bare
+entity with no error. Gates `game::cod2_movers_ab` (the gun's rows from its
+fall to the end) and `game::cod2_pickup_ab` (hung with flags 1, taken with the
+use key).
 
 ## 7. Missiles and blasts
 
@@ -1913,20 +1899,6 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   (neither, nor glass 0x10). INFERRED, the masks' bits. A world or static
   model contact at fraction 0 ends the trace before the entities
   (0x809d915, 0x809d951). VERIFIED, the disassembly.
-- A brush entity's contact has no surface: past the brush model's box trace
-  the point clip stores 0 over the trace's surface flags (0x809d33a), its
-  part name and group. The model arm stores the struck surface's (0x809d20d),
-  and the box clip that `pmove` runs (0x809cd64) stores the entity number
-  alone, so a step names the material. VERIFIED, the disassembly, and live on
-  mp_leningrad with a man on the wooden pallet `*9`: two m1garand_mp rounds
-  into it raise temp entity 183 with no `surfType`, four into the wooden floor
-  and wall under it with 21, and his steps on it are event 20, a run on snow
-  (19). `bulletTrace` calls all 84 contacts on the two pallets `default`.
-  VERIFIED (`pallets.txt`). So the client plays a door's or a pallet's impact
-  as `default`. INFERRED. 1.1d (0x809142a..0x8091487), 1.5b (0x8099bed..0x8099c69), UO
-  (0x809abe5..0x809ac61) and CoD4 (0x817de39..0x817de65) write no surface
-  flags there: a brush entity keeps its material's. VERIFIED, the
-  disassembly. vcod: `builtins::combat::point_surface`.
 - The struck body: see 9.5. The rifle captures' and the smg burst's first
   rounds strike retail's point to the log's digits. VERIFIED, the gate.
   Trap: the replay must start each client the frame before its first

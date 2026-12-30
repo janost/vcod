@@ -237,7 +237,7 @@ fn a_pusher_copy_is_tested_on_its_own() {
     assert!(world.box_position_test(at, mins, maxs, MASK_PLAYERSOLID));
     let up = at + Vec3::new(0.0, 0.0, 8.0);
     assert!(!world.box_position_test(up, mins, maxs, MASK_PLAYERSOLID));
-    let t = world.box_trace_except(at, up, mins, maxs, MASK_PLAYERSOLID, Some(copy));
+    let t = world.box_trace_except(at, up, mins, maxs, MASK_PLAYERSOLID, copy);
     assert!(!t.startsolid && t.fraction == 1.0);
     world.set_world_copy(171, Some((Vec3::new(0.0, 0.0, 8.0), Vec3::ZERO, 0)));
     assert!(
