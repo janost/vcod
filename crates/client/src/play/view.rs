@@ -40,6 +40,8 @@ pub struct ViewPs {
     pub pm_flags: i32,
     /// `origin` raised by `viewHeightCurrent`.
     pub eye: Vec3,
+    /// Degrees.
+    pub prone_direction: f32,
     /// A UO vehicle seat; the caller sets it.
     pub seat: Option<super::seat::Seat>,
 }
@@ -88,6 +90,7 @@ impl ViewPs {
             mounted: pred.ps.mounted.is_some(),
             pm_flags: PMF_OWN_VIEW | if pred.ps.ads_active { PMF_ADS } else { 0 },
             eye: pred.ps.origin + Vec3::Z * pred.ps.view_height(),
+            prone_direction: pred.ps.prone_direction,
             seat: None,
         }
     }
@@ -112,8 +115,49 @@ impl ViewPs {
                 f(PsField::Origin1),
                 f(PsField::Origin2) + f(PsField::ViewHeightCurrent),
             ),
+            prone_direction: f(PsField::ProneDirection),
             seat: None,
         }
+    }
+
+    /// Whether a UO lmg moves the eye (coduo-movement.md 7.1): not at a mounted gun or in a seat.
+    fn holds_lmg(&self, weapons: &[Option<WeaponDef>]) -> bool {
+        !self.mounted
+            && self.seat.is_none()
+            && (weapons.get(usize::from(self.weapon)))
+                .is_some_and(|w| w.as_ref().is_some_and(WeaponDef::is_lmg))
+    }
+
+    /// `eye` moved forward as the bipod goes down (uo cgame 0x3003fc4a), before the walk's bob.
+    pub fn bipod_eye(
+        &self,
+        weapons: &[Option<WeaponDef>],
+        eye: Vec3,
+        world: &CollisionWorld,
+    ) -> Vec3 {
+        if self.ads_frac == 0.0 || !self.holds_lmg(weapons) {
+            return eye;
+        }
+        let reach = self.ads_frac * aim::BIPOD_REACH;
+        aim::bipod_point(&MoveWorld::bare(world), eye, self.prone_direction, reach)
+    }
+
+    /// How far the gun's draw takes a deployed lmg's eye back along the finished view
+    /// (uo cgame 0x300468e2).
+    pub fn bipod_back(&self, weapons: &[Option<WeaponDef>]) -> f32 {
+        match self.pm_flags & PMF_ADS != 0 && self.holds_lmg(weapons) {
+            true => aim::BIPOD_REACH,
+            false => 0.0,
+        }
+    }
+}
+
+/// `cg.snap`'s playerstate once `CG_SetNextSnap` (cgame 0x3002ffda) took `next` in: of another
+/// player or life it copies the whole, the hudelems with it.
+pub fn snap_ps<'a>(p: &Cod1Wire, snap: &'a Snapshot, next: &'a Snapshot) -> &'a msg::PlayerState {
+    match ViewOwner::of(p, next).starts_over(ViewOwner::of(p, snap)) {
+        true => &next.ps,
+        false => &snap.ps,
     }
 }
 
@@ -126,10 +170,8 @@ pub fn interpolated_ps(
     next_snap: &Snapshot,
     time: i32,
 ) -> msg::PlayerState {
-    // `cg.snap`'s playerstate once `CG_SetNextSnap` took `next_snap` in.
-    let cut = ViewOwner::of(p, next_snap).starts_over(ViewOwner::of(p, snap));
     let next = &next_snap.ps;
-    let prev = if cut { next } else { &snap.ps };
+    let prev = snap_ps(p, snap, next_snap);
     let (prev_time, next_time) = (snap.server_time.raw(), next_snap.server_time.raw());
     let mut out = next.clone();
     if next_time <= prev_time {
@@ -803,6 +845,7 @@ mod tests {
             mounted: false,
             pm_flags: PMF_OWN_VIEW,
             eye: Vec3::ZERO,
+            prone_direction: 0.0,
             seat: None,
         }
     }
@@ -822,6 +865,43 @@ mod tests {
         assert_eq!(v.land_dip(1100), 0.0);
         assert_eq!(v.models(), uo.cs.models());
         assert_eq!(v.draw_gun, DrawGun::Never);
+    }
+
+    /// coduo-movement.md 7.1: forward along the body, back along the view.
+    #[test]
+    fn a_uo_bipod_moves_the_eye_as_it_goes_down() {
+        let solid = vcod_common::collision::CONTENTS_SOLID;
+        let world = vcod_common::collision::synthetic_world(
+            &[("textures/a/wall", solid, 0)],
+            &[(0, [-100.0, 118.0, -100.0], [100.0, 200.0, 100.0])],
+        );
+        let class = |c: &str| WeaponDef {
+            weapon_class: c.into(),
+            ..WeaponDef::default()
+        };
+        let weapons = [None, Some(class("lmg")), Some(class("rifle"))];
+        let eye = |ads_frac, weapon, mounted, y: f32| {
+            let held = ViewPs {
+                ads_frac,
+                mounted,
+                pm_flags: PMF_ADS,
+                prone_direction: 90.0,
+                ..ps(weapon, 82)
+            };
+            let at = held.bipod_eye(&weapons, Vec3::Y * y, &world);
+            (at.y - y, held.bipod_back(&weapons))
+        };
+        for (got, (forward, back), what) in [
+            (eye(0.0, 1, false, 0.0), (0.0, 19.0), "going down"),
+            (eye(0.5, 1, false, 0.0), (9.5, 19.0), "half way"),
+            (eye(1.0, 1, false, 0.0), (19.0, 19.0), "down"),
+            (eye(1.0, 1, false, 100.0), (10.0, 19.0), "8 off a wall"),
+            (eye(1.0, 2, false, 0.0), (0.0, 0.0), "a rifle's sight"),
+            (eye(1.0, 1, true, 0.0), (0.0, 0.0), "at a mounted gun"),
+        ] {
+            assert!((got.0 - forward).abs() < 0.2, "{what}: {got:?}");
+            assert_eq!(got.1, back, "{what}");
+        }
     }
 
     /// cgame 0x30041cdc: the box stops with its underside on the water at z 36.

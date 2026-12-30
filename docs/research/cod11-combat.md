@@ -10431,6 +10431,16 @@ the gun-kick spring `0x3020cb94`-`0x3020cba8`, and the angle lag
 states back to the same globals. INFERRED: the view weapon and the scope
 draw off one step of the same state each frame.
 
+`[0x30209228]` is `ps.deltaTime` (`ps+0x20cc`; UO `0x304876c4`), the age of a
+killcam's playerstate, so the idle's sines run on the time the killer himself
+drew. `cg.frametime` in a fresh cgame's first frame is the whole server time,
+since `cg.oldTime` starts at 0 (15.7.1, "The frame time"): the idle factor is at
+once at its target and the turn sway at its own. A respawn or another player zeroes
+the state later, in a frame of the usual length. VERIFIED (the instructions; and
+pictures of 1.1, 1.5 and UO: the gun in a killcam, at a demo's start and as a
+follow starts is within 0.03 px of retail's). vcod: `GunAim::frametime`,
+`Hud::step_gun`.
+
 VERIFIED, `0x30036990`'s position, built in the view's (forward, left, up)
 frame (17.3) and then turned into the world by `0x30036840`
 (`0x30036b36`): the output is zeroed (`0x30036993`-`0x3003699e`), takes
