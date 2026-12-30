@@ -368,12 +368,20 @@ list on 1.1 or six on 1.5. INFERRED.
 - Display flags: `UI_SHOW_FAVORITESERVERS` (4) shows an item only on
   Favorites, `UI_SHOW_NOTFAVORITESERVERS` (`0x1000`) only off it
   (`0x40009780`, the `& 4` and `& 0x1000` tests on `ui_netSource`).
-  INFERRED. `joinserver.menu`'s `addFavorite` button carries the second flag
-  but is `visible 0` and nothing shows it. `delfavorite` (flag 4, `visible
-  1`) and `createFavorite` (`showCvar { "2" }` on `ui_netSource`) are the
-  favourites controls. VERIFIED (the file). That a `visible 0` item stays
-  hidden, so retail's browser has no Add to Favorites button, is INFERRED
-  from the RTCW lineage.
+  INFERRED. A bit it does not test counts as passed. An item with any
+  `ownerdrawFlag` has its visible bit written from that test on every paint
+  (1.1 `0x400166f5`..`0x4001671e`, 1.5 `0x40017385`, UO `0x4001a048`), over
+  the file's `visible` and a script's `show` or `hide`. VERIFIED (the
+  instructions). Only two stock items carry the key, both in
+  `joinserver.menu`, the same in 1.1, 1.5 and UO: `addFavorite` (`0x1000`,
+  `visible 0`) and `delfavorite` (4, `visible 1`), on one rect. VERIFIED (a
+  grep of every `.menu` in the stock paks). So Add To Favorites shows on
+  Local and Internet and Delete Favorite in its place on Favorites. VERIFIED
+  (pictures, retail 1.1 and UO, Local and Favorites). `createFavorite`
+  (`showCvar { "2" }` on `ui_netSource`) shows on Favorites. The button runs
+  `uiScript addFavorite` and opens `fav_message_popmenu`; its hover item
+  `message_addFavorite` has its text commented out and shows none. VERIFIED
+  (the file). vcod: `Ui::shown`.
 
 ### 6.1 The game type filter
 

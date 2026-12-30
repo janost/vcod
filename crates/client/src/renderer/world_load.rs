@@ -880,12 +880,13 @@ impl Renderer {
                     assets::force_opaque(&mut img);
                 }
                 let mut cut = assets::has_cutout_alpha(&img);
+                let rule = prop_skin_rule(fs, &textures, p.skin);
                 let mut levels = texture_settings::prepare(
                     &mut img,
-                    textures.picmip2,
+                    rule.picmip,
                     gamma,
                     textures.store(),
-                    texture_settings::Mips::chain(p.skin, &skin_level),
+                    rule.mips(p.skin, &skin_level),
                 );
                 if p.flip {
                     flip_alpha(&mut img, &mut levels);
@@ -1590,6 +1591,7 @@ impl Renderer {
                         upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
                     flare = Some(SunFlareGpu::new(
                         device,
+                        &self.camera_layout,
                         (self.world_format, self.samples),
                         sf.clone(),
                         Rules::of(fs.game()),
@@ -1620,6 +1622,7 @@ impl Renderer {
                 let view = upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
                 self.level.light_flares = Some(crate::light_flare::LightFlareGpu::new(
                     device,
+                    &self.camera_layout,
                     (self.world_format, self.samples),
                     &view,
                     &self.tex_samplers,

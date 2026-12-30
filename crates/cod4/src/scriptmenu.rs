@@ -108,8 +108,9 @@ pub struct LayoutItem {
     pub enable_dvar: Option<String>,
     pub dvar_test: Option<String>,
     pub exps: ItemExps,
-    /// `ownerDraw` (+64) and a list box's `feeder` (`special`, +292).
+    /// `ownerDraw` (+64), `ownerDrawFlags` (+68) and a list box's `feeder` (`special`, +292).
     pub owner_draw: i32,
+    pub owner_draw_flags: i32,
     pub feeder: f32,
     pub type_data: TypeData,
 }
@@ -475,9 +476,18 @@ impl LayoutItem {
     }
 
     /// `Item_IsVisible`: `WINDOW_VISIBLE`, its `dvarTest`'s show or hide, and its `visible when`.
+    /// The paint writes `WINDOW_VISIBLE` off `ownerDrawFlags`, whatever it was (0x553c42):
+    /// 4 only on the Favorites source, 0x1000 only off it.
     pub fn visible(&self, env: &dyn Env) -> bool {
-        self.dynamic_flags & WINDOW_VISIBLE != 0
-            && (self.dvar_flags & 0xc == 0 || self.dvar_enabled(4, env))
+        let on = match self.owner_draw_flags {
+            0 => self.dynamic_flags & WINDOW_VISIBLE != 0,
+            flags => {
+                let source = env.dvar("ui_netSource").unwrap_or_default();
+                let favorites = menuexp::atoi(&source) == 2;
+                (flags & 4 == 0 || favorites) && (flags & 0x1000 == 0 || !favorites)
+            }
+        };
+        on && (self.dvar_flags & 0xc == 0 || self.dvar_enabled(4, env))
             && (self.exps.visible.is_empty() || menuexp::truth(&self.exps.visible, env))
     }
 }
@@ -600,6 +610,7 @@ impl Layout {
                         dvar_test: it.dvar_test.clone(),
                         exps: it.exps.clone(),
                         owner_draw: r.i(64),
+                        owner_draw_flags: r.i(68),
                         feeder: r.f(292),
                         type_data: it.type_data.clone(),
                     }

@@ -25,7 +25,7 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   (`servercache.dat`; vcod writes only the favourites, and tells you when
   the file has to stay as it is: unreadable, damaged or another game's).
   Pings, the filter popup, column sorts, Server Info's status, New and
-  Del. Favorite, the password popup. The master is asked only on Refresh List
+  Add To Favorites, Del. Favorite, the password popup. The master is asked only on Refresh List
   ([cod4-handshake.md](../research/cod4-handshake.md) 12).
 - Start New Server starts `vcod-server --game cod4`; Dedicated No joins
   it. Server Name and Password are typed into it. In such a game the
@@ -282,8 +282,8 @@ The weapon byte is the client's own pick
   colours over a player once `cg_friendlyNameFadeIn` or
   `cg_enemyNameFadeIn` has passed (17).
 - Names over heads: the player under the crosshair and every teammate
-  in sight, sized by distance, in team colours with the rank icon
-  (17.1). Signs over them: a script's head icon, YOU over our own body in
+  in sight, sized by distance, in team colours with the rank icon; a
+  smoke grenade's cloud hides them (17.1). Signs over them: a script's head icon, YOU over our own body in
   the killcam, a teammate's talk balloon, a lost connection (17.2).
 - World waypoints (Bomb Squad's icon over enemy claymores and C4) and
   offscreen ones with a pointer. The signs and the world waypoints are part

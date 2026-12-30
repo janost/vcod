@@ -7,7 +7,7 @@ use vcod_cod4::hud::{ColourMap, HudAssets};
 
 use super::texture_name;
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::hud::font::{Font, Glyph, Slot, UiFonts, iw_font};
+use crate::hud::font::{COD4_COLORS, Font, Glyph, Slot, UiFonts, iw_font};
 
 /// The UI fonts `UI_GetFontHandle` picks from.
 pub(crate) struct Fonts {
@@ -97,7 +97,10 @@ fn to_font(f: &vcod_cod4::assets::ui::Font, page: &ColourMap) -> Font {
         }
     }
     let page = texture_name(page).into();
-    iw_font(glyphs, f.pixel_height, page, f.pixel_height.max(1) as u32)
+    Font {
+        codes: &COD4_COLORS,
+        ..iw_font(glyphs, f.pixel_height, page, f.pixel_height.max(1) as u32)
+    }
 }
 
 /// `fonts/consoleFont` out of `localized_code_post_gfx_mp` of the install (cod4-hud.md 1);

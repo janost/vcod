@@ -1778,7 +1778,7 @@ impl crate::bots::driver::BotWorld for Server {
         false
     }
 
-    fn blocked_nodes(&self, slot: usize) -> std::sync::Arc<[u32]> {
+    fn blocked_nodes(&self, slot: usize, _: &[i32]) -> std::sync::Arc<[u32]> {
         let at = self.body(slot).map(|b| b.origin.into());
         self.game.module.bot_parked.blocked_at(at)
     }
