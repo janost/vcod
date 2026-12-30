@@ -351,6 +351,7 @@ impl App {
         } else {
             ("r_lodscale", "r_lodbias")
         };
+        r.lod_game = self.fs.game();
         r.lod_cvars = (
             self.shell.cvar_f32(lod_scale),
             self.shell.cvar_f32(lod_bias),

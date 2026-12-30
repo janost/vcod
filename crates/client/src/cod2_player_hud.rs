@@ -483,7 +483,7 @@ pub struct HudInput<'a> {
     pub draw_crosshair: bool,
     /// `hud_enable`: off, most owner draws go.
     pub enabled: bool,
-    /// [`crate::frontend::Ui::hides_hud`]: the scope's overlay alone stays (0x4c9500).
+    /// As [`crate::cod2_hud::Cod2Hud::hidden`]: the scope's overlay alone stays (0x4c9500).
     pub hidden: bool,
     /// A command's bound keys as the hints print them, `None` when it has none. `None` while
     /// `cg_hudStanceHintPrints` is 0.

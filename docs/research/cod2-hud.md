@@ -103,9 +103,12 @@ hide it alike.
   menus the quick message menu opens. The same `quickcommands` from a script's
   `openMenu` (`UI_SetActiveMenu` 9 or 10) hides the HUD. VERIFIED (the
   instructions, retail's films of both).
-- **`cg_drawHud`.** 1 from each level's start; a server's `v cg_drawHud <n>`
-  sets it (Mac 0x1e2676). VERIFIED. vcod reads none; no stock multiplayer
-  script sends it.
+- **`cg_drawHud`.** A field of `cg`, 1 from `CG_Init`; a server's
+  `v cg_drawHud <n>`, the name in any case, sets it to the value's `atoi` and
+  no dvar (Mac 0x1e2676). `CG_MapRestart` (0x1e2c92) leaves it, so it holds
+  over a `fast_restart` and ends with the level. VERIFIED (every load and store
+  of `cg + 0x2bdc8`). No stock multiplayer script sends it. vcod:
+  `Cod2Session::hud_off`.
 - **What goes** (`CG_Draw2D`, 0x4cbca0). VERIFIED (the instructions). For
   `pm_type` 4 everything but the board: `CGAME_SPECTATOR`, the names, the chat,
   both hudelem passes. For the others the names, the chat, the background
@@ -123,7 +126,7 @@ hide it alike.
 - `CG_DrawSpectatorMessage` (0x4cb8aa) tests the key bit alone, so the follow
   keys go under the quick message menu too. VERIFIED.
 
-vcod: `Ui::hides_hud` and `Ui::active`, read by `Cod2Hud::build` and
+vcod: `Ui::hides_hud` with `Cod2Session::hud_off`, and `Ui::active`, read by `Cod2Hud::build` and
 `cod2_world_hud::build`. The 2D passes of 1.1 (0x30018810), 1.5 (0x300199e0)
 and UO (0x3001bfe0) test no key bit: their HUD stays under a menu. VERIFIED
 (decompile; 1.1's film). CoD4's test is cod4-hud.md 2.1.

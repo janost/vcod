@@ -4,6 +4,8 @@
 //! [`register_format`] (docs/research/cod2-xmodel-v20-format.md).
 
 use crate::asset_source::{Asset, AssetSource};
+use crate::game::Game;
+use crate::mapworld::cod4_lod_ramp;
 use anyhow::{Result, anyhow, bail};
 use glam::{Quat, Vec3};
 use std::sync::RwLock;
@@ -145,9 +147,8 @@ impl Model {
     }
 }
 
-/// The view's LOD inputs, retail's `RE_RenderScene` (CoDMP.exe 0x4e9f..):
-/// `scale` is `tan(min(fov_x, fov_y) / 2) / tan(40)` times `r_lodscale`,
-/// `bias` is `r_lodbias`. docs/research/xmodel-v14-format.md, "LOD selection".
+/// The view's LOD inputs: a table is read at `scale` times the distance plus `bias`
+/// (docs/research/xmodel-v14-format.md, "LOD selection"; cod2-xmodel-v20-format.md 2.1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LodView {
     pub scale: f32,
@@ -175,13 +176,19 @@ impl LodForce {
 }
 
 impl LodView {
-    /// `fov_x`/`fov_y` in degrees, the refdef's.
-    pub fn new(fov_x: f32, fov_y: f32, r_lodscale: f32, r_lodbias: f32) -> LodView {
-        let fov = fov_x.min(fov_y);
-        let scale = (fov.to_radians() * 0.5).tan() / 40f32.to_radians().tan() * r_lodscale;
+    /// `fov_x`/`fov_y` in degrees, the refdef's. CoD1 and UO take the narrower fov
+    /// (`RE_RenderScene`, CoDMP.exe 0x4e9f6b), CoD2 the horizontal one (`R_SetLodOrigin`,
+    /// gfx_d3d_mp_x86_s.dll 0x10025ab0), CoD4 the vertical one ([`cod4_lod_ramp`]).
+    pub fn new(game: Game, fov_x: f32, fov_y: f32, r_lodscale: f32, r_lodbias: f32) -> LodView {
+        let over_80 = |fov: f32| (fov.to_radians() * 0.5).tan() / 40f32.to_radians().tan();
+        let (scale, bias) = match game {
+            Game::Cod1 => (over_80(fov_x.min(fov_y)) * r_lodscale, r_lodbias),
+            Game::Cod2 => (over_80(fov_x) * r_lodscale, over_80(fov_x) * r_lodbias),
+            Game::Cod4 => cod4_lod_ramp(fov_y, r_lodscale, r_lodbias),
+        };
         LodView {
             scale,
-            bias: r_lodbias,
+            bias,
             forced: LodForce::default(),
         }
     }
@@ -311,7 +318,7 @@ mod tests {
         let head = [400.0, 800.0, 3000.0];
         let view = |high, medium, low, vd| LodView {
             forced: LodForce::from_cvars(high, medium, low, vd),
-            ..LodView::new(80.0, 64.0, 1.0, 0.0)
+            ..LodView::new(Game::Cod1, 80.0, 64.0, 1.0, 0.0)
         };
         // the defaults: -1 0 0 0 change nothing
         let v = view(-1.0, 0.0, 0.0, 0.0);
@@ -363,25 +370,32 @@ mod tests {
     }
 
     #[test]
-    fn lod_view_scales_by_the_narrower_fov_against_80_degrees() {
+    fn lod_view_scales_by_each_games_fov() {
         // 80 across a square view reads the table at the true distance
-        let v = LodView::new(80.0, 80.0, 1.0, 0.0);
+        let v = LodView::new(Game::Cod1, 80.0, 80.0, 1.0, 0.0);
         assert!((v.scale - 1.0).abs() < 1e-6);
         // cg_fov 80 across 4:3 is 64.38 tall, which reads the table nearer
         let fov_y = 2.0 * ((40f32.to_radians().tan() * 0.75).atan()).to_degrees();
-        let v = LodView::new(80.0, fov_y, 1.0, 0.0);
+        let v = LodView::new(Game::Cod1, 80.0, fov_y, 1.0, 0.0);
         assert!((v.scale - 0.75).abs() < 1e-5, "{}", v.scale);
+        // CoD2 reads it at the true distance there, CoD4 off the height of 80 across 16:9
+        let of = |game| LodView::new(game, 80.0, fov_y, 2.0, -100.0);
+        let v = of(Game::Cod2);
+        assert!((v.scale - 2.0).abs() < 1e-5 && (v.bias + 100.0).abs() < 1e-3);
+        let v = of(Game::Cod4);
+        let (scale, bias) = (v.scale / 2.0, v.bias / -100.0);
+        assert!((scale - 4.0 / 3.0).abs() < 1e-3 && (bias - scale).abs() < 1e-5);
         // a zoomed scope reads it nearer still; Model Detail multiplies
-        let zoomed = LodView::new(20.0, 15.0, 1.0, 0.0);
+        let zoomed = LodView::new(Game::Cod1, 20.0, 15.0, 1.0, 0.0);
         assert!(zoomed.scale < 0.2);
-        let aggressive = LodView::new(80.0, 80.0, 4.0, -200.0);
+        let aggressive = LodView::new(Game::Cod1, 80.0, 80.0, 4.0, -200.0);
         assert_eq!(aggressive.bias, -200.0);
         let eye = Vec3::ZERO;
         let at = Vec3::new(300.0, 400.0, 0.0);
         assert!((aggressive.distance(eye, at, 0.0) - 1800.0).abs() < 1e-3);
         assert!((aggressive.distance(eye, at, 2.0) - 900.0).abs() < 1e-3);
         // `off` keeps every model on LOD 0
-        let off = LodView::new(80.0, 64.0, 0.0, 0.0);
+        let off = LodView::new(Game::Cod1, 80.0, 64.0, 0.0, 0.0);
         assert_eq!(
             select_lod(&[150.0, 500.0, 1000.0], off.distance(eye, at * 100.0, 0.0)),
             Some(0)

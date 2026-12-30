@@ -312,7 +312,7 @@ impl Cod2Client {
         self.hud.draw_gun = shell.cvar_bool("cg_drawGun");
         self.hud.enabled = shell.cvar_bool("hud_enable");
         self.hud.menu_up = cx.ui.active();
-        self.hud.hidden = cx.ui.hides_hud();
+        self.hud.hidden = cx.ui.hides_hud() || s.hud_off();
         self.hud.draw_crosshair = shell.cvar_bool("cg_drawCrosshair");
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)

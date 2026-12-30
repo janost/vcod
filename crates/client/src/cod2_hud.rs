@@ -158,8 +158,9 @@ pub struct Cod2Hud {
     pub draw_crosshair: bool,
     /// `hud_enable`.
     pub enabled: bool,
-    /// A menu is up, and whether it hides the HUD ([`crate::frontend::Ui::hides_hud`]).
+    /// A menu is up.
     pub menu_up: bool,
+    /// A menu ([`crate::frontend::Ui::hides_hud`]) or the server's `cg_drawHud` hides the HUD.
     pub hidden: bool,
     /// Set each frame.
     pub interrupted: bool,
