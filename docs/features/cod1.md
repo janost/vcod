@@ -99,6 +99,8 @@ Joining:
 - Takes the front end's menus and the configs of a pak that a server sent
   only on a server that uses it, where retail takes them from then on
   ([usage](../usage.md#paks-that-servers-sent)).
+- While a server does not answer yet, shows the connect screen of retail: its
+  picture, the address, the stage of the join and the server's message.
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
 - Keeps a server that answers, however long a map loads. A silent one shows

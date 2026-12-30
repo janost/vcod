@@ -144,6 +144,8 @@ pub enum TexEnv {
     #[default]
     Modulate,
     Add,
+    /// `Add` of an image that `multiplyImage identityLighting` scales.
+    AddLit,
     Decal,
 }
 

@@ -98,8 +98,11 @@ fn second_textures_apart(m: &mut Material) {
     let mut stages = Vec::with_capacity(m.stages.len());
     for mut st in std::mem::take(&mut m.stages) {
         let apart = st.blend.is_none()
-            && st.bundles.len() == 2
-            && st.bundles[1].image != ImageRef::Lightmap;
+            && st.bundles.len() > 1
+            && st
+                .bundles
+                .last()
+                .is_some_and(|b| b.image != ImageRef::Lightmap);
         let second = if apart { st.bundles.pop() } else { None };
         let depth_func = match st.alpha_func {
             Some(_) => DepthFunc::Equal,
@@ -107,16 +110,19 @@ fn second_textures_apart(m: &mut Material) {
         };
         stages.push(st);
         stages.extend(second.map(|b| Stage {
+            rgb_gen: match b.env {
+                TexEnv::AddLit => RgbGen::IdentityLighting,
+                _ => RgbGen::Identity,
+            },
             blend: Some(match b.env {
                 TexEnv::Modulate => (BlendFactor::DstColor, BlendFactor::Zero),
-                TexEnv::Add => (BlendFactor::One, BlendFactor::One),
+                TexEnv::Add | TexEnv::AddLit => (BlendFactor::One, BlendFactor::One),
                 TexEnv::Decal => (BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha),
             }),
             bundles: vec![b],
             depth_write: None,
             alpha_func: None,
             depth_func,
-            rgb_gen: RgbGen::Identity,
             alpha_gen: AlphaGen::Identity,
         }));
     }

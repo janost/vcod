@@ -1,6 +1,7 @@
 //! `Mode::Online`'s frame: the net, the cmds and the phase's draw.
 
 use super::*;
+use crate::frontend::paint::fill;
 use crate::redraw::{Tick, empty_frame};
 use vcod_common::net::Transport;
 use vcod_common::net::msg::{CsField, PsField};
@@ -73,10 +74,13 @@ impl App {
         let text = match phase {
             // The net client gives up on a slow server, not the frame: a mod's
             // connect notice can hold the `connectResponse` back for seconds.
-            Phase::Connecting => format!(
-                "Connecting to {}...",
-                self.connect_addr.as_deref().unwrap_or("?")
-            ),
+            Phase::Connecting => {
+                let (name, sent, _) = net.join_stage();
+                fill(
+                    self.localized.get(name).unwrap_or(name),
+                    &[&sent.to_string()],
+                )
+            }
             Phase::Loading { loader } => {
                 let map = loader.map().to_string();
                 let map_resolves = self.fs.resolve_map(&map).is_some();
@@ -257,8 +261,8 @@ impl App {
         Ok(())
     }
 
-    /// `text` over an empty view, with chat and the votes still flowing through the normal HUD
-    /// build.
+    /// The connect screen with `text` for its stage, chat and the votes still flowing through the
+    /// normal HUD build over it.
     fn loading_frame(
         &mut self,
         tick: &Tick,
@@ -268,9 +272,15 @@ impl App {
         let (Mode::Online { net, .. }, Some(r)) = (&self.mode, &self.renderer) else {
             unreachable!()
         };
+        let loc = &self.localized;
+        let head = self.connect_addr.as_deref().map_or(String::new(), |a| {
+            fill(&loc.translate("@EXE_CONNECTINGTO"), &[a])
+        });
+        let message = loc.message(net.join_stage().2);
+        *hud_quads = (self.ui).connect_screen(r.screen_size(), &head, &text, &message);
         if let Some(hud) = &mut self.hud {
             let (screen_w, screen_h) = r.screen_size();
-            *hud_quads = hud.build(&hud::HudFrame {
+            hud_quads.extend(hud.build(&hud::HudFrame {
                 now: tick.time,
                 screen_w,
                 screen_h,
@@ -299,12 +309,9 @@ impl App {
                 crosshair_client: None,
                 server_address: None,
                 interrupted: false,
-            });
+            }));
         }
-        renderer::Frame {
-            hud_lines: vec![text],
-            ..empty_frame(tick)
-        }
+        empty_frame(tick)
     }
 
     /// The search path of a gamestate's `fs_game` and pak lists (docs/research/cod11-front-end.md,
@@ -985,11 +992,19 @@ mod tests {
     /// the map.
     #[test]
     fn a_join_names_its_map_a_frame_before_it_loads() {
-        type Shown = (Vec<String>, Vec<hud::HudQuad>, Option<String>);
-        let frame = |app: &mut App| -> Shown {
+        let frame = |app: &mut App| -> (Vec<hud::HudQuad>, Option<String>) {
             let (mut quads, mut fatal, mut over) = (Vec::new(), None, false);
-            let (f, _) = app.online_frame(&tick(), &mut quads, &mut fatal, &mut over);
-            (f.hud_lines, quads, fatal.map(|e| e.to_string()))
+            app.online_frame(&tick(), &mut quads, &mut fatal, &mut over);
+            (quads, fatal.map(|e| e.to_string()))
+        };
+        // what the frame lays under the chat
+        let shows = |app: &App, quads: &[hud::HudQuad], [head, stage]: [&str; 2]| {
+            let screen = app.ui.connect_screen((64.0, 64.0), head, stage, "");
+            assert!(screen[0].texture.ends_with("menu/art/unknownmap"));
+            let same =
+                |(a, b): (&hud::HudQuad, &hud::HudQuad)| (a.verts, a.uvs) == (b.verts, b.uvs);
+            let drawn = quads.len() >= screen.len() && quads.iter().zip(&screen).all(same);
+            assert!(drawn, "{head:?}, {stage:?}");
         };
         let join = |message: &str, chat: &str| {
             let cs = [(0, "\\mapname\\mp_x"), (15, message)];
@@ -999,18 +1014,31 @@ mod tests {
             let mut hud = hud::tests::bare_hud();
             hud.chat.push(chat, 0);
             app.hud = Some(hud);
+            app.ui = crate::frontend::tests::connect_ui();
             Some(app)
         };
         let (Some(mut app), Some(mut plain)) = (join("24/7 rush", "^8a"), join("", "a")) else {
             return;
         };
-        let (lines, quads, fatal) = frame(&mut app);
-        assert_eq!((lines, fatal), (vec!["Loading mp_x".into()], None));
+        let (quads, fatal) = frame(&mut app);
+        assert_eq!(fatal, None);
+        shows(&app, &quads, ["", "Loading mp_x"]);
         assert!(app.title.ends_with("loading mp_x"));
-        assert_eq!(quads.len(), frame(&mut plain).1.len(), "a vote or a code");
+        assert_eq!(quads.len(), frame(&mut plain).0.len(), "a vote or a code");
         let allies = |q: &hud::HudQuad| q.rgba[..3] == [0.25, 0.5, 0.75];
         assert!(quads.iter().any(allies), "the console's team colour");
-        assert_eq!(frame(&mut app).2, Some(couldnt_load("mp_x")), "loaded late");
+        assert_eq!(frame(&mut app).1, Some(couldnt_load("mp_x")), "loaded late");
+        // a server that does not answer
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        plain.mode = online_mode(net::NetClient::connect(&addr).unwrap(), None, None);
+        plain.connect_addr = Some("a.host".into());
+        let exe = "REFERENCE CONNECTINGTO\nLANG_ENGLISH \"Connecting to %s\"\n\
+            REFERENCE AWAITINGCONNECTION\nLANG_ENGLISH \"Awaiting connection...%i\"\n";
+        plain.localized.parse_into("exe", exe, "english");
+        let (quads, _) = frame(&mut plain);
+        let lines = ["Connecting to a.host", "Awaiting connection...1"];
+        shows(&plain, &quads, lines);
     }
 
     mod uo {

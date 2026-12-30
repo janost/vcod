@@ -356,8 +356,8 @@ fn default_shader() -> Shader {
 }
 
 /// CollapseMultitexture (0x4fb530) for its row (none, `filter`): the two stages become one, texture
-/// first, which fogs once. The other rows of its table (0x5404d8) blend the same apart. A third
-/// bundle is only ever the lightmap (`StageParams::fx`).
+/// first, which fogs once. Its row (none, `add`) is [`collapse_glow`]; the others (0x5404d8) blend
+/// the same apart. A third bundle here is only ever the lightmap (`StageParams::fx`).
 fn collapse(a: &Stage, b: &Stage) -> Option<Stage> {
     let two = a.bundles.len() == 2 && b.bundles[0].image == ImageRef::Lightmap;
     if (a.bundles.len() != 1 && !two) || b.bundles.len() != 1 {
@@ -378,6 +378,32 @@ fn collapse(a: &Stage, b: &Stage) -> Option<Stage> {
     }
     out.bundles.push(second);
     Some(out)
+}
+
+/// CollapseMultitexture's row (none, `add`) for a glow over texture times lightmap: drawn apart, two
+/// windows in one plane add their glows twice. [`fold_multiply`] left the glow's image factor in its
+/// `rgbGen`.
+fn collapse_glow(a: &Stage, b: &Stage) -> Option<Stage> {
+    let [_, lightmap] = a.bundles.as_slice() else {
+        return None;
+    };
+    let [glow] = b.bundles.as_slice() else {
+        return None;
+    };
+    let folds = lightmap.image == ImageRef::Lightmap
+        && a.blend.is_none()
+        && b.blend == Some((BlendFactor::One, BlendFactor::One))
+        && (&a.rgb_gen, &b.rgb_gen) == (&RgbGen::Identity, &RgbGen::IdentityLighting)
+        && a.alpha_gen == b.alpha_gen
+        && (a.alpha_func, a.depth_func) == (b.alpha_func, b.depth_func);
+    folds.then(|| {
+        let mut out = a.clone();
+        out.bundles.push(Bundle {
+            env: TexEnv::AddLit,
+            ..glow.clone()
+        });
+        out
+    })
 }
 
 /// Dedupes warnings by `(shader name, message)` so a malformed script shape
@@ -1782,8 +1808,8 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
             }
         }
     }
-    if let [a, b, ..] = sh.stages.as_slice()
-        && let Some(st) = collapse(a, b)
+    while let [a, b, ..] = sh.stages.as_slice()
+        && let Some(st) = collapse(a, b).or_else(|| collapse_glow(a, b))
     {
         sh.stages.splice(..2, [st]);
     }
@@ -2176,6 +2202,15 @@ textures/sfx/test_water
                 "t { { map $lightmap } { map a.tga blendFunc filter } { map g.tga blendFunc add } }"
             ),
             Some(vec![a.clone(), lm.clone()])
+        );
+        let window = "t { { map a.tga rgbGen identity } \
+            { map $lightmap blendFunc filter rgbGen identity } \
+            { multiplyImage identityLighting\n map g.tga blendFunc add rgbGen identity } }";
+        let glow = ImageRef::Path("g.tga".into());
+        assert_eq!(
+            images(window),
+            Some(vec![a.clone(), lm.clone(), glow]),
+            "a lit window's glow"
         );
         assert_eq!(
             images("t { { map $lightmap } { map a.tga blendFunc add } }"),
