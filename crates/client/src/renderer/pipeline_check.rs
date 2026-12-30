@@ -1489,6 +1489,72 @@ fn cod2_cookie_receivers_over_the_prepass() {
     assert!(darker[0] > 0 && darker[1] == 0, "{darker:?}");
 }
 
+/// What a view from `eye` straight into the sun shows after `time`, with every fade over.
+fn into_the_sun(
+    r: &mut Renderer,
+    time: &mut f64,
+    (eye, dir): (Vec3, Vec3),
+    (draw_sun, flares): (bool, i32),
+) -> (u32, u32, Vec<u8>) {
+    let ang = crate::fx::vectoangles(dir);
+    let view = (ang.y.to_radians(), -ang.x.to_radians());
+    (r.draw_sun, r.flares) = (draw_sun, flares);
+    // the probe lands some frames late, and 8 s end every stock fade
+    for wait in [0.0, 0.0, 0.0, 8.0] {
+        *time += wait;
+        r.render(Frame::new(eye, view, 80.0, r.aspect(), *time), None);
+        r.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the frame finishes");
+    }
+    r.read_offscreen().expect("offscreen target")
+}
+
+/// cod4-world.md 14.
+#[test]
+fn cod4_sun_flares_and_darkens_the_screen() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let dir = install.root().to_path_buf();
+    let fs = crate::cod4_fly::open_fs(&(&dir).into(), None, None).unwrap();
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 4) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let ents = crate::cod4_fly::EntityAssets {
+        models: Vec::new(),
+        weapons: Vec::new(),
+    };
+    let map = crate::cod4_fly::load(&(&dir).into(), None, "mp_pipeline", &ents).unwrap();
+    r.set_material_lib(map.materials.clone());
+    r.load_world(&map.bsp, &fs).unwrap();
+    let sun = map
+        .bsp
+        .sun_file
+        .as_ref()
+        .expect("mp_pipeline has a sun")
+        .dir;
+    let at = (Vec3::new(2123.0, 2509.0, -2.0), sun);
+    let mut time = 1.0;
+    let (w, h, plain) = into_the_sun(&mut r, &mut time, at, (false, 1));
+    let (_, _, full) = into_the_sun(&mut r, &mut time, at, (true, 1));
+    let px = |f: &[u8], x: u32, y: u32| f32::from(f[((y * w + x) * 4) as usize]);
+    // past the flare the blinding alone, 0.18502 cut to a byte
+    let mut lit = 0;
+    for (x, y) in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)] {
+        let (bare, got) = (px(&plain, x, y), px(&full, x, y));
+        let want = bare * (1.0 - 47.0 / 255.0);
+        assert!((got - want).abs() <= 1.0, "{x} {y}: {got} for {want}");
+        lit += u32::from(bare > 100.0);
+    }
+    assert!(lit > 0, "no bright corner to darken");
+    let brighter = (plain.chunks(4).zip(full.chunks(4))).filter(|(a, b)| b[0] > a[0]);
+    assert!(brighter.count() > 100, "the flare adds light");
+    assert_clean(&errors, "CoD4 mp_pipeline sun frames");
+}
+
 /// cod2-materials.md 9.16.
 #[test]
 fn cod2_sun_shines_in_the_open_and_not_behind_a_wall() {
@@ -1505,20 +1571,9 @@ fn cod2_sun_shines_in_the_open_and_not_behind_a_wall() {
     bsp.name = path.into();
     r.load_world(&bsp, &fs).unwrap();
     let sun = vcod_common::sun::load_cod2(&fs, &bsp).expect("mp_toujane has a sun file");
-    let ang = crate::fx::vectoangles(sun.dir);
-    let view = (ang.y.to_radians(), -ang.x.to_radians());
     let mut time = 1.0;
     let mut shot = |eye: Vec3, draw_sun: bool, flares: i32| {
-        (r.draw_sun, r.flares) = (draw_sun, flares);
-        // the probe lands some frames late, and 8 s end every fade
-        for wait in [0.0, 0.0, 0.0, 8.0] {
-            time += wait;
-            r.render(Frame::new(eye, view, 80.0, r.aspect(), time), None);
-            r.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .expect("the frame finishes");
-        }
-        r.read_offscreen().expect("offscreen target")
+        into_the_sun(&mut r, &mut time, (eye, sun.dir), (draw_sun, flares))
     };
     let open = Vec3::new(1215.0, -44.0, 63.0);
     let (w, h, plain) = shot(open, false, 1);

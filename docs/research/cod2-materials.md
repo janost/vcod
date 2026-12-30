@@ -2035,7 +2035,7 @@ Addresses are the Mac binary's.
   and 48.3), which makes a step: full within 10.6 degrees, nothing past them.
   VERIFIED (the files, the decompilation, retail's pictures).
 
-vcod (`crate::sun_flare`, `FlareParams::cod2`): a wide window gets a round flare
+vcod (`crate::sun_flare`, `Rules::Cod2`): a wide window gets a round flare
 sized by its height, since vcod widens the view (`vc_widescreen`). Three filmed
 demos (mp_carentan, mp_toujane, mp_decoy) turn into the sun, off the screen's
 edge, behind a wall and out again. Once a fade is over, the mean difference to

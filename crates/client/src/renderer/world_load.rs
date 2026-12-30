@@ -1528,11 +1528,10 @@ impl Renderer {
             // flare sits on the lump-30 light's own direction (0x4d9250).
             let mut sun = None;
             let mut flare = None;
-            let cod2 = fs.game() == vcod_common::game::Game::Cod2;
-            let map_sun = if cod2 {
-                vcod_common::sun::load_cod2(fs, bsp)
-            } else {
-                vcod_common::sun::load(fs, sh, bsp)
+            let map_sun = match fs.game() {
+                vcod_common::game::Game::Cod1 => vcod_common::sun::load(fs, sh, bsp),
+                vcod_common::game::Game::Cod2 => vcod_common::sun::load_cod2(fs, bsp),
+                vcod_common::game::Game::Cod4 => bsp.sun_file.clone(),
             };
             if let Some(vcod_common::sun::MapSun {
                 file: sf,
@@ -1547,7 +1546,7 @@ impl Renderer {
                     let sprite_sh = self.shader_lib.get(sprite);
                     let rule = ImageRule::world_or_bare(&self.textures, sprite_sh);
                     let mut writes = wgpu::ColorWrites::ALL;
-                    let (image, blend) = if let Some(sh) = sprite_sh.filter(|_| cod2) {
+                    let (image, blend) = if let Some(sh) = sprite_sh.filter(|_| iwds) {
                         // gi_nofog.sm's `colorWrite`
                         if sh.depth_bias.is_some() {
                             writes = wgpu::ColorWrites::COLOR;
@@ -1589,7 +1588,8 @@ impl Renderer {
                     flare = Some(SunFlareGpu::new(
                         device,
                         (self.world_format, self.samples),
-                        FlareParams::of(sf, cod2),
+                        sf.clone(),
+                        Rules::of(fs.game()),
                         light_dir,
                         dir,
                         &view,

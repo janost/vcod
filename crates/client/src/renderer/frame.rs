@@ -346,7 +346,8 @@ impl Renderer {
             || shock.is_some()
             || cod4_screen
             || glow.is_some()
-            || world_blur.is_some();
+            || world_blur.is_some()
+            || self.sun_flare().is_some_and(SunFlareGpu::after_post);
         FramePlan {
             clear,
             bloom,

@@ -19,8 +19,8 @@ fn mp_crash_spot_values() {
         (166418, 347493, 5558)
     );
     // the world's 134 materials, then the 145 more its static models' LODs
-    // add (one only a coarser LOD names)
-    assert_eq!((m.materials.len(), m.cells.len()), (279, 23));
+    // add (one only a coarser LOD names), then the sun's flare
+    assert_eq!((m.materials.len(), m.cells.len()), (280, 23));
     let portals: usize = m.cells.iter().map(|c| c.portals.len()).sum();
     assert_eq!(portals, 180);
     assert_eq!(m.static_models.len(), 4038);
