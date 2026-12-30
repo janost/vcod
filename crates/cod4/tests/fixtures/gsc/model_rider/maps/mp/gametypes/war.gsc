@@ -1,9 +1,10 @@
 // A CoD4 gametype for the moved model capture (cod4-pmove.md 21.4, run by
 // tools/run_probe_cod4_gsc.sh): the one client stands in the hood of a sedan
 // script model on mp_crash and throws a C4 down onto it. The script then moves
-// the car up, along, round and nose down, lets it hop, and at last writes its
-// origin 20 up. Each phase logs `PROBE phase <name> <level time>` ahead of its
-// verb, and each frame the C4's and the car's origin and angles.
+// the car up, along, round and nose down, swings it and lets it hop, each with
+// a second verb over the running first, and at last writes its origin 20 up.
+// Each phase logs `PROBE phase <name> <level time>` ahead of its verb, and each
+// frame the C4's and the car's origin and angles.
 main()
 {
 	// The map's _art.gsc reads it.
@@ -83,9 +84,14 @@ playerConnect()
 	phase( "tilt" );
 	car rotatePitch( 10, 0.6 );
 	wait 0.8;
+	phase( "swing" );
+	car rotateYaw( 30, 0.4 );
+	wait 0.2;
+	car rotateYaw( -30, 0.4 );
+	wait 0.6;
 	phase( "hop" );
 	car moveZ( 16, 0.3, 0, 0.2 );
-	wait 0.4;
+	wait 0.3;
 	car moveZ( -16, 0.3, 0.1, 0.1 );
 	wait 0.5;
 	phase( "set" );

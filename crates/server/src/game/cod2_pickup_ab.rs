@@ -1,7 +1,8 @@
-//! Retail's use-key weapon swap (`vcod-cod2`'s `pickup/carentan-swap.txt`, cod2-combat.md 6.3)
-//! replayed through `Cod2Level`: a kar98k in hand, a thompson in the other slot, an mp40 hanging
-//! ahead.
+//! Retail's pickups (`vcod-cod2`'s `pickup/*.txt`) replayed through `Cod2Level`: the use-key weapon
+//! swap (cod2-combat.md 6.3), a kar98k in hand, a thompson in the other slot, an mp40 hanging ahead,
+//! and the health items (6.3.3).
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use glam::Vec3;
@@ -12,7 +13,9 @@ use vcod_cod2::pmove::PlayerState;
 
 use crate::game::cod2::Cod2Level;
 
-const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/pickup/carentan-swap.txt");
+const SWAP: &str = include_str!("../../../cod2/tests/fixtures/pickup/carentan-swap.txt");
+const HEALTH: &str = include_str!("../../../cod2/tests/fixtures/pickup/toujane-health.txt");
+const HEALTH_GSC: &str = include_str!("../../../cod2/tests/fixtures/pickup/probe_health.gsc");
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/pickup/probe_pickup.gsc");
 /// Retail's mp40 item, and the kar98k the swap dropped.
 const ITEM: u32 = 298;
@@ -21,34 +24,31 @@ const DROPPED: u32 = 299;
 struct Snap {
     time: i32,
     ps: PlayerState2,
-    /// The swap's dropped weapon, once sent.
-    dropped: Option<EntityState2>,
+    ents: BTreeMap<u32, EntityState2>,
 }
 
 struct Capture {
     cmds: Vec<UserCmd2>,
     snaps: Vec<Snap>,
-    item: EntityState2,
-    /// Server commands, with the last snapshot's time before them.
+    /// Server commands, with their packet's snapshot's time.
     commands: Vec<(i32, String)>,
 }
 
-fn parse() -> Capture {
+fn parse(text: &str) -> Capture {
     let mut c = Capture {
         cmds: Vec::new(),
         snaps: Vec::new(),
-        item: EntityState2::null(ITEM),
         commands: Vec::new(),
     };
     let mut ps = PlayerState2::default();
-    let mut dropped: Option<EntityState2> = None;
+    let mut ents: BTreeMap<u32, EntityState2> = BTreeMap::new();
     let fields = |e: &mut EntityState2, kv: std::str::SplitWhitespace| {
         for kv in kv {
             let (k, v) = kv.split_once('=').unwrap();
             e.f[field_index(&ENTITY_STATE_FIELDS, k)] = u32::from_str_radix(v, 16).unwrap();
         }
     };
-    for line in CAPTURE.lines() {
+    for line in text.lines() {
         if let Some(rest) = line.strip_prefix("# cmd ") {
             let (t, text) = rest.split_once(' ').unwrap();
             c.commands.push((t.parse().unwrap(), text.to_string()));
@@ -93,18 +93,18 @@ fn parse() -> Capture {
                 c.snaps.push(Snap {
                     time,
                     ps: ps.clone(),
-                    dropped,
+                    ents: ents.clone(),
                 });
             }
-            Some("e") => match w.next().and_then(|n| n.parse::<u32>().ok()) {
-                Some(ITEM) => fields(&mut c.item, w),
-                Some(DROPPED) => {
-                    let e = dropped.get_or_insert(EntityState2::null(DROPPED));
-                    fields(e, w);
-                    c.snaps.last_mut().unwrap().dropped = dropped;
+            Some(kind @ ("e" | "e-")) => {
+                let n = w.next().unwrap().parse().unwrap();
+                if kind == "e" {
+                    fields(ents.entry(n).or_insert(EntityState2::null(n)), w);
+                } else {
+                    ents.remove(&n);
                 }
-                _ => {}
-            },
+                c.snaps.last_mut().unwrap().ents = ents.clone();
+            }
             _ => {}
         }
     }
@@ -134,7 +134,7 @@ type Replayed = (Vec<String>, Vec<(i32, String)>, Option<Vec3>);
 
 fn replay() -> Option<Replayed> {
     let fs = vcod_common::testing::cod2_fs()?;
-    let c = parse();
+    let c = parse(SWAP);
     let first = &c.snaps[0];
     let mut cvars = crate::cvars::Cvars::new();
     for (k, v) in [
@@ -173,10 +173,11 @@ fn replay() -> Option<Replayed> {
         now += 50;
         level.run_frame(now);
     }
+    let item = &c.snaps[0].ents[&ITEM];
     let at = Vec3::new(
-        c.item.f32("pos.trBase[0]"),
-        c.item.f32("pos.trBase[1]"),
-        c.item.f32("pos.trBase[2]"),
+        item.f32("pos.trBase[0]"),
+        item.f32("pos.trBase[1]"),
+        item.f32("pos.trBase[2]"),
     );
     let gun = (level.rt.host.ents.iter_inuse()).find(|(_, e)| e.item.is_some());
     let gun = gun.expect("the script's mp40 is an item").0;
@@ -259,7 +260,7 @@ fn replay() -> Option<Replayed> {
                 ));
             }
         }
-        if snap.dropped.is_some() && dropped_at.is_none() {
+        if snap.ents.contains_key(&DROPPED) && dropped_at.is_none() {
             let kar = level.rt.host.weapon_index("kar98k_mp").unwrap() as u8;
             let id = level
                 .rt
@@ -284,7 +285,7 @@ fn retail_use_key_swap_replays_on_the_cod2_server() {
     let Some((diffs, sent, dropped_at)) = replay() else {
         return;
     };
-    let c = parse();
+    let c = parse(SWAP);
     let retail_a: Vec<&str> = c
         .commands
         .iter()
@@ -298,10 +299,11 @@ fn retail_use_key_swap_replays_on_the_cod2_server() {
         .filter(|t| t.starts_with("a "))
         .collect();
     assert_eq!(ours_a, retail_a, "the swap selects the new weapon");
+    let item = &c.snaps[0].ents[&ITEM];
     let at = Vec3::new(
-        c.item.f32("pos.trBase[0]"),
-        c.item.f32("pos.trBase[1]"),
-        c.item.f32("pos.trBase[2]"),
+        item.f32("pos.trBase[0]"),
+        item.f32("pos.trBase[1]"),
+        item.f32("pos.trBase[2]"),
     );
     let dropped = dropped_at.expect("the kar98k was dropped");
     assert!(dropped.distance(at) < 1.0, "{dropped} vs {at}");
@@ -311,4 +313,78 @@ fn retail_use_key_swap_replays_on_the_cod2_server() {
         diffs.len(),
         diffs.join("\n")
     );
+}
+
+/// What a frame shows of the health items: health and max health, the last event with its parm, the
+/// items by row, the server commands.
+type Shown = ([i32; 2], [i32; 2], Vec<i32>, Vec<String>);
+
+fn shown(ps: &PlayerState2, ents: &BTreeMap<u32, EntityState2>, commands: Vec<String>) -> Shown {
+    let last = (i(ps, "eventSequence") - 1) & 3;
+    let event = ["events", "eventParms"].map(|n| i(ps, &format!("{n}[{last}]")));
+    let items = (ents.values())
+        .filter(|e| e.i32("eType") == vcod_cod2::net::events::ET_ITEM)
+        .map(|e| e.i32("index"))
+        .collect();
+    ([ps.stats[0], ps.stats[2]], event, items, commands)
+}
+
+/// The runs of equal frames as one, and the script's log without its clock.
+fn steps(mut frames: Vec<Shown>, log: Vec<String>) -> (Vec<Shown>, Vec<String>) {
+    frames.dedup();
+    (frames, log)
+}
+
+#[test]
+fn retail_health_items_replay_on_the_cod2_server() {
+    let level = super::cod2_scriptmodel_ab::level("mp_toujane", "probe_health", HEALTH_GSC);
+    let Some(mut level) = level else {
+        return;
+    };
+    let c = parse(HEALTH);
+    let sent = |t| {
+        c.commands
+            .iter()
+            .filter(move |k| k.0 == t)
+            .map(|k| k.1.clone())
+    };
+    let retail = steps(
+        (c.snaps.iter())
+            .map(|s| shown(&s.ps, &s.ents, sent(s.time).collect()))
+            .collect(),
+        (HEALTH.lines())
+            .filter_map(|l| Some(l.split_once("PROBE ")?.1.to_string()))
+            .collect(),
+    );
+    for (k, v) in [("x", "-299"), ("y", "997"), ("z", "43"), ("yaw", "90")] {
+        level.rt.host.cvars.set(&format!("probe_{k}"), v);
+    }
+    let start = c.snaps[0].time;
+    level.connect(0, "vcodmoves");
+    level.run_frame(start - 50);
+    level.begin(0);
+    let mut cmds = c.cmds.iter().peekable();
+    let mut frames = Vec::new();
+    for now in (start..=c.snaps.last().unwrap().time).step_by(50) {
+        while let Some(cmd) = cmds.next_if(|k| k.server_time <= now) {
+            level.client_think(0, cmd);
+        }
+        level.run_frame(now);
+        let commands = level.rt.host.client_commands.take();
+        let ps = level.wire_playerstate(0, 0).unwrap();
+        let ents = (level.world_entities(now).into_iter())
+            .filter_map(|(n, (e, _))| Some((n, crate::game::cod2_wire::to_cod2_entity(&e)?)))
+            .collect();
+        frames.push(shown(
+            &ps,
+            &ents,
+            commands.into_iter().map(|k| k.1).collect(),
+        ));
+    }
+    let log = (level.rt.host.game_log.iter())
+        .filter_map(|(_, l)| Some(l.trim_end().split_once("PROBE ")?.1.to_string()))
+        .collect();
+    let ours = steps(frames, log);
+    assert_eq!(ours.1, retail.1);
+    assert_eq!(ours.0, retail.0);
 }

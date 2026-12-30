@@ -15,7 +15,7 @@ is an `engine::EngineCore` (`core`) beside the game. `engine::tick`
    Then, when a frame runs: with `svs.time` past 0x70000000 (21.7 days) the
    server shuts down, its clock restarts at 0 (`EngineCore::restart_clock`),
    `map <the running map>` is queued and the tick ends. Else `HEAD`'s order
-   of the bots, the pings and (CoD2, CoD4) configstrings 0/1, each once.
+   of configstrings 0/1 with the cvar mirror, the bots and the pings, each once.
 2. Per owed frame (at least `MIN_FRAMES`: CoD1 1, CoD2 and CoD4 0): the
    clock, the queued cmds under `ThinkTiming::InFrame` (CoD1's
    `replay_moves`; CoD2 and CoD4 think each cmd as its packet arrives,
@@ -62,7 +62,7 @@ CoD4 1.7 sets two more consts (`cod4-server-frame.md`):
 | Const | CoD1 | CoD2 | CoD4 |
 |---|---|---|---|
 | `THINK` | `InFrame` | `OnArrival` | `OnArrival` |
-| `HEAD` | `BotsPings` | `CsBotsPings` | `PingsBotsCs` |
+| `HEAD` | `CsBotsPings` | `CsBotsPings` | `PingsBotsCs` |
 | `MIN_FRAMES` | 1 | 0 | 0 |
 | `ARCHIVE_AFTER_MESSAGES` | false | true | true |
 | `POST_EACH_FRAME` | false | false | true |

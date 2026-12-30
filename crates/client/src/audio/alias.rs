@@ -111,8 +111,6 @@ pub struct AliasRow {
     /// CoD2's `subtitle.str` key, printed when the row starts
     /// (docs/research/cod2-sound.md 7.11).
     pub subtitle: Option<String>,
-    /// CoD2's `reverb` cell holds `nowetlevel`: no reverb send (flag 0x10).
-    pub no_wet: bool,
 }
 
 impl Cached for AliasTable {}
@@ -123,17 +121,24 @@ impl Asset for AliasTable {
     }
 }
 
+/// Whose loader `for_map` follows.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Rules {
+    /// CSVs (`parse_csv`), sorted as the 1.1, 1.5 and UO loaders do ([`sort_cod1`]).
+    Cod1,
+    /// CoD2's loadspec rule, duplicate sequences dropped ([`crate::audio::cod2`]).
+    Cod2,
+    /// CoD4's zones, or a table `for_map` filtered already: the loadspec alone.
+    #[default]
+    Zone,
+}
+
 #[derive(Default, Debug)]
 pub struct AliasTable {
     pub(crate) rows: HashMap<String, Vec<AliasRow>>,
     /// Rows dropped for a missing name or file.
     pub skipped: usize,
-    /// CoD2's table: `for_map` applies CoD2's loadspec rule and drops
-    /// duplicate sequences ([`crate::audio::cod2`]).
-    pub(crate) cod2: bool,
-    /// CoD 1's table (`parse_csv`): `for_map` sorts as the 1.1, 1.5 and UO
-    /// loaders do ([`sort_cod1`]).
-    pub(crate) cod1: bool,
+    pub(crate) rules: Rules,
     /// What CoD2's loader would print as `^1ERROR` lines, one per message.
     pub errors: Vec<String>,
     /// United Offensive's `soundloadspecs/mp/<map>.csv` by map, `default`
@@ -230,12 +235,6 @@ pub(super) fn split_csv(line: &str) -> Vec<String> {
     out
 }
 
-/// By `sequence`, load order on a tie: the unfiltered table's order.
-/// [`AliasTable::for_map`] sorts what a level loads as the engine does.
-fn sort_group(rows: &mut [AliasRow]) {
-    rows.sort_by_key(|r| (r.sequence, r.order));
-}
-
 /// `Q_stricmpn` with no limit: ASCII case folded, the sign only.
 fn stricmp(a: &str, b: &str) -> std::cmp::Ordering {
     let fold = |s: &str| {
@@ -281,7 +280,7 @@ impl AliasTable {
     /// `source` labels warnings and names the rows' csv.
     pub fn parse_csv(text: &str, source: &str) -> AliasTable {
         let mut table = AliasTable {
-            cod1: true,
+            rules: Rules::Cod1,
             ..AliasTable::default()
         };
         let csv = source.rsplit('/').next().unwrap_or(source);
@@ -386,13 +385,9 @@ impl AliasTable {
                 csv: csv.to_string(),
                 order,
                 subtitle: None,
-                no_wet: false,
             };
             order += 1;
             table.rows.entry(name).or_default().push(row);
-        }
-        for rows in table.rows.values_mut() {
-            sort_group(rows);
         }
         table
     }
@@ -400,14 +395,15 @@ impl AliasTable {
     /// Appends `other`'s rows after this table's in load order.
     pub fn merge(&mut self, other: AliasTable) {
         let base = self.rows.values().map(Vec::len).sum::<usize>() as u32;
-        self.cod1 |= other.cod1;
+        if other.rules == Rules::Cod1 {
+            self.rules = Rules::Cod1;
+        }
         for (name, rows) in other.rows {
             let entry = self.rows.entry(name).or_default();
             entry.extend(rows.into_iter().map(|r| AliasRow {
                 order: base + r.order,
                 ..r
             }));
-            sort_group(entry);
         }
         self.skipped += other.skipped;
         self.errors.extend(other.errors);
@@ -417,7 +413,7 @@ impl AliasTable {
     /// two paks read from the later one (research doc, section 1a).
     pub fn load(fs: &(impl AssetSource + ?Sized)) -> AliasTable {
         let mut table = AliasTable {
-            cod1: true,
+            rules: Rules::Cod1,
             ..AliasTable::default()
         };
         for path in fs.file_list("soundloadspecs/mp", ".csv") {
@@ -465,14 +461,14 @@ impl AliasTable {
         } else {
             map.to_ascii_lowercase()
         };
-        if self.cod2 {
+        if self.rules == Rules::Cod2 {
             return crate::audio::cod2::for_map(self, &map);
         }
         let mut out = AliasTable {
             skipped: self.skipped,
             ..AliasTable::default()
         };
-        if self.cod1 {
+        if self.rules == Rules::Cod1 {
             let mut loaded: Vec<AliasRow> = self
                 .rows
                 .values()
@@ -524,7 +520,7 @@ impl AliasTable {
         kept.sort_by_key(|&(i, r)| (i, r.order));
         let mut spec = AliasTable {
             skipped: self.skipped,
-            cod1: self.cod1,
+            rules: self.rules,
             ..AliasTable::default()
         };
         for (order, (_, r)) in kept.into_iter().enumerate() {
@@ -826,25 +822,6 @@ mod tests {
         }
         assert!(matches!(draw(&rows, 0.0, |_| true).0, Pick::Row(r) if r.file == "a.wav"));
         assert!(matches!(draw(&rows, 0.75, |_| true).0, Pick::Row(r) if r.file == "b.wav"));
-    }
-
-    #[test]
-    fn sorts_rows_by_sequence_within_a_name_group() {
-        let text = format!("{HEADER}\nn,2,b.wav,,,,,,,,,,,,,\nn,1,a.wav,,,,,,,,,,,,,\n");
-        let t = AliasTable::parse_csv(&text, "test");
-        let rows = t.get("n").unwrap();
-        assert_eq!(rows[0].sequence, 1);
-        assert_eq!(rows[1].sequence, 2);
-    }
-
-    #[test]
-    fn merge_keeps_rows_sorted_by_sequence() {
-        let mut a = AliasTable::parse_csv(&format!("{HEADER}\nn,2,b.wav,,,,,,,,,,,,,\n"), "test");
-        let b = AliasTable::parse_csv(&format!("{HEADER}\nn,1,a.wav,,,,,,,,,,,,,\n"), "test");
-        a.merge(b);
-        let rows = a.get("n").unwrap();
-        assert_eq!(rows[0].sequence, 1);
-        assert_eq!(rows[1].sequence, 2);
     }
 
     /// 1.1's merge sort (CoDMP.exe 0x433750).

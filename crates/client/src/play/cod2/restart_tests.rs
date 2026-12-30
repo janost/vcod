@@ -43,7 +43,6 @@ fn a_fast_restart_stops_the_rounds_sounds() {
         csv: String::new(),
         order: 0,
         subtitle: None,
-        no_wet: false,
     };
     let table = AliasTable {
         rows: HashMap::from([("a".into(), vec![row])]),
@@ -58,7 +57,7 @@ fn a_fast_restart_stops_the_rounds_sounds() {
         volume: 1.0,
         rate: 44100,
     };
-    let mut audio = crate::audio::AudioSystem::with_aliases(&fs, opts, table);
+    let mut audio = crate::audio::AudioSystem::with_aliases(opts, table);
     audio.on_gamestate("mp_x");
     let mut shell = crate::console::shell::Shell::new();
     shell.use_cod2_cvars();

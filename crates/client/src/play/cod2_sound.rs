@@ -52,13 +52,8 @@ pub enum SoundCommand {
     Fade(f32, i32),
     /// `r <priority> "<room>" <dry> <wet> <fade s>`, `setReverb`
     /// (`PlayerCmd_SetReverb`, Mac 0x1c1960): the fade in ms.
-    Reverb {
-        prio: usize,
-        room: String,
-        dry: f32,
-        wet: f32,
-        fade_ms: i32,
-    },
+    /// vcod reads no room type and no dry level (cod2-sound.md 7.12).
+    Reverb { prio: usize, wet: f32, fade_ms: i32 },
     /// `D <priority> <fade s>`, `deactivateReverb`
     /// (`CG_DeactivateReverbCmd`, Mac 0x1e2a88): the fade in ms.
     ReverbOff { prio: usize, fade_ms: i32 },
@@ -102,8 +97,6 @@ pub fn sound_command(text: &str, cs: &ConfigStrings) -> Option<SoundCommand> {
         )),
         b'r' if words.len() == 6 => Some(SoundCommand::Reverb {
             prio: atoi(arg(1)).clamp(0, 3) as usize,
-            room: arg(2).to_string(),
-            dry: atof(arg(3)),
             wet: atof(arg(4)),
             fade_ms: wire_ms(arg(5)),
         }),
@@ -211,10 +204,14 @@ pub fn cues(
     let pick = |keys: &[&str]| first_key(weapons, w, keys);
     let alias = match e.event {
         ev::EV_FOLIAGE_SOUND => Some("movement_foliage".to_string()),
-        // The item index is the weapon's (`CG_RegisterWeapon`).
-        ev::EV_ITEM_PICKUP => {
-            Some(key(weapons, e.parm, "pickupSound").unwrap_or_else(|| "weap_pickup".into()))
-        }
+        // The item index is the weapon's (`CG_RegisterWeapon`), or a row past them.
+        ev::EV_ITEM_PICKUP => Some(
+            (crate::cod2_scene::ITEM_ROWS.iter())
+                .find(|(row, ..)| *row == e.parm)
+                .map(|(_, _, sound)| sound.to_string())
+                .or_else(|| key(weapons, e.parm, "pickupSound"))
+                .unwrap_or_else(|| "weap_pickup".into()),
+        ),
         ev::EV_AMMO_PICKUP => Some(
             key(weapons, e.parm, "ammoPickupSound").unwrap_or_else(|| "weap_ammo_pickup".into()),
         ),
@@ -1068,6 +1065,10 @@ mod tests {
             one("weap_bar_pickup")
         );
         assert_eq!(
+            heard(ev::EV_ITEM_PICKUP, 129, &third),
+            one("health_pickup_small")
+        );
+        assert_eq!(
             heard(ev::EV_AMMO_PICKUP, bar, &third),
             one("weap_bar_ammopickup")
         );
@@ -1363,8 +1364,6 @@ mod tests {
             sound_command("r 1 \"stonecorridor\" 1 0.5 1.5", &cs),
             Some(SoundCommand::Reverb {
                 prio: 1,
-                room: "stonecorridor".into(),
-                dry: 1.0,
                 wet: 0.5,
                 fade_ms: 1500,
             })

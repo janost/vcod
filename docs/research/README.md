@@ -83,7 +83,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod2-fonts-menus.md](cod2-fonts-menus.md) | Fonts, menu keywords and script commands, `rect` alignment, hudelem placement, the front end |
 | [cod2-sound.md](cod2-sound.md) | Alias csvs, `volumemodgroups.def`, `.vfcurve` falloff, sound events, whizby, loop sounds |
 | [cod2-efx.md](cod2-efx.md) | `.efx` grammar against CoD1, curves, spawn and motion, atlases, clouds, camera shake, the spectator's effects |
-| [cod2-materials.md](cod2-materials.md) | Binary materials, techsets, techniques, statemaps, sampler and state bits, surface flags; what each family computes (9): light grid probe, depth feather, shadow cookies, glow, water, menu blur, particle clouds, the sun |
+| [cod2-materials.md](cod2-materials.md) | Binary materials, techsets, techniques, statemaps, sampler and state bits, surface flags; what each family computes (9): light grid probe, depth feather, shadow cookies, glow, water, menu blur, particle clouds, the sun, the 3D picture's half pixel |
 | [cod2-d3dbsp-format.md](cod2-d3dbsp-format.md) | `.d3dbsp` (IBSP 4) lumps, the collision model, the trace A/B (`trace_ab.rs`), lightmaps, light grid |
 | [cod2-xmodel-v20-format.md](cod2-xmodel-v20-format.md) | xmodel / xmodelparts / xmodelsurfs v20 against v14: hit boxes, weights, materials |
 | [cod2-iwi-iwd.md](cod2-iwi-iwd.md) | `.iwd` search path, `.iwi` images and the wavelet decoder |
@@ -112,7 +112,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod4-front-end.md](cod4-front-end.md) | `ui_mp` main menu, menu stack, profiles, Create a Class and its stat commands, Start New Server, Mods, menu sounds and music, the Options pages (9), aspect and HUD scale (10) |
 | [cod4-demos.md](cod4-demos.md) | Demos: what 1.7 keeps and changes from CoD2; screenshots and `cl_avidemo` (10) |
 | [cod4-fastfile.md](cod4-fastfile.md) | `IWffu100` fastfiles: `XFile` blocks, pointer tokens, the `XAssetType` table, every asset body and its `Load_*`, the zone census; mods and usermaps, where a zone loads from (13) |
-| [cod4-world.md](cod4-world.md) | Map worlds: vertices, surfaces, cells, portals, static models, the light grid and model lighting (3.1, 3.2), primary lights (3.5), the sun shadow map (3.6), an effect's light on the world (3.7), techsets, images, collision indices, reflection probes (9.7), water (9.8), fog, vision sets and glow (11), draw order (12), dynamic entities (13), the sun (14), the map census |
+| [cod4-world.md](cod4-world.md) | Map worlds: vertices, surfaces, cells, portals, static models, the light grid and model lighting (3.1, 3.2), primary lights (3.5), the sun shadow map (3.6), an effect's light on the world (3.7), techsets, images, collision indices, reflection probes (9.7), water (9.8), fog, vision sets and glow (11), draw order (12), dynamic entities (13), the sun (14), the half pixel (15), the map census |
 | [cod4-server-gaps.md](cod4-server-gaps.md) | `games_mp.log` (4) and `g_inactivity` (5) on `cod4_lnxded`, off the binary and a live run |
 | [cod4-map-sweep.md](cod4-map-sweep.md) | The sweep of every map under six gametypes and the soak: what they run, and the rules they left (5 to 7) |
 

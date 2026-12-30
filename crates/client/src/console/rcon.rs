@@ -21,6 +21,9 @@ const MESSAGE_MAX: usize = 0x400;
 pub const NOT_CONNECTED: &str =
     "You must either be connected,\nor set the 'rconAddress' cvar\nto issue rcon commands";
 pub const TOO_LONG: &str = "rcon command too long";
+const TOO_MANY_WAIT: &str = "Too many rcon commands wait for the address, this one is not sent";
+/// The lines one looked-up name holds at most.
+const HELD_MAX: usize = 32;
 
 /// The datagram for `rcon <args>` with [`password`], an empty one as it stands, and a
 /// terminating NUL. `None` when it fills retail's buffer.
@@ -114,19 +117,24 @@ impl Waiting {
         line
     }
 
-    /// `line` goes once the newest name has its address.
-    fn hold(&mut self, line: Line) {
-        if let Some((_, lines)) = self.0.back_mut() {
-            lines.push(line);
+    /// `line` goes once the newest name has its address; what the console prints when too
+    /// many lines wait for it.
+    fn hold(&mut self, line: Line) -> Option<String> {
+        let (_, lines) = self.0.back_mut()?;
+        if lines.len() >= HELD_MAX {
+            return Some(TOO_MANY_WAIT.to_string());
         }
+        lines.push(line);
+        None
     }
 
-    /// `line` for the server `name`; what the console prints when that starts a lookup.
+    /// `line` for the server `name`; what the console prints when that starts a lookup, or
+    /// [`Self::hold`] does.
     pub fn send_to(&mut self, name: &str, line: Line) -> Option<String> {
         let asked = self.0.back().is_some_and(|(l, _)| l.name == name);
         let told = (!asked).then(|| self.look_up(name));
-        self.hold(line);
-        told
+        let full = self.hold(line);
+        told.or(full)
     }
 
     /// The oldest name's answer once it came.
@@ -269,8 +277,8 @@ impl Cod4Rcon {
                 _ => lines(&["USAGE: rcon host <address>"]),
             },
             _ if joined.is_none() && self.naming => {
-                self.waiting.hold((self.password.clone(), args.to_vec()));
-                Lines(Vec::new())
+                let full = self.waiting.hold((self.password.clone(), args.to_vec()));
+                Lines(full.into_iter().collect())
             }
             _ => cod4_line(&self.password, args, joined, self.host, own),
         }
@@ -524,6 +532,17 @@ mod tests {
         assert_eq!((failed.to, sent.len()), (None, 0));
         assert_eq!(failed.name, "no\0where");
         assert_eq!(r.host, None);
+
+        r.command(&a("host localhost:28964"), None, Some(&own));
+        for _ in 0..HELD_MAX {
+            assert_eq!(r.command(&a("status"), None, Some(&own)), lines(&[]));
+        }
+        assert_eq!(
+            r.command(&a("status"), None, Some(&own)),
+            lines(&[TOO_MANY_WAIT]),
+            "one line more than a name holds"
+        );
+        assert_eq!(answer(&mut r, &own).1.len(), HELD_MAX);
     }
 
     /// A closed port would answer the first send with an error on Windows, so `sink` is open.

@@ -176,7 +176,7 @@ impl Rig {
         let (ui, mut audio) = match fs.game() {
             Game::Cod4 => (
                 Ui::without_menus(&fs),
-                AudioSystem::with_aliases(&fs, opts, Default::default()),
+                AudioSystem::with_aliases(opts, Default::default()),
             ),
             _ => (
                 Ui::new(&fs, shell.cvar("cl_language").unwrap_or("")),

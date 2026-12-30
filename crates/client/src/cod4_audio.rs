@@ -244,7 +244,6 @@ fn row(a: &Alias, channels: &[ChannelDef]) -> AliasRow {
         csv: String::new(),
         order: 0,
         subtitle: None,
-        no_wet: a.flags & vcod_cod4::sound::FLAG_NO_WET != 0,
     }
 }
 
@@ -881,7 +880,6 @@ mod tests {
         }
         let shell = crate::console::shell::Shell::cod4();
         let mut a = AudioSystem::with_aliases(
-            &fs,
             AudioOpts {
                 enabled: false,
                 volume: shell.cvar_f32("mss_volume"),
@@ -1275,7 +1273,6 @@ mod tests {
             fs.overlay(&p, w);
         }
         let mut a = AudioSystem::with_aliases(
-            &fs,
             AudioOpts {
                 enabled: false,
                 volume: 1.0,
@@ -1416,7 +1413,7 @@ mod tests {
             volume: 1.0,
             rate: crate::audio::bank::mixer_rate(44),
         };
-        let mut probe = crate::audio::AudioSystem::with_aliases(&rig.fs, opts, Default::default());
+        let mut probe = crate::audio::AudioSystem::with_aliases(opts, Default::default());
         probe.on_gamestate("mp_crash");
         probe.set_cod4_aliases(sounds.take_table().unwrap());
         probe.mock_mixer();

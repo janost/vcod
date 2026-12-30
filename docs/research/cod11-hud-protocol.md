@@ -107,7 +107,7 @@ CoDUOMP.exe's cgame syscall switch (`0x401f5f`, table `0x404ae8`, bound
 `Cvar_Set2` (`0x43dc50`, the function holding `%s is read only.` and `%s is
 write protected.`) with a force argument of 1. INFERRED, off Q3's `cvar_modifiedFlags`: a `v`
 of a userinfo cvar sends a userinfo change, one of an archived cvar rewrites
-the config. The 140/204 mirror's writer (`0x3002bc60`, section 5) is a trap
+the config (in vcod it does not, cod11-console.md 12). The 140/204 mirror's writer (`0x3002bc60`, section 5) is a trap
 9 too. VERIFIED: `CG_Init` calls it at 0x30023106 and
 `CG_ConfigStringModified` jumps to it at 0x3002c73b; 1.5's writer is
 0x3002d0f0 (called at 0x300244a6, jumped to at 0x3002dbcb) and UO's

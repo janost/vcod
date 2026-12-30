@@ -62,7 +62,7 @@ load a third-party map and refuses `fs_game`.
 | `--team <allies\|axis\|autoassign\|spectator>` | Answer the team menu without showing it, for `--connect` and every console `connect`. CoD4 answers it once per level. |
 | `--weapon <file>` | CoD1, UO, CoD2: answer the weapon menu, e.g. `kar98k_mp`. If the menu refuses it, you pick by hand. |
 | `--class <response>` | CoD4: answer the class menu, e.g. `assault_mp,0`, once per level. |
-| `--fs-game mods/<name>` | CoD4: start under a mod: the map or the main menu, the stats, screenshots and demos are the mod's. A joined server's `fs_game` wins. |
+| `--fs-game mods/<name>` | CoD4: start under a mod: the map or the main menu, the stats, screenshots and demos are the mod's. A joined server's `fs_game` wins; after it the main menu is the game's own, unless the server runs the mod you started under. |
 | `--debug-overlay` | Start with the F3 overlay up. |
 | `--pos "x y z yaw [pitch]"` | Fly mode (needs a map): start there instead of at the first spawn, in the F3 camera line's order and degrees. |
 | `--rtx-on` | Turn on every beyond-retail extra for this run, unsaved: `vc_bicubic`, `vc_bloom`, `vc_shadows`, `vc_ssao`, `vc_sunShafts`, `vc_softParticles`, `vc_hdr`, `vc_grade`, `vc_vignette`, `vc_grain`. No rays are traced. |
@@ -659,9 +659,9 @@ you pick later) and says so in the console. Video settings, `rate` and
 `config_mp.cfg` is read. The retail file is never written.
 
 A change is written within a second, and before vcod leaves a game, loads
-another profile or quits. What a CoD4 server's own menu changes is never
-written, and goes when you leave the server. The file is replaced whole, so a full disk or a
-crash leaves the old one. A config that is there but cannot be read is
+another profile or quits. What a server changes in your settings is never
+written, and your own values are back when you leave the server. The file is
+replaced whole, so a full disk or a crash leaves the old one. A config that is there but cannot be read is
 never written over: a message says so, and that run's changes are lost.
 The same goes for a file marked read-only.
 

@@ -1804,7 +1804,6 @@ mod tests {
             fs.overlay(&p, w);
         }
         let mut a = AudioSystem::with_aliases(
-            &fs,
             AudioOpts {
                 enabled: false,
                 volume: 1.0,

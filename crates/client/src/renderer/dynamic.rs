@@ -2193,8 +2193,7 @@ impl DynamicPass {
 }
 
 /// The projection and motion transform; the light set follows at 128.
-pub(super) fn vm_uniform(model: glam::Mat4, fov_x: f32, aspect: f32) -> [f32; 32] {
-    let proj = crate::camera::perspective(fov_x, aspect, VM_NEAR, VM_FAR);
+pub(super) fn vm_uniform(model: glam::Mat4, proj: glam::Mat4) -> [f32; 32] {
     let mut out = [0.0f32; 32];
     out[..16].copy_from_slice(&proj.to_cols_array());
     out[16..32].copy_from_slice(&model.to_cols_array());

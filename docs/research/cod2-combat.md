@@ -1414,14 +1414,13 @@ VERIFIED live:
 A map's own `weapon_*` entity takes the same lookup (0x811aa7a) and drops to
 the floor 100 ms into the level (`FinishSpawningItem`, 0x8106a90). VERIFIED
 (the instructions). No stock map has one. VERIFIED (the entity strings).
-`Touch_Item` (0x8105cac) frees any item that was taken, a placed one too.
-VERIFIED (the instructions).
+`Touch_Item` (0x8105cac) frees any item that was taken, a placed one too, on
+the spot (`G_FreeEntity` at 0x8105feb). VERIFIED (the instructions).
 
 vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
 map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
 once. The health items' rows are registered, refused past the start and named
-in configstring 8, but nobody can take one: `Touch_Item`'s health arm is not
-measured on CoD2. Gates `game::cod2_movers_ab` (the gun's rows from its
+in configstring 8; taking one is 6.3.3. Gates `game::cod2_movers_ab` (the gun's rows from its
 fall to the end), `game::cod2_pickup_ab` (hung with flags 1, taken with the
 use key) and `game::cod2_gaps` (the names and the errors).
 
@@ -1438,6 +1437,48 @@ instructions). vcod: `vcod_cod2::weapon::load`, `builtins::cod2::register_weapon
 (0x8107394) and in `LaunchItem` (0x810634d), so a dropped weapon has one too.
 VERIFIED (the instructions). 1.1, 1.5, UO and 1.7 do the same:
 cod11-gsc-object-model.md 20, "`spawn` is two builtins under one name".
+
+#### 6.3.3 The health items
+
+Rows 129 and 130 of the item table (0x81850c0, 44 bytes a row): `giType` 3,
+quantity 10 and 50, pickup sounds `health_pickup_small` and
+`health_pickup_large`. VERIFIED (the table).
+
+- **The grab test.** `BG_CanItemBeGrabbed` (0x80df39e) wants `stats[0]` under
+  `stats[2]` (0x80df508..0x80df51a), touched or used alike. A refused health
+  item says nothing: `Touch_Item`'s refusal lines are for `giType` 1 (0x8105d7a).
+  VERIFIED (the instructions).
+- **The arithmetic.** `Pickup_Health` (0x81059c0) is 1.1's (`cod11-items.md` 6),
+  the 5 and 100 rows' doubled cap and the item's `count` in the quantity's place
+  included. VERIFIED (the instructions). Live, VERIFIED (the capture):
+
+  | item | health of max | after |
+  |---|---|---|
+  | small | 30 of 100 | 40 |
+  | large | 30 of 100 | 80 |
+  | large | 80 of 100 | 100 |
+  | small | 100 of 100, then 95 | not taken at 100, then 100 |
+  | small | 50 of 150 | 64 |
+  | large | 1 of 40 | 20 |
+  | small, `count` 5 | 30 of 100 | 35 |
+
+- **What goes out.** In order: `Item;<guid>;<slot>;<name>;<classname>` in the log,
+  `f "GAME_PICKUP_HEALTH\x15<amount>"` (0x815a34c; "Picked up 10 health."), `I
+  "0"` (0x815a29b, `CG_MenuShowNotify`, Mac 0x1e243c, case 0: the health bar's
+  fade clock, which MP does not draw at `cg_drawHealth` 0), the item's `trigger`
+  with the player alone, and `EV_ITEM_PICKUP` (0x90) with the row on the player.
+  1.1 sends no `I`. VERIFIED (the instructions, the capture).
+- **The item** is freed in the take: it is out of that frame's snapshot, and a
+  thread its `trigger` wakes reads it undefined. VERIFIED (the capture).
+- The client plays the row's pickup sound on the player (`CG_EntityEvent`, Mac
+  case 0x90), both `misc/pu_health01.wav` in the stock aliases. VERIFIED (the
+  decompile, `iw_sound2.csv`).
+
+Capture `crates/cod2/tests/fixtures/pickup/toujane-health.txt`
+(`probe_health.gsc`: a still client, an item spawned at its feet a step). vcod:
+`pickup::pickup_health`, `item::touch`. Gate
+`retail_health_items_replay_on_the_cod2_server` (`game::cod2_pickup_ab`)
+compares each step's health, event, items and commands and the script's log.
 
 ## 7. Missiles and blasts
 
