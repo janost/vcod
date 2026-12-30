@@ -6,6 +6,7 @@
 
 use crate::bsp;
 use crate::clipmap::SURF_SKY;
+use crate::contents::CONTENTS_SKY;
 use crate::fguard;
 
 use crate::collision::{CollisionWorld, StaticModels};
@@ -1053,7 +1054,23 @@ fn settled<'a>(
     })
 }
 
-/// An open grid point's sample (0x4b5190) into `slot`: one ray per light and the sky fan.
+/// Whether a ray to a directional light or up the sky gets out (0x4b4f20, 0x4b4ff0). One that
+/// starts solid does when the last brush it met is a sky brush: retail's clip writes a brush's
+/// contents on a contact and on a start inside it alike (0x4237ab).
+fn gets_out(world: &CollisionWorld, start: Vec3, end: Vec3) -> bool {
+    let t = world.world_point_trace(start, end, VIS_MASK);
+    if !t.startsolid {
+        return t.fraction >= 1.0 || t.surface_flags & SURF_SKY != 0;
+    }
+    let last = match t.hit {
+        Some(_) => world.hit_contents(&t),
+        None => world.point_contents(start),
+    };
+    last & CONTENTS_SKY != 0
+}
+
+/// An open grid point's sample (0x4b5190) into `slot`: one ray per light and the sky fan, through
+/// the world alone, so no door or gate throws a shadow on a model.
 fn trace_sample(
     world: &CollisionWorld,
     point: Vec3,
@@ -1066,16 +1083,10 @@ fn trace_sample(
     for (i, &id) in ids.iter().enumerate() {
         let l = &lights[id];
         let seen = if l.directional {
-            let t = world.point_trace(
-                point + l.origin * 0.1,
-                point + l.origin * 32768.0,
-                VIS_MASK,
-                false,
-            );
-            !t.startsolid && (t.fraction >= 1.0 || t.surface_flags & SURF_SKY != 0)
+            gets_out(world, point + l.origin * 0.1, point + l.origin * 32768.0)
         } else {
             let dir = (l.origin - point).normalize_or_zero();
-            let t = world.point_trace(point + dir * 0.1, l.origin, VIS_MASK, false);
+            let t = world.world_point_trace(point + dir * 0.1, l.origin, VIS_MASK);
             !t.startsolid && t.fraction >= 1.0
         };
         if seen {
@@ -1091,8 +1102,7 @@ fn trace_sample(
                 let ox = -half + b as f32 * spacing;
                 let start = point + Vec3::new(ox * 6.1035155e-7, oy * 6.1035155e-7, 0.1);
                 let end = Vec3::new(point.x + ox, point.y + oy, point.z + 32768.0);
-                let t = world.point_trace(start, end, VIS_MASK, false);
-                if !t.startsolid && (t.fraction >= 1.0 || t.surface_flags & SURF_SKY != 0) {
+                if gets_out(world, start, end) {
                     slot.mask |= SKY_BIT;
                     slot.sun = slot.sun.saturating_add(2);
                 }
@@ -1317,6 +1327,37 @@ mod tests {
         let kinds: Vec<u32> = l.lights.iter().map(|(l, _)| l.kind).collect();
         assert!(kinds.contains(&1), "no sun at {at}: {kinds:?}");
         assert!(kinds.contains(&KIND_SKY), "no sky at {at}: {kinds:?}");
+    }
+
+    /// Rays from (0, 0, 64) up to the sky and to a lamp above. The sky's start 0.1 up, inside a
+    /// brush whose face the point lies on.
+    #[test]
+    fn a_grid_points_rays_pass_doors_and_the_wall_they_start_in() {
+        use crate::collision::{submodel_test_world, synthetic_world};
+        let (wall, sky) = (0, 1);
+        let slab = |material, z| (material, [-2048.0, -2048.0, z], [2048.0, 2048.0, z + 16.0]);
+        let world = |brushes: &[_]| {
+            let sky = ("textures/sky/test", 1 | CONTENTS_SKY, SURF_SKY);
+            synthetic_world(&[("textures/test/solid", 1, 0), sky], brushes)
+        };
+        let (_, lo, hi) = slab(wall, 128.0);
+        let door = "{\n\"classname\" \"worldspawn\"\n}\n\
+                    {\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n}\n";
+        let door = submodel_test_world(door, &[(lo, hi)]);
+        let (high, on_it) = (slab(sky, 1000.0), slab(wall, 64.0));
+        let lamp = point_light(Vec3::Z * 900.0, 1.0);
+        for (what, world, rays, lit) in [
+            ("the open", world(&[high]), 9, true),
+            ("under a roof", world(&[high, slab(wall, 128.0)]), 0, false),
+            ("on a roof's face", world(&[high, on_it]), 9, false),
+            ("on it, no sky", world(&[on_it]), 0, false),
+            ("in the sky", world(&[slab(sky, 64.0)]), 9, false),
+            ("under a roof that is a brush model", door, 9, true),
+        ] {
+            let mut slot = VisSlot::default();
+            trace_sample(&world, Vec3::Z * 64.0, &[0], &[lamp], true, &mut slot);
+            assert_eq!((slot.sun, slot.mask & 1 != 0), (2 * rays, lit), "{what}");
+        }
     }
 
     /// Two models a step apart, the first out of the view: the second reads the grid as if the first
