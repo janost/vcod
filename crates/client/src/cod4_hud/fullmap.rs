@@ -222,7 +222,8 @@ impl Cod4Hud {
                 if let (Some(mat), true) = (material, radius > 0.0)
                     && let Some(tex) = image_of(l, &mat)
                 {
-                    let ([lx, ly, lw, lh], [st0, st1]) = locator_quad(r, s.selector.at, radius);
+                    let ([lx, ly, lw, lh], [st0, st1]) =
+                        locator_quad(r, s.level.selector.at, radius);
                     let [x, y, w, hh] = place(lx, ly, lw, lh);
                     out.push(HudQuad {
                         verts: [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]],

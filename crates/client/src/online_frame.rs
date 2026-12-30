@@ -715,8 +715,15 @@ impl App {
             let server_now = match (&mut *phase, net.snapshots().newest()) {
                 (Phase::Live(live), Some(s)) => {
                     let nudge = self.shell.cvar_i32("cl_timeNudge");
-                    live.clock
-                        .update(realtime, s.server_time.raw(), s.message_num, nudge);
+                    live.clock.update(
+                        realtime,
+                        play::clock::SnapTimes {
+                            newest: s.server_time.raw(),
+                            prev: None,
+                            num: s.message_num,
+                        },
+                        nudge,
+                    );
                     live.clock.cmd_time(s.server_time.raw())
                 }
                 _ => net.server_clock_ms(),

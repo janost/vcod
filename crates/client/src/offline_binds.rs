@@ -6,7 +6,7 @@ use crate::camera::InputState;
 use crate::play::input::{Action, KeyState, StanceBits};
 
 /// The held binds and the kept stance (`cl_stance`) of the fly camera.
-pub(crate) type OfflineKeys = KeyState<()>;
+pub(crate) type OfflineKeys = KeyState;
 
 const CROUCH: u8 = 1;
 const PRONE: u8 = 2;

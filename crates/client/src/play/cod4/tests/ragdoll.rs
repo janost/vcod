@@ -549,7 +549,7 @@ fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
             if shot.is_none() && since(t0) > Duration::from_secs(22) {
                 let w = crate::cod4_fx::ShotWorld {
                     clip: &world.clip,
-                    solids: &s.shot_solids,
+                    solids: &s.level.shot_solids,
                 };
                 let hit = resting.iter().find_map(|&(n, o)| {
                     let (start, end) = (

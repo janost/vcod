@@ -38,7 +38,7 @@ pub struct Snapshot<E = EntityState, C = BTreeMap<u32, ClientState>> {
 }
 
 /// Whose view a snapshot is, which `CG_SetNextSnap` compares with the last one's.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ViewOwner {
     restarts: u32,
     client_num: i32,
@@ -55,6 +55,15 @@ impl ViewOwner {
             spawns: snap.ps.arrays.stats[5],
             in_body: snap.ps.get(p, PsField::PmFlags) & PMF_VIEW_BODY != 0,
             teleport: snap.ps.get(p, PsField::EFlags) & EF_TELEPORT_BIT,
+        }
+    }
+
+    /// CoD2's and CoD4's: `CG_Respawn` runs when the client or his spawn count changes.
+    pub fn life(client_num: i32, spawns: i32) -> ViewOwner {
+        ViewOwner {
+            client_num,
+            spawns,
+            ..ViewOwner::default()
         }
     }
 

@@ -71,7 +71,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         let xp_under_board = drawn(&hud, s, now, "hud_xpticker480");
         hud.set_scores(false, now);
         // `setviewpos` turns the view by `delta_angles` off the cmd's.
-        s.view = [0.0, 0.0];
+        s.level.view = [0.0, 0.0];
         now = run(s, &mut hud, t0, 250);
         let line_after = drawn(&hud, s, now, "line_horizontal_scorebar");
         s.command("setviewpos -204 1680 290 90");

@@ -9,6 +9,7 @@ use vcod_common::fguard::finite;
 use vcod_common::net::flags::{EF_IN_VEHICLE_V22, EF_MOUNTED, PMF_OWN_VIEW};
 use vcod_common::net::msg::{self, PlayerState, PsField, UserCmd};
 use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::text::atoi_msvc;
 use vcod_common::weapon::WeaponDef;
 use vcod_common::weapon_table::alt_chain;
@@ -361,7 +362,8 @@ pub struct StanceBits<B> {
 }
 
 /// The key state CoD2's and CoD4's inputs share. `S` is the spawn the selection was last reset for.
-pub struct KeyState<S> {
+#[derive(Default)]
+pub struct KeyState {
     down: HashSet<Action>,
     pub stance: Stance,
     /// `cl.toggleADS` / `cl->usingAds`.
@@ -376,29 +378,12 @@ pub struct KeyState<S> {
     pub time: i32,
     /// `cg.time` at the last select, cycle key or respawn.
     pub selected_at: i32,
-    spawn: Option<S>,
+    spawn: Option<ViewOwner>,
     /// The mouse's `[forwardmove, rightmove]` counts the next cmd takes.
     pub mouse_axes: [i32; 2],
 }
 
-impl<S> Default for KeyState<S> {
-    fn default() -> Self {
-        KeyState {
-            down: HashSet::new(),
-            stance: Stance::default(),
-            ads_toggle: false,
-            jump_by: HashSet::new(),
-            selected: 0,
-            offhand: 0,
-            time: 0,
-            selected_at: 0,
-            spawn: None,
-            mouse_axes: [0; 2],
-        }
-    }
-}
-
-impl<S: Copy + PartialEq> KeyState<S> {
+impl KeyState {
     pub fn held(&self, action: Action) -> bool {
         self.down.contains(&action)
     }
@@ -479,7 +464,7 @@ impl<S: Copy + PartialEq> KeyState<S> {
 
     /// `CG_Respawn` on a new `spawn`; else a selection the playerstate no longer holds
     /// (`holds_selected`) falls back to its weapon.
-    pub fn respawn(&mut self, spawn: S, weapon: u8, offhand: u8, holds_selected: bool) {
+    pub fn respawn(&mut self, spawn: ViewOwner, weapon: u8, offhand: u8, holds_selected: bool) {
         if self.spawn.replace(spawn) != Some(spawn) {
             self.selected = weapon;
             self.offhand = offhand;

@@ -160,7 +160,7 @@ impl Cod4Session {
             _ => MirrorDvars::read(gs, self.world.as_deref()),
         };
         self.mirror = Some(mirror);
-        let time = self.cg_time?;
+        let time = self.level.cg_time?;
         // `cg.snap`: the newest at or before the time, else the first. `cg.nextSnap`: the first
         // after it, or `cg.snap` again when none has come.
         let at = c
@@ -191,7 +191,7 @@ impl Cod4Session {
         // Our own view is the newest cmd's over the next snapshot's `delta_angles`
         // (`PM_UpdateViewAngles`, unlerped); one we follow lerps its own.
         let own = new.ps.word(vcod_cod4::ps_word!("clientNum")) == gs.client_num as u32;
-        let mut angles = match self.cmd_angles.filter(|_| own) {
+        let mut angles = match self.level.cmd_angles.filter(|_| own) {
             Some(a) => vec3(|k| {
                 let d = angle2short(f(&new.ps, &format!("delta_angles[{k}]")));
                 f32::from(a[k].wrapping_add(d) as i16) * (360.0 / 65536.0)
@@ -319,9 +319,9 @@ impl Cod4Session {
         }
         // Not one we follow (`otherFlags` 2) nor a linked body (cod4-client-view.md 5).
         if let Some(w) = &self.world {
-            let kept = self.level_defs.as_ref();
+            let kept = self.level.defs.as_ref();
             if kept.is_none_or(|(l, _)| !Arc::ptr_eq(l, &weapons)) {
-                self.level_defs = Some((weapons.clone(), w.level_defs(&weapons)));
+                self.level.defs = Some((weapons.clone(), w.level_defs(&weapons)));
             }
         }
         // A part whose entity left the snapshot is gone with it.
@@ -371,8 +371,10 @@ impl Cod4Session {
                         Source::Live { .. } => self.cmd_time(),
                         _ => (self.now_ms + self.cmd_delta.unwrap_or(0.0)).floor() as i32,
                     };
-                    self.cmd_last = self.cmd_last.max(t);
-                    self.cmd_last
+                    *self
+                        .level
+                        .cmd_last
+                        .insert(self.level.cmd_last.map_or(t, |l| l.max(t)))
                 };
                 // A capture's: the first cmd at or past this moment, its view eased from the cmd
                 // before (cod4-client-view.md 6).
@@ -387,7 +389,7 @@ impl Cod4Session {
                         (cmds[from..k].to_vec(), next)
                     }
                     Source::Live { .. } | Source::Demo(_) => {
-                        (self.sent_cmds.iter().copied().collect(), None)
+                        (self.level.sent_cmds.iter().copied().collect(), None)
                     }
                 };
                 let frame = next.or(cmds.last().copied()).map(|c| Cmd {
@@ -419,8 +421,10 @@ impl Cod4Session {
                     ps_u(&new.ps, "clientNum"),
                     new.ps.stats[4],
                 );
-                self.predictor.note_damage(&new.ps, new.server_time.raw());
-                Some(self.predictor.predict(
+                self.level
+                    .predictor
+                    .note_damage(&new.ps, new.server_time.raw());
+                Some(self.level.predictor.predict(
                     &new.ps,
                     cut,
                     &cmds,
@@ -429,38 +433,38 @@ impl Cod4Session {
                     &movers,
                     mirror.rules,
                     &weapon,
-                    self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs),
+                    self.level.defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs),
                     self.now_ms,
                 ))
             }
             _ => {
-                self.predictor.reset();
+                self.level.predictor.reset();
                 None
             }
         };
-        self.shot_solids = solids;
+        self.level.shot_solids = solids;
         // `cg.lastFrame.aimSpreadScale`: an own shot's spread reads the last frame's
         // (cod4-effects.md 12.2).
-        let last_scale = (self.last_frame.as_ref()).map_or(0.0, |l| l.ps.aim_spread_scale);
+        let last_scale = (self.level.last_frame.as_ref()).map_or(0.0, |l| l.ps.aim_spread_scale);
         // `CL_SetUserCmdOrigin` off the predicted state; the due packet
         // goes out with it at the end (`iw3mp.exe` 0x447b36..0x447b47).
-        let origin_row = match self.packet_due {
+        let origin_row = match self.level.packet_due {
             true => self.archive_row(predicted.as_ref().map(|p| &p.ps)),
             false => None,
         };
         if let Some(p) = &predicted {
             let ring = cod4_predict::Ring::of(&p.ps, new.ps.stats[4]);
-            let from = self.fired.len();
-            if let Some(old) = &self.ps_ring {
+            let from = self.level.fired.len();
+            if let Some(old) = &self.level.ps_ring {
                 for k in cod4_predict::new_events(&ring, old) {
                     let id = p.ps.events[k];
                     let Some(name) = event_name(id).filter(|_| id != 0) else {
                         continue;
                     };
                     if name == "EV_NOAMMO" {
-                        self.ran_dry = Some(Dry::of(&p.ps));
+                        self.level.ran_dry = Some(Dry::of(&p.ps));
                     }
-                    self.fired.push(Fired {
+                    self.level.fired.push(Fired {
                         id,
                         name,
                         entity: None,
@@ -482,10 +486,10 @@ impl Cod4Session {
                     });
                 }
             }
-            self.ps_ring = Some(ring);
-            let own = self.fired.split_off(from);
+            self.level.ps_ring = Some(ring);
+            let own = self.level.fired.split_off(from);
             force_stance(&mut self.input, &own);
-            self.fired.extend(own);
+            self.level.fired.extend(own);
         }
         let u = |name: &str| ps_u(&new.ps, name);
         // `CG_KickAngles` on this frame, then the own shots' recoil and
@@ -504,22 +508,22 @@ impl Cod4Session {
             let def =
                 weapon_name(&weapons, weapon).and_then(|n| self.world.as_ref()?.kick(n).cloned());
             let other = u("otherFlags");
-            self.kick.check_respawn(u("clientNum"), new.ps.stats[4]);
-            self.kick.step(render_time, def.as_ref(), frac, other);
+            self.level.kick.check_respawn(new.ps.view_owner());
+            self.level.kick.step(render_time, def.as_ref(), frac, other);
             let heights = (
                 mirror.rules.fall_damage_min_height,
                 mirror.rules.fall_damage_max_height,
             );
-            for fd in self.fired.iter().skip(self.kick_seen) {
+            for fd in self.level.fired.iter().skip(self.level.kick_seen) {
                 if fd.entity.is_some() {
                     continue;
                 }
                 if let Some(d) = def.as_ref().filter(|_| cod4_kick::is_fire(fd.name)) {
-                    self.kick.fire(d, other, frac, restrict);
+                    self.level.kick.fire(d, other, frac, restrict);
                 }
-                self.kick.land(fd.name, fd.parm, heights, render_time);
+                self.level.kick.land(fd.name, fd.parm, heights, render_time);
             }
-            self.kick_seen = self.fired.len();
+            self.level.kick_seen = self.level.fired.len();
         }
         // The predicted playerstate, else `CG_InterpolatePlayerState`'s
         // (0x446fb0): the newer one with these lerped.
@@ -558,7 +562,7 @@ impl Cod4Session {
                 vcod_common::patch::Arith::Msvc,
             );
         }
-        let land = self.kick.landing(render_time);
+        let land = self.level.kick.landing(render_time);
         // In third person `CG_CalcViewValues` skips the whole first-person offset
         // (0x451c69..0x451c77): the eye is the origin raised by the view height alone.
         let third = cod4_third_person::rendering(self.third_person, u("pm_type"));
@@ -568,12 +572,12 @@ impl Cod4Session {
         if ps.pm_type == pm::pm_type::INTERMISSION {
             eye = feet;
         } else if !third && ps.e_flags & pm::ef::TURRET == 0 {
-            let defs = self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs);
+            let defs = self.level.defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs);
             let aim = predicted.as_ref().map(|p| p.aim);
             let hit = self.damage_kick;
             let (shock, start, duration) = cod4_shock::of_session(self);
             let shock_left = cod4_shock::left_ms(shock.as_ref(), start, duration, render_time);
-            swayed = (self.kick).sway(&ps, defs, aim, hit, shock_left, render_time);
+            swayed = (self.level.kick).sway(&ps, defs, aim, hit, shock_left, render_time);
             drawn_angles += Vec3::from(swayed.view);
             let raised = pm::PlayerState {
                 view_height_current: view_height + cod4_kick::eye_dip(land),
@@ -586,7 +590,7 @@ impl Cod4Session {
         let gun = held.map_or([drawn_angles.x, drawn_angles.y], |d| {
             pm::aim::gun_angles(&ps, &d.aim, swayed.gun, drawn_angles.to_array())
         });
-        self.last_frame = Some(LastFrame {
+        self.level.last_frame = Some(LastFrame {
             ps: predicted
                 .as_ref()
                 .map_or_else(|| ps.clone(), |p| p.ps.clone()),
@@ -676,10 +680,11 @@ impl Cod4Session {
             let team = |n: u32| new.client(n).map_or(0, client_team);
             let world = cod4_predict::Solids {
                 clip: &w.clip,
-                solids: &self.shot_solids,
+                solids: &self.level.shot_solids,
             };
             crosshair_scan(&world, eye, drawn_angles, view.client_num, team, |n| {
-                self.shot_solids
+                self.level
+                    .shot_solids
                     .iter()
                     .find(|s| s.number == n)
                     .map(|s| s.origin)
@@ -729,8 +734,8 @@ impl Cod4Session {
             third_person,
             lights,
         };
-        self.drawn_view = Some(scene.view);
-        if self.packet_due
+        self.level.drawn_view = Some(scene.view);
+        if self.level.packet_due
             && let Err(e) = self.send_packet(origin_row)
         {
             log::warn!("cod4: {e:#}");
@@ -750,7 +755,7 @@ impl Cod4Session {
         use vcod_cod4::pmove::PmWorld;
         let world = self.world.as_ref().map(|w| cod4_predict::Solids {
             clip: &w.clip,
-            solids: &self.shot_solids,
+            solids: &self.level.shot_solids,
         });
         let (mins, maxs) = third_person::BOX;
         let trace = |a: Vec3, b: Vec3| {

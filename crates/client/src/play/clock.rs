@@ -36,17 +36,36 @@ pub struct DemoClock {
     pub timedemo_frames: Option<i32>,
 }
 
+/// Whose `CL_AdjustTimeDelta` runs.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rules {
+    /// 1.1's, 1.5's and UO's.
+    #[default]
+    Cod1,
+    /// The delta aims one snapshot behind the newest and slews either way
+    /// (docs/research/cod2-protocol.md 18.1).
+    Cod2,
+    /// CoD2's, except that a reset puts the delta at the newest snapshot's time less 5 ms
+    /// (iw3mp.exe 0x45c0e0, docs/research/cod4-client-view.md 1).
+    Cod4,
+}
+
+/// The newest snapshot of a frame.
+#[derive(Clone, Copy)]
+pub struct SnapTimes {
+    /// Its serverTime.
+    pub newest: i32,
+    /// The time `cl.snap` held before it (`cl` +0x2700, stored by `CL_ParseSnapshot`, Mac
+    /// 0x1d5cb2); CoD1's rules read none.
+    pub prev: Option<i32>,
+    /// Its message number, which tells a new one: a 1.5 match timeout sends snapshots whose time
+    /// stands still (docs/research/cod15-protocol-diff.md, "Match timeout").
+    pub num: u32,
+}
+
 #[derive(Default)]
 pub struct ServerClock {
-    /// CoD2's `CL_AdjustTimeDelta` (Mac 0x17b544) instead of 1.1's
-    /// ([`Self::cod2`]).
-    cod2: bool,
-    /// CoD4 1.7 ([`Self::cod4`]): CoD2's adjust, but a reset aims at the
-    /// newest snapshot less 5 ms.
-    cod4: bool,
-    /// CoD2: the snapshot time `cl.snap` held before the newest
-    /// (`cl` +0x2700, stored by `CL_ParseSnapshot`, Mac 0x1d5cb2).
-    prev_snap: Option<i32>,
+    rules: Rules,
     /// The snapshot message number seen last frame, to tell a new one.
     last_snap: Option<u32>,
     /// `cl.serverTimeDelta`; `None` until the first snapshot.
@@ -66,49 +85,29 @@ pub struct ServerClock {
 }
 
 impl ServerClock {
-    /// Its delta aims one snapshot behind the newest and slews either way
-    /// (docs/research/cod2-protocol.md 18.1).
-    pub fn cod2() -> Self {
+    pub fn new(rules: Rules) -> Self {
         ServerClock {
-            cod2: true,
+            rules,
             ..Default::default()
         }
     }
 
-    /// `CL_AdjustTimeDelta` (iw3mp.exe 0x45c0e0): CoD2's, except that a reset puts the delta at the
-    /// newest snapshot's time less 5 ms (docs/research/cod4-client-view.md 1). Run it through
-    /// [`Self::update_cod2`].
-    pub fn cod4() -> Self {
-        ServerClock {
-            cod2: true,
-            cod4: true,
-            ..Default::default()
+    /// `CL_SetCGameTime` for one frame: `realtime` is local ms, `nudge` `cl_timeNudge`, which CoD2
+    /// and CoD4 do not register.
+    pub fn update(&mut self, realtime: i32, snaps: SnapTimes, nudge: i32) -> i32 {
+        // `CL_FirstSnapshot` (CoDMP.exe 0x404d00) consumes the new snapshot flag of the first, but
+        // keeps it when the snapshot clock runs backwards.
+        let seen = self.last_snap.replace(snaps.num) == Some(snaps.num) || self.delta.is_none();
+        self.frame(realtime, snaps.newest, nudge);
+        if !seen {
+            self.adjust_delta(realtime, snaps);
         }
+        self.end_frame(realtime, snaps.newest);
+        self.server_time
     }
 
-    /// CoD2's `CL_SetCGameTime` (Mac 0x17ba76): `prev` is the snapshot time before the newest. CoD2
-    /// registers no `cl_timeNudge`.
-    pub fn update_cod2(
-        &mut self,
-        realtime: i32,
-        snap: i32,
-        prev: Option<i32>,
-        snap_num: u32,
-    ) -> i32 {
-        self.prev_snap = prev;
-        self.update(realtime, snap, snap_num, 0)
-    }
-
-    /// `CL_SetCGameTime` for one frame: `realtime` is local ms, `snap` the newest snapshot's
-    /// serverTime, `nudge` `cl_timeNudge`.
-    pub fn frame(&mut self, realtime: i32, snap: i32, new_snapshot: bool, nudge: i32) -> i32 {
-        // `CL_FirstSnapshot` (CoDMP.exe 0x404d00) consumes the new snapshot flag; the same again,
-        // flag kept, when the snapshot clock runs backwards.
-        let mut new_snapshot = new_snapshot;
-        if self.delta.is_none() {
-            self.first_snapshot(realtime, snap);
-            new_snapshot = false;
-        } else if snap < self.old_frame_snap {
+    fn frame(&mut self, realtime: i32, snap: i32, nudge: i32) {
+        if self.delta.is_none() || snap < self.old_frame_snap {
             self.first_snapshot(realtime, snap);
         }
         let delta = self.delta.expect("seeded above");
@@ -122,15 +121,10 @@ impl ServerClock {
             self.extrapolated = true;
             self.stats.extrapolated += 1;
         }
-        if new_snapshot {
-            self.adjust_delta(realtime, snap);
-        }
-        self.end_frame(realtime, snap);
-        self.server_time
     }
 
     /// `CG_MapRestart` runs `CL_FirstSnapshot` (CoDMP.exe 0x4041b6) after the frame's time is set,
-    /// so the delta re-pegs at the end of the next [`Self::frame`] (events doc 9.8).
+    /// so the delta re-pegs at the end of the next frame (events doc 9.8).
     pub fn map_restart(&mut self) {
         self.restart = true;
     }
@@ -139,15 +133,6 @@ impl ServerClock {
         if std::mem::take(&mut self.restart) {
             self.first_snapshot(realtime, snap);
         }
-    }
-
-    /// [`Self::frame`], telling a new snapshot by its message number: a 1.5 match timeout sends
-    /// snapshots whose time stands still, and the adjusts hold the clock there
-    /// (docs/research/cod15-protocol-diff.md, "Match timeout").
-    pub fn update(&mut self, realtime: i32, snap: i32, snap_num: u32, nudge: i32) -> i32 {
-        let new_snapshot = self.last_snap != Some(snap_num);
-        self.last_snap = Some(snap_num);
-        self.frame(realtime, snap, new_snapshot, nudge)
     }
 
     /// A demo's delta never adjusts (`CL_AdjustTimeDelta` returns first, CoDMP.exe 0x404bf0). A
@@ -160,10 +145,10 @@ impl ServerClock {
                 self.server_time = snap;
             }
             self.old_frame_snap = snap;
-            self.end_frame(realtime, snap);
         } else {
-            self.frame(realtime, snap, false, nudge);
+            self.frame(realtime, snap, nudge);
         }
+        self.end_frame(realtime, snap);
         if let Some(n) = how.timedemo_frames {
             self.server_time = self.demo_base.wrapping_add(n.wrapping_mul(TIMEDEMO_MS));
         }
@@ -203,10 +188,11 @@ impl ServerClock {
     }
 
     /// `CL_AdjustTimeDelta` (CoDMP.exe 0x404bf0).
-    fn adjust_delta(&mut self, realtime: i32, snap: i32) {
-        if self.cod2 {
-            return self.adjust_delta_cod2(realtime, snap);
+    fn adjust_delta(&mut self, realtime: i32, snaps: SnapTimes) {
+        if self.rules != Rules::Cod1 {
+            return self.adjust_delta_cod2(realtime, snaps);
         }
+        let snap = snaps.newest;
         let Some(delta) = self.delta else { return };
         let new_delta = snap.wrapping_sub(realtime);
         let off = new_delta.wrapping_sub(delta).wrapping_abs();
@@ -232,9 +218,10 @@ impl ServerClock {
     /// CoD2's `CL_AdjustTimeDelta` (Mac 0x17b544, cod2-protocol.md 18.1): aims at the previous
     /// snapshot less 5 ms. A reset or a fast adjust measures the shortfall past one snapshot
     /// interval, all of it once the interval passes 500 ms.
-    fn adjust_delta_cod2(&mut self, realtime: i32, snap: i32) {
+    fn adjust_delta_cod2(&mut self, realtime: i32, snaps: SnapTimes) {
         let Some(delta) = self.delta else { return };
-        let prev = self.prev_snap.unwrap_or(snap);
+        let snap = snaps.newest;
+        let prev = snaps.prev.unwrap_or(snap);
         let interval = snap.wrapping_sub(prev);
         let new_delta = prev.wrapping_sub(realtime).wrapping_sub(5);
         let short = new_delta.wrapping_sub(delta);
@@ -252,10 +239,9 @@ impl ServerClock {
                 self.stats.resets += 1;
                 self.server_time = snap;
                 self.old_server_time = snap;
-                if self.cod4 {
-                    snap.wrapping_sub(realtime).wrapping_sub(5)
-                } else {
-                    new_delta
+                match self.rules {
+                    Rules::Cod4 => snap.wrapping_sub(realtime).wrapping_sub(5),
+                    _ => new_delta,
                 }
             }
             Some(off) if off > FAST_ADJUST => {
@@ -309,15 +295,21 @@ impl ServerClock {
 mod tests {
     use super::*;
 
+    fn snaps(newest: i32, prev: Option<i32>, num: u32) -> SnapTimes {
+        SnapTimes { newest, prev, num }
+    }
+
+    /// A CoD1 frame, `new` when a snapshot came since the last.
+    fn frame(c: &mut ServerClock, realtime: i32, snap: i32, new: bool, nudge: i32) -> i32 {
+        let num = c.last_snap.unwrap_or(0) + u32::from(new);
+        c.update(realtime, snaps(snap, None, num), nudge)
+    }
+
     /// Snapshot times wrap as retail's ints do.
     #[test]
     fn a_snapshot_time_at_the_i32_edges_does_not_overflow() {
-        for mut c in [
-            ServerClock::default(),
-            ServerClock::cod2(),
-            ServerClock::cod4(),
-        ] {
-            let mut n = 0;
+        for mut c in [Rules::Cod1, Rules::Cod2, Rules::Cod4].map(ServerClock::new) {
+            let (mut n, mut prev) = (0, None);
             for (rt, snap) in [
                 (0, i32::MIN),
                 (10, i32::MAX),
@@ -325,7 +317,8 @@ mod tests {
                 (30, i32::MAX - 2),
             ] {
                 n += 1;
-                c.update(rt, snap, n, 0);
+                c.update(rt, snaps(snap, prev, n), 0);
+                prev = Some(snap);
                 let _ = c.cmd_time(snap);
             }
             let _ = c.time_at(40, 0, DemoClock::default());
@@ -335,24 +328,24 @@ mod tests {
     #[test]
     fn first_snapshot_pegs_the_delta() {
         let mut c = ServerClock::default();
-        assert_eq!(c.frame(1000, 50_000, true, 0), 50_000);
+        assert_eq!(frame(&mut c, 1000, 50_000, true, 0), 50_000);
         assert_eq!(c.delta(), Some(49_000));
-        assert_eq!(c.frame(1016, 50_000, false, 0), 50_016);
+        assert_eq!(frame(&mut c, 1016, 50_000, false, 0), 50_016);
     }
 
     #[test]
     fn a_map_restart_repegs_the_delta_after_the_frame() {
         let mut c = ServerClock::default();
-        c.frame(1000, 50_000, true, 0);
+        frame(&mut c, 1000, 50_000, true, 0);
         // settled 30 ms behind the newest snapshot
         c.delta = Some(48_970);
         c.map_restart();
         // this frame's time and adjust stand; the delta re-pegs after them
-        assert_eq!(c.frame(1100, 50_100, true, 0), 50_070);
+        assert_eq!(frame(&mut c, 1100, 50_100, true, 0), 50_070);
         assert_eq!(c.delta(), Some(49_000));
-        assert_eq!(c.frame(1116, 50_100, false, 0), 50_116);
+        assert_eq!(frame(&mut c, 1116, 50_100, false, 0), 50_116);
         // once only
-        assert_eq!(c.frame(1132, 50_150, true, 0), 50_132);
+        assert_eq!(frame(&mut c, 1132, 50_150, true, 0), 50_132);
         assert_eq!(
             c.delta(),
             Some(48_998),
@@ -363,19 +356,19 @@ mod tests {
     #[test]
     fn slow_drift_is_plus_one_or_minus_two() {
         let mut c = ServerClock::default();
-        c.frame(0, 10_000, true, 0);
+        frame(&mut c, 0, 10_000, true, 0);
         c.extrapolated = false;
         // Snapshot 50 ms later arriving on time, drawn time well behind it:
         // the delta creeps forward.
         c.delta = Some(10_000 - 60);
-        c.frame(50, 10_050, true, 0);
+        frame(&mut c, 50, 10_050, true, 0);
         assert_eq!(c.delta(), Some(10_000 - 59));
         assert_eq!(c.stats.ahead, 1);
         // A frame at or past snap - 5 marks the interval extrapolated; the
         // next snapshot pulls the delta back two.
-        c.frame(105, 10_050, false, 0);
+        frame(&mut c, 105, 10_050, false, 0);
         assert!(c.extrapolated);
-        c.frame(110, 10_100, true, 0);
+        frame(&mut c, 110, 10_100, true, 0);
         assert_eq!(c.delta(), Some(10_000 - 61));
         assert_eq!(c.stats.back, 1);
     }
@@ -383,13 +376,13 @@ mod tests {
     #[test]
     fn fast_adjust_halves_and_reset_snaps() {
         let mut c = ServerClock::default();
-        c.frame(0, 10_000, true, 0);
+        frame(&mut c, 0, 10_000, true, 0);
         // 200 ms off: half the way.
-        c.frame(50, 10_250, true, 0);
+        frame(&mut c, 50, 10_250, true, 0);
         assert_eq!(c.delta(), Some((10_000 + 10_200) >> 1));
         assert_eq!(c.stats.fast, 1);
         // 2 s off: reset, and the frame draws the snapshot's time.
-        assert_eq!(c.frame(100, 12_300, true, 0), 12_300);
+        assert_eq!(frame(&mut c, 100, 12_300, true, 0), 12_300);
         assert_eq!(c.delta(), Some(12_200));
         assert_eq!(c.stats.resets, 1);
     }
@@ -397,37 +390,37 @@ mod tests {
     #[test]
     fn never_runs_backwards() {
         let mut c = ServerClock::default();
-        c.frame(0, 10_000, true, 0);
-        let a = c.frame(40, 10_000, false, 0);
+        frame(&mut c, 0, 10_000, true, 0);
+        let a = frame(&mut c, 40, 10_000, false, 0);
         // A slow-down adjust and a nudge both want an earlier time; held.
         c.delta = Some(c.delta().unwrap() - 20);
-        let b = c.frame(41, 10_000, false, 30);
+        let b = frame(&mut c, 41, 10_000, false, 30);
         assert_eq!(a, b);
     }
 
     #[test]
     fn nudge_is_clamped_to_30() {
         let mut c = ServerClock::default();
-        c.frame(0, 10_000, true, 0);
+        frame(&mut c, 0, 10_000, true, 0);
         c.old_server_time = 0;
-        assert_eq!(c.frame(100, 10_000, false, 500), 10_100 - 30);
+        assert_eq!(frame(&mut c, 100, 10_000, false, 500), 10_100 - 30);
     }
 
     #[test]
     fn a_snapshot_clock_that_goes_back_repegs() {
         let mut c = ServerClock::default();
-        c.frame(0, 50_000, true, 0);
-        c.frame(16, 50_000, false, 0);
-        assert_eq!(c.frame(32, 100, true, 0), 100);
+        frame(&mut c, 0, 50_000, true, 0);
+        frame(&mut c, 16, 50_000, false, 0);
+        assert_eq!(frame(&mut c, 32, 100, true, 0), 100);
         // The kept flag runs a slow adjust: the interval read extrapolated.
-        assert_eq!(c.frame(48, 100, false, 0), 114);
+        assert_eq!(frame(&mut c, 48, 100, false, 0), 114);
     }
 
     #[test]
     fn cmd_time_holds_within_five_seconds() {
         let mut c = ServerClock::default();
-        c.frame(0, 10_000, true, 0);
-        c.frame(9000, 10_000, false, 0);
+        frame(&mut c, 0, 10_000, true, 0);
+        frame(&mut c, 9000, 10_000, false, 0);
         assert_eq!(c.cmd_time(10_000), 15_000);
     }
 
@@ -464,7 +457,7 @@ mod tests {
                 new = true;
             }
             let Some(s) = snap else { continue };
-            let t = c.frame(realtime, s, new, 0);
+            let t = frame(&mut c, realtime, s, new, 0);
             if let Some(l) = last {
                 assert!(t >= l, "ran back");
                 assert!(t - l <= 8 + 2, "jumped {} at {realtime}", t - l);
@@ -501,7 +494,7 @@ mod tests {
             if realtime % 50 < 8 {
                 num += 1;
             }
-            drawn = c.update(realtime, 43_600, num, 0);
+            drawn = c.update(realtime, snaps(43_600, None, num), 0);
         }
         assert!((43_600..43_800).contains(&drawn), "{drawn}");
     }
@@ -548,34 +541,34 @@ mod tests {
     /// Mac 0x17b544.
     #[test]
     fn cod2_aims_one_snapshot_behind() {
-        let mut c = ServerClock::cod2();
-        c.update_cod2(0, 10_000, None, 1);
+        let mut c = ServerClock::new(Rules::Cod2);
+        c.update(0, snaps(10_000, None, 1), 0);
         assert_eq!(c.delta(), Some(10_000));
         c.extrapolated = false;
         // Next at 10_050 arrives at 50: target 10_000 - 50 - 5 = 9_945,
         // the delta 55 ahead of it: slewed back one.
-        c.update_cod2(50, 10_050, Some(10_000), 2);
+        c.update(50, snaps(10_050, Some(10_000), 2), 0);
         assert_eq!(c.delta(), Some(10_000 - 2), "extrapolated frame: -2");
         // Drawn at 10_098, inside 5 of the newest: extrapolated, -2 again.
-        c.update_cod2(100, 10_100, Some(10_050), 3);
+        c.update(100, snaps(10_100, Some(10_050), 3), 0);
         assert_eq!(c.delta(), Some(10_000 - 4));
         // Drawn well short of it: one toward the target.
-        c.update_cod2(120, 10_150, Some(10_100), 4);
+        c.update(120, snaps(10_150, Some(10_100), 4), 0);
         assert_eq!(c.delta(), Some(10_000 - 5));
         // Next at 10_200 (prev 10_150) at 300: target 9_845. 40 short of
         // it, inside the 50 ms interval: +1.
         c.delta = Some(9_845 - 40);
         c.extrapolated = false;
-        c.update_cod2(300, 10_200, Some(10_150), 5);
+        c.update(300, snaps(10_200, Some(10_150), 5), 0);
         assert_eq!(c.delta(), Some(9_845 - 39));
         // 200 short: 150 past the interval, fast.
         c.delta = Some(9_845 - 200);
-        c.update_cod2(300, 10_200, Some(10_150), 6);
+        c.update(300, snaps(10_200, Some(10_150), 6), 0);
         assert_eq!(c.delta(), Some((9_845 - 200 + 9_845) >> 1));
         assert_eq!(c.stats.fast, 1);
         // 600 ahead: reset to the target, the time held at the snapshot.
         c.delta = Some(9_845 + 600);
-        assert_eq!(c.update_cod2(300, 10_200, Some(10_150), 7), 10_200);
+        assert_eq!(c.update(300, snaps(10_200, Some(10_150), 7), 0), 10_200);
         assert_eq!(c.delta(), Some(9_845));
         assert_eq!(c.stats.resets, 1);
     }
@@ -583,7 +576,7 @@ mod tests {
     /// 20 Hz snapshots over a 30 ms jitter and 5 % loss at 125 fps.
     #[test]
     fn cod2_settles_a_snapshot_behind_under_jitter() {
-        let mut c = ServerClock::cod2();
+        let mut c = ServerClock::new(Rules::Cod2);
         let mut rng = 999u64;
         let mut rand = || {
             rng ^= rng << 13;
@@ -613,7 +606,7 @@ mod tests {
                 next += 1;
             }
             let Some(s) = snap else { continue };
-            let t = c.update_cod2(realtime, s, prev, num);
+            let t = c.update(realtime, snaps(s, prev, num), 0);
             if let Some(l) = last {
                 assert!(t >= l, "ran back");
             }

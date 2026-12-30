@@ -271,7 +271,7 @@ pub(crate) fn session_frame(
             use vcod_cod4::pmove::PmWorld;
             let world = crate::play::cod4_predict::Solids {
                 clip: &w.clip,
-                solids: &s.shot_solids,
+                solids: &s.level.shot_solids,
             };
             world
                 .trace(a, b, Vec3::ZERO, Vec3::ZERO, pass, MASK_CROSSHAIR)

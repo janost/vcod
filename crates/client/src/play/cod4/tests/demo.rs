@@ -605,45 +605,49 @@ fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
     assert_eq!(d.demo_counts(), Some((3, 1)), "records read, parse errors");
 }
 
+/// A gamestate that names `map`, and its message.
+fn opening(map: &str) -> (Gamestate, Vec<u8>) {
+    let mut table = vec![String::new(); vcod_cod4::net::parse::MAX_CONFIGSTRINGS as usize];
+    table[0] = format!("\\mapname\\{map}");
+    let gs = Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0);
+    let huff = vcod_cod4::net::huffman::Huffman::new();
+    let message = vcod_cod4::net::demo::gamestate_message(&huff, 0, 0, &gs);
+    (gs, message)
+}
+
+/// The message of a full snapshot of `entities`.
+fn snapshot(gs: &Gamestate, time: i32, entities: Vec<EntityState>) -> Vec<u8> {
+    use vcod_cod4::net::wire::{EOF, Frame4, write_snapshot};
+    let mut w = vcod_common::net::codec::MsgWriter::new();
+    let frame = Frame4 {
+        server_time: Msec::from_raw(time),
+        map_center: gs.map_center,
+        ps: Default::default(),
+        entities,
+        clients: Vec::new(),
+    };
+    let head = vcod_common::net::protocol::SnapshotHead {
+        delta_num: 0,
+        snap_flags: 0,
+    };
+    write_snapshot(&mut w, None, &frame, head, &BTreeMap::new());
+    w.write_byte(EOF);
+    let mut m = 0i32.to_le_bytes().to_vec();
+    m.extend(vcod_cod4::net::huffman::Huffman::new().compress(&w.into_ops()));
+    m
+}
+
 /// `CL_InitCGame`'s `CA_PRIMED` (`iw3mp.exe` 0x45c023) ends `CL_SetCGameTime`'s read loop
 /// (0x45c627). The old clock would wait four seconds to reach the new snapshot.
 #[test]
 fn a_gamestate_inside_a_demo_primes_its_clock_again() {
-    use std::collections::BTreeMap;
-    use vcod_cod4::net::parse::{Gamestate, MAX_CONFIGSTRINGS};
-    use vcod_cod4::net::wire::{EOF, Frame4, write_snapshot};
-    use vcod_common::net::Msec;
-    use vcod_common::net::codec::MsgWriter;
-    use vcod_common::net::protocol::SnapshotHead;
-    let huff = vcod_cod4::net::huffman::Huffman::new();
-    let table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
-    let gs = Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0);
-    let opening = vcod_cod4::net::demo::gamestate_message(&huff, 0, 0, &gs);
-    let snapshot = |time: i32| {
-        let mut w = MsgWriter::new();
-        let frame = Frame4 {
-            server_time: Msec::from_raw(time),
-            map_center: gs.map_center,
-            ps: Default::default(),
-            entities: Vec::new(),
-            clients: Vec::new(),
-        };
-        let head = SnapshotHead {
-            delta_num: 0,
-            snap_flags: 0,
-        };
-        write_snapshot(&mut w, None, &frame, head, &BTreeMap::new());
-        w.write_byte(EOF);
-        let mut m = 0i32.to_le_bytes().to_vec();
-        m.extend(huff.compress(&w.into_ops()));
-        m
-    };
+    let (gs, opening) = opening("mp_crash");
     let mut demo = RetailDemo::default();
     demo.message(1, &opening);
-    demo.message(2, &snapshot(1000));
-    demo.message(3, &snapshot(1050));
+    demo.message(2, &snapshot(&gs, 1000, Vec::new()));
+    demo.message(3, &snapshot(&gs, 1050, Vec::new()));
     demo.message(4, &opening);
-    demo.message(5, &snapshot(5000));
+    demo.message(5, &snapshot(&gs, 5000, Vec::new()));
     demo.stop();
     let mut s = Cod4Session::play_demo(demo.0, false).unwrap();
     let Source::Demo(d) = &mut s.source else {
@@ -656,42 +660,44 @@ fn a_gamestate_inside_a_demo_primes_its_clock_again() {
     assert_eq!(d.gamestates, 2);
 }
 
+/// The step that reads the gamestate reads the old level's last snapshot too.
+#[test]
+fn a_gamestate_leaves_nothing_of_the_last_level() {
+    let (gs, opening) = opening("mp_crash");
+    let mut sound = EntityState::default();
+    sound.0[..2].copy_from_slice(&[70, ET_EVENTS + 1]);
+    for new_level in [false, true] {
+        let mut demo = RetailDemo::default();
+        demo.message(1, &opening);
+        demo.message(2, &snapshot(&gs, 1000, Vec::new()));
+        demo.message(3, &snapshot(&gs, 1050, Vec::new()));
+        demo.message(4, &snapshot(&gs, 1100, vec![sound]));
+        if new_level {
+            demo.message(5, &opening);
+        }
+        demo.message(6, &snapshot(&gs, 5000, Vec::new()));
+        demo.stop();
+        let mut s = Cod4Session::play_demo(demo.0, false).unwrap();
+        for ms in [0.0, 16.0] {
+            s.step(ms).unwrap();
+        }
+        s.scene().expect("a frame of the old level");
+        s.step(126.0).unwrap();
+        assert_eq!(s.take_fired().is_empty(), new_level, "its last sound");
+        assert_eq!(s.level.last_frame.is_none(), new_level, "a round's aim");
+        assert_eq!(s.level_snapshot().is_none(), new_level, "its snapshots");
+        assert_eq!(s.scene().is_none(), new_level, "its bodies");
+    }
+}
+
 /// `iw3mp.exe` 0x45c350.
 #[test]
 fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
-    use std::collections::BTreeMap;
-    use vcod_cod4::net::parse::{Gamestate, MAX_CONFIGSTRINGS};
-    use vcod_cod4::net::wire::{EOF, Frame4, write_snapshot};
-    use vcod_common::net::Msec;
-    use vcod_common::net::codec::MsgWriter;
-    use vcod_common::net::protocol::SnapshotHead;
-    let huff = vcod_cod4::net::huffman::Huffman::new();
-    let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
-    table[0] = "\\mapname\\mp_crash".into();
-    let gs = Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0);
+    let (gs, opening) = opening("mp_crash");
     let mut demo = RetailDemo::default();
-    demo.message(
-        1,
-        &vcod_cod4::net::demo::gamestate_message(&huff, 0, 0, &gs),
-    );
+    demo.message(1, &opening);
     for (seq, time) in (2..).zip((1000..1400).step_by(50)) {
-        let mut w = MsgWriter::new();
-        let frame = Frame4 {
-            server_time: Msec::from_raw(time),
-            map_center: gs.map_center,
-            ps: Default::default(),
-            entities: Vec::new(),
-            clients: Vec::new(),
-        };
-        let head = SnapshotHead {
-            delta_num: 0,
-            snap_flags: 0,
-        };
-        write_snapshot(&mut w, None, &frame, head, &BTreeMap::new());
-        w.write_byte(EOF);
-        let mut m = 0i32.to_le_bytes().to_vec();
-        m.extend(huff.compress(&w.into_ops()));
-        demo.message(seq, &m);
+        demo.message(seq, &snapshot(&gs, time, Vec::new()));
     }
     demo.stop();
     let tmp = tempfile::tempdir().unwrap();
@@ -788,7 +794,7 @@ fn a_stall_loses_no_kill_line_and_no_hit() {
         for now in times.take_while(|&t| t < 600_000.0) {
             d.step(now).unwrap();
             let fired = d.take_fired();
-            let time = d.cg_time.unwrap_or(0);
+            let time = d.level.cg_time.unwrap_or(0);
             hud.update(&mut d, &fired, time, (1280.0, 960.0));
             end = now;
             if hud.kill_lines() > 0 {
@@ -860,7 +866,7 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
             }
             if let Some(at) = started {
                 // A steady turn, 30 degrees a second.
-                s.view[1] = (s.view[1] + 0.21).rem_euclid(360.0);
+                s.level.view[1] = (s.level.view[1] + 0.21).rem_euclid(360.0);
                 // Back and forth, so a wall stops no run for long.
                 let back = ((now - at) / 1500.0) as i32 % 2 == 1;
                 s.input.key(Action::Forward, !back && now - at > 500.0);
