@@ -115,14 +115,18 @@ impl FlameProbe {
             }
             _ => eye_muzzles(p, snap),
         };
-        let angles = (snap.entities.iter())
-            .map(|(&num, ent)| (num, Vec3::from(ent.angles(p))))
-            .collect();
+        let (places, angles) = (snap.entities.iter())
+            .map(|(&num, ent)| {
+                let (at, angles) = (ent.origin(p), ent.angles(p));
+                ((num, Vec3::from(at)), (num, Vec3::from(angles)))
+            })
+            .unzip();
         let [forward, _, up] =
             vcod_common::x87::angle_vectors_msvc(Vec3::from(snap.ps.viewangles(p)));
-        let view = [forward, up];
-        let firing = nozzles(p, snap, own, &self.weapons, &muzzles, &angles, view);
         let origin = Vec3::from(snap.ps.origin(p));
+        let view = [origin + Vec3::Z * EYE, forward, up];
+        let bodies = (&places, &angles);
+        let firing = nozzles(p, snap, own, &self.weapons, &muzzles, bodies, view);
         let world = self.world.as_deref();
         let v = |f: [PsField; 3]| Vec3::from_array(f.map(|f| snap.ps.get_f32(p, f)));
         let victim = u32::try_from(own).ok().map(|client| Victim {

@@ -19,6 +19,8 @@
 #                  "r_intensity 1.5" (default none)
 #   OUT            where each spot's folder lands (default
 #                  <repo>/tmp/shot_diff/<build>)
+#   RETAIL         a folder with retail.tga files of an earlier run on this state, as
+#                  <spot>.tga: a spot with one starts no Wine (default none; not for film)
 #   VCOD           the vcod binary (default <repo>/target/debug/vcod)
 #
 #   tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot | demo file]... [shot_diff.py options...]
@@ -198,8 +200,9 @@ for i in "${!SPOTS[@]}"; do
 	# the configs too: both clients archive CVARS there, for the next run to read
 	rm -f "$SHOTS/shotdiff_retail.tga" "$SHOTS/shotdiff_vcod.tga" "$W/root/$G"/{config,uoconfig,vcod}_mp.cfg \
 		"$W/root/$G/players/vcod/config_mp.cfg" "$W/root/players/profiles/vcod"/{config,vcod}_mp.cfg
-	# retail reads a CoD4 demo off its mod folder, vcod off main/
-	[[ $BUILD == cod4 ]] && mkdir -p "$W/root/$G/demos" && cp "${DEMO_OF[i]}" "$W/root/$G/demos/"
+	# run.sh copies the demo for retail only, on CoD4 into a mod folder
+	mkdir -p "$W/root/$G/demos" && cp "${DEMO_OF[i]}" "$W/root/$G/demos/"
+	[[ -n ${RETAIL:-} ]] && cp "$RETAIL/$s.tga" "$OUT/$s/retail.tga" 2> /dev/null && continue
 	retail_shot "$s" "${DEMO_OF[i]}" > "$OUT/$s/retail.log" 2>&1
 	cp "$W/run/console_mp.log" "$OUT/$s/retail_console.log" 2> /dev/null
 	mv -f "$SHOTS/shotdiff_retail.tga" "$OUT/$s/retail.tga" 2> /dev/null

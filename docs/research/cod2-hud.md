@@ -88,6 +88,59 @@ item of every listed file so.
 | `offhandinfo` | 100..105 |
 | `amitalking`, `talkers` | 266, 267..270 (UI owner draws, cod2-voice.md 5) |
 
+### 1.1 What a menu hides
+
+`CG_AreHudMenusHidden` (Mac 0x18a5a8, `CoD2MP_s.exe` 0x4c37d0) and
+`CG_AreHudElemsHidden` (0x1e013c, 0x4dcb20) are one test: the HUD is hidden
+while the UI has the keys (`0x96b654 & 8`) and the byte 0x96b658 is clear, or
+while `cg_drawHud` (0x1519e48) is 0. VERIFIED (the instructions). No keyword
+of the menu counts: a full screen one, a blurred one and a box in a corner
+hide it alike.
+
+- **The byte.** Only `UI_SetActiveMenu` 8 sets it (0x5386b3), which is
+  `mp_QuickMessage`. Each place that drops the UI's key bit clears it with it
+  (0x415845, 0x537f30, 0x538459, 0x539ab2, 0x53e7ad), so it holds through the
+  menus the quick message menu opens. The same `quickcommands` from a script's
+  `openMenu` (`UI_SetActiveMenu` 9 or 10) hides the HUD. VERIFIED (the
+  instructions, retail's films of both).
+- **`cg_drawHud`.** 1 from each level's start; a server's `v cg_drawHud <n>`
+  sets it (Mac 0x1e2676). VERIFIED. vcod reads none; no stock multiplayer
+  script sends it.
+- **What goes** (`CG_Draw2D`, 0x4cbca0). VERIFIED (the instructions). For
+  `pm_type` 4 everything but the board: `CGAME_SPECTATOR`, the names, the chat,
+  both hudelem passes. For the others the names, the chat, the background
+  hudelems, the HUD menus, and after the board all that follows: the red flash,
+  the damage and grenade icons, the spectator's lines, the vote, the
+  lagometer, the disconnect icon, the centre print, the message windows (kill
+  lines with them) and the say field. `CG_DrawCrosshair` (0x4c9500) tests it
+  itself: the reticle and a mounted gun's go. `CG_Draw3dHudElems` (0x4de040)
+  too: the waypoints go.
+- **What stays.** The foreground hudelems of a living player (0x4cbd9d calls
+  that pass with no test), the scope's overlay, the board, the icons over
+  heads, and the clock of the stance icon (`CG_CheckTimedMenus`, 0x4cbd75).
+  `pm_type` 5 closes the menus and draws the board. VERIFIED (the
+  instructions).
+- `CG_DrawSpectatorMessage` (0x4cb8aa) tests the key bit alone, so the follow
+  keys go under the quick message menu too. VERIFIED.
+
+vcod: `Ui::hides_hud` and `Ui::active`, read by `Cod2Hud::build` and
+`cod2_world_hud::build`. The 2D passes of 1.1 (0x30018810), 1.5 (0x300199e0)
+and UO (0x3001bfe0) test no key bit: their HUD stays under a menu. VERIFIED
+(decompile; 1.1's film). CoD4's test is cod4-hud.md 2.1.
+
+### 1.2 `hud_enable`
+
+The Multiplayer page's Draw HUD: a bool, 1, archived
+(`CG_AntiBurnInHUD_RegisterDvars`, `CG_Init`). At 0 these owner draws draw
+nothing: the ammo and its backdrop (5, 6, 70), the stance (20) with its hints
+and `CGAME_PRONE_BLOCKED`, the health bar (79, 95), the clip (82), the mode icon
+(83), the whole compass (84, 85, 86, 89) and the grenades (100..107). The
+cursor hint (72), the mantle hint (80), the weapon name (81) and the low-health
+overlay (109) do not read it, nor does anything outside the HUD menus: the
+crosshair, the hudelems, the messages and the board stay. VERIFIED (every load
+of it in the Mac decompile: `CG_OwnerDraw`, `CG_FadeHudMenu` 0x18b7d4,
+`CG_DrawPlayerAmmoValue`, `CG_DrawPlayerStance`, `CG_DrawPlayerCompassBack`).
+
 ## 2. Fades
 
 `CG_FadeColor(start, total, fade)` (0x1a1b0e) is alpha 1 until
@@ -768,6 +821,18 @@ the view axes by the kick; the screen blend is
 VERIFIED. Stock MP shocks a player for 1 to 4 s of `default` off explosive
 damage over 10 (`maps/mp/gametypes/_shellshock.gsc`). VERIFIED.
 
+`cg.snap` is `cg + 0x20`, the older snapshot the frame draws between; the
+events run off the newer one (`cg + 0x24`) as `CG_SetNextSnap` (0x1dee08) takes
+it in. VERIFIED. So a blast's effect starts a snapshot, 50 ms, before the shock
+of the same server frame, and the first copy of the screen has the fireball's
+end in it, not its first flame. `CG_SetNextSnap` copies the newer playerstate
+over the older's (0x26a8 bytes from +0xc) after a respawn, a change of player
+and, in a body's view, a teleport. VERIFIED (the `memcpy` calls). vcod:
+`Frame::older_ps`. A demo's near frag at 60 pictures a second, the 12 pictures
+from the shock's start on: 5.8% of the blocks off against retail, the flames'
+random shapes, and 27% while vcod took the newer playerstate. VERIFIED (window
+grabs).
+
 ### 16.1 The turn caps and the console's shock
 
 - `CG_UpdateShellShock` hands the mouse caps to `CL_CapTurnRate`
@@ -1330,6 +1395,11 @@ width scaled as its glyphs are, so the two do not overlap.
   (0x64426) clips as a capsule: the lesser of the half width and the half
   height for its radius. VERIFIED (decompile). So a line past the box's
   corner, 14 to 19.8 units off a man's middle, names nobody.
+- Smoke hides no name: the smoke's query (`FX_GetServerVisibility`, Mac
+  0x596c6; `CoD2MP_s.exe` 0x49f650) is called by the server alone, from
+  `sightTracePassed` and the look-at trace. VERIFIED (every caller in both, and
+  a demo of a teammate in his own smoke, his name up throughout). CoD4 asks it
+  here too (cod4-effects.md 18.1).
 - `CG_FadeColor(time, 150, 100)` (0x1a1b0e): nothing 150 ms past the last
   store, else alpha 1, falling linearly over the last 100. VERIFIED.
   Nothing either unless the viewer and the found client have client info,

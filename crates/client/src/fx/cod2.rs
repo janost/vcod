@@ -55,13 +55,14 @@ fn mid((a, b): (f32, f32)) -> f32 {
     (a + b) * 0.5
 }
 
-/// A channel's two ends at its mid scale, as a CoD1 `linear` curve.
-fn ends(p: &Primitive, c: Channel) -> Curve {
+/// A channel's two ends as a CoD1 `linear` curve, each with the range of the channel's scale and,
+/// under `random`, its rand curve. Only a decal draws from it (`GetDecalSize`, Mac 0x61f0a).
+fn ends(p: &Primitive, c: Channel, random: u32) -> Curve {
     let ch = p.channel(c);
-    let s = mid(ch.scale);
+    let far = &p.channels[c as usize + usize::from(p.has(random))];
     let v = |t: f32| R1 {
-        a: ch.curve.sample1(t) * s,
-        b: ch.curve.sample1(t) * s,
+        a: ch.curve.sample1(t) * ch.scale.0,
+        b: far.curve.sample1(t) * ch.scale.1,
     };
     Curve {
         start: v(0.0),
@@ -125,11 +126,11 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         play_fx: names(&p.play_fx),
         density: r1(p.density),
         variance: r1(p.variance),
-        size: ends(&p, Channel::Size),
-        size2: ends(&p, Channel::Size2),
+        size: ends(&p, Channel::Size, attr::USE_RANDOM_SIZE),
+        size2: ends(&p, Channel::Size2, attr::USE_RANDOM_SIZE2),
         non_uniform_scale: p.non_uniform_scale,
-        length: ends(&p, Channel::Length),
-        alpha: ends(&p, Channel::Alpha),
+        length: ends(&p, Channel::Length, attr::USE_RANDOM_LENGTH),
+        alpha: ends(&p, Channel::Alpha, attr::USE_RANDOM_ALPHA),
         rgb,
         shaders: p.materials.iter().map(|m| m.as_str().into()).collect(),
         cod2: Some(Arc::new(Element { prim: p, atlas })),

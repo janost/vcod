@@ -733,7 +733,7 @@ vcod differs from retail here:
     lerp (0x3002f840), so the entity `vmMain` 12 frames the bolt with is
     the playerstate's.
   - vcod builds that body from the playerstate (`play::seat::own_body`,
-    under `play::seat::adds_view_body`), steps it in `build_instances`,
+    under `PMF_VIEW_BODY`), steps it in `build_instances`,
     poses it when a tag is read (`cod11-client-perf.md` 7)
     and keeps it out of the draw list, the muzzles, the shadows and the
     entity positions. A free spectator's frame carries neither bit, so an
@@ -1430,6 +1430,8 @@ mark. Addresses are `cgame_mp_x86.dll` 1.1 unless they say `CoDMP.exe`.
   with alpha fade on (0x300239b4), else `ftol(fade * colour)` into the
   three colour bytes (0x300239cf). It then adds the fragment through
   syscall 0x40.
+- VERIFIED: 1.5's is 0x30024c90, with the same half (0x3006b5c0, read at
+  0x30024d1a). UO's differs (coduo-diff.md 19.1.2).
 - VERIFIED: `CG_PlayerShadow` 0x30027630 is the cgame's one other
   caller (0x3002778d); section 9.7.
 - Trap: the faded alpha reaches the screen through the mark shader's `alphaGen

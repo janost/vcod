@@ -107,6 +107,10 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                 let q = hud.damage_icons(s, size, now, scene.angles.y);
                 let (p, start, ms) = crate::play::cod4_shock::of_session(s);
                 let in_shock = crate::play::cod4_shock::left_ms(p.as_ref(), start, ms, now) > 0;
+                assert!(
+                    !in_shock || now >= start,
+                    "the shock of {start} runs at {now}, off a snapshot `cg.snap` has not reached"
+                );
                 let live = hud
                     .damage_slots()
                     .iter()
@@ -120,21 +124,23 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                     let gs = s.gamestate().unwrap();
                     let flashbang = (1..16).find(|&i| gs.text(1954 + i) == "flashbang");
                     let index = vcod_cod4::ps_word!("shellshockIndex");
-                    let frag = s.client().snapshots.last().unwrap().ps.word(index);
-                    for (row, i) in shocked.iter_mut().zip([frag, flashbang.unwrap().into()]) {
+                    let frag = s.cg_snap_ps().unwrap().word(index);
+                    let put = |s: &mut Cod4Session, i: u32| {
                         let Source::Live { conn, .. } = &mut s.source else {
                             unreachable!()
                         };
-                        conn.client.snapshots.last_mut().unwrap().ps.words[index] = i;
+                        for snap in &mut conn.client.snapshots {
+                            snap.ps.words[index] = i;
+                        }
+                    };
+                    for (row, i) in shocked.iter_mut().zip([frag, flashbang.unwrap().into()]) {
+                        put(s, i);
                         let aim = hud.crosshair(s, &scene.view, [0.75, 0.5], size, now, &shell);
                         row.0 |= !hud.damage_icons(s, size, now, scene.angles.y).is_empty();
                         row.1 |= !aim.is_empty();
                         row.2 |= hud.menu_game(s, now).flashbanged;
                     }
-                    let Source::Live { conn, .. } = &mut s.source else {
-                        unreachable!()
-                    };
-                    conn.client.snapshots.last_mut().unwrap().ps.words[index] = frag;
+                    put(s, frag);
                 }
                 if !q.is_empty() && icons.is_empty() {
                     icons = hud

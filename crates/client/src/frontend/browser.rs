@@ -102,6 +102,16 @@ pub struct Filter {
     pub show_empty: bool,
     pub show_password: bool,
     pub show_no_password: bool,
+    pub pure_only: bool,
+    pub dedicated_only: bool,
+    /// The value the server's must have, any below 0.
+    pub modded: i32,
+    pub friendly_fire: i32,
+    pub killcam: i32,
+    pub punkbuster: i32,
+    /// UO's, whose 0 takes any server too (uo_ui_mp_x86.dll 0x4000dd9e, 0x4000ddde).
+    pub jeeps: i32,
+    pub tanks: i32,
     /// The `ui_joinGametype` entry's script name; `None` for "All".
     pub game_type: Option<String>,
 }
@@ -113,17 +123,39 @@ impl Default for Filter {
             show_empty: true,
             show_password: true,
             show_no_password: true,
+            pure_only: false,
+            dedicated_only: false,
+            modded: -1,
+            friendly_fire: -1,
+            killcam: -1,
+            punkbuster: -1,
+            jeeps: -1,
+            tanks: -1,
             game_type: None,
         }
     }
 }
 
 impl Filter {
+    /// 1.5's part: ui_mp_x86.dll 0x4000bf4b..0x4000c0fa, UO's 0x4000dbca..0x4000de1a, CoD2's
+    /// `UI_BuildServerDisplayList` (Mac 0x1520b4).
     fn passes(&self, info: &ServerInfo) -> bool {
+        let uo = |want: i32| if want == 0 { -1 } else { want };
+        let rules = [
+            (self.modded, info.modded.into()),
+            (self.friendly_fire, info.friendly_fire),
+            (self.killcam, info.killcam),
+            (self.punkbuster, info.punkbuster.into()),
+            (uo(self.jeeps), info.jeeps),
+            (uo(self.tanks), info.tanks),
+        ];
         (self.show_empty || info.clients != 0)
             && (self.show_full || info.clients != info.max_clients)
             && (self.show_password || !info.password)
             && (self.show_no_password || info.password)
+            && (!self.pure_only || info.pure)
+            && (!self.dedicated_only || matches!(info.hardware, 1..=3))
+            && rules.iter().all(|&(want, has)| want < 0 || want == has)
             // `Q_stricmp` (0x4000bac5): a `^7dm` matches no filter.
             && self
                 .game_type
@@ -1239,6 +1271,48 @@ mod tests {
             ..Filter::default()
         };
         assert_eq!(names(&b), ["empty", "full"]);
+    }
+
+    /// Each row 1.5, UO and CoD2 add keeps the one server its value names.
+    #[test]
+    fn the_later_filters_match_what_a_server_says_of_itself() {
+        let info = |s: &str| ServerInfo::parse(&format!("\\gametype\\dm\\sv_maxclients\\9{s}"));
+        let any = Filter::default();
+        let (bare, full) = (
+            info(""),
+            info("\\pure\\1\\hw\\3\\mod\\1\\ff\\2\\kc\\1\\pb\\1\\jps\\1\\tnk\\1"),
+        );
+        assert!(any.passes(&bare) && any.passes(&full), "all rows on All");
+        type Row = (&'static str, fn(&mut Filter, i32), i32);
+        let rows: [Row; 8] = [
+            ("pure", |f, v| f.pure_only = v > 0, 1),
+            ("dedicated", |f, v| f.dedicated_only = v > 0, 1),
+            ("mod", |f, v| f.modded = v, 1),
+            ("friendly fire", |f, v| f.friendly_fire = v, 2),
+            ("killcam", |f, v| f.killcam = v, 1),
+            ("PunkBuster", |f, v| f.punkbuster = v, 1),
+            ("jeeps", |f, v| f.jeeps = v, 1),
+            ("tanks", |f, v| f.tanks = v, 1),
+        ];
+        for (row, set, on) in rows {
+            let passes = |v: i32| {
+                let mut f = Filter::default();
+                set(&mut f, v);
+                (f.passes(&bare), f.passes(&full))
+            };
+            assert_eq!(passes(on), (false, true), "{row} on");
+            // Off: no test for the two switches and UO's two rows, else a server without it.
+            let all = matches!(row, "pure" | "dedicated" | "jeeps" | "tanks");
+            assert_eq!(passes(0), (true, all), "{row} off");
+        }
+        assert!(
+            !Filter {
+                dedicated_only: true,
+                ..Filter::default()
+            }
+            .passes(&info("\\hw\\5")),
+            "a listen server"
+        );
     }
 
     #[test]

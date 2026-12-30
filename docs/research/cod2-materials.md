@@ -156,10 +156,8 @@ every byte once (VERIFIED, `material_stock.rs`).
   list with it (INFERRED, decompile). A set is allocated when its first
   material registers, through `Hunk_AllocInternal` (0x00038358), which hands
   out addresses from the top of the hunk down, so of two sets the one loaded
-  last draws first. `R_LoadSurfaces` (0x000e4672) registers the materials
-  surface by surface, in lump 7's order, and the world loads before the
-  cgame's own materials (VERIFIED, decompile). Materials of one set and key
-  compare equal and `std::sort` keeps no order for them; vcod keeps the map's. Stock keys by techset:
+  last draws first. What loads when, and what becomes of materials of one set
+  and key: 2.4. Stock keys by techset:
   3 opaque (`phong_replace*`, `2d`), 4 `sky`, 5/7 sun and backdrops
   (`unlit_blend`), 8..16 world decals (`phong_blend*`, `effect_multiply`), 25
   distortion and z-feathered effects, 26 effects, 27 2D, tools and
@@ -230,6 +228,49 @@ passes). The tables it indexes are VERIFIED (read).
 8,8 159), `featherParms` 41 (0.025, 40 most), `waterColor` 6,
 `distortionScale` 5 (VERIFIED, census). A technique reads one through
 `material.<name>`.
+
+### 2.4 The order of materials with one `sortKey`
+
+- Read out of the running Windows client: the renderer's list at 0x101d0b08, its
+  count at 0x101d0b04, each time it changed during a load. VERIFIED (memory).
+- A map's materials register in two steps. First `CM_LoadStaticModels`'
+  (Mac 0x77724) `misc_model`s, in the entity lump's order, each model's
+  LODs and surfaces in turn; then `R_LoadSurfaces` (0x000e4672), surface by
+  surface in lump 7's order. The cgame's own come after both. VERIFIED (the
+  decompile, the lists).
+- So a technique set that a static model uses is older than every set only the
+  surfaces use, has the higher address and draws after them. In a client's list
+  after the load, all 66 overlapping pairs of lit decals with one key and two
+  sets on seven maps (carentan, burgundy, farmhouse, harbor, leningrad, matmata,
+  toujane) stand as this says; counting the sets from the surfaces alone turned
+  14 of them, 8 on mp_harbor, where the footprints lie over the snow. (An
+  `effect_multiply` stain draws in its own pass, 4.1, whatever the list says.)
+  VERIFIED (the lists, a walk of the maps' triangles).
+- Materials of one set and one key compare equal. `Material_Sort` (0x10017060)
+  is Visual C++ 7.1's `std::sort`, which is not stable, over the whole list, and
+  `R_BeginFrame` runs it again after each frame of the load that registered
+  something. VERIFIED (a port of that `std::sort` gives the client's list exactly
+  in each of six sorts replayed).
+- So their order depends on the count and the place of all other materials, the
+  weapons' and the HUD's too. mp_toujane's `toujane_decal_plasterwall13` and
+  `toujane_plasterwall_mid_s` changed places 7 times during one load, and end
+  one way in a client and the other way on a listen server of the same map. Of
+  72 such pairs on the seven maps 32 end the same in both. The same demo ends the
+  same each time. VERIFIED (the lists).
+- That order is no property of the map, so vcod does not port it: materials of
+  one set and key keep their load order, the list the sort starts from. 39 of the
+  72 pairs are as in a retail client, 36 with the material lump's order, which
+  vcod had before; of the area that overlaps, 20000 square units a pair at most,
+  53% and 29%. What stays turned and is large: mp_toujane's road over sand round
+  (2028, 2456), mp_matmata's round (4227, 7630), mp_harbor's round
+  (-8063, -8806). VERIFIED (the lists).
+- Retail's pictures beside vcod's, blocks off before and after: mp_toujane's wall
+  11.8% and 0.5% near, 3.4% and 0.1% from farther; mp_carentan's poster at
+  (1273, 2152, 119) 11.5% and 0.0%; mp_harbor's yard at (-6950, -7358, -5) 31.6%
+  and 10.2%. VERIFIED (shots of both).
+- Two `effect_multiply` stains, by far the most common pair, look the same either
+  way. INFERRED (both multiply).
+- vcod: `number_cod2_materials`, `staged_sort_entry`.
 
 ## 3. stateBits
 
@@ -1589,6 +1630,18 @@ vcod's port.
   bright, dull and sky texels on a software adapter against the HLSL on
   the CPU with every target stored in bytes: within 4 of 255, 99% within
   2 (one step in the quarter target shows twice, both applies reading it).
+- A surface with a polygon offset writes no frame alpha (section 6), as the wall
+  under a decal wrote it. The camouflage net `egypt_desertcamo_netting` hangs
+  free but has the offset bit (word 1 0x15): with the sky behind it, its pixels
+  count as sky, and the bleed lays a pale veil over it that stops where a tree
+  stands behind. VERIFIED (the material's word, `fogged.sm`).
+- With `r_glow` 0 retail's veil is gone, and with the net's offset bit cleared in
+  an iwd too. VERIFIED (window grabs of one mp_burgundy demo).
+- So the veil is a slip in the net's material, not a light effect. Of the
+  unblended materials with an offset on the 15 maps nearly all lie on a wall or
+  the ground; the net (mp_burgundy, mp_brecourt, mp_decoy) and
+  `egypt_decal_windowbars` hang free. VERIFIED (a walk of the triangles). vcod
+  does not port it: its unblended passes write alpha 1 whatever the offset.
 - Measured at 800x600 in retail's pictures of one held frame with `r_glow` 0 and 1.
   This chain, run on the first, gives the second to within 1 level on mp_harbor's water
   below the horizon; half a texel in every pass is up to 13 too bright there. The

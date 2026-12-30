@@ -4,7 +4,7 @@
 
 use crate::fx::efx::{self, Effect, Emitter, Kind, R1, R3, Ramp, RampMode};
 use crate::fx::{cod2, cod2_cloud, cod2_tracer, cod4_trail};
-use crate::marks::MarkRequest;
+use crate::marks::{Fade, MarkRequest};
 use glam::Vec3;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -1005,8 +1005,7 @@ struct SpawnCx {
     cull_from: Option<Vec3>,
     /// The camera's frustum, for `frustumCull` (CoD4 only).
     frustum: Option<Frustum>,
-    /// [`UoRules::peaks`].
-    peaks: bool,
+    uo: UoRules,
     /// The light at `at`, for a CoD4 effect with an element that takes some.
     light: Option<[u8; 3]>,
     /// This play of the effect, and the one whose runner started it, or itself.
@@ -1184,7 +1183,11 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         }
         let life = sample_r1(rng, em.life) / 1000.0;
         if behavior == Behavior::Decal {
-            let mut req = decal_request(rng, em, at, life, cx.struck);
+            let fade = match cx.uo.late_fade {
+                true => Fade::UoAlpha,
+                false => Fade::Alpha,
+            };
+            let mut req = decal_request(rng, em, at, life, cx.struck, fade);
             let repose = posed.filter(|_| !due(spawn, now));
             if let Some((_, f)) = repose {
                 req.origin = f.unrotate(req.origin - f.origin);
@@ -1292,7 +1295,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             Ramped::Rgb,
         ]
         .map(|c| {
-            let peaks = cx.peaks && !matches!(c, Ramped::Length);
+            let peaks = cx.uo.peaks && !matches!(c, Ramped::Length);
             LiveRamp::sample(rng, ramps[c as usize], peaks)
         });
         if !own_height {
@@ -1505,6 +1508,7 @@ fn decal_request(
     at: SpawnAt,
     life: f32,
     entity: Option<u32>,
+    fade: Fade,
 ) -> MarkRequest {
     let dir = match at {
         SpawnAt::Surface { normal, .. } => normal,
@@ -1528,7 +1532,7 @@ fn decal_request(
         dir,
         orientation,
         rgba: [rgb.x, rgb.y, rgb.z, alpha],
-        alpha_fade: true,
+        fade,
         radius,
         life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
         entity,
@@ -2410,6 +2414,8 @@ pub struct UoRules {
     /// `sv_night` (systeminfo): every tracer drawn
     /// [`TRACER_NIGHT_SCALE`] times as wide.
     pub night: bool,
+    /// Marks go by [`Fade::UoAlpha`].
+    pub late_fade: bool,
 }
 
 /// A United Offensive `CameraShake` element (CoDUOMP.exe 0x4a908a): the
@@ -2872,7 +2878,7 @@ impl FxSystem {
             view: self.view,
             cull_from,
             frustum: self.frustum,
-            peaks: self.uo_rules.peaks,
+            uo: self.uo_rules,
             light: effect.and_then(|e| self.light_on(e, at)),
             instance,
             owner: parent.runner.map_or(instance, |(owner, _)| owner),
@@ -3073,7 +3079,7 @@ impl FxSystem {
             view: self.view,
             cull_from: None,
             frustum: self.frustum,
-            peaks: self.uo_rules.peaks,
+            uo: self.uo_rules,
             light: self.light_on(&effect, at),
             instance: 0,
             owner: 0,
@@ -3393,6 +3399,32 @@ impl FxSystem {
         candidates.into_iter().map(|(_, l)| l).collect()
     }
 
+    /// The share of the way from an eye to a point that the smoke across it leaves open, 1 for a
+    /// clear one (`iw3mp.exe` 0x4a2b20, cod4-effects.md 18.1).
+    pub fn visibility(&self, eye: Vec3, to: Vec3, now: f64) -> f32 {
+        /// `fx_visMinTraceDist`, units.
+        const MIN_DIST: f32 = 80.0;
+        let len = eye.distance(to);
+        if len < MIN_DIST {
+            return 1.0;
+        }
+        let dir = (to - eye) / len;
+        self.particles
+            .iter()
+            .filter(|p| {
+                let l = p.cod2.as_ref();
+                l.is_some_and(|l| l.prim().flags & attr::BLOCKS_SIGHT != 0) && live(p, now)
+            })
+            .filter_map(|p| {
+                let (pos, _) = world_state(p, &self.bolts)?;
+                let t = p.frac(now);
+                let along = (pos - eye).dot(dir);
+                let near = pos.distance(eye + dir * along) < Shape::at(p, t).half;
+                (near && (0.0..=len).contains(&along)).then(|| 1.0 - faded_colour(p, t, pos, eye).1)
+            })
+            .product()
+    }
+
     /// The `Decal` elements due by `now`; `cullrange` was tested at spawn. One
     /// delayed on a tag lands where the tag stands now, and nowhere with the
     /// tag gone.
@@ -3475,6 +3507,62 @@ mod tests {
         let mut s = FxSystem::new();
         s.spawn_effect_for_test(Effect { emitters: vec![e] }, at, 0.0);
         s
+    }
+
+    /// `iw3mp.exe` 0x4a2b20: puffs 50 units wide at (200, 0, 0), alpha 0.7.
+    #[test]
+    fn smoke_hides_what_its_puffs_stand_before() {
+        let puff = |flags: u32| {
+            let text = b"Particle\n{\n\tlife 9000\n\tshaders\n\t[\n\t\tm\n\t]\n\
+                \talpha\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 0.7 0 0\n\t\t\t1 0.7 0 0\n\t\t]\n\t}\n\
+                \tsize\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 50 0 0\n\t\t\t1 50 0 0\n\t\t]\n\t}\n}\n";
+            let mut p = vcod_cod2::efx::parse(text).unwrap().primitives.remove(0);
+            p.flags |= attr::USE_ALPHA | flags;
+            cod2::to_emitter(p, &|_| (1, 1))
+        };
+        let at = |emitters| {
+            let mut s = FxSystem::new();
+            let pos = Vec3::X * 200.0;
+            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos }, 0.0);
+            s
+        };
+        let smoke = attr::BLOCKS_SIGHT;
+        let (one, two) = (at(vec![puff(smoke)]), at(vec![puff(smoke), puff(smoke)]));
+        let sprite = at(vec![puff(0)]);
+        let (eye, far) = (Vec3::ZERO, Vec3::X * 400.0);
+        for (what, fx, eye, to, want) in [
+            ("through a puff", &one, eye, far, 0.3),
+            ("through two", &two, eye, far, 0.09),
+            ("any other sprite", &sprite, eye, far, 1.0),
+            (
+                "49 beside its middle",
+                &one,
+                Vec3::Y * 49.0,
+                far + Vec3::Y * 49.0,
+                0.3,
+            ),
+            (
+                "51 beside it",
+                &one,
+                Vec3::Y * 51.0,
+                far + Vec3::Y * 51.0,
+                1.0,
+            ),
+            (
+                "in the puff, short of its middle",
+                &one,
+                eye,
+                Vec3::X * 190.0,
+                1.0,
+            ),
+            ("the puff behind the eye", &one, Vec3::X * 210.0, far, 1.0),
+            ("80 units", &one, Vec3::X * 160.0, Vec3::X * 240.0, 0.3),
+            ("79 units", &one, Vec3::X * 160.0, Vec3::X * 239.0, 1.0),
+        ] {
+            let got = fx.visibility(eye, to, 1.0);
+            assert!((got - want).abs() < 1e-3, "{what}: {got}");
+        }
+        assert_eq!(one.visibility(eye, far, 10.0), 1.0, "a puff that ended");
     }
 
     /// 11 h in, where f32 seconds step 3.9 ms.
@@ -3734,12 +3822,30 @@ mod tests {
                 dir: Vec3::Z,
                 orientation: 90.0,
                 rgba: [1.0; 4],
-                alpha_fade: true,
+                fade: Fade::Alpha,
                 radius: 2.0,
                 life_ms: Some(1000),
             }]
         );
         assert_eq!(s.counts(), (0, 0, 0));
+
+        // `GetDecalSize`: the rand curve under its flag, and a drawn scale
+        let mut radii = |flags: &str, scale: &str| {
+            let curve = |k| format!("curve\n[\n0 {k}\n1 {k}\n]\n");
+            let size = format!("size\n{{\n{}scale {scale}\n}}\n", curve(1));
+            let rand = format!("sizeRand\n{{\n{}}}\n", curve(2));
+            let efx = format!("Decal\n{{\nflags {flags}\n{size}{rand}}}\n");
+            let prim = vcod_cod2::efx::parse(efx.as_bytes()).unwrap().primitives;
+            let e = crate::fx::cod2::to_emitter(prim[0].clone(), &|_| (1, 1));
+            let emitters = vec![e; 64];
+            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            let marks = s.take_marks(0.0);
+            let ends = |(a, b): (f32, f32), m: &MarkRequest| (a.min(m.radius), b.max(m.radius));
+            let (lo, hi) = marks.iter().fold((99.0, 0.0), ends);
+            (lo.round(), hi.round())
+        };
+        assert_eq!(radii("useRandomSize", "4"), (4.0, 8.0), "a random curve");
+        assert_eq!(radii("useAlpha", "4 6"), (4.0, 6.0), "a random scale");
     }
 
     #[test]

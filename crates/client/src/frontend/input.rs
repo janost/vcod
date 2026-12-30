@@ -1390,6 +1390,24 @@ mod tests {
             }
             assert_eq!(picked, rows, "over {base}");
         }
+
+        // CoD2 lists the stock game, the way back out of a mod.
+        let root = tempfile::tempdir().unwrap();
+        for d in ["main", "zmod"] {
+            std::fs::create_dir_all(root.path().join(d)).unwrap();
+            std::fs::write(root.path().join(d).join("x.iwd"), b"").unwrap();
+        }
+        ui.cod2 = Some(Default::default());
+        ui = ui.with_mod_root(root.path().to_path_buf(), "main".into());
+        ui.ui_script(&["loadMods".into()], &mut Vec::new());
+        assert_eq!(ui.mod_selected, Some(0), "its Launch shows at once");
+        let mut picked = Vec::new();
+        for row in 0..ui.mods.len() {
+            ui.mod_selected = Some(row);
+            ui.ui_script(&["runMod".into()], &mut picked);
+        }
+        let mods = [None, Some("zmod".to_string())];
+        assert_eq!(picked, mods.map(UiEffect::RunMod), "CoD2");
     }
 
     /// UI `vmMain` 4.

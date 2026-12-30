@@ -147,7 +147,52 @@ pub struct Scene {
     pub lights: Vec<(u8, vcod_cod4::light_entity::Slot)>,
 }
 
+/// The two snapshots a frame draws between (`CG_ProcessSnapshots`, cod4-client-view.md 2).
+#[derive(Clone, Copy)]
+pub(in crate::play) struct CgSnaps<'a> {
+    /// `cg.snap`: the newest at or before the time, else the first.
+    old: &'a Snapshot,
+    /// `cg.nextSnap`: the first after it, or `cg.snap` again when none has come.
+    new: &'a Snapshot,
+    /// A respawn, a teleport or another client's view starts over at `new`.
+    reset: bool,
+}
+
+impl<'a> CgSnaps<'a> {
+    pub(in crate::play) fn at(snaps: &'a [Snapshot], time: i32) -> Option<Self> {
+        let at = snaps
+            .iter()
+            .rposition(|s| s.server_time <= Msec::from_raw(time))
+            .unwrap_or(0);
+        let old = snaps.get(at)?;
+        let new = snaps[at + 1..]
+            .iter()
+            .find(|s| s.server_time > old.server_time)
+            .unwrap_or(old);
+        let u = |s: &Snapshot, f: &str| s.ps.get(f).unwrap_or(0);
+        let reset = (u(old, "eFlags") ^ u(new, "eFlags")) & EF_TELEPORT != 0
+            || u(old, "clientNum") != u(new, "clientNum")
+            || old.ps.stats[4] != new.ps.stats[4];
+        Some(CgSnaps { old, new, reset })
+    }
+
+    /// `cg.snap`'s playerstate, which `CG_SetNextSnap` overwrites with the newer one on a reset.
+    pub(in crate::play) fn ps(&self) -> &'a PlayerState {
+        if self.reset {
+            &self.new.ps
+        } else {
+            &self.old.ps
+        }
+    }
+}
+
 impl Cod4Session {
+    /// `cg.snap`'s playerstate at this frame's time.
+    pub(in crate::play) fn cg_snap_ps(&self) -> Option<&PlayerState> {
+        let pair = CgSnaps::at(&self.client().snapshots, self.level.cg_time?)?;
+        Some(pair.ps())
+    }
+
     /// The view and entities at this frame's `cl.serverTime`, lerped as `CG_ProcessSnapshots` and
     /// `CG_InterpolatePlayerState` do (cod4-client-view.md 2), our own view predicted over them
     /// (5). It steps the predictor: once a frame.
@@ -161,31 +206,16 @@ impl Cod4Session {
         };
         self.mirror = Some(mirror);
         let time = self.level.cg_time?;
-        // `cg.snap`: the newest at or before the time, else the first. `cg.nextSnap`: the first
-        // after it, or `cg.snap` again when none has come.
-        let at = c
-            .snapshots
-            .iter()
-            .rposition(|s| s.server_time <= Msec::from_raw(time))
-            .unwrap_or(0);
-        let old = &c.snapshots[at];
-        let new = c.snapshots[at + 1..]
-            .iter()
-            .find(|s| s.server_time > old.server_time)
-            .unwrap_or(old);
+        let pair = CgSnaps::at(&c.snapshots, time)?;
+        let CgSnaps { old, new, reset } = pair;
         let time = time.max(old.server_time.raw());
         // `CG_SetFrameInterpolation`.
         let frac = match new.server_time - old.server_time {
             0 => 0.0,
             span => ((Msec::from_raw(time) - old.server_time) as f32 / span as f32).max(0.0),
         };
-        // A respawn, a teleport or another client's view starts over:
-        // `CG_SetNextSnap` copies the new playerstate over the old.
         let ps_u = |ps: &PlayerState, f: &str| ps.get(f).unwrap_or(0);
-        let reset = (ps_u(&old.ps, "eFlags") ^ ps_u(&new.ps, "eFlags")) & EF_TELEPORT != 0
-            || ps_u(&old.ps, "clientNum") != ps_u(&new.ps, "clientNum")
-            || old.ps.stats[4] != new.ps.stats[4];
-        let old_ps = if reset { &new.ps } else { &old.ps };
+        let old_ps = pair.ps();
         let f = |ps: &PlayerState, name: &str| ps_f32(ps, name);
         let lerp1 = |name: &str| f(old_ps, name) + (f(&new.ps, name) - f(old_ps, name)) * frac;
         // Our own view is the newest cmd's over the next snapshot's `delta_angles`
@@ -770,13 +800,14 @@ impl Cod4Session {
     }
 }
 
-/// The player under the crosshair. `teammate` is `None` while we spectate (team 3); the distance
-/// from the eye is squared.
+/// The player under the crosshair, and where on him. `friendly` is `None` while we spectate (team
+/// 3); the distance from the eye is squared.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrosshairHit {
     pub client: u32,
     pub friendly: Option<bool>,
     pub dist_sq: f32,
+    pub at: Vec3,
 }
 
 /// `CG_ScanForCrosshairEntity`'s trace (`iw3mp.exe` 0x42dbf0, cod4-hud.md 17): 8192 along the view
@@ -791,9 +822,10 @@ pub fn crosshair_scan(
 ) -> Option<CrosshairHit> {
     let (p, y) = (angles.x.to_radians(), angles.y.to_radians());
     let forward = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
+    let end = eye + forward * 8192.0;
     let t = world.trace(
         eye,
-        eye + forward * 8192.0,
+        end,
         Vec3::ZERO,
         Vec3::ZERO,
         own,
@@ -811,6 +843,7 @@ pub fn crosshair_scan(
         client: t.entity_num,
         friendly,
         dist_sq: origin(t.entity_num).map_or(f32::MAX, |o| (o - eye).length_squared()),
+        at: eye.lerp(end, t.fraction),
     })
 }
 

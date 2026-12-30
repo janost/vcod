@@ -6,10 +6,13 @@
 //! ([`menu_command`]).
 
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
-use vcod_common::ui_menu::{Rect, UiMenu};
+use vcod_common::game::Game;
+use vcod_common::ui_menu::{
+    ITEM_TYPE_DVARENUM, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO, Rect, UiMenu,
+};
 
 use super::{Ui, UiEffect};
-use crate::console::shell::Shell;
+use crate::console::shell::{Shell, unread};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::Virtual;
 use crate::play::join::{Join, MenuCommand, Waiting};
@@ -21,6 +24,24 @@ pub fn escape(ui: &mut Ui, main: Option<&str>, shell: &Shell, out: &mut Vec<UiEf
     match main.filter(|n| ui.has_menu(n)) {
         Some(name) => ui.open_script_main(name, shell, out),
         None => ui.open_ingame(shell, out),
+    }
+}
+
+/// The options vcod reads nothing of, by the dvar or the one its `ui_` copy is applied to: their
+/// value in grey, out of reach of the mouse and the keys, as on CoD4's pages.
+pub(super) fn grey_unread(menus: &mut [UiMenu]) {
+    const GREY: [f32; 4] = [0.5, 0.5, 0.5, 1.0];
+    for item in menus.iter_mut().flat_map(|m| &mut m.items) {
+        let option = matches!(
+            item.kind,
+            ITEM_TYPE_SLIDER | ITEM_TYPE_YESNO | ITEM_TYPE_MULTI | ITEM_TYPE_DVARENUM
+        );
+        let dvar = item.cvar.as_deref().filter(|_| option).unwrap_or_default();
+        let dvar = dvar.strip_prefix("ui_").unwrap_or(dvar);
+        if unread(Game::Cod2, dvar).is_some() {
+            item.decoration = true;
+            item.fore = GREY;
+        }
     }
 }
 
@@ -698,7 +719,9 @@ mod flow {
     use super::super::*;
     use crate::console::shell::{Effect, Shell};
     use vcod_common::localize::Localized;
-    use vcod_common::ui_menu::{ITEM_TYPE_BIND, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_SLIDER};
+    use vcod_common::ui_menu::{
+        ITEM_TYPE_BIND, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO,
+    };
 
     fn names(ui: &Ui) -> Vec<String> {
         ui.open.iter().map(|&m| ui.menus[m].name.clone()).collect()
@@ -988,6 +1011,64 @@ mod flow {
         assert!(names(&ui).is_empty());
     }
 
+    /// Every page's `onOpen` run on a fresh profile: no row is blank or reads a dvar vcod lacks.
+    #[test]
+    fn each_option_row_shows_a_value_and_one_without_effect_takes_no_click() {
+        let Some((mut ui, mut shell)) = ui() else {
+            return;
+        };
+        let fs = vcod_common::testing::cod2_fs().unwrap();
+        let loc = Localized::load(&fs, "english");
+        shell.use_cod2_cvars();
+        shell.register_aa_samples();
+        let (mut wrong, mut grey) = (Vec::new(), std::collections::BTreeSet::new());
+        for m in 0..ui.menus.len() {
+            let menu = ui.menus[m].name.clone();
+            // Start New Server's rows are the server's.
+            if menu.starts_with("createserver") || menu.starts_with("settings_") {
+                continue;
+            }
+            let mut out = Vec::new();
+            ui.open.clear();
+            ui.open_menu(&menu, &shell, &mut out);
+            for e in &out {
+                let ran = e.execute(&mut shell).unwrap_or_default();
+                if let [Effect::Exec { file, .. }] = &ran[..] {
+                    let text = String::from_utf8(fs.read(file).unwrap()).unwrap();
+                    shell.execute(&text.replace('\n', ";"));
+                }
+            }
+            for i in 0..ui.menus[m].items.len() {
+                let item = &ui.menus[m].items[i];
+                let kinds = [ITEM_TYPE_MULTI, ITEM_TYPE_YESNO, ITEM_TYPE_SLIDER];
+                if !kinds.contains(&item.kind) || !ui.shown(m, i, &shell) {
+                    continue;
+                }
+                let dvar = item.cvar.clone().unwrap_or_default();
+                let blank = ui.option_value(m, i, &loc, &shell).as_deref() == Some("");
+                if item.decoration {
+                    grey.insert(dvar.to_ascii_lowercase());
+                } else if ui.cvar_in(m, &dvar, &shell).is_none() || blank {
+                    wrong.push(format!("{menu}: {dvar} {:?}", shell.cvar(&dvar)));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let unread = [
+            "cl_punkbuster",
+            "r_multigpu",
+            "ui_mss_3d_provider",
+            "ui_r_aspectratio",
+            "ui_r_rendererpreference",
+        ];
+        assert_eq!(grey.iter().collect::<Vec<_>>(), unread);
+        let filters = ["bilinear", "trilinear", "anisotropic"].map(|mode| {
+            shell.execute(&format!("set r_textureMode {mode}"));
+            crate::texture_filters(&shell).unwrap()
+        });
+        assert!(filters[0] != filters[1] && filters[1] != filters[2]);
+    }
+
     /// `ITEM_TYPE_DVARENUM` over `r_mode`'s modes; a right click steps back.
     #[test]
     fn the_video_mode_steps_through_r_modes_list() {
@@ -1075,6 +1156,26 @@ mod flow {
         assert_eq!(shell.cvar("ui_playerProfileSelected"), Some("Tester"));
         assert_eq!(shell.cvar("ui_playerProfileCount"), Some("1"));
         assert_eq!(shell.cvar("ui_playerProfileNameNew"), Some(""));
+        // The name stands on its bar: the list has no `columns`, so its `textaligny` is not added.
+        let list = ui.menus[m].items.iter().find(|i| i.name == "profilelist");
+        let list = list.unwrap().clone();
+        let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
+        let span = |rgba: [f32; 4], of: &str| {
+            let rows = quads
+                .iter()
+                .filter(|q| q.rgba == rgba && q.texture.contains(of));
+            let ys: Vec<f32> = rows.flat_map(|q| q.verts.map(|v| v[1])).collect();
+            assert!(!ys.is_empty(), "{of}");
+            ys.iter()
+                .fold([f32::MAX, f32::MIN], |[a, b], &y| [a.min(y), b.max(y)])
+        };
+        let bar = span(list.outline_color, "white");
+        let name = span(list.fore, "font");
+        assert_eq!(bar, [153.0, 167.0]);
+        assert!(
+            bar[0] <= name[0] && name[1] <= bar[1],
+            "{name:?} on {bar:?}"
+        );
         let mut out = Vec::new();
         ui.run(
             m,

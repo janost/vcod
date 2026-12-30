@@ -377,13 +377,9 @@ impl App {
         // CoD4's views project at `r_aspectRatio`'s aspect, latched at the last `vid_restart`, and
         // its 2D layer places by the same `vidConfig` (camera::Cod4Screen).
         r.view_aspect = (self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
-            let (w, h) = r.screen_size();
-            let setting = self.shell.cvar("r_aspectRatio").unwrap_or_default();
-            let screen = camera::Cod4Screen::of(
-                setting,
-                w,
-                h,
-                self.shell.cvar_bool("r_fullscreen"),
+            let screen = cod4_client::screen(
+                &self.shell,
+                r.screen_size(),
                 self.shell.cvar_bool("vc_windowAspect"),
             );
             hud::cod2elem::set_cod4_screen(&screen);

@@ -1040,4 +1040,155 @@ mod tests {
         let lines = ["Connecting to a.host", "Awaiting connection...1"];
         shows(&plain, &quads, lines);
     }
+
+    mod uo {
+        use super::*;
+        use vcod_common::net::snapshot::Snapshot;
+
+        /// Each frame of a retail UO capture played as its recorder's demo: the newest snapshot, the
+        /// app and the black over the HUD.
+        fn play_seat_demo(name: &str, mut each: impl FnMut(&Snapshot, &mut App, f32)) {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let Some(mut app) = capture_demo(&PROTOCOL_V22, fs, name) else {
+                return;
+            };
+            let mut t = tick();
+            t.dt = 0.05;
+            loop {
+                t.local_ms += 50.0;
+                t.time += 0.05;
+                t.now += std::time::Duration::from_millis(50);
+                let (mut quads, mut fatal, mut over) = (Vec::new(), None, false);
+                app.online_frame(&t, &mut quads, &mut fatal, &mut over);
+                assert!(fatal.is_none(), "{fatal:?}");
+                if over {
+                    return;
+                }
+                let full = |q: &&hud::HudQuad| q.verts[2] == [64.0; 2] && q.rgba[..3] == [0.0; 3];
+                let black = quads.last().filter(full).map_or(0.0, |q| q.rgba[3]);
+                let Mode::Online { net, .. } = &app.mode else {
+                    unreachable!()
+                };
+                if let Some(s) = net.snapshots().newest().cloned() {
+                    each(&s, &mut app, black);
+                }
+            }
+        }
+
+        /// A demo's recorder draws as a followed player (`CG_InterpolatePlayerState`), by the rules of
+        /// his own seat. The tank's driver takes three shells, then sits at the gun and gets out.
+        #[test]
+        fn a_demo_shows_its_recorder_s_seat() {
+            let p = &PROTOCOL_V22;
+            let view = |s: &Snapshot| [0, 1].map(|i| s.ps.viewangles(p)[i]);
+            let (mut seats, mut blacks, mut sways) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut hits, mut last) = (0, None::<Snapshot>);
+            play_seat_demo("uo-shellveh", |s, app, black| {
+                let Mode::Online {
+                    cam,
+                    phase: Phase::Live(live),
+                    ..
+                } = &mut app.mode
+                else {
+                    unreachable!()
+                };
+                blacks.push(black);
+                let seat = play::seat::of_snapshot(p, s);
+                let pos = seat.map_or(0, |(seat, ..)| seat.pos);
+                if last.as_ref().is_some_and(|l| pos != seat_of(l)) {
+                    seats.push((pos, blacks.len() - 1));
+                }
+                // The tank's flash is the gunner's own alone.
+                let flash = seat.filter(|_| pos == 2).map(|(_, num, _)| num);
+                if pos != 0 {
+                    assert_eq!(fx::registry::view_flash(p, s, false), flash, "seat {pos}");
+                }
+                let was = last.replace(s.clone());
+                let Some((was, (_, num, _))) = was.filter(|w| seat_of(w) == pos).zip(seat) else {
+                    return;
+                };
+                if pos == 1 {
+                    let hit = |s: &Snapshot| s.ps.get(p, PsField::DamageEvent);
+                    hits += i32::from(hit(&was) != hit(s));
+                    // Drawn between the two newest snapshots' views, a hit's kick left out.
+                    let drawn = [-cam.pitch, cam.yaw].map(f32::to_degrees);
+                    for ((a, b), at) in view(&was).into_iter().zip(view(s)).zip(drawn) {
+                        let out = (a.min(b) - at).max(at - a.max(b));
+                        assert!(out < 0.02, "the driver's view {drawn:?} at a hit");
+                    }
+                } else if let Some(eye) = live.scene.tag_pose(&app.fs, num, "tag_secondary_view") {
+                    sways.push(cam.pos.distance(eye.origin));
+                }
+            });
+            if last.is_none() {
+                return;
+            }
+            assert_eq!(hits, 3);
+            let order: Vec<i32> = seats.iter().map(|s| s.0).collect();
+            assert_eq!(order, [1, 2, 1, 0]);
+            for (seat, at) in seats {
+                let next = [0, 2, 10, 20].map(|i| blacks[at + i]);
+                assert!(
+                    next[..2] == [1.0; 2] && (0.1..0.9).contains(&next[2]) && next[3] == 0.0,
+                    "into seat {seat}: {next:?}"
+                );
+            }
+            let (most, rest) = (sways.iter().copied().fold(0.0, f32::max), sways[100]);
+            assert!(most > 0.5 && rest < 0.01, "the gunner's sway {most} {rest}");
+
+            // The jeep's driver at the wheel, once his view has left it with the sight button: the
+            // capture never presses it, so the last frame's sight is put up here.
+            let mut drawn = Vec::new();
+            play_seat_demo("uo-jeep", |s, app, _| {
+                let Mode::Online {
+                    phase: Phase::Live(live),
+                    ..
+                } = &mut app.mode
+                else {
+                    unreachable!()
+                };
+                if seat_of(s) == 1 {
+                    let own = s.ps.get(p, PsField::ClientNum) as u32;
+                    drawn.push(live.drawn_pos.contains_key(&own));
+                    live.seat_frac = f32::from(drawn.len() > 10);
+                }
+            });
+            assert_eq!(drawn[10..12], [false, true], "his body in the view");
+        }
+
+        fn seat_of(s: &Snapshot) -> i32 {
+            play::seat::of_snapshot(&PROTOCOL_V22, s).map_or(0, |(seat, ..)| seat.pos)
+        }
+
+        /// An app on a retail capture played as a demo, past its map load.
+        fn capture_demo(p: &'static Cod1Wire, fs: Pk3Fs, name: &str) -> Option<App> {
+            let gs =
+                vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate-{name}.bin"));
+            let msg = net::demo::gamestate_message(p, &net::huffman::Huffman::new(), 0, &gs);
+            let mut w = net::demo::DemoWriter::new(Vec::new());
+            w.write_message(0, &msg).unwrap();
+            let mut data = w.finish().unwrap();
+            data.truncate(data.len() - 8);
+            data.extend(vcod_common::testing::fixture(&format!(
+                "net/snapshots-{name}.bin"
+            )));
+            data.extend([0xff; 8]);
+            let mut net =
+                net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), p, data);
+            net.pump_demo(Instant::now(), None);
+            let weapons = live_weapons(&fs, net.configstring(7));
+            let mut app = crate::tests::bare_app_on(fs);
+            app.renderer = Some(Renderer::headless_sized(&app.fs, false, 1, (64, 64))?.0);
+            app.hud = Some(hud::tests::bare_hud());
+            app.mode = online_mode(net, None, None);
+            let Mode::Online { phase, .. } = &mut app.mode else {
+                unreachable!()
+            };
+            let live = LivePhase::new(vcod_common::collision::test_world(&[]), weapons);
+            *phase = Phase::Live(Box::new(live));
+            Some(app)
+        }
+    }
 }

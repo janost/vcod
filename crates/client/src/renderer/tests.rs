@@ -1625,18 +1625,53 @@ fn shaders_of_one_sort_order_by_their_first_stage_images() {
         e(SORT_OPAQUE, Some([4, 7])),
     ]);
     assert_eq!(places, [2, 1, 0]);
-    // CoD2: the technique set loaded last leads, its materials in order
+    // CoD2: the technique set loaded last leads, its materials as the surfaces first name them;
+    // a static model's materials load before those (cod2-materials.md 2.4)
+    let material = |(name, set): (&str, &str)| {
+        let mut m = crate::entity_material::implicit(name);
+        m.sort_tie = Some(SortTie::TechniqueSet(set.into()));
+        m
+    };
+    let lump = [
+        ("bricks", "spec"),
+        ("dirt", "spec"),
+        ("stain", "multiply"),
+        ("paper", "detail"),
+    ];
+    let placed = material(("crate_decal", "multiply"));
+    let mats = lump.map(material);
+    let lib =
+        MaterialLib::from_materials((mats.iter().cloned().chain([placed])).map(|m| (m, None)), 0);
+    let bsp = MapWorld {
+        materials: (lump.iter())
+            .map(|(n, _)| vcod_common::mapworld::Material {
+                name: n.to_string(),
+                surface_flags: 0,
+                content_flags: 0,
+            })
+            .collect(),
+        soups: [3, 2, 1, 0, 1]
+            .into_iter()
+            .map(|material| bsp::TriangleSoup {
+                material,
+                lightmap: 0,
+                first_vertex: 0,
+                vertex_count: 0,
+                index_count: 0,
+                first_index: 0,
+            })
+            .collect(),
+        ..Default::default()
+    };
     let mut images = ImageNumbers::default();
-    let mut set = |name: &str| {
-        let mut m = crate::entity_material::implicit("x");
-        m.sort_tie = Some(SortTie::TechniqueSet(name.into()));
-        staged_sort_entry(&m, &mut |r: &ImageRef| match r {
+    number_cod2_materials(&lib, &["crate_decal".into()], &bsp, &mut images);
+    let entries = mats.each_ref().map(|m| {
+        staged_sort_entry(m, &mut |r: &ImageRef| match r {
             ImageRef::Path(p) => images.number(p),
             _ => 0,
         })
-    };
-    let entries = ["spec_detail", "detail", "spec_detail", "detail"].map(&mut set);
-    assert_eq!(sorted_places(&entries), [2, 0, 3, 1], "technique sets");
+    });
+    assert_eq!(sorted_places(&entries), [1, 0, 3, 2], "CoD2's load order");
 }
 
 /// A batch no soup reached, and the entries past the world's, keep their

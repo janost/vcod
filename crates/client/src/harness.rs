@@ -318,6 +318,12 @@ pub(crate) mod sim {
             Some(st.now)
         }
 
+        /// The machine stands still for `d`: the clock goes on, no side runs.
+        #[cfg(test)]
+        pub(crate) fn stand_still(&self, d: Duration) {
+            self.0.0.lock().unwrap().now += d;
+        }
+
         /// The server has run up to `t`.
         pub(crate) fn served(&self, t: Instant) {
             let (m, cv) = &*self.0;

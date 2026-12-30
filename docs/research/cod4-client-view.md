@@ -699,11 +699,13 @@ while the view weapon leaned. A by-eye check of the drawn lean is pending.
 
 ## 8. The shellshock
 
-The drawn snapshot's `shellshockIndex` (1..15, configstring 1954 + it
+`cg.snap`'s `shellshockIndex` (ps +0x62c; 1..15, configstring 1954 + it
 names the shock), `shellshockTime` and `shellshockDuration` start the
-view's shock each frame (`CG_StartShellShock`, then
-`CG_UpdateShellShock` and the shellshock blend); an index of 0 ends it.
-INFERRED. The
+view's shock each frame (0x452907..0x452958, off the pointer 0x74e358, into
+0x79e808..0x79e810, which every other reader takes); an index of 0 plays
+`cg_shellshock`'s record. VERIFIED (the instructions). `cg.snap` is the older
+snapshot of section 2, so the shock starts up to a snapshot after the blast's
+effect (cod2-hud.md 16). vcod: `Cod4Session::cg_snap_ps`. The
 record is the zone's `shock/<name>.shock` (cod4-combat.md 10.8). Per frame
 at `time` ms into a shock of `duration`:
 
