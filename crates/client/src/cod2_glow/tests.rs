@@ -31,11 +31,18 @@ fn points_trim_after_the_first_small_pair() {
     assert!(t.len() < 8);
 }
 
-/// Retail's defaults at 1280 wide: level 0's 1.25 quarter texels in one 2D pass, level 1's sqrt(3^2
-/// - 1.25^2) in two 1D ones. Without a sky both bloom.
+/// Retail's defaults: level 0's 1.25 quarter texels at 480 high in one 2D pass, level 1's sqrt(3^2
+/// - 1.25^2) in two 1D ones, and 1.5 times both at 720. Without a sky both bloom.
 #[test]
 fn default_plan_is_two_levels() {
-    let p = plan(1280, 720, true);
+    let tall = plan(1280, 720, true);
+    let radii = [1.25, (9.0f32 - 1.25 * 1.25).sqrt()].map(|r| 720.0 * r / 480.0);
+    assert_eq!(
+        tall.chains,
+        radii.map(|r| chain(r, r, 320, 180)),
+        "720 high blurs wider"
+    );
+    let p = plan(640, 480, true);
     assert_eq!(p.setup, [0.9, 1.0 / (1.0 - 0.9), 0.0, 0.75]);
     assert_eq!(p.chains.len(), 2);
     assert_eq!(p.chains[0].len(), 1);
@@ -444,6 +451,15 @@ fn compare(got: &[[u8; 4]], want: &Img) -> (f32, String, [usize; 8]) {
     (max_err, worst, hist)
 }
 
+/// The default plan at the radii of a picture 480 high: a 2D pass, then two 1D ones.
+fn scene_plan() -> Plan {
+    let (w, h) = quarter(W as u32, H as u32);
+    Plan {
+        chains: [1.25, 2.727].map(|r| chain(r, r, w, h)).to_vec(),
+        ..plan(W as u32, H as u32, true)
+    }
+}
+
 /// The CPU side stores every target in bytes as the GPU does.
 #[test]
 fn glow_chain_matches_the_hlsl() {
@@ -451,9 +467,7 @@ fn glow_chain_matches_the_hlsl() {
         return;
     };
     let scene = test_scene();
-    let p = plan(W as u32, H as u32, true);
-    assert_eq!(p.chains[0].len(), 1);
-    assert!(p.chains[1].len() >= 2, "{:?}", p.chains[1].len());
+    let p = scene_plan();
     let want = cpu_glow(&scene, &p);
     let got = gpu_post(&device, &queue, &scene, Some(&p), None);
     let (max_err, worst, hist) = compare(&got, &want);
@@ -578,7 +592,9 @@ fn blur_matches_the_hlsl() {
     let ramp = blur_plan(5.0, W as u32, H as u32).unwrap();
     assert_eq!(ramp.alpha, 57.0 / 255.0);
     assert_eq!(ramp.chain.len(), 2);
+    // this low a picture leaves the glow a single pass after its setup
     let p = plan(W as u32, H as u32, true);
+    assert_eq!(p.chains.iter().flatten().count(), 1);
     let glowed = cpu_glow(&scene, &p);
     let want = cpu_blur(&scene, &glowed, &ramp);
     let got = gpu_post(&device, &queue, &scene, Some(&p), Some(&ramp));

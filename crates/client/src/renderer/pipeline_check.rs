@@ -1564,7 +1564,8 @@ fn cod2_sun_shines_in_the_open_and_not_behind_a_wall() {
     let (_, _, disc) = shot(open, true, 0);
     let (_, _, full) = shot(open, true, 1);
     let at = |f: &[u8], x: u32, y: u32| f[((y * w + x) * 4) as usize];
-    let centre = |f: &[u8]| at(f, w / 2, h / 2);
+    // blue: the disc's red is full there
+    let centre = |f: &[u8]| f[((h / 2 * w + w / 2) * 4 + 2) as usize];
     assert!(centre(&disc) > centre(&plain), "the disc adds light");
     assert!(centre(&full) > centre(&disc), "the flare adds light");
     // its half-width is w / 44
