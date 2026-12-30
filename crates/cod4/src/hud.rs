@@ -21,7 +21,7 @@ use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
-use vcod_common::material::BlendFactor;
+use vcod_common::material::{AlphaFunc, Blend2d};
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
@@ -401,8 +401,8 @@ pub struct HudAssets {
     pub fonts: Vec<(Font, Option<ColourMap>)>,
     /// A material's name, lowercased, to its colour map.
     pub images: HashMap<String, ColourMap>,
-    /// The materials, lowercased, that blend (SrcAlpha, One).
-    pub additive: HashSet<String>,
+    /// How each material, lowercased, blends that is not straight alpha (cod4-hud.md 27).
+    pub blends: HashMap<String, Blend2d>,
     /// The materials a sprite in the scene draws with, lowercased.
     pub in_scene: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
@@ -702,15 +702,14 @@ impl HudAssets {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
                 let name = m.name.to_ascii_lowercase();
-                let blend = m
-                    .state_bits
-                    .first()
-                    .and_then(|&b| GfxState::decode(b).blend);
-                match blend {
-                    Some((BlendFactor::SrcAlpha, BlendFactor::One)) => {
-                        self.additive.insert(name.clone())
-                    }
-                    _ => self.additive.remove(&name),
+                let state = m.state_bits.first().map(|&b| GfxState::decode(b));
+                let blend = state.map(|s| Blend2d {
+                    factors: s.blend,
+                    cutout: s.alpha_func == Some(AlphaFunc::Ge128),
+                });
+                match blend.filter(|b| *b != Blend2d::ALPHA) {
+                    Some(b) => self.blends.insert(name.clone(), b),
+                    None => self.blends.remove(&name),
                 };
                 self.images.insert(name, img);
             }
