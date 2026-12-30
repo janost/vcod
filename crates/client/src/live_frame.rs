@@ -1341,11 +1341,7 @@ impl LiveCx<'_> {
             },
         );
         for play in trails {
-            let at = fx::sim::SpawnAt::Directed {
-                pos: play.pos,
-                dir: play.dir,
-            };
-            let sounds = self.fx.spawn(self.fs, play.path, at, time);
+            let sounds = self.fx.spawn(self.fs, play.path, play.at, time);
             self.audio.play_fx(self.fs, sounds);
         }
         // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose
@@ -1418,6 +1414,7 @@ impl LiveCx<'_> {
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
             late_fade: uo,
+            even_from_min: uo,
         });
         // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);
