@@ -410,7 +410,7 @@ impl Cod4Hud {
         self.chat.expire(now);
         self.step_radar(s, fired, now);
         self.update_hints(fired, now);
-        self.damage.update(&s.client().snapshots, now, s.view);
+        self.damage.update(&s.client().snapshots, now, s.level.view);
         self.step_cursor_hint(s, now);
         if !self.low_clip(s) {
             self.clip_flash_from = now;
@@ -708,7 +708,7 @@ pub(crate) mod tests {
                     };
                     assert!(s.menus.open().is_some(), "{menu}");
                 }
-                let (Some(l), Some(ps)) = (&hud.loaded, s.drawn_view) else {
+                let (Some(l), Some(ps)) = (&hud.loaded, s.level.drawn_view) else {
                     return;
                 };
                 let snap = s.client().snapshots.last().unwrap();

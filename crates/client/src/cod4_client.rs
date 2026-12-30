@@ -470,7 +470,7 @@ impl Cod4Client {
         if self.session.menus.open().is_none() {
             // `CL_KeyEvent`: Esc cancels the location selector.
             if code == KeyCode::Escape && self.session.selecting_location() != 0 {
-                self.session.selector.cancel = true;
+                self.session.level.selector.cancel = true;
                 return Some(true);
             }
             if code == KeyCode::Escape {
@@ -585,7 +585,7 @@ impl Cod4Client {
                     let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
                     self.session.turn([-turn(cam.pitch, p), turn(cam.yaw, y)]);
                 }
-                None => self.session.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
+                None => self.session.level.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
             }
             let on_gun = self.own_gun().is_some();
             self.perf_drive.run(&mut self.session, on_gun, cx.dt, now);
@@ -617,8 +617,8 @@ impl Cod4Client {
         }
         // A spawn or the server's turn: the camera takes the new view.
         if self.session.take_view_jump() {
-            cam.pitch = -self.session.view[0].to_radians();
-            cam.yaw = self.session.view[1].to_radians();
+            cam.pitch = -self.session.level.view[0].to_radians();
+            cam.yaw = self.session.level.view[1].to_radians();
         }
         if !menu_was && self.session.menus.open().is_some() && !self.session.menus.bypass_mouse() {
             self.session.input.release_all();
@@ -1477,7 +1477,7 @@ impl Cod4Client {
                 own.as_ref(),
                 cod4_fx::ShotWorld {
                     clip: &w.clip,
-                    solids: &self.session.shot_solids,
+                    solids: &self.session.level.shot_solids,
                 },
                 client_side,
                 self.session
@@ -1534,7 +1534,7 @@ impl Cod4Client {
         if let (Some(w), Some((force, msec0))) = (self.session.world(), bullet_force) {
             let world = cod4_fx::ShotWorld {
                 clip: &w.clip,
-                solids: &self.session.shot_solids,
+                solids: &self.session.level.shot_solids,
             };
             for (i, r) in server.iter().enumerate() {
                 let Some((n, h)) = r.and_then(|r| cod4_fx::server_round_entity(world, &r)) else {
@@ -2144,7 +2144,9 @@ impl Cod4Client {
                 },
             })
         });
-        self.players.solids.clone_from(&self.session.shot_solids);
+        self.players
+            .solids
+            .clone_from(&self.session.level.shot_solids);
         let posed = self.players.posed_where(
             src,
             &self.weapons,

@@ -47,7 +47,7 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
                 clip.trace_static_models(eye, end, 0x280_6891, &mut t);
                 let solids = crate::play::cod4_predict::Solids {
                     clip,
-                    solids: &f.s.shot_solids,
+                    solids: &f.s.level.shot_solids,
                 };
                 let me = f.s.client().gamestate.as_ref().map_or(0, |g| g.client_num);
                 let ents = vcod_cod4::pmove::PmWorld::trace(
@@ -56,7 +56,7 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
                 t.fraction == 1.0 && !t.startsolid && ents.fraction == 1.0
             })?;
             seen.yaw = yaw;
-            f.s.view = [0.0, yaw];
+            f.s.level.view = [0.0, yaw];
             let slot = (0..4).find(|k| u(&format!("actionSlotType[{k}]")) == 2)?;
             if f.s.action_slot(slot + 1) {
                 seen.pressed_at = Some(f.level);
@@ -66,7 +66,8 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
         let Some(fired) = seen.fired_at else {
             let weapon = u("weapon") as usize;
             let on_alt =
-                f.s.level_defs
+                f.s.level
+                    .defs
                     .as_ref()
                     .is_some_and(|(_, d)| d.get(weapon).is_some_and(|d| d.name == "gl_m16_mp"));
             // The view on the open yaw first.
@@ -197,7 +198,7 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
         seen.texts = f.hud.fullscreen_texts(f.shell);
         if seen.moved.is_none() && up >= 50 {
             f.s.move_selector([10.0, -20.0]);
-            seen.moved = Some(f.s.selector.at);
+            seen.moved = Some(f.s.level.selector.at);
         }
         let attack = selector_attack(up);
         seen.fired |= attack;
@@ -789,7 +790,8 @@ fn cod4_live_airstrike_then_helicopter_in_one_life() {
         // snapshot carries it (cod4-combat.md 10.2.3.1); our prediction does.
         let weapon = f.view.weapon as usize;
         let name =
-            f.s.level_defs
+            f.s.level
+                .defs
                 .as_ref()
                 .and_then(|(_, d)| d.get(weapon))
                 .map(|d| d.name.clone());
