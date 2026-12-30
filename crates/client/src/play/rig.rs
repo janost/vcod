@@ -1,5 +1,5 @@
-//! The client the soaks (`vcod::tools`) and the live gates play through: a joined session, its
-//! loaded level, a headless renderer and the app's frame (`session::run_frame`).
+//! The client the soaks, the CoD2 census (`vcod::tools`) and the live gates play through: a joined
+//! session, its loaded level, a headless renderer and the app's frame (`session::run_frame`).
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -77,7 +77,7 @@ pub(crate) const SOAKER: Cod4Opts = Cod4Opts {
     size: SIZE,
 };
 
-const SIZE: (u32, u32) = (320, 240);
+pub(crate) const SIZE: (u32, u32) = (320, 240);
 
 impl Rig {
     /// Joins `addr` through the stock menus and loads `map`. Waits on the thread's `sim` clock
@@ -122,8 +122,8 @@ impl Rig {
     }
 
     /// Joins `addr` as `--connect --game cod2 --team autoassign` does and loads `map` with the
-    /// session on its pump.
-    pub(crate) fn cod2(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
+    /// session on its pump, drawn at `size`.
+    pub(crate) fn cod2(map: &str, addr: SocketAddr, size: (u32, u32)) -> anyhow::Result<Rig> {
         use super::cod2::{Cod2Session, ConnectOpts, Join};
         let fs = vcod_common::testing::cod2_fs().context("COD2_DIR")?;
         let home = vcod_common::testing::home_of(&fs);
@@ -144,14 +144,15 @@ impl Rig {
         let named = s.map_name().unwrap_or_default().to_string();
         anyhow::ensure!(named == map, "the gamestate is for {named:?}");
         let pump = Box::new(s).pump();
-        let data = fs
-            .read(&format!("maps/mp/{map}.d3dbsp"))
-            .context("no .d3dbsp")?;
-        let bsp = vcod_cod2::world::from_bytes(&data)?;
-        let gpu = headless(&fs, 1, SIZE)?;
+        let path = format!("maps/mp/{map}.d3dbsp");
+        let data = fs.read(&path).context("no .d3dbsp")?;
+        let (file, bsp) = crate::cod2_front::parse_map(&data, &path)?;
+        let outdoor = crate::cod2_front::outdoor_source(map, &file, &bsp);
+        let gpu = headless(&fs, 1, size)?;
         let sess = Session::Cod2(Box::new(Cod2Client::new(Some(pump))));
         let (origin, yaw) = vcod_common::bsp::find_spawn(&bsp.entities).unwrap_or_default();
         let mut rig = Rig::new(sess, fs, home, gpu, shell, map, bsp)?;
+        rig.r.set_outdoor_source(outdoor);
         rig.cam = FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw);
         Ok(rig)
     }

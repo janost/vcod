@@ -1,6 +1,6 @@
-//! The live tests' harness: a client thread and an in-process server on one
-//! `sim` clock (`run_held`, `serve`), and the cap on live servers at once
-//! (`live_slot`). The tools (`crate::tools`) share only the clock reads.
+//! The live tests' and the CoD2 census's harness: a client thread and an
+//! in-process server on one `sim` clock (`run_held`, `serve`), and the cap on
+//! live servers at once (`live_slot`). The soaks share only the clock reads.
 
 use std::time::{Duration, Instant};
 
@@ -75,7 +75,6 @@ pub(crate) use crate::frame_clock::wall as clk_now;
 
 /// Sleeps on this thread's `sim` clock, else the wall clock.
 pub(crate) fn clk_sleep(d: Duration) {
-    #[cfg(test)]
     if sim::sleep(d) {
         return;
     }
@@ -114,7 +113,6 @@ pub(crate) fn link_stock_iwds(install: &std::path::Path, root: &std::path::Path)
 }
 
 /// What [`serve`] runs a game's in-process server through.
-#[cfg(test)]
 pub(crate) trait Held {
     /// Ahead of a turn's packets.
     fn turn(&mut self) {}
@@ -151,7 +149,6 @@ impl Held for vcod_server::cod4::Cod4Server {
     }
 }
 
-#[cfg(test)]
 impl Held for vcod_server::cod2::Cod2Server {
     fn turn(&mut self) {
         if let Some(b) = self.bots_mut() {
@@ -181,7 +178,6 @@ impl Held for vcod_server::cod2::Cod2Server {
 /// An in-process server's loop under `client`: each turn reads the packets sent (stamped
 /// with their send time), runs every frame due by `clock` and sends its packets. `tick`
 /// runs ahead of each frame; once it returns false the server goes quiet for good.
-#[cfg(test)]
 pub(crate) fn serve<S: Held, T>(
     sv: &mut S,
     sock: &std::net::UdpSocket,
@@ -193,7 +189,6 @@ pub(crate) fn serve<S: Held, T>(
 }
 
 /// [`serve`] until `finished`.
-#[cfg(test)]
 pub(crate) fn serve_until<S: Held>(
     sv: &mut S,
     sock: &std::net::UdpSocket,
@@ -236,7 +231,6 @@ pub(crate) fn serve_until<S: Held>(
 
 /// `client` against `sv` on one fresh [`sim`] clock: frames and packets land on
 /// the same times run to run whatever the wall does. `tick` is [`serve`]'s.
-#[cfg(test)]
 pub(crate) fn run_held<S: Held, T: Send + 'static>(
     sv: &mut S,
     client: impl FnOnce(std::net::SocketAddr) -> T + Send + 'static,
@@ -254,7 +248,6 @@ pub(crate) fn run_held<S: Held, T: Send + 'static>(
 /// The clock a live test's client and server share. Only the client's sleeps
 /// ([`clk_sleep`]) move it, and each waits until [`serve`] has caught up, so the two run
 /// in lockstep. A client wait that does not sleep on it fails after [`STALL`].
-#[cfg(test)]
 pub(crate) mod sim {
     use std::cell::RefCell;
     use std::sync::{Arc, Condvar, Mutex};

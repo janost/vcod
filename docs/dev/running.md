@@ -125,7 +125,7 @@ in its `KNOBS` table.
 | `VCOD_WRITE_ALL=1` | `vcod` | The entity light sets, instances, bones and CoD4 volume blocks written whole each frame, not their changed span, for the `finish` A/B (cod4-client-perf.md 42.1). |
 | `VCOD_C4_DRAW_ORDER=0`, `VCOD_C4_ENTITY_CULL=0`, `VCOD_C4_FLOATZ=0` | `vcod` | CoD4 renderer A/B switches back to the older path, each named in cod4-client-perf.md. |
 | `VCOD_LIT_SPLIT=0` | `vcod` | CoD2 lit draws not split by light kind (cod2-client-perf.md 8). |
-| `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
+| `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` built with `--features testing` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
 | `VCOD_PROBE_RECORD=<dir>/<name>` | `vcod --net-probe`, CoD2 and CoD4 | Records the run as `<name>.dm_1` ([usage.md](../usage.md)). |
 | `VCOD_COD2_TIMEOUT=<secs>`, `VCOD_COD2_LOAD_STALL=<secs>` | CoD2 probe | The join's timeout; a stall before the map load (cod2-protocol.md). |
 | `VCOD_COD2_TRACE_WEAPON=1` | CoD2 probe | A line per snapshot with the weapon's state, clip and reserve. |
@@ -148,7 +148,7 @@ in its `KNOBS` table.
 | `VCOD_C1_SHOTS=<dir>` | `cod1_renderer_builds_and_draws_without_validation_errors`, `cod1_chateau_window_draws_through_its_blend`, `cod1_linear_fog_end_culls_the_world_walk` | Writes their frames (`mp_carentan.tga`, `mp_chateau_window.tga`, `mp_pavlov_fog_end.tga`) as TGAs ([testing.md](testing.md#headless-render-pipeline_check)). |
 | `VCOD_SWEEP_MAPS`, `VCOD_SWEEP_GAMETYPES`, `VCOD_SWEEP_JOBS`, `VCOD_SWEEP_LEVEL_SECS`, `VCOD_SWEEP_OUT` | `client_tools`' `cod4_map_sweep` and the soaks | Which maps and gametypes, how many at once, each level's length, the output directory (`tools/cod4_sweep.rs`). |
 | `VCOD_SOAK_MINUTES`, `VCOD_SOAK_RENDER_HZ`, `VCOD_SOAK_TICK_LOG_MS`, `VCOD_SOAK_CLIENT_LOG_MS`, `VCOD_SOAK_TICK_WATCH` | `cod4_map_sweep`, CoD4 and CoD2 soaks | `tools/cod4_soak.sh`'s header. |
-| `VCOD_CENSUS_MAPS`, `VCOD_CENSUS_SECS`, `VCOD_CENSUS_OUT`, `VCOD_CENSUS_FRAMES=0` | `client_tools cod2_map_census` | Its maps, time a map, output directory; no headless frame (`tools/cod2_census.rs`). |
+| `VCOD_CENSUS_MAPS`, `VCOD_CENSUS_SECS`, `VCOD_CENSUS_OUT` | `client_tools cod2_map_census` | Its maps, time a map, output directory (`tools/cod2_census.rs`). |
 | `VCOD_CENSUS_VIEWS` | `renderer/cod4_draws_live.rs` | The views the joined-draws test holds byte for byte. |
 | `VCOD_PROFILE_MAPS` | `client_tools cod2_load_profile` and `cod4_load_profile`, `cell_walks_side_by_side` | Maps to measure. |
 | `VCOD_FRONT_PPM=<path>` | `cod4_front` test | Saves the drawn Start New Server frame. |

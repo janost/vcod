@@ -1,6 +1,6 @@
 //! `VCOD_SOAK=<path>`: the CoD1 (1.1, 1.5, UO) client soak's player
-//! (docs/research/cod11-client-soak.md): a joined client plays as a person would through
-//! `App::redraw_frame`.
+//! (docs/research/cod11-client-soak.md), in a build with the `testing` feature: a joined client
+//! plays as a person would through `App::redraw_frame`.
 //!
 //! It writes one line per event to `<path>`, stamped with `frame_prof`'s frame number so that
 //! `tools/cod1_soak.py` can join it with `VCOD_FRAME_PROFILE`'s stages. `tools/cod1_soak.sh` runs
