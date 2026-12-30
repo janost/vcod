@@ -235,6 +235,14 @@ pub(super) fn write_shot(name: &str, w: u32, h: u32, bgra: &[u8]) {
     write_shot_under("VCOD_C1_SHOTS", name, w, h, bgra);
 }
 
+/// A quarter of the frame's pixels are not black.
+fn assert_lit(name: &str, bgra: &[u8]) {
+    let lit = |p: &&[u8]| p[..3].iter().any(|&c| c > 8);
+    let (lit, all) = (bgra.chunks(4).filter(lit).count(), bgra.len() / 4);
+    eprintln!("{name}: {lit} of {all} pixels lit");
+    assert!(lit > all / 4, "{name}: the view is mostly black");
+}
+
 /// [`write_shot`] under the directory `var` names (`VCOD_C4_SHOTS` for
 /// the CoD2 and CoD4 frames).
 pub(super) fn write_shot_under(var: &str, name: &str, w: u32, h: u32, bgra: &[u8]) {
@@ -345,21 +353,8 @@ fn cod1_chateau_window_draws_through_its_blend() {
     );
     draw_frames(&mut r, &fs, (eye, yaw), &[], || None);
     assert_clean(&errors, "CoD1 mp_chateau window frame");
-    if let Some(dir) = std::env::var_os("VCOD_C1_SHOTS").map(std::path::PathBuf::from) {
-        let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
-        let rgba: Vec<u8> = bgra
-            .chunks(4)
-            .flat_map(|p| [p[2], p[1], p[0], 255])
-            .collect();
-        image::save_buffer(
-            dir.join("mp_chateau_window.tga"),
-            &rgba,
-            w,
-            h,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-    }
+    let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
+    write_shot("mp_chateau_window.tga", w, h, &bgra);
 }
 
 /// The refEntity's +0x40 (CoDMP.exe 0x48fb71..0x48fb7b; xmodel-v14-format.md
@@ -952,35 +947,30 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         white: false,
     }]);
     let above = (Vec3::new(600.0, 400.0, 900.0), 225.0);
-    let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
     for (name, view) in [("spawn", spawn), ("above", above)] {
         draw_frames(&mut r, &fs, view, &[], || None);
         assert_clean(&errors, &format!("CoD4 mp_crash frame ({name})"));
         let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
-        let lit = bgra
-            .chunks(4)
-            .filter(|p| p[0] > 8 || p[1] > 8 || p[2] > 8)
-            .count();
-        eprintln!("{name}: {lit} of {} pixels lit", w * h);
-        assert!(
-            lit > (w * h / 4) as usize,
-            "{name}: the view is mostly black"
+        assert_lit(name, &bgra);
+        write_shot_under(
+            "VCOD_C4_SHOTS",
+            &format!("mp_crash_{name}.tga"),
+            w,
+            h,
+            &bgra,
         );
-        if let Some(dir) = &shots {
-            let rgba: Vec<u8> = bgra
-                .chunks(4)
-                .flat_map(|p| [p[2], p[1], p[0], 255])
-                .collect();
-            image::save_buffer(
-                dir.join(format!("mp_crash_{name}.tga")),
-                &rgba,
-                w,
-                h,
-                image::ExtendedColorType::Rgba8,
-            )
-            .unwrap();
-        }
     }
+    // the SSAO multiply splits the scene pass
+    let [off, on] = [0.0, 1.0].map(|ssao| {
+        r.set_ssao(ssao);
+        draw_view(&mut r, spawn.0, spawn.1);
+        draw_view(&mut r, spawn.0, spawn.1);
+        r.read_offscreen().expect("offscreen target")
+    });
+    r.set_ssao(0.0);
+    assert_clean(&errors, "CoD4 mp_crash SSAO frames");
+    assert!(off.2 != on.2, "SSAO moved no pixel");
+    write_shot_under("VCOD_C4_SHOTS", "mp_crash_ssao.tga", on.0, on.1, &on.2);
     // GfxWorld's sunLight colour, not the comworld primary light's
     // (cod4-world.md 9.6.1)
     let sunlight = Vec3::new(0.64, 0.5888, 0.5632);
@@ -1332,66 +1322,6 @@ fn cod2_renderer_builds_and_draws_without_validation_errors() {
     assert_clean(&errors, "no map after CoD2's");
 }
 
-/// At the default cvars, written under `VCOD_C4_SHOTS` for a byte compare of a
-/// renderer change.
-#[test]
-fn cod2_capture_frame_draws_lit() {
-    let Some(fs) = vcod_common::testing::cod2_fs() else {
-        return;
-    };
-    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
-        eprintln!("no adapter with BC textures; skipped");
-        return;
-    };
-    // the window's ramp, as `App::apply_render_cvars` sets it
-    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    vcod_cod2::model::register();
-    let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
-    let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
-    r.load_world(&bsp, &fs).unwrap();
-    let view = crate::cod2_scene::tests::replay();
-    let f = crate::cod2_scene::tests::mid(&view);
-    let weapons = crate::play::cod2_weapons::LevelWeapons::read(&fs, &view.configstrings);
-    let mut draw = crate::cod2_scene::Cod2Draw::new();
-    draw.draw(&f, &weapons, &fs, &mut r);
-    let body = crate::cod2_scene::players(&f)[0].frame.origin;
-    let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
-    let behind = (body - Vec3::X * 100.0 + Vec3::Z * 40.0, 0.0);
-    let far = (Vec3::new(1000.0, 1365.0, 230.0), 25.0);
-    for (name, at) in [
-        ("spawn", spawn_eye(&bsp)),
-        ("behind", behind),
-        ("awning", far),
-    ] {
-        draw_frames(&mut r, &fs, at, &[], || None);
-        assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name})"));
-        let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
-        let lit = bgra
-            .chunks(4)
-            .filter(|p| p[0] > 8 || p[1] > 8 || p[2] > 8)
-            .count();
-        eprintln!("{name}: {lit} of {} pixels lit", w * h);
-        assert!(lit > (w * h / 4) as usize, "{name}: mostly black");
-        if name == "awning" {
-            // two sheets on the same corners: the culled one is lit from below
-            let red: u32 = (125..200)
-                .map(|x| bgra[((128 * w + x) * 4 + 2) as usize])
-                .map(u32::from)
-                .sum();
-            assert!(
-                red / 75 > 130,
-                "the awning's back sheet shows: {}",
-                red / 75
-            );
-        }
-        if let Some(dir) = &shots {
-            let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
-            ppm.extend(bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0]]));
-            std::fs::write(dir.join(format!("mp_toujane_{name}.ppm")), ppm).unwrap();
-        }
-    }
-}
-
 /// cod2-client-perf.md 11.
 #[test]
 fn cod2_cookie_receivers_over_the_prepass() {
@@ -1413,20 +1343,21 @@ fn cod2_cookie_receivers_over_the_prepass() {
     let mut draw = crate::cod2_scene::Cod2Draw::new();
     draw.draw(&f, &weapons, &fs, &mut r);
     let body = crate::cod2_scene::players(&f)[0].frame.origin;
-    let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
     let behind = (body - Vec3::X * 100.0 + Vec3::Z * 40.0, 0.0);
-    for (name, at) in [("spawn", spawn_eye(&bsp)), ("behind", behind)] {
+    let far = (Vec3::new(1000.0, 1365.0, 230.0), 25.0);
+    for (name, at) in [
+        ("spawn", spawn_eye(&bsp)),
+        ("behind", behind),
+        ("awning", far),
+    ] {
         let mut frames = Vec::new();
         for (tag, on) in [("own", false), ("prepass", true)] {
             r.depth_prepass = on;
             draw_frames(&mut r, &fs, at, &[], || None);
             assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name}, {tag})"));
             let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
-            if let Some(dir) = &shots {
-                let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
-                ppm.extend(bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0]]));
-                std::fs::write(dir.join(format!("mp_toujane_{name}_{tag}.ppm")), ppm).unwrap();
-            }
+            let file = format!("mp_toujane_{name}_{tag}.tga");
+            write_shot_under("VCOD_C4_SHOTS", &file, w, h, &bgra);
             let shaded = r.dyn_shadows.shaded(&r.device, &r.queue);
             if name == "behind" {
                 assert!(shaded > 0, "{name}, {tag}: no pixel under a cookie");
@@ -1442,6 +1373,13 @@ fn cod2_cookie_receivers_over_the_prepass() {
             .count();
         eprintln!("{name}: {moved} pixels differ of {}", frames[0].len() / 4);
         assert_eq!(moved, 0, "{name}: the folded receivers moved pixels");
+        assert_lit(name, &frames[0]);
+        if name == "awning" {
+            // two sheets on the same corners: the culled one is lit from below
+            let red = |x: u32| u32::from(frames[0][((128 * r.config.width + x) * 4 + 2) as usize]);
+            let red = (125..200).map(red).sum::<u32>() / 75;
+            assert!(red > 130, "the awning's back sheet shows: {red}");
+        }
     }
 
     // Down the sun's rays the body stands before its own shadow, and reads none of it
@@ -2048,40 +1986,6 @@ fn cod1_vc_shadows_entity_casters_shot() {
     assert_clean(&errors, "CoD1 mp_carentan vc_shadows frames");
     assert!(bare != cast, "the body drew nothing");
     write_shot("mp_carentan_vc_shadows.tga", w, h, &cast);
-}
-
-#[test]
-fn cod4_ssao_split_shot() {
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    let dir = install.root().to_path_buf();
-    let fs = crate::cod4_fly::open_fs(&(&dir).into(), None, None).unwrap();
-    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (640, 384)) else {
-        eprintln!("no adapter with BC textures; skipped");
-        return;
-    };
-    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    let ents = crate::cod4_fly::EntityAssets {
-        models: Vec::new(),
-        weapons: Vec::new(),
-    };
-    let map = crate::cod4_fly::load(&(&dir).into(), None, "mp_crash", &ents).unwrap();
-    r.set_material_lib(map.materials.clone());
-    r.load_world(&map.bsp, &fs).unwrap();
-    let (o, yaw) = map.spawn;
-    let eye = Vec3::from(o) + Vec3::Z * 60.0;
-    let mut shot = |ssao: f32| {
-        r.set_ssao(ssao);
-        draw_view(&mut r, eye, yaw);
-        draw_view(&mut r, eye, yaw);
-        r.read_offscreen().expect("offscreen target")
-    };
-    let (_, _, off) = shot(0.0);
-    let (w, h, on) = shot(1.0);
-    assert_clean(&errors, "CoD4 mp_crash SSAO frames");
-    assert!(off != on, "SSAO moved no pixel");
-    write_shot_under("VCOD_C4_SHOTS", "mp_crash_ssao.tga", w, h, &on);
 }
 
 mod uo {

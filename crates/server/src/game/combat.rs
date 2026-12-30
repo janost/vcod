@@ -14,12 +14,13 @@ use vcod_common::bonetrace::{
     BoneWorlds, PriorityMap, bone_trace_in, into_frame_kept, into_frame_stored,
 };
 use vcod_common::collision::{CONTENTS_GLASS, CollisionWorld, sound_material};
+use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::events::dir_to_byte;
 use vcod_common::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use vcod_common::patch::Arith;
 use vcod_common::playerpose::pose_player;
 use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
-use vcod_common::pmove::{MoveRules, PlayerState};
+use vcod_common::pmove::{MoveRules, PlayerState, aim};
 use vcod_common::weapon::WeaponDef;
 use vcod_gsc::EntId;
 
@@ -634,8 +635,12 @@ pub fn muzzle_point_in(ps: &PlayerState, world: Option<MuzzleWorld<'_>>) -> Vec3
     if ps.mounted.is_some() {
         return p;
     }
-    if uo && ps.deployed() {
-        p = bipod_muzzle(ps, world, p);
+    if uo
+        && ps.deployed()
+        && let Some(w) = world
+    {
+        let w = MoveWorld::bare(w.world).with_clip_boxes(w.boxes);
+        p = aim::bipod_point(&w, p, ps.prone_direction, aim::BIPOD_REACH);
     }
     p = vcod_common::pmove::aim::add_muzzle_bob(ps, p);
     p = vcod_common::pmove::aim::add_lean(p, ps.yaw, ps.lean, Arith::Stored);
@@ -648,8 +653,6 @@ const UO_SEAT_MUZZLE_HEIGHT: f32 = 28.0;
 /// How far over the feet 1.5's and UO's muzzle stays (1.5 rodata 0x8f1c4,
 /// UO 0xa5f90).
 const MUZZLE_FLOOR: f32 = 8.0;
-/// UO's deployed-LMG muzzle trace reach (rodata 0xa5f8c).
-const BIPOD_MUZZLE_REACH: f32 = 19.0;
 
 /// The world and the box entities UO's bipod muzzle trace meets: each
 /// linked script model whose contents meet its mask 0x11, as its temp box
@@ -658,25 +661,6 @@ const BIPOD_MUZZLE_REACH: f32 = 19.0;
 pub struct MuzzleWorld<'a> {
     pub world: &'a CollisionWorld,
     pub boxes: &'a [vcod_common::movetrace::ClipBox],
-}
-
-/// The mask of UO's bipod muzzle trace (game.mp.uo 0x7ba74).
-pub const BIPOD_MUZZLE_MASK: i32 = 0x11;
-
-/// UO's `CalcMuzzlePoint` arm for an LMG on its bipod (0x7b9b6): an 8-unit box traced from the
-/// muzzle 19 forward along `proneDirection` under mask 0x11, the muzzle moved to where it stops
-/// unless it is all solid.
-fn bipod_muzzle(ps: &PlayerState, world: Option<MuzzleWorld<'_>>, muzzle: Vec3) -> Vec3 {
-    let Some(w) = world else {
-        return muzzle;
-    };
-    let yaw = ps.prone_direction.to_radians();
-    let end = muzzle + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * BIPOD_MUZZLE_REACH;
-    let half = Vec3::splat(8.0);
-    let tr = vcod_common::movetrace::MoveWorld::bare(w.world)
-        .with_clip_boxes(w.boxes)
-        .box_trace(muzzle, end, -half, half, BIPOD_MUZZLE_MASK as u32);
-    if tr.allsolid { muzzle } else { tr.endpos }
 }
 
 /// A player's shot from the eye with spread (combat doc 2, 3); `None` when the shooter has no sim.

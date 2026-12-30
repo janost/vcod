@@ -1308,6 +1308,12 @@ So in a killcam, whose elements all have `sort` 0, the archived round clock is
 the first of the list and draws last, over the black bar. VERIFIED (pictures,
 retail 1.1, 1.5 and UO). vcod: `vcod_common::crt::qsort`.
 
+The snapshot is `cg.snap` (`0x301e2160`; UO `0x3002a440`, `0x30459160`), so an
+element that arrives with `cg.nextSnap` waits for its time. A playerstate of
+another player or life goes into `cg.snap` whole as it arrives (`0x3002ffda`), its
+elements with it. VERIFIED (the decompilation; and pictures, both ends of a killcam
+on 1.1). vcod: `play::view::snap_ps`.
+
 ### 8.2 Font slots
 
 VERIFIED, the constants `0x3001f120` loads: 0.25 (`0x3006950c`), the font
@@ -1373,8 +1379,12 @@ over 480), from its place ahead of the asset block as in Q3's
 So `smallfixed` draws `fontImage_18` in 8-unit cells, `bigfixed` picks by
 drawn size in 16-unit cells, and the default slot also picks its atlas by
 drawn size. vcod does all three with the screen height in place of
-`yscale`, and reads the default slot's height as its tallest glyph at the
-element's scale. INFERRED: trap `0x3a` counts the characters the renderer
+`yscale`. The default slot's width and height are the traps' whole numbers
+(`0x3001ec10` and `0x3001f120` turn an int into a float): `R_TextWidth` and
+`R_TextHeight` at `fontScale * 0.25`, and the baseline lies that height under
+the box's top (`0x3001f490`). VERIFIED (the instructions; and pictures, the
+killcam's `KILLCAM`, key hint and timer at 800x600 on 1.1, 1.5 and UO, equal to
+the pixel). vcod: `hudelem::TextFont`. INFERRED: trap `0x3a` counts the characters the renderer
 draws, colour codes excluded; vcod measures a fixed-slot string that way.
 
 #### 8.2.1 The font at 600 lines

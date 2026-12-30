@@ -297,7 +297,7 @@ impl<'a> TextFont<'a> {
                 TextFont {
                     font,
                     retail_scale,
-                    height: font.max_height as f32 * font.glyph_scale * retail_scale,
+                    height: font::trap_height(font, retail_scale),
                     cell: None,
                 }
             }
@@ -312,13 +312,22 @@ impl<'a> TextFont<'a> {
     fn width(&self, text: &str) -> f32 {
         match self.cell {
             Some(cell) => font::char_count(text) as f32 * cell,
-            None => font::measure(self.font, text, self.retail_scale / self.font.unit_scale()),
+            None => font::trap_width(self.font, text, self.retail_scale),
         }
     }
 
-    /// `0x3001f490`'s text, style 3 (`0x3001f4d6`).
-    fn draw(&self, s: &str, at: (f32, f32), color: [f32; 4], v: &Virtual, out: &mut Vec<HudQuad>) {
-        let (at, cell) = (v.point(at.0, at.1), self.cell.map(|c| c * v.scale));
+    /// `0x3001f490`'s text, style 3 (`0x3001f4d6`), its baseline `height` under `y`.
+    fn draw(
+        &self,
+        s: &str,
+        (x, y): (f32, f32),
+        color: [f32; 4],
+        v: &Virtual,
+        out: &mut Vec<HudQuad>,
+    ) {
+        let ascent = self.font.max_height as f32 * self.font.glyph_scale * self.retail_scale;
+        let at = v.point(x, y + self.height - ascent);
+        let cell = self.cell.map(|c| c * v.scale);
         let (scale, color) = (self.px_scale(v), v.tint(color));
         let style = TextStyle::SHADOWED;
         font::layout(self.font, s, at, scale, cell, color, style, v.scale, out);
@@ -742,10 +751,16 @@ pub(crate) mod tests {
             (f::ALIGN_X, 1),
             (f::ALIGN_Y, 1),
         ]);
-        // Five glyphs of 6 make 30 wide, 7.5 tall, centred on (320, 240).
+        // Five glyphs of 6 make 30 wide. 7.5 tall counts as 7, so they stand on 243.5.
         let b = glyph_bounds(&run(&[e], &cs, 0, (640.0, 480.0)));
         assert!(close(b[0], 305.0) && close(b[2], 335.0), "{b:?}");
-        assert!(close(b[1], 236.25) && close(b[3], 243.75), "{b:?}");
+        assert!(close(b[1], 236.0) && close(b[3], 243.5), "{b:?}");
+        // 37.5 wide counts as 37, 9.375 tall as 9.
+        let mut large = e;
+        large.set_f32(f::FONT_SCALE, 1.25);
+        let b = glyph_bounds(&run(&[large], &cs, 0, (640.0, 480.0)));
+        assert!(close(b[0], 301.5) && close(b[2], 339.0), "{b:?}");
+        assert!(close(b[1], 235.125) && close(b[3], 244.5), "{b:?}");
 
         // A 16:9 window twice as tall: scaled by 2 and centred.
         let b = glyph_bounds(&run(&[e], &cs, 0, (1706.0, 960.0)));
@@ -933,10 +948,10 @@ pub(crate) mod tests {
             width(&run(&[bar(32)], &cs, 10_000, (640.0, 480.0))[0]),
             112.0
         ));
-        // A zero width reads as the font's height, 7.5 here, so the stock
+        // A zero width reads as the font's height, 7 here, so the stock
         // `setShader("white", 0, 8)` bar starts there.
         let w = width(&run(&[bar(0)], &cs, 10_000, (640.0, 480.0))[0]);
-        assert!(close(w, (7.5 + 192.0) / 2.0), "{w}");
+        assert!(close(w, (7.0 + 192.0) / 2.0), "{w}");
         // Past the tween: the target width.
         assert!(close(
             width(&run(&[bar(0)], &cs, 12_000, (640.0, 480.0))[0]),

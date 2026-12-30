@@ -236,9 +236,11 @@ pub struct HudFrame<'a> {
     /// reads the eye's leg against.
     pub snap_time: i32,
     /// Ours in the newest snapshot, or the followed player's as it is drawn
-    /// (`play::view::interpolated_ps`). The native HUD and the hudelems are
-    /// drawn whoever it belongs to.
+    /// (`play::view::interpolated_ps`). The native HUD is drawn whoever it
+    /// belongs to.
     pub ps: Option<&'a PlayerState>,
+    /// `cg.snap`'s, whose hudelems draw (cgame 0x3001f920).
+    pub snap_ps: Option<&'a PlayerState>,
     /// The newest snapshot's entities, for teammates on the compass.
     pub entities: &'a EntityMap<EntityState>,
     /// Our replay while predicting; its weapon, ammo, spread and stance stand
@@ -547,17 +549,20 @@ impl Hud {
         gun_kick: [f32; 2],
     ) -> Option<GunPose> {
         self.player.gun_pose = None;
+        let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
+        let msec = self.player.gun.frametime(gun_ms);
         if !steps_gun(p, ps) {
             return None;
         }
-        let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
-        let kick = self.player.damage.kick_on(gun_ms - server_time);
+        // A killcam's gun idles as it did for the man himself (cgame 0x3003739e).
+        let gun_ms = gun_ms.wrapping_sub(ps.get(p, PsField::DeltaTime));
+        let kick = self.player.damage.kick_on(gun_ms.wrapping_sub(server_time));
         let gun = &mut self.player.gun;
         gun.gun_kick = gun_kick;
         let def = weapons
             .get(usize::from(gun_ps.weapon))
             .and_then(Option::as_ref);
-        self.player.gun_pose = gun.step(def, &gun_ps, gun_ms, kick);
+        self.player.gun_pose = gun.step(def, &gun_ps, gun_ms, kick, msec);
         self.player.gun_pose
     }
 
@@ -589,7 +594,7 @@ impl Hud {
         let intermission = view == Some(View::Intermission);
         // The 2D pass draws only the scoreboard at intermission, no hudelems
         // (cod11-hud-protocol.md 9.1).
-        if let Some(ps) = f.ps.filter(|_| f.draw.status && !intermission) {
+        if let Some(ps) = f.snap_ps.filter(|_| f.draw.status && !intermission) {
             let elems: Vec<HudElem> = ps
                 .arrays
                 .hud_archived
@@ -1408,6 +1413,7 @@ pub(crate) mod tests {
             server_time: 0,
             snap_time: 0,
             ps: Some(ps),
+            snap_ps: Some(ps),
             entities: &NO_ENTITIES,
             predicted,
             weapons: &[],
@@ -1634,10 +1640,21 @@ pub(crate) mod tests {
             assert!(native(&own) && !own.contains(&header), "pm_type {pm}");
         }
         assert!(!drawn(5, 0, 1).contains(&header));
-        // Loading: no snapshot yet.
         let clients = BTreeMap::new();
+        // Elements that came with `cg.nextSnap` wait for its time.
+        ps.fields[field("pm_type")] = 0;
+        let before = PlayerState::null(&PROTOCOL_V1);
+        let ahead = HudFrame {
+            configstrings: &cs,
+            snap_ps: Some(&before),
+            ..frame(&ps, None, &loc, &clients)
+        };
+        let ahead = hud.build(&ahead);
+        assert!(ahead.iter().all(|q| *q.texture != *"hudelem_bar"));
+        // Loading: no snapshot yet.
         let loading = HudFrame {
             ps: None,
+            snap_ps: None,
             ..frame(&ps, None, &loc, &clients)
         };
         assert!(hud.build(&loading).iter().all(|q| *q.texture != *header));
@@ -1958,6 +1975,7 @@ pub(crate) mod tests {
                 now: 1.0,
                 server_time: 1000,
                 ps,
+                snap_ps: ps,
                 configstrings: &cs,
                 weapons: &weapons,
                 draw: DrawToggles {
@@ -2166,6 +2184,46 @@ pub(crate) mod tests {
         ] {
             assert_eq!(name(now, spawn, armed).is_some(), shows, "{case}");
         }
+    }
+
+    /// `cg.frametime` (0x300339dc) and `cg.time - ps.deltaTime` (0x3003739e).
+    #[test]
+    fn the_guns_idle_runs_on_the_drawn_mans_clock() {
+        let p = &PROTOCOL_V1;
+        let weapons = [None, Some(WeaponDef::default())];
+        let ps = |pm_type: i32, back: i32| {
+            let mut ps = PlayerState::null(p);
+            ps.set(p, PsField::PmType, pm_type);
+            ps.set(p, PsField::Weapon, 1);
+            ps.set(p, PsField::DeltaTime, back);
+            ps
+        };
+        let step = |hud: &mut Hud, ps: &PlayerState, time: i32| {
+            let pose = hud.step_gun(p, ps, None, time, &weapons, [0.0; 2]);
+            pose.map_or(0.0, |g| g.angles[0])
+        };
+        let mut hud = bare_hud();
+        hud.track_spawn((0, 1));
+        let opened = step(&mut hud, &ps(0, 0), 101_000);
+        // 80 degrees by default, at one 100th.
+        let full = 0.8 * 101.0f32.sin();
+        assert!((opened - full).abs() < 1e-3, "a demo opens: {opened}");
+
+        hud.track_spawn((1, 1));
+        for time in (101_050..=103_050).step_by(50) {
+            step(&mut hud, &ps(0, 0), time);
+        }
+        let replayed = step(&mut hud, &ps(0, 9_000), 110_000);
+        assert!((replayed - full).abs() < 1e-3, "in a killcam: {replayed}");
+
+        // Free flight does not draw the gun, and its time is no part of the next one's.
+        for time in [115_950, 116_000] {
+            step(&mut hud, &ps(PM_SPECTATOR, 0), time);
+            hud.player.hidden();
+        }
+        hud.track_spawn((2, 1));
+        let followed = step(&mut hud, &ps(0, 15_050), 116_050);
+        assert!((followed - 0.025 * full).abs() < 1e-3, "{followed}");
     }
 
     /// The kick splits along the drawn view, not the playerstate's.

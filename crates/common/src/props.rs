@@ -90,6 +90,7 @@ pub struct SkinDraw {
 pub struct PropSurf {
     /// Index into `placements(entities)`.
     pub placement: u32,
+    pub lod: u8,
     pub verts: Range<usize>,
     pub light: SkinLight,
     /// Its skin is `lightingDiffuse`, lit from the map.
@@ -506,6 +507,7 @@ fn build_with(
                 }
                 surfs.push(PropSurf {
                     placement: pi as u32,
+                    lod: li as u8,
                     verts: base as usize..verts.len(),
                     light: draw.light,
                     lit,

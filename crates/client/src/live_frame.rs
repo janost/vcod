@@ -269,6 +269,7 @@ impl App {
             ps: (lerped.as_ref())
                 .filter(|_| predicted.is_none())
                 .or(newest.map(|s| &s.ps)),
+            snap_ps: drawn.map(|d| d.snap_ps).or(newest.map(|s| &s.ps)),
             entities: newest.map_or(&no_entities, |s| &s.entities),
             predicted: predicted.as_ref().filter(|_| local_player).map(|v| &v.pred),
             weapons,
@@ -402,6 +403,8 @@ struct Drawn<'a> {
     /// `cg.snap`.
     a: &'a net::snapshot::Snapshot,
     b: &'a net::snapshot::Snapshot,
+    /// `cg.snap`'s playerstate, `b`'s once another player's or life's arrived in it.
+    snap_ps: &'a net::msg::PlayerState,
     /// How far `now` is from `a` to `b`, 0 to 1.
     f: f32,
 }
@@ -421,7 +424,14 @@ impl<'a> Drawn<'a> {
             0.0,
             1.0,
         );
-        Some(Drawn { now, a, b, f })
+        let snap_ps = play::view::snap_ps(net.protocol(), a, b);
+        Some(Drawn {
+            now,
+            a,
+            b,
+            snap_ps,
+            f,
+        })
     }
 }
 
@@ -543,7 +553,7 @@ impl LiveCx<'_> {
             ..
         } = viewer;
         let mut posed = Posed::default();
-        if let Some(Drawn { now, a, b, f }) = drawn {
+        if let Some(Drawn { now, a, b, f, .. }) = drawn {
             let ps = play::view::interpolated_ps(p, a, b, now);
             let view_angles = ps.viewangles(p).map(camera::wrap180);
             // `cg.renderingThirdPerson` (cgame 0x30033d39) reads `cg.nextSnap`; the newest snapshot
@@ -883,6 +893,10 @@ impl LiveCx<'_> {
         if !snapshot_view {
             (cam.yaw, cam.pitch, view_roll) = own_view(input.cmd_angles(), delta);
         }
+        let first_person = view_ps.as_ref().filter(|_| pm_type != 5);
+        if let Some(ps) = first_person {
+            cam.pos = ps.bipod_eye(weapons, cam.pos, world);
+        }
         // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick and the sight's
         // bob.
         let mut damage_kick = [0.0; 3];
@@ -1058,14 +1072,14 @@ impl LiveCx<'_> {
         // The shellshock off `cg.snap`'s playerstate (cgame 0x3002f7d0, 0x3002e900); its kick turns
         // the view after the quake (0x30033dbd).
         let shock = match drawn {
-            Some(Drawn { now, a, .. }) => {
+            Some(Drawn { now, snap_ps, .. }) => {
                 if let Some(args) = view.shock_command.take() {
                     let args: Vec<&str> = args.iter().map(String::as_str).collect();
                     if let Err(e) = view.shock.command(self.fs, &args, now) {
                         console::log::print(&e);
                     }
                 }
-                let f = |n: PsField| a.ps.get(p, n);
+                let f = |n: PsField| snap_ps.get(p, n);
                 let fields = (
                     f(PsField::ShellshockIndex),
                     f(PsField::ShellshockTime),
@@ -1097,6 +1111,10 @@ impl LiveCx<'_> {
             )
             .map(f32::to_radians);
             cam.pitch = -pitch;
+        }
+        // After the water's test, as the gun's draw does it.
+        if let Some(ps) = first_person.filter(|_| death.is_none()) {
+            cam.pos -= camera::basis(cam.yaw, cam.pitch).0 * ps.bipod_back(weapons);
         }
         input.shellshock = shock.slowed;
         if let Some(hud) = &mut self.hud {
