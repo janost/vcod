@@ -2,10 +2,11 @@
 //! open through [`SoundBank::open_stream`], which keeps only the failures.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use vcod_common::asset_source::AssetSource;
 
+use kira::sound::FromFileError;
 use kira::sound::static_sound::StaticSoundData;
+use kira::sound::streaming::Decoder;
 
 use crate::audio::stream::{self, FileDecoder, Resampled, Resampler};
 
@@ -38,35 +39,41 @@ pub fn mixer_rate(khz: i32) -> u32 {
     }
 }
 
-/// Retail mixes at the output rate, so a file above it loses what that rate cannot carry;
-/// kira mixes at the device's. Taking the file down to `rate` once, linearly, stands in
-/// for that. How Miles interpolates is not in CoDMP.exe.
-fn to_rate(d: StaticSoundData, rate: u32) -> StaticSoundData {
-    if rate == 0 || d.sample_rate <= rate || d.frames.is_empty() {
-        return d;
-    }
-    let mut r = Resampler::new(d.sample_rate, rate);
-    let mut frames = Vec::new();
-    r.push(&d.frames, &mut frames);
-    r.finish(&mut frames);
-    let step = f64::from(d.sample_rate) / f64::from(rate);
-    let scale = |f: usize| ((f as f64) / step).round() as usize;
-    StaticSoundData {
-        sample_rate: rate,
-        frames: frames.into(),
-        settings: d.settings,
-        slice: d.slice.map(|(a, b)| (scale(a), scale(b))),
-    }
-}
-
 /// vcod's cap on a loaded (not streamed) sound, about six minutes at
 /// 44.1 kHz, 128 MiB decoded: a pak's file decodes whole before it plays.
 const MAX_STATIC_FRAMES: u64 = 1 << 24;
 
-/// Whether `bytes` decode to `max` frames or fewer; a file no probe takes
-/// is left to the decoder to refuse.
-fn within_budget(bytes: &[u8], max: u64) -> bool {
-    crate::audio::stream::frame_count(bytes.to_vec()).is_none_or(|n| n <= max)
+/// The whole file, taken down to `rate` (0 keeps it); `Err` past `max` frames of the file's own.
+/// Retail mixes at the output rate, so a file above it loses what that rate cannot carry; kira
+/// mixes at the device's. One linear pass stands in: Miles' interpolation is not in CoDMP.exe.
+fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<StaticSoundData, String> {
+    let failed = |e| format!("decode failed: {e}");
+    let mut d = stream::open(bytes, 0).map_err(failed)?;
+    let mut frames = Vec::new();
+    loop {
+        let chunk = d.decode().map_err(failed)?;
+        if chunk.is_empty() {
+            break;
+        }
+        frames.extend(chunk);
+        if frames.len() as u64 > max {
+            return Err(format!("longer than {max} frames, not loaded"));
+        }
+    }
+    let mut sample_rate = d.sample_rate();
+    if rate != 0 && sample_rate > rate {
+        let mut r = Resampler::new(sample_rate, rate);
+        let mut down = Vec::new();
+        r.push(&frames, &mut down);
+        r.finish(&mut down);
+        (frames, sample_rate) = (down, rate);
+    }
+    Ok(StaticSoundData {
+        sample_rate,
+        frames: frames.into(),
+        settings: Default::default(),
+        slice: None,
+    })
 }
 
 /// Alias `file` values are relative to `sound/`; some carry a leading slash.
@@ -89,17 +96,9 @@ impl SoundBank {
         if !self.cache.contains_key(&key) {
             let path = sound_path(file);
             let decoded = match fs.read(&path) {
-                Some(bytes) if !within_budget(&bytes, MAX_STATIC_FRAMES) => {
-                    log::warn!("sound {path}: longer than {MAX_STATIC_FRAMES} frames, not loaded");
-                    None
-                }
-                Some(bytes) => match StaticSoundData::from_cursor(Cursor::new(bytes)) {
-                    Ok(d) => Some(to_rate(d, self.rate)),
-                    Err(e) => {
-                        log::warn!("sound {path}: decode failed: {e}");
-                        None
-                    }
-                },
+                Some(bytes) => decode(bytes, self.rate, MAX_STATIC_FRAMES)
+                    .inspect_err(|e| log::warn!("sound {path}: {e}"))
+                    .ok(),
                 None => {
                     log::warn!("sound {path}: not found in pk3s");
                     None
@@ -126,6 +125,10 @@ impl SoundBank {
         }
         let opened = Self::read_stream(fs, file).and_then(|bytes| {
             stream::open(bytes, self.rate)
+                .and_then(|d| match d.num_frames() {
+                    0 => Err(FromFileError::UnknownDuration),
+                    _ => Ok(d),
+                })
                 .inspect_err(|e| log::warn!("audio: stream {file}: decode failed: {e}"))
                 .ok()
         });
@@ -163,7 +166,6 @@ impl SoundBank {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use kira::Frame;
 
     #[test]
     fn decodes_retail_wav_once_and_caches_failures() {
@@ -182,17 +184,9 @@ pub(crate) mod tests {
         assert_eq!(bank.len(), 3);
     }
 
-    fn tone(rate: u32, frames: Vec<f32>) -> StaticSoundData {
-        StaticSoundData {
-            sample_rate: rate,
-            frames: frames.into_iter().map(Frame::from_mono).collect(),
-            settings: Default::default(),
-            slice: None,
-        }
-    }
-
-    /// An 8-bit mono WAV of `frames` frames at 8 kHz.
-    pub(crate) fn wav(frames: u32) -> Vec<u8> {
+    /// An 8-bit mono WAV of `samples`, 0x80 silence.
+    fn pcm8(rate: u32, samples: &[u8]) -> Vec<u8> {
+        let frames = samples.len() as u32;
         let mut b = Vec::new();
         b.extend(b"RIFF");
         b.extend((36 + frames).to_le_bytes());
@@ -200,40 +194,43 @@ pub(crate) mod tests {
         b.extend(16u32.to_le_bytes());
         b.extend(1u16.to_le_bytes()); // PCM
         b.extend(1u16.to_le_bytes()); // mono
-        b.extend(8000u32.to_le_bytes());
-        b.extend(8000u32.to_le_bytes());
+        b.extend(rate.to_le_bytes());
+        b.extend(rate.to_le_bytes());
         b.extend(1u16.to_le_bytes());
         b.extend(8u16.to_le_bytes());
         b.extend(b"data");
         b.extend(frames.to_le_bytes());
-        b.resize(b.len() + frames as usize, 0x80);
+        b.extend(samples);
         b
+    }
+
+    /// `frames` of silence at 8 kHz.
+    pub(crate) fn wav(frames: u32) -> Vec<u8> {
+        pcm8(8000, &vec![0x80; frames as usize])
     }
 
     #[test]
     fn a_sound_past_the_frame_budget_is_refused() {
-        assert_eq!(crate::audio::stream::frame_count(wav(5000)), Some(5000));
-        assert!(within_budget(&wav(5000), 5000));
-        assert!(!within_budget(&wav(5001), 5000));
-        assert!(within_budget(b"not a sound", 5000));
-        let d = StaticSoundData::from_cursor(Cursor::new(wav(5000))).unwrap();
-        assert_eq!(d.frames.len(), 5000);
+        assert_eq!(decode(wav(5000), 0, 5000).unwrap().frames.len(), 5000);
+        assert!(decode(wav(5001), 0, 5000).is_err());
+        assert!(decode(b"not a sound".to_vec(), 0, 5000).is_err());
     }
 
     #[test]
     fn files_above_the_mixer_rate_come_down_to_it() {
-        let d = to_rate(tone(22050, vec![0.0, 1.0, 0.0, -1.0, 0.0]), 11025);
+        let d = decode(pcm8(22050, &[0x80, 0xff, 0x80, 0, 0x80]), 11025, 8).unwrap();
         assert_eq!(d.sample_rate, 11025);
         let left: Vec<f32> = d.frames.iter().map(|f| f.left).collect();
         assert_eq!(left, vec![0.0, 0.0, 0.0]);
         // 2.5 source frames a step: frame 1 lerps halfway between 2 and 3
-        let d = to_rate(tone(27563, vec![0.0, 0.0, 1.0, 0.0, 0.0]), 11025);
+        let d = decode(pcm8(27563, &[0x80, 0x80, 0xff, 0x80, 0x80]), 11025, 8).unwrap();
         assert_eq!(d.frames.len(), 2);
         assert!((d.frames[1].left - 0.5).abs() < 0.01);
         // at or below the rate, untouched
-        let same = tone(11025, vec![0.25; 4]);
-        assert!(to_rate(same.clone(), 22050) == same);
-        assert!(to_rate(same.clone(), 0) == same);
+        for rate in [22050, 0] {
+            let same = decode(pcm8(11025, &[0xc0; 4]), rate, 8).unwrap();
+            assert_eq!((same.sample_rate, same.frames.len()), (11025, 4));
+        }
     }
 
     #[test]

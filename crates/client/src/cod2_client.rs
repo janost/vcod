@@ -406,13 +406,7 @@ impl Cod2Client {
                 Sc::Music(a) => audio.music_play(cx.fs, &a),
                 Sc::MusicStop(ms) => audio.music_stop(ms),
                 Sc::Fade(v, ms) => audio.sound_fade(v, ms),
-                Sc::Reverb {
-                    prio,
-                    room,
-                    dry,
-                    wet,
-                    fade_ms,
-                } => audio.set_environment(prio, &room, dry, wet, fade_ms),
+                Sc::Reverb { prio, wet, fade_ms } => audio.set_environment(prio, wet, fade_ms),
                 Sc::ReverbOff { prio, fade_ms } => audio.deactivate_environment(prio, fade_ms),
             }
         }

@@ -45,7 +45,6 @@ pub struct ShockParms {
     pub loop_fade_ms: i32,
     pub loop_end_delay_ms: i32,
     pub room: String,
-    pub dry: f32,
     pub wet: f32,
     pub mod_end_delay_ms: i32,
     /// `bg_shock_volume_<channel>` by `channels.def` name, clamped to 0..1.
@@ -131,7 +130,6 @@ impl ShockParms {
             loop_fade_ms: ms(f("bg_shock_soundloopfadetime", 1.5, 0.001, 1000.0)),
             loop_end_delay_ms: ms(f("bg_shock_soundloopenddelay", -3.0, -10.0, 1000.0)),
             room: s("bg_shock_soundroomtype", "generic"),
-            dry: f("bg_shock_sounddrylevel", 1.0, 0.0, 1.0),
             wet: f("bg_shock_soundwetlevel", 0.5, 0.0, 1.0),
             mod_end_delay_ms: ms(f("bg_shock_soundmodenddelay", 2.0, -1000.0, 1000.0)),
             volumes,

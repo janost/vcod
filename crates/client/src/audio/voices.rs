@@ -23,10 +23,6 @@ pub const SPATIAL_POOL: usize = 32;
 pub const FLAT_POOL: usize = 32;
 pub const STREAM_POOL: usize = 8;
 
-/// A stream's length is unknown, so its voice never wins the earliest-end
-/// tiebreak.
-pub const ENDLESS_MS: u32 = u32::MAX;
-
 /// Which retail pool a voice occupies: the type decides, then the channel
 /// (research doc, sections 2 and 10).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,30 +32,27 @@ enum Pool {
     Stream,
 }
 
-fn pool_of(streamed: bool, spatial: bool) -> Pool {
-    if streamed {
+fn pool_of(v: &NewVoice) -> Pool {
+    if v.streamed {
         Pool::Stream
-    } else if spatial {
+    } else if v.channel.is_spatial() {
         Pool::Spatial
     } else {
         Pool::Flat
     }
 }
 
-/// Outcome of admitting a cue to the table.
+/// A cue admitted to the table. `replaced` are the voices the channel rule ended, `stolen` the
+/// capacity victim; the caller stops both.
 #[derive(Debug)]
-pub enum Admitted {
-    /// `replaced` are the voices the channel rule ended, `stolen` the capacity
-    /// victims; the caller stops both.
-    Started {
-        id: VoiceId,
-        replaced: Vec<VoiceId>,
-        stolen: Vec<VoiceId>,
-    },
+pub struct Admitted {
+    pub id: VoiceId,
+    pub replaced: Vec<VoiceId>,
+    pub stolen: Option<VoiceId>,
 }
 
-/// `spatial` comes from the alias row's channel, not the source. A 2D voice
-/// keeps the entity for replacement.
+/// The channel, not the source, says whether it is 3D. A 2D voice keeps the entity for
+/// replacement.
 #[derive(Debug)]
 pub struct NewVoice {
     pub source: Source,
@@ -70,13 +63,13 @@ pub struct NewVoice {
     /// CoD2's falloff curve; `None` is CoD 1's straight line.
     pub curve: Option<Arc<VfCurve>>,
     pub master_slave: MasterSlave,
-    pub spatial: bool,
     pub looping: bool,
     /// Streamed rows play through kira's streaming path and occupy the
     /// stream pool.
     pub streamed: bool,
-    /// Expected playback length; [`ENDLESS_MS`] when unknowable (streams).
-    pub duration_ms: u32,
+    /// Expected playback length; `None` when unknowable (streams), which never wins the
+    /// earliest-end tiebreak.
+    pub duration_ms: Option<u32>,
     /// Never chosen as a steal victim. The ambient carries this so a full
     /// stream pool cannot evict it (research doc, "vcod divergences").
     pub protected: bool,
@@ -84,16 +77,7 @@ pub struct NewVoice {
 
 struct Voice {
     id: VoiceId,
-    source: Source,
-    channel: Channel,
-    volume: f32,
-    dist: (f32, f32),
-    curve: Option<Arc<VfCurve>>,
-    master_slave: MasterSlave,
-    spatial: bool,
-    looping: bool,
-    streamed: bool,
-    protected: bool,
+    new: NewVoice,
     /// `started + duration_ms`; `None` when the length is unknown.
     ends_at: Option<Instant>,
     /// A `Source::Tag`'s start in its entity's drawn frame (forward, left,
@@ -137,38 +121,34 @@ impl VoiceTable {
     /// Ends the same (entity, channel) voice first (CoDMP.exe 0x44c7e0), then
     /// steals from a full pool (0x44c350; research doc, section 2).
     /// `is_finished` reports voices that stopped but are not reaped yet.
-    pub fn add(
-        &mut self,
-        v: NewVoice,
-        is_finished: impl Fn(VoiceId) -> bool,
-    ) -> Result<Admitted, NewVoice> {
+    pub fn add(&mut self, v: NewVoice, is_finished: impl Fn(VoiceId) -> bool) -> Option<Admitted> {
         let mut replaced = Vec::new();
         if !matches!(v.channel, Channel::Auto | Channel::Auto2d) {
             let ent = entity_of(&v.source);
             self.voices.retain(|x| {
-                let same = x.channel == v.channel && entity_of(&x.source) == ent;
+                let same = x.new.channel == v.channel && entity_of(&x.new.source) == ent;
                 if same {
                     replaced.push(x.id);
                 }
                 !same
             });
         }
-        let pool = pool_of(v.streamed, v.spatial);
+        let pool = pool_of(&v);
         let cap = match pool {
             Pool::Spatial => SPATIAL_POOL,
             Pool::Flat => FLAT_POOL,
             Pool::Stream => STREAM_POOL,
         };
-        let in_pool = |x: &Voice| pool_of(x.streamed, x.spatial) == pool;
+        let in_pool = |x: &Voice| pool_of(&x.new) == pool;
         let count = self.voices.iter().filter(|x| in_pool(x)).count();
         let stolen = if count >= cap {
             let ch = v.channel as u8;
             let ent = entity_of(&v.source);
-            let eligible = |x: &Voice| !x.protected && x.channel as u8 <= ch;
+            let eligible = |x: &Voice| !x.new.protected && x.new.channel as u8 <= ch;
             let rank = |x: &Voice| {
                 (
-                    entity_of(&x.source) != ent,
-                    x.channel as u8,
+                    entity_of(&x.new.source) != ent,
+                    x.new.channel as u8,
                     x.ends_at.is_none(),
                     x.ends_at,
                 )
@@ -188,61 +168,54 @@ impl VoiceTable {
             } else {
                 finished
             };
-            match scan.iter().min_by_key(|x| rank(x)) {
-                Some(victim) => vec![victim.id],
-                None => return Err(v),
-            }
+            Some(scan.iter().min_by_key(|x| rank(x))?.id)
         } else {
-            Vec::new()
+            None
         };
-        for id in &stolen {
-            self.voices.retain(|x| x.id != *id);
+        if let Some(id) = stolen {
+            self.remove(id);
         }
         let id = self.next_id;
         self.next_id += 1;
-        let started = Instant::now();
-        let ends_at = (v.duration_ms != ENDLESS_MS)
-            .then(|| started + std::time::Duration::from_millis(u64::from(v.duration_ms)));
+        let ends_at = v
+            .duration_ms
+            .map(|ms| Instant::now() + std::time::Duration::from_millis(u64::from(ms)));
         self.voices.push(Voice {
             id,
-            source: v.source,
-            channel: v.channel,
-            volume: v.volume,
-            dist: v.dist,
-            curve: v.curve,
-            master_slave: v.master_slave,
-            spatial: v.spatial,
-            looping: v.looping,
-            streamed: v.streamed,
-            protected: v.protected,
+            new: v,
             ends_at,
             offset: None,
         });
-        Ok(Admitted::Started {
+        Some(Admitted {
             id,
             replaced,
             stolen,
         })
     }
 
+    fn voice(&self, id: VoiceId) -> Option<&Voice> {
+        self.voices.iter().find(|v| v.id == id)
+    }
+
+    fn voice_mut(&mut self, id: VoiceId) -> Option<&mut Voice> {
+        self.voices.iter_mut().find(|v| v.id == id)
+    }
+
     /// `None` once `id` has left the table (reaped or replaced), which
     /// is how loop bookkeeping tells running from lost.
     pub fn looping(&self, id: VoiceId) -> Option<bool> {
-        self.voices.iter().find(|v| v.id == id).map(|v| v.looping)
+        self.voice(id).map(|v| v.new.looping)
     }
 
     /// The entity a voice plays on, [`ENTITYNUM_WORLD`] for a point.
     pub fn entity(&self, id: VoiceId) -> Option<u32> {
-        self.voices
-            .iter()
-            .find(|v| v.id == id)
-            .map(|v| entity_of(&v.source))
+        self.voice(id).map(|v| entity_of(&v.new.source))
     }
 
     /// The voice's expected length in ms, `None` for a stream or an
     /// unknown voice.
     pub fn duration_ms(&self, id: VoiceId) -> Option<i32> {
-        let v = self.voices.iter().find(|v| v.id == id)?;
+        let v = self.voice(id)?;
         let end = v.ends_at?;
         Some(end.saturating_duration_since(Instant::now()).as_millis() as i32)
     }
@@ -250,34 +223,31 @@ impl VoiceTable {
     /// The voice's master or slave part.
     #[cfg(test)]
     pub fn master_slave(&self, id: VoiceId) -> Option<MasterSlave> {
-        self.voices
-            .iter()
-            .find(|v| v.id == id)
-            .map(|v| v.master_slave)
+        self.voice(id).map(|v| v.new.master_slave)
     }
 
     /// The voice's linear volume before distance, ducking and master.
     pub fn volume(&self, id: VoiceId) -> Option<f32> {
-        self.voices.iter().find(|v| v.id == id).map(|v| v.volume)
+        self.voice(id).map(|v| v.new.volume)
     }
 
     #[cfg(test)]
     pub fn source(&self, id: VoiceId) -> Option<Source> {
-        self.voices.iter().find(|v| v.id == id).map(|v| v.source)
+        self.voice(id).map(|v| v.new.source)
     }
 
     /// Moves an entity voice to `pos`; one at a fixed point stays put.
     pub fn set_entity_pos(&mut self, id: VoiceId, pos: Vec3) {
-        if let Some(v) = self.voices.iter_mut().find(|v| v.id == id)
-            && let Source::Entity { pos: p, .. } = &mut v.source
+        if let Some(v) = self.voice_mut(id)
+            && let Source::Entity { pos: p, .. } = &mut v.new.source
         {
             *p = pos;
         }
     }
 
     pub fn set_volume(&mut self, id: VoiceId, volume: f32) {
-        if let Some(v) = self.voices.iter_mut().find(|v| v.id == id) {
-            v.volume = volume;
+        if let Some(v) = self.voice_mut(id) {
+            v.new.volume = volume;
         }
     }
 
@@ -308,10 +278,7 @@ impl VoiceTable {
         let Some(lerp) = self.slave_lerp else {
             return;
         };
-        let master = self
-            .voices
-            .iter()
-            .any(|v| v.master_slave == MasterSlave::Master);
+        let master = self.master_live();
         let next = match (fade_ms, master) {
             (0, m) => f32::from(u8::from(m)),
             (f, true) => lerp + ms / f as f32,
@@ -320,8 +287,8 @@ impl VoiceTable {
         self.slave_lerp = Some(fguard::clamp(next, 0.0, 1.0));
     }
 
-    pub fn clear(&mut self) -> Vec<VoiceId> {
-        self.voices.drain(..).map(|v| v.id).collect()
+    pub fn clear(&mut self) {
+        self.voices.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -339,8 +306,8 @@ impl VoiceTable {
     pub fn spatial_positions(&self) -> Vec<(VoiceId, Vec3)> {
         self.voices
             .iter()
-            .filter(|v| v.spatial)
-            .map(|v| (v.id, v.source.pos()))
+            .filter(|v| v.new.channel.is_spatial())
+            .map(|v| (v.id, v.new.source.pos()))
             .collect()
     }
 
@@ -360,7 +327,7 @@ impl VoiceTable {
         for v in &mut self.voices {
             // Unconditional so a 2D voice's tracked position stays current
             // too.
-            match &mut v.source {
+            match &mut v.new.source {
                 Source::Entity { num, pos } => {
                     if let Some(p) = entity_pos(*num) {
                         *pos = p;
@@ -402,13 +369,13 @@ impl VoiceTable {
             channel_volume: self.channel_volume,
             master_volume,
         };
-        self.voices.iter().find(|v| v.id == id).map(|v| mix.gain(v))
+        self.voice(id).map(|v| mix.gain(v))
     }
 
     fn master_live(&self) -> bool {
         self.voices
             .iter()
-            .any(|v| v.master_slave == MasterSlave::Master)
+            .any(|v| v.new.master_slave == MasterSlave::Master)
     }
 }
 
@@ -425,7 +392,9 @@ struct Mix<'a> {
 impl Mix<'_> {
     fn gain(&self, v: &Voice) -> VoiceUpdate {
         let listener = self.listener;
-        let (spatial_scale, pan_v) = if v.spatial {
+        let id = v.id;
+        let v = &v.new;
+        let (spatial_scale, pan_v) = if v.channel.is_spatial() {
             let p = v.source.pos();
             let d = p.distance(listener.pos);
             let fall = match &v.curve {
@@ -433,7 +402,7 @@ impl Mix<'_> {
                 None => falloff(d, v.dist.0, v.dist.1),
             };
             (
-                fall * self.occlusion.get(&v.id).copied().unwrap_or(1.0),
+                fall * self.occlusion.get(&id).copied().unwrap_or(1.0),
                 pan(listener, p),
             )
         } else {
@@ -452,7 +421,7 @@ impl Mix<'_> {
             .channel_volume
             .map_or(1.0, |c| c.get(v.channel as usize).copied().unwrap_or(1.0));
         VoiceUpdate {
-            id: v.id,
+            id,
             gain: capped * self.master_volume * channel,
             pan: pan_v,
         }
@@ -471,32 +440,23 @@ mod tests {
             dist: (100.0, 1100.0),
             curve: None,
             master_slave: MasterSlave::None,
-            spatial: true,
             looping: false,
             streamed: false,
-            duration_ms: 500,
+            duration_ms: Some(500),
             protected: false,
         }
     }
 
     /// A 2D voice; the source is a placeholder.
     fn nv2d(channel: Channel) -> NewVoice {
-        let mut v = nv(Source::Point(Vec3::ZERO), channel);
-        v.spatial = false;
-        v
+        assert!(!channel.is_spatial(), "{channel:?}");
+        nv(Source::Point(Vec3::ZERO), channel)
     }
 
     fn put(t: &mut VoiceTable, v: NewVoice) -> VoiceId {
-        match t.add(v, |_| false).unwrap() {
-            Admitted::Started {
-                id,
-                replaced,
-                stolen,
-            } => {
-                assert!(replaced.is_empty() && stolen.is_empty());
-                id
-            }
-        }
+        let a = t.add(v, |_| false).unwrap();
+        assert!(a.replaced.is_empty() && a.stolen.is_none());
+        a.id
     }
 
     #[test]
@@ -507,13 +467,8 @@ mod tests {
             pos: Vec3::ZERO,
         };
         let a = put(&mut t, nv(ent, Channel::Weapon));
-        match t.add(nv(ent, Channel::Weapon), |_| false).unwrap() {
-            Admitted::Started {
-                replaced, stolen, ..
-            } => {
-                assert_eq!((replaced, stolen), (vec![a], Vec::new()))
-            }
-        }
+        let again = t.add(nv(ent, Channel::Weapon), |_| false).unwrap();
+        assert_eq!((again.replaced, again.stolen), (vec![a], None));
         put(&mut t, nv(ent, Channel::Body));
         put(&mut t, nv(ent, Channel::Auto));
         put(&mut t, nv(ent, Channel::Auto));
@@ -529,19 +484,9 @@ mod tests {
     fn world_points_replace_on_non_auto_channel_but_not_on_auto() {
         let mut t = VoiceTable::new();
         let a = put(&mut t, nv(Source::Point(Vec3::ZERO), Channel::Voice));
-        match t
-            .add(
-                nv(Source::Point(Vec3::new(10.0, 0.0, 0.0)), Channel::Voice),
-                |_| false,
-            )
-            .unwrap()
-        {
-            Admitted::Started {
-                replaced, stolen, ..
-            } => {
-                assert_eq!((replaced, stolen), (vec![a], Vec::new()))
-            }
-        }
+        let far = nv(Source::Point(Vec3::new(10.0, 0.0, 0.0)), Channel::Voice);
+        let again = t.add(far, |_| false).unwrap();
+        assert_eq!((again.replaced, again.stolen), (vec![a], None));
         assert_eq!(t.len(), 1);
 
         put(&mut t, nv(Source::Point(Vec3::ZERO), Channel::Auto));
@@ -564,7 +509,7 @@ mod tests {
                 Channel::Auto,
             ),
         );
-        let loc = put(&mut t, nv2d(Channel::Auto));
+        let loc = put(&mut t, nv2d(Channel::Auto2d));
         let mut pos = HashMap::new();
         pos.insert(3u32, -l.right * 100.0);
         let ups = t.update(
@@ -693,7 +638,7 @@ mod tests {
     #[test]
     fn master_volume_and_row_volume_scale_gain() {
         let mut t = VoiceTable::new();
-        let mut v = nv2d(Channel::Auto);
+        let mut v = nv2d(Channel::Auto2d);
         v.volume = 1.5;
         let id = put(&mut t, v);
         let ups = t.update(
@@ -709,7 +654,7 @@ mod tests {
     #[test]
     fn channel_volumes_scale_their_channel() {
         let mut t = VoiceTable::new();
-        let w = put(&mut t, nv2d(Channel::Weapon));
+        let w = put(&mut t, nv(Source::Point(Vec3::ZERO), Channel::Weapon));
         let m = put(&mut t, nv2d(Channel::Menu));
         let mut vols = [1.0; 11];
         vols[Channel::Weapon as usize] = 0.1;
@@ -728,7 +673,7 @@ mod tests {
     #[test]
     fn master_ducks_slaves_while_playing() {
         let mut t = VoiceTable::new();
-        let mut slave = nv2d(Channel::Auto);
+        let mut slave = nv2d(Channel::Auto2d);
         slave.master_slave = MasterSlave::Slave(0.25);
         let s = put(&mut t, slave);
         let ups = t.update(
@@ -739,7 +684,7 @@ mod tests {
             1.0,
         );
         assert_eq!(get_from(&ups, s).gain, 1.0);
-        let mut master = nv2d(Channel::Auto);
+        let mut master = nv2d(Channel::Auto2d);
         master.master_slave = MasterSlave::Master;
         let m = put(&mut t, master);
         let ups = t.update(
@@ -767,7 +712,7 @@ mod tests {
     fn cod2_slaves_duck_along_the_lerp() {
         let mut t = VoiceTable::new();
         t.use_slave_lerp();
-        let mut slave = nv2d(Channel::Auto);
+        let mut slave = nv2d(Channel::Auto2d);
         slave.volume = 0.2;
         slave.master_slave = MasterSlave::Slave(0.25);
         let s = put(&mut t, slave);
@@ -777,7 +722,7 @@ mod tests {
             get_from(&ups, s).gain
         };
         assert_eq!(gain(&mut t), 0.2);
-        let mut master = nv2d(Channel::Auto);
+        let mut master = nv2d(Channel::Auto2d);
         master.master_slave = MasterSlave::Master;
         let m = put(&mut t, master);
         // Not yet stepped: the lerp is still 0.
@@ -805,7 +750,7 @@ mod tests {
         slave.volume = 1.0;
         slave.master_slave = MasterSlave::Slave(0.25);
         let s = put(&mut t, slave);
-        let mut master = nv2d(Channel::Auto);
+        let mut master = nv2d(Channel::Auto2d);
         master.master_slave = MasterSlave::Master;
         put(&mut t, master);
         // falloff(600, 100, 1100) = 0.5; min(0.5, 0.25) * 0.5 = 0.125.
@@ -818,7 +763,7 @@ mod tests {
         slave.volume = 1.0;
         slave.master_slave = MasterSlave::Slave(0.75);
         let s = put(&mut t, slave);
-        let mut master = nv2d(Channel::Auto);
+        let mut master = nv2d(Channel::Auto2d);
         master.master_slave = MasterSlave::Master;
         put(&mut t, master);
         let ups = t.update(&l, &|_| None, &|_| None, &HashMap::new(), 0.5);
@@ -851,31 +796,14 @@ mod tests {
         let first = ids[0];
         // All candidates are auto and end at the same duration; the earliest
         // added ends earliest, so the first voice dies.
-        let new_id;
-        match t
-            .add(
-                nv(
-                    Source::Entity {
-                        num: 10,
-                        pos: Vec3::ZERO,
-                    },
-                    Channel::Auto,
-                ),
-                |_| false,
-            )
-            .unwrap()
-        {
-            Admitted::Started {
-                id,
-                replaced,
-                stolen,
-            } => {
-                new_id = id;
-                assert!(replaced.is_empty(), "auto never replaces");
-                assert_eq!(stolen, vec![first]);
-            }
-        }
-        assert!(t.ids().contains(&new_id));
+        let newcomer = Source::Entity {
+            num: 10,
+            pos: Vec3::ZERO,
+        };
+        let a = t.add(nv(newcomer, Channel::Auto), |_| false).unwrap();
+        assert!(a.replaced.is_empty(), "auto never replaces");
+        assert_eq!(a.stolen, Some(first));
+        assert!(t.ids().contains(&a.id));
         assert_eq!(t.len(), SPATIAL_POOL);
     }
 
@@ -905,21 +833,12 @@ mod tests {
                 ),
             );
         }
-        match t
-            .add(
-                nv(
-                    Source::Entity {
-                        num: 7,
-                        pos: Vec3::ZERO,
-                    },
-                    Channel::Body,
-                ),
-                |_| false,
-            )
-            .unwrap()
-        {
-            Admitted::Started { stolen, .. } => assert_eq!(stolen, vec![same_ent_low_channel]),
-        }
+        let newcomer = Source::Entity {
+            num: 7,
+            pos: Vec3::ZERO,
+        };
+        let a = t.add(nv(newcomer, Channel::Body), |_| false).unwrap();
+        assert_eq!(a.stolen, Some(same_ent_low_channel));
     }
 
     #[test]
@@ -928,12 +847,8 @@ mod tests {
         let ids = fill_auto(&mut t, SPATIAL_POOL);
         let finished = ids[SPATIAL_POOL - 1];
         let victim = |id: VoiceId| id == finished;
-        match t
-            .add(nv(Source::Point(Vec3::ZERO), Channel::Auto), victim)
-            .unwrap()
-        {
-            Admitted::Started { stolen, .. } => assert_eq!(stolen, vec![finished]),
-        }
+        let a = t.add(nv(Source::Point(Vec3::ZERO), Channel::Auto), victim);
+        assert_eq!(a.unwrap().stolen, Some(finished));
     }
 
     #[test]
@@ -941,7 +856,7 @@ mod tests {
         // The flat pool is full of 2D auto voices.
         let mut t = VoiceTable::new();
         for _ in 0..FLAT_POOL {
-            put(&mut t, nv2d(Channel::Auto));
+            put(&mut t, nv2d(Channel::Auto2d));
         }
         // A spatial newcomer finds its own pool empty: no cross-pool stealing.
         let v = put(&mut t, nv(Source::Point(Vec3::ZERO), Channel::Body));
@@ -964,7 +879,7 @@ mod tests {
         // An auto sound may not touch them.
         assert!(
             t2.add(nv(Source::Point(Vec3::ZERO), Channel::Auto), |_| false)
-                .is_err()
+                .is_none()
         );
         assert_eq!(t2.len(), SPATIAL_POOL);
         let _ = v;
@@ -975,7 +890,7 @@ mod tests {
         let mut t = VoiceTable::new();
         let mut ambient = nv2d(Channel::Local);
         ambient.streamed = true;
-        ambient.duration_ms = ENDLESS_MS;
+        ambient.duration_ms = None;
         ambient.protected = true;
         let amb_id = put(&mut t, ambient);
         // Distinct entities: world-space same-channel sounds would replace
@@ -989,19 +904,16 @@ mod tests {
                 Channel::Voice,
             );
             s.streamed = true;
-            s.duration_ms = ENDLESS_MS;
-            s.spatial = false;
+            s.duration_ms = None;
             put(&mut t, s);
         }
         assert_eq!(t.len(), STREAM_POOL);
         // The pool is full of endless voices on other entities; the protected
         // ambient survives every steal.
-        let mut s = nv2d(Channel::Voice);
+        let mut s = nv(Source::Point(Vec3::ZERO), Channel::Voice);
         s.streamed = true;
-        s.duration_ms = ENDLESS_MS;
-        match t.add(s, |_| false).unwrap() {
-            Admitted::Started { stolen, .. } => assert_eq!(stolen.len(), 1),
-        }
+        s.duration_ms = None;
+        assert!(t.add(s, |_| false).unwrap().stolen.is_some());
         assert!(t.ids().contains(&amb_id));
         // A loaded 2D voice goes to the flat pool; its own channel keeps the
         // replacement rule off the world-space streams.

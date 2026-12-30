@@ -628,7 +628,6 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
                 fs.overlay(&p, w);
             }
             let mut a = AudioSystem::with_aliases(
-                &fs,
                 AudioOpts {
                     enabled: false,
                     volume: 1.0,

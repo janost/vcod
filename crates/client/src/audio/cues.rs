@@ -157,6 +157,26 @@ fn weapon<'a>(ctx: &'a CueCtx, index: i32) -> Option<&'a WeaponSounds> {
     weapon_at(ctx.weapons, index).map(|d| &d.sounds)
 }
 
+/// A bullet's impact and, for every surface, its whizby from the shooter's muzzle (sections 6,
+/// 7a and 7c).
+fn bullet_hit(ev: &GameEvent, ctx: &CueCtx, small: bool, out: &mut Vec<Cue>) {
+    let prefix = if small {
+        "bullet_small"
+    } else {
+        "bullet_large"
+    };
+    let impact = Vec3::from(ev.pos);
+    out.push(Cue::new(
+        with_surface(prefix, ev.surf_type),
+        Source::Point(impact),
+    ));
+    if let Some(start) = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
+        && let Some(at) = whizby_point(start, impact, ctx.listener_pos)
+    {
+        out.push(Cue::new("whizby", Source::Point(at)));
+    }
+}
+
 /// `CG_BulletWhizby` (cgame 0x30038dc0, section 6).
 fn whizby_point(start: Vec3, impact: Vec3, listener: Vec3) -> Option<Vec3> {
     whizby(
@@ -339,12 +359,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
         }
         // `CG_FireWeapon` (section 8): twice for the quad-barrel's two tags.
         // `loopFireSound` and `stopFireSound` are unused by the 1.1 MP client.
-        EV_FIRE_WEAPON
-        | EV_FIRE_WEAPONB
-        | EV_FIRE_WEAPON_MG42
-        | EV_FIRE_WEAPON_LASTSHOT
-        | EV_FIRE_QUADBARREL_1
-        | EV_FIRE_QUADBARREL_2 => {
+        e if fires_weapon(e) => {
             let alias = weapon(ctx, fire_weapon(ev)).and_then(|w| {
                 if e == EV_FIRE_WEAPON_LASTSHOT {
                     w.last_shot.clone().or_else(|| w.fire.clone())
@@ -353,7 +368,11 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 }
             });
             if let Some(alias) = alias {
-                let src = fire_source(ev, ctx);
+                // UO's third barrel sounds from the entity, not its `tag_flash`.
+                let src = match e {
+                    EV_UO_FIRE_WEAPONC => entity_source(ev, ctx),
+                    _ => fire_source(ev, ctx),
+                };
                 let barrels = match e {
                     EV_FIRE_QUADBARREL_1 | EV_FIRE_QUADBARREL_2 => 2,
                     _ => 1,
@@ -397,28 +416,9 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
             }
         }
 
-        // sections 6, 7a and 7c. The whizby runs for every surface, from the shooter's
-        // muzzle. The client-hit pair is the victim's copy of a flesh hit.
-        EV_BULLET_HIT_SMALL
-        | EV_BULLET_HIT_LARGE
-        | EV_BULLET_HIT_CLIENT_SMALL
-        | EV_BULLET_HIT_CLIENT_LARGE => {
-            let prefix = if matches!(e, EV_BULLET_HIT_SMALL | EV_BULLET_HIT_CLIENT_SMALL) {
-                "bullet_small"
-            } else {
-                "bullet_large"
-            };
-            let impact = Vec3::from(ev.pos);
-            out.push(Cue::new(
-                with_surface(prefix, ev.surf_type),
-                Source::Point(impact),
-            ));
-            if let Some(start) = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
-                && let Some(at) = whizby_point(start, impact, ctx.listener_pos)
-            {
-                out.push(Cue::new("whizby", Source::Point(at)));
-            }
-        }
+        // The client-hit pair is the victim's copy of a flesh hit.
+        EV_BULLET_HIT_SMALL | EV_BULLET_HIT_CLIENT_SMALL => bullet_hit(ev, ctx, true, &mut out),
+        EV_BULLET_HIT_LARGE | EV_BULLET_HIT_CLIENT_LARGE => bullet_hit(ev, ctx, false, &mut out),
         // United Offensive's satchel (`cloth`) bounces with its own alias
         // (uo cgame 0x3002323f).
         EV_GRENADE_BOUNCE => {
@@ -454,30 +454,11 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 out.push(Cue::new(alias, entity_source(ev, ctx)));
             }
         }
-        EV_UO_FIRE_WEAPONC => {
-            if let Some(alias) = weapon(ctx, fire_weapon(ev)).and_then(|w| w.fire.clone()) {
-                out.push(Cue::new(alias, entity_source(ev, ctx)));
-            }
-        }
         // `smg` and `pistol` rounds hit small, the rest large (0x30048ef3).
         EV_UO_BULLET_HIT => {
             let small = weapon(ctx, ev.weapon)
                 .is_some_and(|w| matches!(w.ammo_type.as_str(), "smg" | "pistol"));
-            let prefix = if small {
-                "bullet_small"
-            } else {
-                "bullet_large"
-            };
-            let impact = Vec3::from(ev.pos);
-            out.push(Cue::new(
-                with_surface(prefix, ev.surf_type),
-                Source::Point(impact),
-            ));
-            if let Some(start) = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
-                && let Some(at) = whizby_point(start, impact, ctx.listener_pos)
-            {
-                out.push(Cue::new("whizby", Source::Point(at)));
-            }
+            bullet_hit(ev, ctx, small, &mut out);
         }
         EV_UO_GRENADE_SPOON => out.push(Cue::new(
             "us_grenade_lever",
