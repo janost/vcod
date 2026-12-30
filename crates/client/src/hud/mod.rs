@@ -575,17 +575,17 @@ impl Hud {
         let v = hudelem::Virtual::with_edges(screen, edges);
         let view = f.ps.map(|ps| View::of(f.protocol, ps));
         let native = f.ps.filter(|_| view.is_some_and(View::native));
-        match native {
-            Some(ps) => {
-                let friends = compass_friends(ps, f);
-                let mut player = player_view(ps, &friends, f);
+        let friends = native.map_or(Vec::new(), |ps| compass_friends(ps, f));
+        let mut player = native.map(|ps| player_view(ps, &friends, f));
+        // The order is the 2D pass's (cod11-hud-protocol.md 9.3).
+        match &mut player {
+            Some(player) => {
                 let kick = crate::play::shock::unkicked(self.player.gun.shock_kick);
                 player.gun_dir = self.player.gun_pose.map(|g| {
                     let [f, ..] = vcod_common::pmove::aim::angles_to_axis_msvc(g.angles);
                     (kick * glam::Vec3::from(f)).to_array()
                 });
-                self.player
-                    .build(&player, f, &self.fonts, &self.hud_menu, &v, &mut out);
+                self.player.reticles(player, f, &v, &mut out);
             }
             None => self.player.hidden(),
         }
@@ -593,8 +593,29 @@ impl Hud {
             spectator::label(f.protocol, &self.fonts, f.localized, &v, &mut out);
         }
         self.crosshair_name(f, &v, &mut out);
+        if let Some(player) = &player {
+            self.player.slot_strip(player, f, &self.fonts, &v, &mut out);
+        }
         let intermission = view == Some(View::Intermission);
         let now_ms = (f.now * 1000.0) as i32;
+        // The viewer's own team colours the chat strip and names.
+        let team = f.ps.map_or(0, |ps| {
+            let own = ps.get(f.protocol, PsField::ClientNum) as u32;
+            f.clients
+                .get(&own)
+                .map_or(0, |c| c.get(f.protocol, CsField::Team))
+        });
+        // `CG_Draw2D` returns for intermission after the board: no chat, votes, messages or say
+        // field.
+        if !intermission {
+            let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
+            self.chat
+                .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
+        }
+        if let Some(player) = &player {
+            self.player
+                .owner_draws(player, f, &self.fonts, &self.hud_menu, &v, &mut out);
+        }
         // The 2D pass draws only the scoreboard at intermission, no hudelems
         // (cod11-hud-protocol.md 9.1).
         if let Some(ps) = f.snap_ps.filter(|_| f.draw.status && !intermission) {
@@ -617,21 +638,7 @@ impl Hud {
                 &mut out,
             );
         }
-        // `CG_Draw2D` returns for intermission after the board: no chat, votes, messages or say
-        // field (cod11-hud-protocol.md 9.1).
         self.scoreboard.intermission = intermission;
-        // The viewer's own team colours the chat strip and names.
-        let team = f.ps.map_or(0, |ps| {
-            let own = ps.get(f.protocol, PsField::ClientNum) as u32;
-            f.clients
-                .get(&own)
-                .map_or(0, |c| c.get(f.protocol, CsField::Team))
-        });
-        if !intermission {
-            let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
-            self.chat
-                .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
-        }
         // While the board is up the cgame skips the spectator lines (0x300188b8), the
         // centre print, the message windows and the say field (0x300188e4).
         let board_up = self.build_scoreboard(f, &v, &mut out);
@@ -1169,6 +1176,14 @@ fn player_view<'a>(
         turret: f.turret_weapon.and_then(|w| f.weapons.get(w)?.as_ref()),
         ammo,
         ammoclip,
+        weapon_state: match f.predicted {
+            Some(pred) => pred.ps.weaponstate,
+            None => int(PsField::Weaponstate) as u8,
+        },
+        grenade_ms: match f.predicted {
+            Some(pred) => pred.ps.grenade_time_left_ms,
+            None => i32::from(int(PsField::GrenadeTimeLeft) as u16 as i16),
+        },
         aim_spread_scale,
         spread_stance,
         ads_frac,
@@ -1514,6 +1529,8 @@ pub(crate) mod tests {
         set("viewHeightLerpTarget", 11);
         set("viewHeightLerpDown", 1);
         set("viewHeightLerpTime", 1000);
+        set("weaponstate", 5);
+        set("grenadeTimeLeft", 0xffff);
         ps.arrays.ammoclip[10] = 5;
         let mut pred = Predicted {
             ps: vcod_common::pmove::PlayerState::spawn(glam::Vec3::ZERO, 0.0),
@@ -1527,6 +1544,8 @@ pub(crate) mod tests {
         pred.ps.ammoclip[10] = 4;
         pred.ps.aim_spread_scale = 50.0;
         pred.ps.stance = Stance::Crouch;
+        pred.ps.weaponstate = 10;
+        pred.ps.grenade_time_left_ms = 3500;
         let (loc, clients) = (Localized::default(), BTreeMap::new());
 
         let snap = player_view(
@@ -1553,6 +1572,7 @@ pub(crate) mod tests {
             (snap.ammoclip[10], snap.aim_spread_scale, snap.eflags),
             (5, 200.0, 0x10)
         );
+        assert_eq!((snap.weapon_state, snap.grenade_ms), (5, -1));
         assert_eq!(snap.cursor_hint_string, -1, "retail's -1 arrives as 255");
         assert_eq!(snap.fov, (80.0, crate::camera::fov_y(80.0, 640.0 / 480.0)));
 
@@ -1561,6 +1581,7 @@ pub(crate) mod tests {
             (own.ammoclip[10], own.aim_spread_scale, own.eflags),
             (4, 50.0, 0x10 | EF_CROUCH)
         );
+        assert_eq!((own.weapon_state, own.grenade_ms), (10, 3500));
 
         // A hostile lerp time wraps as retail's int does.
         ps.fields[PlayerState::field_index(p, "viewHeightLerpTime").unwrap()] = i32::MIN;
@@ -2054,6 +2075,36 @@ pub(crate) mod tests {
             assert!(!quads.is_empty(), "{what}");
             assert!(quads.iter().all(|q| q.1 == want), "{what}: {quads:?}");
         }
+
+        // The same pieces in the order of retail's 2D pass (0x30018810).
+        let hit = |h: &mut Hud| {
+            for event in 1..=2 {
+                let fb = DamageFeedback {
+                    event,
+                    count: 10,
+                    ..Default::default()
+                };
+                h.player.damage.hit(fb, [0.0; 3], 900);
+            }
+        };
+        let quiet = drawn(1.0, Some(&ps), &hit);
+        let quads = drawn(1.0, Some(&ps), &|h| {
+            hit(h);
+            h.chat.push("a", 0);
+        });
+        let first = |name: &str| quads.iter().position(|q| q.texture.contains(name)).unwrap();
+        let mut both = quads.iter().zip(&quiet);
+        let chat = both.position(|(a, b)| a.verts != b.verts).unwrap();
+        assert_eq!(quads[0].rgba[..3], [0.2, 0.0, 0.0], "the red flash");
+        let order = [
+            first("hudHitDirection"),
+            first("reticle"),
+            first("icon"),
+            chat,
+            first("compassback"),
+            first("elem"),
+        ];
+        assert!(order.is_sorted() && order[0] == 1, "{order:?}");
     }
 
     #[test]

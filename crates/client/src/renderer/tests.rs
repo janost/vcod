@@ -1116,7 +1116,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("post", include_str!("../post.wgsl")),
     ("screen_blend", include_str!("../screen_blend.wgsl")),
     ("ssao", crate::ssao::SSAO_WGSL),
-    ("sun_flare", include_str!("../sun_flare.wgsl")),
+    ("sun_flare", crate::sun_flare::SUN_FLARE_WGSL),
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
     ("cod4_dof", include_str!("../cod4_dof.wgsl")),
@@ -1738,6 +1738,7 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
         sun_caster: false,
         sun_cut: None,
         sprite: None,
+        image_rule: ImageRule::FULL,
     })
 }
 
@@ -2399,6 +2400,18 @@ fn a_prop_skin_draws_as_its_template_says() {
         prop_skin_draw(&fs, "no_such_type@staffcar.tga"),
         PropSkinDraw::Stages(sh) if sh.name == "<default>"
     ));
+    let t = TextureSettings {
+        picmip2: 2,
+        ..Default::default()
+    };
+    for (skin, picmip, mipmap) in [
+        ("wood_masked@tableclock2.dds", 0, false),
+        ("metal@staffcartread.dds", 2, true),
+        ("kwagon.tga", 2, true),
+    ] {
+        let rule = ImageRule { picmip, mipmap };
+        assert_eq!(prop_skin_rule(&fs, &t, skin), rule, "{skin}");
+    }
 }
 
 #[test]

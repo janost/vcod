@@ -12,7 +12,7 @@ use crate::renderer::image_buckets::{
     BLACK, FLAT_NORMAL, Handle, ImageBuckets, ImageKey, ImageOwner, WHITE,
 };
 use crate::renderer::tables::{Plain, StageRecord, Table, Tables};
-use crate::renderer::{DEPTH_FORMAT, bucket_image, stage_animated, stage_params};
+use crate::renderer::{DEPTH_FORMAT, ImageRule, bucket_image, stage_animated, stage_params};
 use crate::texture_settings::{Mips, TextureSettings};
 use vcod_common::assets;
 use vcod_common::material::{
@@ -328,6 +328,8 @@ pub(crate) struct EntSkin {
     /// The material's `autosprite` or `autosprite2`: its surfaces upload
     /// encoded (`renderer::encode_entity_sprite`).
     pub(crate) sprite: Option<Sprite>,
+    /// How the surface's skin image uploads.
+    pub(crate) image_rule: ImageRule,
 }
 
 impl EntSkin {
@@ -652,8 +654,7 @@ impl EntityMaterials {
     }
 
     /// Whether `skin`'s draw may read the surface's skin image: a
-    /// `$texturename` stage, or no stage. The material waits in `loaded` for
-    /// [`Self::skin`].
+    /// `$texturename` stage, or no stage.
     pub(crate) fn may_read_skin_image(
         &mut self,
         fs: &dyn AssetSource,
@@ -663,15 +664,34 @@ impl EntityMaterials {
         if let Some(d) = self.by_skin.get(skin) {
             return d.reads_skin_image();
         }
-        let warns = &mut self.warns;
-        let sh = self
-            .loaded
-            .entry(skin.to_string())
-            .or_insert_with(|| load(fs, lib, skin, warns));
+        let sh = self.material(fs, lib, skin);
         sh.stages.is_empty()
             || sh.stages.iter().any(|st| {
                 matches!(&st.bundles[0].image, ImageRef::Path(p) if p.eq_ignore_ascii_case(TEXTURE_NAME))
             })
+    }
+
+    /// How `skin`'s own image uploads: `r_picmip2` and a mip chain, unless
+    /// its shader says `nopicmip` or `nomipmaps`.
+    pub(crate) fn skin_image_rule(
+        &mut self,
+        fs: &dyn AssetSource,
+        lib: &MaterialLib,
+        skin: &str,
+    ) -> ImageRule {
+        if let Some(d) = self.by_skin.get(skin) {
+            return d.image_rule;
+        }
+        let textures = self.textures;
+        ImageRule::model(&textures, self.material(fs, lib, skin))
+    }
+
+    /// `skin`'s material, waiting in `loaded` for [`Self::skin`].
+    fn material(&mut self, fs: &dyn AssetSource, lib: &MaterialLib, skin: &str) -> &Material {
+        let warns = &mut self.warns;
+        self.loaded
+            .entry(skin.to_string())
+            .or_insert_with(|| load(fs, lib, skin, warns))
     }
 
     /// The pipeline keys [`Self::skin`] would build for `skins`, for
@@ -1018,6 +1038,7 @@ impl EntityMaterials {
             sun_caster: sh.cookie.sun_caster,
             sun_cut,
             sprite: sh.sprite.filter(|_| !fallback),
+            image_rule: ImageRule::model(&self.textures, &sh),
         });
         self.by_skin.insert(skin.to_string(), out.clone());
         if let Some(list) = &mut self.shaders {
