@@ -234,8 +234,7 @@ impl App {
             let (file, bsp) = parse_map(&data, &path)?;
             laps.lap("parse");
             // The session's prediction collision builds beside the upload.
-            let clip = bsp.clip.clone();
-            let session = pump.as_ref().and(clip.clone());
+            let session = pump.as_ref().and(bsp.clip.clone());
             let world = &bsp;
             std::thread::scope(|sc| {
                 let collision = session.map(|clip| {
@@ -255,13 +254,7 @@ impl App {
                 predict_world = collision.map(vcod_common::laps::joined);
                 up
             })?;
-            let (mins, maxs) = file.outdoor_bounds();
-            let outdoor = clip.map(|clip| OutdoorSource {
-                map: map.to_string(),
-                clip,
-                mins,
-                maxs,
-            });
+            let outdoor = outdoor_source(map, &file, &bsp);
             laps.lap("renderer and collision");
             laps.finish();
             Ok((bsp, outdoor))
@@ -365,6 +358,21 @@ fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> S
         ),
     };
     format!("{} {name}  {copied}", loc("EXE_DOWNLOADING"))
+}
+
+/// What the renderer builds `map`'s `$outdoor` image from, `None` when the load kept no collision.
+pub(crate) fn outdoor_source(
+    map: &str,
+    file: &vcod_cod2::map::MapFile,
+    bsp: &MapWorld,
+) -> Option<OutdoorSource> {
+    let (mins, maxs) = file.outdoor_bounds();
+    Some(OutdoorSource {
+        map: map.to_string(),
+        clip: bsp.clip.clone()?,
+        mins,
+        maxs,
+    })
 }
 
 /// A downloaded map is anyone's bytes: a parse that panics is `path`'s error, not the client's end.

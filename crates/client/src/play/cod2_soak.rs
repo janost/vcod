@@ -8,7 +8,7 @@ use glam::Vec3;
 use vcod_cod2::net::events::ET_EVENTS;
 
 use super::input::Action;
-use super::rig::{Rig, warm_counts};
+use super::rig::{Rig, SIZE, warm_counts};
 use crate::audio::{cues::Source, voices::VoiceId};
 use crate::console::shell::Effect;
 use crate::harness::{clk_now, since};
@@ -49,7 +49,7 @@ fn play(
     crate::harness::run_held(
         &mut sv,
         move |addr| {
-            let mut rig = Rig::cod2(map, addr).unwrap();
+            let mut rig = Rig::cod2(map, addr, SIZE).unwrap();
             client(&mut rig, console);
             rig.sess.shutdown();
         },
