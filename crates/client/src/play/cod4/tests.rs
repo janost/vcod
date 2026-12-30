@@ -8,6 +8,7 @@ use super::scene::crosshair_scan;
 
 use super::live::*;
 use crate::harness::*;
+use vcod_common::net::Msec;
 
 mod bad_link;
 mod hud_menus;

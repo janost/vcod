@@ -173,10 +173,29 @@ pub(super) fn staged_sort_entry(
                 let mut at = |i: usize| imgs.get(i).map_or(0, &mut *image);
                 [at(0), at(1)]
             }
-            // the set loaded last first; twice, so that a later material of
-            // the set goes after it
-            SortTie::TechniqueSet(set) => [u32::MAX - image(&ImageRef::Path(set.clone())); 2],
+            // the set loaded last first, its materials as they load
+            SortTie::TechniqueSet(set) => [
+                u32::MAX - image(&ImageRef::Path(set.clone())),
+                image(&ImageRef::Path(format!("materials/{}", sh.name))),
+            ],
         }),
+    }
+}
+
+/// Numbers a CoD2 map's technique sets and materials as retail loads them: with the static models,
+/// then with the surfaces (cod2-materials.md 2.4).
+pub(super) fn number_cod2_materials(
+    lib: &MaterialLib,
+    prop_skins: &[String],
+    bsp: &MapWorld,
+    images: &mut ImageNumbers,
+) {
+    let of_soups = (bsp.soups.iter()).map(|s| &bsp.materials[s.material as usize].name);
+    for sh in prop_skins.iter().chain(of_soups).filter_map(|n| lib.get(n)) {
+        staged_sort_entry(sh, &mut |r: &ImageRef| match r {
+            ImageRef::Path(p) => images.number(p),
+            _ => images.number("$white"),
+        });
     }
 }
 

@@ -116,6 +116,8 @@ pub struct Props {
     /// Relative to `verts`; the renderer rebases them onto the combined buffer.
     pub indices: Vec<u32>,
     pub batches: Vec<Batch>,
+    /// Every skin in the order the models load it: by placement, LOD and surface.
+    pub skins: Vec<String>,
     /// (placement index, LOD, range) for every placement/LOD/skin triple;
     /// `batch` indexes `batches`.
     pub ranges: Vec<(u32, u8, IndexRange)>,
@@ -415,6 +417,7 @@ fn build_with(
 ) -> Props {
     let (placements, cache) = (&placed.placements, &placed.models);
     let mut draws: HashMap<String, SkinDraw> = HashMap::new();
+    let mut skins: Vec<String> = Vec::new();
     // the `Baked` surfaces' index in `surfs` and `rgbGen`, and the normal each vertex is lit
     // with: retail's, the scaled axis renormalised
     let mut baked: Vec<(usize, Option<RgbGen>)> = Vec::new();
@@ -481,7 +484,10 @@ fn build_with(
                     continue;
                 };
                 let base = verts.len() as u32;
-                let draw = draws.entry(skin.clone()).or_insert_with(|| skin_draw(skin));
+                let draw = draws.entry(skin.clone()).or_insert_with(|| {
+                    skins.push(skin.clone());
+                    skin_draw(skin)
+                });
                 if draw.light == SkinLight::Skip {
                     continue;
                 }
@@ -624,6 +630,7 @@ fn build_with(
         vert_tangent,
         indices,
         batches,
+        skins,
         ranges,
         bounds,
         lods,
