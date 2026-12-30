@@ -83,11 +83,11 @@ fn cod4_live_an_old_school_jump_is_predicted() {
         };
         run(s, 6000);
         let ground = run(s, 500);
-        s.predictor.stats = Default::default();
+        s.level.predictor.stats = Default::default();
         s.input.key(Action::Jump, true);
         run(s, 100);
         s.input.key(Action::Jump, false);
-        (run(s, 1500) - ground, s.predictor.stats)
+        (run(s, 1500) - ground, s.level.predictor.stats)
     }) else {
         return;
     };
@@ -184,7 +184,7 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
             };
             step(s, 2500);
             s.command("setviewpos -770 68 320 0");
-            s.view = [0.0, 0.0];
+            s.level.view = [0.0, 0.0];
             step(s, 1500);
             let hint = (ps(s, "cursorHint"), ps(s, "cursorHintEntIndex"));
             let weapon = gun(s).map(|e| ent_u32(&e, "weapon"));
@@ -233,11 +233,11 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
                 let last = ent_u32(&e, &format!("events[{}]", (seq.wrapping_sub(1)) & 3));
                 (seq.wrapping_sub(seq0) & 0xff, last)
             });
-            s.view = [0.0, 80.0];
+            s.level.view = [0.0, 80.0];
             step(s, 800);
             let yaw = gun(s).map(|e| f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]")));
             placed.push((barrel(s), origin(s)));
-            s.view = [0.0, -80.0];
+            s.level.view = [0.0, -80.0];
             step(s, 800);
             placed.push((barrel(s), origin(s)));
             s.input.key(Action::Use, true);
@@ -390,7 +390,7 @@ fn cod4_live_frag_at_the_feet_is_thrown_back() {
                     .sum::<i32>()
             };
             let before = frags(s);
-            s.view = [60.0, 0.0];
+            s.level.view = [60.0, 0.0];
             tx.send(Ctl::DropFrag(at, 3000)).unwrap();
             step(s, 300);
             let hint = (ps(s, "cursorHint"), ps(s, "throwBackGrenadeTimeLeft"));
@@ -478,7 +478,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
         }
         let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
         let at = [f("origin[0]") + 24.0, f("origin[1]"), f("origin[2]") + 2.0];
-        s.view = [60.0, 0.0];
+        s.level.view = [60.0, 0.0];
         tx.send(Ctl::DropFrag(at, 2000)).unwrap();
         let (mut drawn, mut quads, mut gone) = (None, 0, false);
         let mut wide = Vec::new();
@@ -607,7 +607,7 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
             while since(t0) < end {
                 kick_frame(s, t0);
             }
-            s.view = [0.0, 0.0];
+            s.level.view = [0.0, 0.0];
             // How far a view (pitch, yaw) is off the mouse's 0, 0.
             let off = |a: [f32; 3]| {
                 use vcod_common::pmove::angle_normalize180;
@@ -624,8 +624,8 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
                 let held = since(t0) - start < Duration::from_millis(60);
                 s.input.key(Action::Attack, held);
                 let scene = kick_frame(s, t0).unwrap();
-                kick = kick.max(off(s.kick.view_kick()));
-                kick_roll = kick_roll.max(s.kick.view_kick()[2].abs());
+                kick = kick.max(off(s.level.kick.view_kick()));
+                kick_roll = kick_roll.max(s.level.kick.view_kick()[2].abs());
                 drawn = drawn.max(off(scene.angles.to_array()));
                 tx.send(Ctl::Probe(ptx.clone())).unwrap();
                 let ps = &s.client().snapshots.last().unwrap().ps;
@@ -634,7 +634,7 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
                 while let Ok((t, va)) = prx.try_recv() {
                     server = server.max(off(va));
                     server_roll = server_roll.max(va[2].abs());
-                    let Some(c) = s.sent_cmds.iter().find(|c| c.server_time == t) else {
+                    let Some(c) = s.level.sent_cmds.iter().find(|c| c.server_time == t) else {
                         continue;
                     };
                     for k in 0..3 {
@@ -654,7 +654,7 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
                 (kick_roll, server_roll),
                 checked,
                 worst,
-                s.kick.view_kick(),
+                s.level.kick.view_kick(),
                 rest,
             )
         })
@@ -821,7 +821,7 @@ fn cod4_live_a_mover_carries_us_as_our_replay_does() {
                 let at = snap.server_time.raw() - begin;
                 let o =
                     [0, 1, 2].map(|k| ps_f32(&snap.ps, ["origin[0]", "origin[1]", "origin[2]"][k]));
-                rows.push((at, Vec3::from(o), s.predictor.stats));
+                rows.push((at, Vec3::from(o), s.level.predictor.stats));
                 if at > 10_050 {
                     return rows;
                 }

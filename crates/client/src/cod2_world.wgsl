@@ -68,6 +68,8 @@ const M_FLAG: u32 = 128u;
 // (cod4_sunshadow_recv.wgsl)
 const M_SUN_SHADOW: u32 = 256u;
 const M_GLASS: u32 = 512u;
+const M_BLENDED: u32 = 1024u;
+const M_ADDED: u32 = 2048u;
 const AT_GT0: u32 = 1u;
 const AT_LT128: u32 = 2u;
 const AT_GE128: u32 = 3u;
@@ -285,6 +287,9 @@ fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> v
     if ((switches() & M_GLASS) != 0u) {
         return vec4<f32>((diffuse.rgb * a * light + spec) * in.fog.w + in.fog.rgb * a, a);
     }
+    if ((switches() & M_ADDED) != 0u) {
+        return vec4<f32>(diffuse.rgb * in.color.a * light * in.fog.w + in.fog.rgb, 0.0);
+    }
     return vec4<f32>((diffuse.rgb * light + spec) * in.fog.w + in.fog.rgb, a);
 }
 
@@ -293,11 +298,8 @@ fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> v
 fn cod4_lit(in: VsOut, sf: Surface) -> vec4<f32> {
     let a = img(pages.x, s_lin_clamp, in.lm_uv);
     let b = img(pages.y, s_lin_clamp, in.lm_uv);
-    let dir = vec2<f32>(a.a * 4.08 - 2.08, b.a * 4.0645161 - 2.0645161);
-    var nt = vec2<f32>(0.0);
-    if ((switches() & M_NORMAL) != 0u) {
-        nt = vec2<f32>(sf.ns.x * 4.08 - 2.08, sf.ns.y * 4.0645161 - 2.0645161);
-    }
+    let dir = cod4_tilt(vec2<f32>(a.a, b.a));
+    let nt = cod4_bend(sf);
     let rl = inverseSqrt(dot(dir, dir) + 1.0);
     let rn = inverseSqrt(dot(nt, nt) + 1.0);
     let cosine = clamp((dot(dir, nt) + 1.0) * rl * rn, 0.0, 1.0);
@@ -375,13 +377,17 @@ fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col
     return spec;
 }
 
-// N + x T + y B, as lm_*_sm3.hlsl's `mad`s take it, the map's alpha and green decoded as the
-// lightmap's direction is; N alone without a map.
-fn cod4_normal(in: VsOut, sf: Surface) -> vec3<f32> {
-    var nt = vec2<f32>(0.0);
-    if ((switches() & M_NORMAL) != 0u) {
-        nt = vec2<f32>(sf.ns.x * 4.08 - 2.08, sf.ns.y * 4.0645161 - 2.0645161);
+// The normal map's x and y, by a `b0` set's alpha (cod4-world.md 9.6.2); 0 without a map.
+fn cod4_bend(sf: Surface) -> vec2<f32> {
+    if ((switches() & M_NORMAL) == 0u) {
+        return vec2<f32>(0.0);
     }
+    return cod4_tilt(sf.ns) * select(1.0, sf.diffuse.a, (switches() & M_BLENDED) != 0u);
+}
+
+// N + x T + y B, as lm_*_sm3.hlsl's `mad`s take it.
+fn cod4_normal(in: VsOut, sf: Surface) -> vec3<f32> {
+    let nt = cod4_bend(sf);
     return normalize(in.n0 + nt.x * in.t2 + nt.y * in.b2);
 }
 
@@ -495,6 +501,11 @@ fn fs_cod4_points(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
     let flag = (switches() & M_FLAG) != 0u;
+    if ((switches() & M_ADDED) != 0u) {
+        let whole = vec4<f32>(sf.diffuse.rgb * in.color.a, 1.0);
+        let lit = cod4_points(whole, in.world_pos, cod4_normal(in, sf), flag, in.fog.w);
+        return vec4<f32>(lit.rgb, 0.0);
+    }
     return cod4_points(sf.diffuse, in.world_pos, cod4_normal(in, sf), flag, in.fog.w);
 }
 

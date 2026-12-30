@@ -85,24 +85,32 @@ impl Cod4Session {
                     .gamestate
                     .as_ref()
                     .is_some_and(|g| predicts(world, g, &s.ps));
-                walk_snapshot(c, s, self.ps_ring, predicted, &self.rings, &self.temps)
+                walk_snapshot(
+                    c,
+                    s,
+                    self.level.ps_ring,
+                    predicted,
+                    &self.level.rings,
+                    &self.level.temps,
+                )
             };
             let fired = self.aim_shots(i, fired);
             force_stance(&mut self.input, &fired);
             let t = self.client().snapshots[i].server_time.raw();
-            let left = self.rings.keys().filter(|n| !rings.contains_key(n));
-            self.gone.extend(left.map(|&n| (n, t)));
-            self.fired.extend(fired);
+            let left = self.level.rings.keys().filter(|n| !rings.contains_key(n));
+            self.level.gone.extend(left.map(|&n| (n, t)));
+            self.level.fired.extend(fired);
             self.lines.extend(lines);
-            self.ps_ring = ps_ring;
-            self.rings = rings;
-            self.temps = temps;
+            self.level.ps_ring = ps_ring;
+            self.level.rings = rings;
+            self.level.temps = temps;
         }
     }
 
     /// 0 is the empty hand.
     pub(super) fn level_def(&self, n: u32) -> Option<&vcod_cod4::pmove::weapon::WeaponDef> {
-        self.level_defs
+        self.level
+            .defs
             .as_ref()?
             .1
             .get(n as usize)
@@ -121,7 +129,7 @@ impl Cod4Session {
         ) else {
             return fired;
         };
-        let seed = self.last_frame.as_ref().map_or(
+        let seed = self.level.last_frame.as_ref().map_or(
             now.ps.word(vcod_cod4::ps_word!("commandTime")) as i32,
             |l| l.ps.command_time,
         );
@@ -175,7 +183,7 @@ impl Cod4Session {
     /// A shot of the view's own client that no prediction fired: a demo's recorder, a player we
     /// follow.
     fn aim_unpredicted(&self, d: &vcod_cod4::pmove::weapon::WeaponDef) -> Option<Aim> {
-        let (last, time) = (self.last_frame.as_ref()?, self.cg_time?);
+        let (last, time) = (self.level.last_frame.as_ref()?, self.level.cg_time?);
         Some(Aim {
             from: Some(ShotAim {
                 eye: pm::aim::view_origin(&last.ps, time),

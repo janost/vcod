@@ -1,6 +1,7 @@
 //! `cod4_load_profile`: the CoD4 map change's zone load, timed.
 
-use crate::tools::cod4_sweep::{heap_mb, rss_mb};
+use crate::play::cod1_soak::rss_mb;
+use crate::tools::cod4_sweep::heap_mb;
 
 /// Times the zone load of a CoD4 map change (`Loader::start_map`), each map of
 /// `VCOD_PROFILE_MAPS` (default `mp_crash mp_crossfire`) in turn, the list twice, and

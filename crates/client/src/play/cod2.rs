@@ -25,13 +25,14 @@ use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::download::DownloadBudget;
 use vcod_common::net::meter::NetMeter;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
 use crate::audio::LoopSounds;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
-use crate::play::clock::ServerClock;
+use crate::play::clock::{self, ServerClock, SnapTimes};
 use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
@@ -59,15 +60,8 @@ mod probe;
 pub use connect::{ConnectOpts, Connecting, Fetched, Join};
 pub use probe::{demo_probe, probe};
 
-/// Now for a session's waits, send pacing and timeouts: the wall's, or the clock a live test shares
-/// with its in-process server (`crate::harness::sim`).
-pub(crate) fn clock_now() -> Instant {
-    #[cfg(test)]
-    if let Some(t) = crate::harness::sim::now() {
-        return t;
-    }
-    Instant::now()
-}
+/// A session's waits, send pacing and timeouts run on it.
+pub(crate) use crate::frame_clock::wall as clock_now;
 
 /// [`Instant::elapsed`] on [`clock_now`].
 fn since(t: Instant) -> Duration {
@@ -77,7 +71,7 @@ fn since(t: Instant) -> Duration {
 /// A wait between two socket reads: `d` of the wall, or on a test's clock
 /// a frame of it, which is what lets its server answer.
 fn clock_sleep(d: Duration) {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     if crate::harness::sim::sleep(Duration::from_millis(16)) {
         return;
     }
@@ -89,7 +83,7 @@ fn clock_sleep(d: Duration) {
 /// [`clock_now`] on the client's frame clock (`cls.realtime`, which
 /// `cl_avidemo` steps) where no test clock runs.
 fn frame_now() -> Instant {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     if let Some(t) = crate::harness::sim::now() {
         return t;
     }
@@ -297,7 +291,7 @@ struct Level {
 impl Level {
     fn new() -> Self {
         Level {
-            clock: ServerClock::cod2(),
+            clock: ServerClock::new(clock::Rules::Cod2),
             ..Level::default()
         }
     }
@@ -308,7 +302,7 @@ impl Level {
 #[derive(Default)]
 struct Life {
     /// The `cod2_input::spawn_key`.
-    of: Option<(i32, i32)>,
+    of: Option<ViewOwner>,
     /// The view kick and the gun spring.
     recoil: Cod2Recoil,
     /// The last landing and the last step.
@@ -321,7 +315,7 @@ struct Life {
 }
 
 impl Life {
-    fn check_respawn(&mut self, of: (i32, i32)) {
+    fn check_respawn(&mut self, of: ViewOwner) {
         if self.of != Some(of) {
             *self = Life {
                 of: Some(of),
@@ -1056,10 +1050,12 @@ impl Cod2Session {
     fn advance_clock(&mut self) {
         let real = self.real_ms() as i32;
         if let Some(s) = &self.view.snap {
-            let prev = self.view.prev.as_ref().map(|p| p.server_time.raw());
-            self.level
-                .clock
-                .update_cod2(real, s.server_time.raw(), prev, s.message_num as u32);
+            let snaps = SnapTimes {
+                newest: s.server_time.raw(),
+                prev: self.view.prev.as_ref().map(|p| p.server_time.raw()),
+                num: s.message_num as u32,
+            };
+            self.level.clock.update(real, snaps, 0);
         }
     }
 
@@ -1172,6 +1168,7 @@ impl Cod2Session {
         let mut eye = crate::play::cod2_predict::first_person_eye(
             &p.drawn,
             p.origin,
+            self.frame()?.time_ms,
             &self.rules().bob,
             dips,
         );
@@ -1224,7 +1221,7 @@ impl Cod2Session {
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
     /// ([`cod2_predict::interpolated`]). An intermission's (`pm_type` 5) is the origin alone; a
     /// gunner's eye is his gun's.
-    fn snapshot_eye(&self, f: &Frame) -> Vec3 {
+    pub(crate) fn snapshot_eye(&self, f: &Frame) -> Vec3 {
         let ps = crate::play::cod2_predict::interpolated(f);
         if f.snap.ps.pm_type == vcod_cod2::pmove::pm_type::INTERMISSION {
             return ps.origin;
@@ -1233,7 +1230,13 @@ impl Cod2Session {
             return at;
         }
         let dips = (self.level.life.land_dips.0, self.level.life.step_dip);
-        crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
+        crate::play::cod2_predict::first_person_eye(
+            &ps,
+            ps.origin,
+            f.time_ms,
+            &self.rules().bob,
+            dips,
+        )
     }
 
     /// The gun's `tag_player`, the barrel turned to `view` (`CG_CalcViewValues`, Mac 0x1d3b28,
@@ -1947,10 +1950,10 @@ impl Cod2Session {
         let flag = stop.clone();
         // A live test's clock holds while the map loads: this thread reads
         // it but sleeps on the wall.
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         let clock = crate::harness::sim::current();
         let handle = std::thread::spawn(move || {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "testing"))]
             if clock.is_some() {
                 crate::harness::sim::install(clock);
             }
@@ -2179,11 +2182,11 @@ pub(crate) mod tests {
     #[test]
     fn a_respawn_starts_without_the_last_lifes_recoil() {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
-        s.level.life.check_respawn((0, 1));
+        s.level.life.check_respawn(ViewOwner::life(0, 1));
         s.level.life.recoil = crate::play::cod2_recoil::kicked();
-        s.level.life.check_respawn((0, 1));
+        s.level.life.check_respawn(ViewOwner::life(0, 1));
         assert_ne!(s.level.life.recoil.view_kick(), [0.0; 3]);
-        s.level.life.check_respawn((0, 2));
+        s.level.life.check_respawn(ViewOwner::life(0, 2));
         assert_eq!(s.gun_kick(), [0.0; 2]);
         assert_eq!(s.level.life.recoil.view_kick(), [0.0; 3]);
     }

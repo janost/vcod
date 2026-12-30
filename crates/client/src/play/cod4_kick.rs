@@ -6,6 +6,7 @@
 use vcod_cod4::pmove::PlayerState;
 use vcod_cod4::pmove::aim::{self, AimKeys, AimState, DamageKick};
 use vcod_cod4::pmove::weapon::WeaponDefs;
+use vcod_common::net::snapshot::ViewOwner;
 
 use crate::play::recoil::{KickDef, Kicker};
 use crate::play::shock::sway_scale;
@@ -50,8 +51,7 @@ pub struct Cod4Kick {
     kicker: Kicker,
     /// `landChange` and `landTime` (cg time).
     land: (f32, i32),
-    /// `clientNum` and `stats[4]`: a change is `CG_Respawn`.
-    spawn: Option<(u32, i32)>,
+    spawn: Option<ViewOwner>,
     /// The aim block the gun and an unpredicted view sway by, and the cg time it stands at.
     sway: AimState,
     sway_time: i32,
@@ -59,12 +59,11 @@ pub struct Cod4Kick {
 
 impl Cod4Kick {
     /// `CG_Respawn`: both kicks and the sway zeroed.
-    pub fn check_respawn(&mut self, client: u32, spawn_count: i32) {
-        if self.spawn.is_some_and(|s| s != (client, spawn_count)) {
+    pub fn check_respawn(&mut self, spawn: ViewOwner) {
+        if self.spawn.replace(spawn) != Some(spawn) {
             self.kicker.zero();
             self.sway = AimState::default();
         }
-        self.spawn = Some((client, spawn_count));
     }
 
     /// One own shot (`CG_FireWeapon`, 0x457d2e) of a body whose `otherFlags` are `other`:
@@ -235,10 +234,10 @@ mod tests {
             }
             most
         };
-        k.check_respawn(0, 1);
+        k.check_respawn(ViewOwner::life(0, 1));
         // No idle amount in the file reads 80, a hundredth of it in degrees.
         assert!(drift(&mut k, 300) > 0.7);
-        k.check_respawn(0, 2);
+        k.check_respawn(ViewOwner::life(0, 2));
         assert!(drift(&mut k, 5) < 0.01);
         // A demo opens in the middle of a life: the drift is whole on its first frame.
         let still = PlayerState::default();

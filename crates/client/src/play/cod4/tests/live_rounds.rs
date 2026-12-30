@@ -30,7 +30,7 @@ fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
             s.take_fired();
             clk_sleep(Duration::from_millis(16));
         }
-        s.view = [0.0, 0.0];
+        s.level.view = [0.0, 0.0];
         let (mut rounds, mut exits, mut names) = (0, 0, HashSet::new());
         let t1 = clk_now();
         while since(t1) < Duration::from_millis(1500) {
@@ -60,7 +60,7 @@ fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
                     &HashMap::new(),
                     Some(&own),
                     &world.clip,
-                    &s.shot_solids,
+                    &s.level.shot_solids,
                 ) else {
                     continue;
                 };
@@ -197,7 +197,7 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
         // Mortal, as retail's target is: the swing kills him and the
         // lunge runs on through where he stood.
         tx.send(Ctl::PinVictim(at.to_array())).unwrap();
-        s.view = [0.0, yaw];
+        s.level.view = [0.0, yaw];
         step(s, 6000);
         let before = feet(s);
         s.input.key(Action::Melee, true);
@@ -211,7 +211,7 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
             charged |= flags(s) & vcod_cod4::pmove::pmf::MELEE_CHARGE != 0;
             path.push(feet(s));
         }
-        let predicted = s.last_frame.as_ref().expect("a frame").ps.origin;
+        let predicted = s.level.last_frame.as_ref().expect("a frame").ps.origin;
         (before, at, charged, path, predicted, feet(s))
     }) else {
         return;
@@ -329,7 +329,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
         let off = eye.truncate().distance(spot.truncate());
         assert!(off <= 1.0, "knocked {off} off the spot by the car");
         let to = aim - eye;
-        s.view = [
+        s.level.view = [
             -to.z.atan2(to.truncate().length()).to_degrees(),
             to.y.atan2(to.x).to_degrees(),
         ];
@@ -367,7 +367,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
                     &HashMap::new(),
                     Some(&own),
                     &world.clip,
-                    &s.shot_solids,
+                    &s.level.shot_solids,
                 ) {
                     rounds.push((h.start, h.end));
                 }
@@ -419,7 +419,7 @@ fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
             let mut drawn = Vec::new();
             let mut frame = |s: &mut Cod4Session| {
                 let scene = super::live_play::kick_frame(s, t0)?;
-                let ps = &s.last_frame.as_ref()?.ps;
+                let ps = &s.level.last_frame.as_ref()?.ps;
                 drawn.push((ps.command_time, scene.eye, scene.drawn_angles, scene.angles));
                 Some(ps.weapon_pos_frac)
             };
@@ -532,7 +532,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         let at = feet + d * 200.0;
         tx.send(Ctl::PinBot(at.to_array())).unwrap();
         // At his chest, 15 under the eye: level, the hip spread puts rounds over his head.
-        s.view = [15f32.atan2(200.0).to_degrees(), yaw];
+        s.level.view = [15f32.atan2(200.0).to_degrees(), yaw];
         s.input.key(Action::Ads, sighted);
         step(s, 6000);
         let weapons = weapon_list(s.gamestate().unwrap());
@@ -596,7 +596,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
                 }
                 let world = crate::cod4_fx::ShotWorld {
                     clip: &world.clip,
-                    solids: &s.shot_solids,
+                    solids: &s.level.shot_solids,
                 };
                 for hit in crate::cod4_fx::client_bullets(
                     f,
@@ -762,7 +762,7 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
                     {
                         let shot_world = crate::cod4_fx::ShotWorld {
                             clip: &world.clip,
-                            solids: &s.shot_solids,
+                            solids: &s.level.shot_solids,
                         };
                         let hits = crate::cod4_fx::client_bullets(
                             f,
@@ -880,7 +880,7 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
             let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
             tx.send(Ctl::PinShooter((feet + d * 200.0).to_array()))
                 .unwrap();
-            s.view = [0.0, yaw];
+            s.level.view = [0.0, yaw];
             let mut shots = Vec::new();
             let t1 = clk_now();
             while since(t1) < Duration::from_secs(20) && shots.len() < 12 {
@@ -1026,7 +1026,7 @@ fn own_rounds(
                 frame(s, false, &mut seeds);
                 shots = srx.try_recv().ok();
             }
-            let sent = s.sent_cmds.back().map(|c| u32::from(c.weapon));
+            let sent = s.level.sent_cmds.back().map(|c| u32::from(c.weapon));
             assert_eq!(sent, Some(snap(s, "weapon").0), "{class}");
             let mut times: Vec<i32> = shots.unwrap().iter().map(|r| r.0).collect();
             times.dedup();
@@ -1090,7 +1090,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
             s.take_fired();
             clk_sleep(Duration::from_millis(16));
         }
-        s.view[0] = 45.0;
+        s.level.view[0] = 45.0;
         // The server's own count: fire events in our snapshot ring, by
         // the frame they arrived.
         let mut seen = s
@@ -1170,7 +1170,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
                     &HashMap::new(),
                     Some(&own),
                     &world.clip,
-                    &s.shot_solids,
+                    &s.level.shot_solids,
                 ) {
                     impacts += effects.bullet_plays(f, &weapons, &hit).len();
                 }

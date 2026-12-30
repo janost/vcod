@@ -8,6 +8,7 @@ use vcod_common::fguard::clamp;
 use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 use vcod_common::model::Model;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
@@ -67,8 +68,8 @@ struct Round {
 struct LevelState {
     /// [`Cod4Session::gamestate_count`] of the level.
     gamestate: u32,
-    /// `clientNum` and `stats[4]`: a change is `CG_Respawn`, which ends the quakes (0x4460b8).
-    spawn: Option<(u32, i32)>,
+    /// A change is `CG_Respawn`, which ends the quakes (0x4460b8).
+    spawn: Option<ViewOwner>,
     quakes: Quakes,
     shock: crate::play::cod4_shock::Cod4Shock,
     /// `CG_ScanForCrosshairEntity`'s target and its times.
@@ -470,7 +471,7 @@ impl Cod4Client {
         if self.session.menus.open().is_none() {
             // `CL_KeyEvent`: Esc cancels the location selector.
             if code == KeyCode::Escape && self.session.selecting_location() != 0 {
-                self.session.selector.cancel = true;
+                self.session.level.selector.cancel = true;
                 return Some(true);
             }
             if code == KeyCode::Escape {
@@ -585,7 +586,7 @@ impl Cod4Client {
                     let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
                     self.session.turn([-turn(cam.pitch, p), turn(cam.yaw, y)]);
                 }
-                None => self.session.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
+                None => self.session.level.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
             }
             let on_gun = self.own_gun().is_some();
             self.perf_drive.run(&mut self.session, on_gun, cx.dt, now);
@@ -617,8 +618,8 @@ impl Cod4Client {
         }
         // A spawn or the server's turn: the camera takes the new view.
         if self.session.take_view_jump() {
-            cam.pitch = -self.session.view[0].to_radians();
-            cam.yaw = self.session.view[1].to_radians();
+            cam.pitch = -self.session.level.view[0].to_radians();
+            cam.yaw = self.session.level.view[1].to_radians();
         }
         if !menu_was && self.session.menus.open().is_some() && !self.session.menus.bypass_mouse() {
             self.session.input.release_all();
@@ -681,7 +682,7 @@ impl Cod4Client {
         scene.view.weap_flags = scene.view.weap_flags & !0x18 | bits;
         scene.view.name_seen = self.level.crosshair.seen();
         let snap = self.session.client().snapshots.last();
-        let spawn = snap.map(|s| (scene.view.client_num, s.ps.stats[4]));
+        let spawn = snap.map(|s| ViewOwner::life(scene.view.client_num as i32, s.ps.stats[4]));
         if std::mem::replace(&mut self.level.spawn, spawn) != spawn {
             self.level.quakes.reset();
         }
@@ -1477,7 +1478,7 @@ impl Cod4Client {
                 own.as_ref(),
                 cod4_fx::ShotWorld {
                     clip: &w.clip,
-                    solids: &self.session.shot_solids,
+                    solids: &self.session.level.shot_solids,
                 },
                 client_side,
                 self.session
@@ -1534,7 +1535,7 @@ impl Cod4Client {
         if let (Some(w), Some((force, msec0))) = (self.session.world(), bullet_force) {
             let world = cod4_fx::ShotWorld {
                 clip: &w.clip,
-                solids: &self.session.shot_solids,
+                solids: &self.session.level.shot_solids,
             };
             for (i, r) in server.iter().enumerate() {
                 let Some((n, h)) = r.and_then(|r| cod4_fx::server_round_entity(world, &r)) else {
@@ -2144,7 +2145,9 @@ impl Cod4Client {
                 },
             })
         });
-        self.players.solids.clone_from(&self.session.shot_solids);
+        self.players
+            .solids
+            .clone_from(&self.session.level.shot_solids);
         let posed = self.players.posed_where(
             src,
             &self.weapons,
@@ -3154,7 +3157,7 @@ mod new_map_tests {
                 2 => {
                     assert!(shakes(c), "within the level");
                     assert_eq!(c.level.crosshair.sighting().0, 3);
-                    c.level.spawn = Some((0, -1));
+                    c.level.spawn = Some(ViewOwner::life(0, -1));
                 }
                 3 => {
                     assert!(!shakes(c), "the last life's quake");

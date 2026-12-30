@@ -44,7 +44,7 @@ pub fn now() -> Instant {
 /// The wall clock (`Sys_Milliseconds`), which no step moves; a live test's `sim` clock on its
 /// threads.
 pub fn wall() -> Instant {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     if let Some(t) = crate::harness::sim::now() {
         return t;
     }

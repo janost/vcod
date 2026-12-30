@@ -6,6 +6,7 @@ use crate::hud::cod2elem::ScreenPlacement;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_common::fguard;
 use vcod_common::net::Msec;
+use vcod_common::net::snapshot::ViewOwner;
 
 /// `hud_healthOverlay_pulseStart`: the health fraction under which the
 /// overlay throbs, and `regenPauseTime` in ms.
@@ -143,9 +144,7 @@ pub(crate) struct Icon {
 #[derive(Clone, Copy, Debug)]
 struct Seen {
     server_time: i32,
-    /// `clientNum` and `stats[4]`, the spawn count: either changing is a
-    /// respawn (0x44de5f).
-    spawn: (u32, i32),
+    spawn: ViewOwner,
     damage_event: u32,
 }
 
@@ -193,7 +192,7 @@ impl Cod4Damage {
         let word = |n: &str| ps.get(n).unwrap_or(0);
         let seen = Seen {
             server_time: snap.server_time.raw(),
-            spawn: (word("clientNum"), ps.stats[4]),
+            spawn: ps.view_owner(),
             damage_event: word("damageEvent"),
         };
         let Some(last) = self.seen.replace(seen) else {

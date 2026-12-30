@@ -50,7 +50,7 @@ fn view_steps_in(
         }
         last = Some((sc.eye, sc.view_reset));
     }
-    (out, s.predictor.stats)
+    (out, s.level.predictor.stats)
 }
 
 /// Once the clock has settled; the view cuts only at the two spawns, as retail does

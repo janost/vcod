@@ -651,17 +651,41 @@ impl App {
         gamestate_ready
     }
 
-    /// The soak, the demo clock and the cmds.
+    /// The soak's keys for this frame's cmds.
+    #[cfg(feature = "testing")]
+    fn soak_keys(&mut self, time: f32) {
+        if let Some(soak) = &mut self.soak
+            && let Mode::Online {
+                net,
+                cam,
+                input,
+                phase,
+                ..
+            } = &mut self.mode
+            && !net.is_demo()
+        {
+            let ps = match &*phase {
+                Phase::Live(_) => net.snapshots().newest().map(|s| &s.ps),
+                _ => None,
+            };
+            let menu_up = self.ui.active();
+            let (wire, info) = (net.protocol(), net.configstring(0));
+            soak.act(input, ps, wire, info, cam.pos, time, menu_up);
+        }
+    }
+
+    /// The demo clock and the cmds.
     pub(crate) fn online_cmds(
         &mut self,
         tick: &Tick,
         gamestate_ready: bool,
         demo_clock: play::clock::DemoClock,
     ) {
-        let Tick { time, local_ms, .. } = *tick;
+        #[cfg(feature = "testing")]
+        self.soak_keys(tick.time as f32);
+        let local_ms = tick.local_ms;
         let Mode::Online {
             net,
-            cam,
             input,
             clock: cmd_clock,
             ring,
@@ -677,25 +701,6 @@ impl App {
             ring.clear();
             predictor.reset();
         }
-        // Only with the map up: the first cmd after a gamestate enters the client into the world
-        // (docs/protocol-1.1.md, "Entering the world"). A demo sends none.
-        if let Some(soak) = &mut self.soak
-            && !net.is_demo()
-        {
-            let ps = match &*phase {
-                Phase::Live(_) => net.snapshots().newest().map(|s| &s.ps),
-                _ => None,
-            };
-            soak.act(
-                input,
-                ps,
-                net.protocol(),
-                net.configstring(0),
-                cam.pos,
-                time as f32,
-                self.ui.active(),
-            );
-        }
         if net.is_demo()
             && !gamestate_ready
             && let (Phase::Live(live), Some(s)) = (&mut *phase, net.snapshots().newest())
@@ -704,6 +709,8 @@ impl App {
             live.clock
                 .update_demo(local_ms as i32, s.server_time.raw(), nudge, demo_clock);
         }
+        // Only with the map up: the first cmd after a gamestate enters the client into the world
+        // (docs/protocol-1.1.md, "Entering the world"). A demo sends none.
         if matches!(phase, Phase::Live(_))
             && !gamestate_ready
             && !net.is_demo()
@@ -715,8 +722,15 @@ impl App {
             let server_now = match (&mut *phase, net.snapshots().newest()) {
                 (Phase::Live(live), Some(s)) => {
                     let nudge = self.shell.cvar_i32("cl_timeNudge");
-                    live.clock
-                        .update(realtime, s.server_time.raw(), s.message_num, nudge);
+                    live.clock.update(
+                        realtime,
+                        play::clock::SnapTimes {
+                            newest: s.server_time.raw(),
+                            prev: None,
+                            num: s.message_num,
+                        },
+                        nudge,
+                    );
                     live.clock.cmd_time(s.server_time.raw())
                 }
                 _ => net.server_clock_ms(),

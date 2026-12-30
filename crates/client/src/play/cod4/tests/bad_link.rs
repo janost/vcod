@@ -50,7 +50,7 @@ fn cod4_live_a_bad_link_keeps_up() {
         let Source::Live { conn, .. } = &s.source else {
             unreachable!()
         };
-        run.frame(conn.meter.ping, s.predictor.stats.missed, f.eye);
+        run.frame(conn.meter.ping, s.level.predictor.stats.missed, f.eye);
         (ms >= SETTLE_MS + RUN_MS).then(|| std::mem::take(&mut run))
     });
     if let Some(run) = ran {

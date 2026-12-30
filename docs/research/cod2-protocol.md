@@ -5020,7 +5020,7 @@ below, read off the stores):
   1.1 adds 1 whatever the target.
 - Nothing while a demo plays.
 
-vcod: `ServerClock::cod2` / `update_cod2` (`crates/client/src/play/clock.rs`);
+vcod: `ServerClock` under `Rules::Cod2` (`crates/client/src/play/clock.rs`);
 `cod2_aims_one_snapshot_behind` pins each arm,
 `cod2_settles_a_snapshot_behind_under_jitter` the drift. The time a frame
 draws at is the cgame's (18.5), not the clock's alone.

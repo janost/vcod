@@ -2424,6 +2424,7 @@ struct App {
     /// When the `--exec-in-game` lines or the last `--exec-after` one ran.
     exec_after_last: Option<std::time::Instant>,
     /// `VCOD_SOAK`'s player (`play::cod1_soak`).
+    #[cfg(feature = "testing")]
     soak: Option<play::cod1_soak::Soak>,
     /// The cursor moves over the menus and the view does not turn ([`Self::sync_menu_mouse`]).
     menu_mouse: bool,
@@ -2563,6 +2564,7 @@ impl App {
             exec_in_game: args.exec_in_game.clone(),
             exec_after: exec_after_queue(&args.exec_after),
             exec_after_last: None,
+            #[cfg(feature = "testing")]
             soak: play::cod1_soak::Soak::from_env(),
             menu_mouse: true,
             os_cursor: true,
@@ -2604,6 +2606,7 @@ impl App {
             console::log::print(&why);
         }
         frame_prof::flush();
+        #[cfg(feature = "testing")]
         if let Some(soak) = &mut self.soak {
             soak.flush();
         }
@@ -6326,7 +6329,15 @@ mod tests {
         cs[7] = "m1carbine_mp".into();
         let (bsp, world, _) = reread_live_map(&fs, &cs).unwrap();
         let mut live = LivePhase::new(world, live_weapons(&fs, &cs[7]));
-        live.clock.update(1000, 5000, 1, 0);
+        live.clock.update(
+            1000,
+            play::clock::SnapTimes {
+                newest: 5000,
+                prev: None,
+                num: 1,
+            },
+            0,
+        );
         let time = live.clock.server_time();
         live.drawn_pos.insert(3, Vec3::ONE);
         live.seat_frac = 1.0;

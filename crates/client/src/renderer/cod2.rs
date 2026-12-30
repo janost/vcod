@@ -22,7 +22,8 @@ use vcod_common::asset_source::Asset;
 use vcod_common::assets::{Image, ImageData, ImageMissing};
 use vcod_common::mapworld::{LightmapBasis, MapWorld, NO_LIGHTMAP};
 use vcod_common::material::{
-    AlphaFunc, Cod4Light, ImageRef, Material, ModelLight, PhongLit, PolygonOffset, TexSemantic,
+    AlphaFunc, Cod4Layer, Cod4Light, ImageRef, Material, ModelLight, PhongLit, PolygonOffset,
+    TexSemantic,
 };
 use vcod_common::pk3::Pk3Fs;
 
@@ -154,6 +155,9 @@ const M_FLAG: u32 = 128;
 const M_SUN_SHADOW: u32 = 256;
 /// A CoD4 `b0` set with a specular map (`Cod4Lit::glass`): a premultiplied output.
 const M_GLASS: u32 = 512;
+/// A CoD4 `b0` set and an `a0` one (`Cod4Layer`).
+const M_BLENDED: u32 = 1024;
+const M_ADDED: u32 = 2048;
 
 impl MaterialUniform {
     /// The uniform for `lit` under the stage's alpha test, its colour
@@ -173,7 +177,15 @@ impl MaterialUniform {
             )
             | bit(lit.cod4.is_some_and(|c| c.flag), M_FLAG)
             | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW)
-            | bit(lit.cod4.is_some_and(|c| c.glass), M_GLASS);
+            | bit(lit.cod4.is_some_and(|c| c.glass), M_GLASS)
+            | bit(
+                lit.cod4.is_some_and(|c| c.layer == Cod4Layer::Blended),
+                M_BLENDED,
+            )
+            | bit(
+                lit.cod4.is_some_and(|c| c.layer == Cod4Layer::Added),
+                M_ADDED,
+            );
         let test = match alpha {
             None => 0,
             Some(AlphaFunc::Gt0) => 1,
@@ -288,12 +300,16 @@ pub(super) const COD4_POINTS_BLEND: wgpu::BlendState = {
     }
 };
 
-/// [`variant_state`] of a lit draw of `sh`, glass under its premultiplied blend.
+/// [`variant_state`] of a lit draw of `sh`, glass under its premultiplied blend, and an `a0` set's.
 pub(super) fn lit_state(
     sh: &Material,
     v: StageVariant,
 ) -> Option<(Option<wgpu::BlendState>, bool)> {
-    let glass = sh.phong.and_then(|p| p.cod4).is_some_and(|c| c.glass);
+    let cod4 = sh.phong.and_then(|p| p.cod4);
+    let glass = cod4.is_some_and(|c| c.glass);
+    if v == StageVariant::AdditiveFixed && cod4.is_some_and(|c| c.layer == Cod4Layer::Added) {
+        return Some((Some(ADD_COLOUR), false));
+    }
     let (blend, depth_write) = variant_state(v)?;
     let blend = match glass {
         true => blend.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -304,14 +320,14 @@ pub(super) fn lit_state(
 
 /// Whether a world batch of `sh` on lightmap page `lightmap` draws through
 /// the lit pipeline: a `PhongLit` material, a page the map carries in its
-/// basis form, and an unblended or alpha-blended stage.
+/// basis form, and a stage with a [`lit_state`].
 pub fn draws_lit(sh: &Material, lightmap: u16, basis_pages: usize, v: StageVariant) -> bool {
     sh.phong.is_some()
         && !draws_cod4_model(sh, v)
         && !draws_cod4_water(sh, v)
         && lightmap != NO_LIGHTMAP
         && usize::from(lightmap) < basis_pages
-        && variant_state(v).is_some()
+        && lit_state(sh, v).is_some()
 }
 
 /// A CoD4 model set lit off the model lighting volume (cod4-world.md 3.2),
