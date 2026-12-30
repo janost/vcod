@@ -8,6 +8,7 @@ use vcod_cod2::net::PlayerState2;
 use vcod_cod2::net::flags::{PMF_FROZEN, PMF_OWN_VIEW};
 use vcod_cod2::pmove::weapon::{WeaponParams, WeaponState};
 use vcod_cod2::ps;
+use vcod_common::net::snapshot::ViewOwner;
 
 use super::input::{Action, Held, KeyState, MAX_HELD, StanceBits};
 use crate::console::shell::Effect;
@@ -56,7 +57,7 @@ const HELD: [(Action, i32); 12] = [
 #[derive(Default)]
 pub struct Cod2Input {
     /// Reset per `(clientNum, stats[5])`.
-    pub keys: KeyState<(i32, i32)>,
+    pub keys: KeyState,
     /// `CL_SetUserCmdInShellshock` (Mac 0x17a28c): while set every cmd carries 0x800
     /// (`CL_CmdButtons`, Mac 0x188ee2).
     pub shellshock: bool,
@@ -240,10 +241,9 @@ impl Cod2Input {
     }
 }
 
-/// The life a playerstate shows, `(clientNum, stats[5])`: `CG_Respawn` runs
-/// when it changes (`CG_SetNextSnap`, Mac 0x1dee08).
-pub fn spawn_key(ps: &PlayerState2) -> (i32, i32) {
-    (ps.i32_at(ps!("clientNum")), ps.stats[5])
+/// `clientNum` and `stats[5]` (`CG_SetNextSnap`, Mac 0x1dee08).
+pub fn spawn_key(ps: &PlayerState2) -> ViewOwner {
+    ViewOwner::life(ps.i32_at(ps!("clientNum")), ps.stats[5])
 }
 
 #[cfg(test)]

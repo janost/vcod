@@ -322,7 +322,7 @@ mod tests {
                 scoped += 1;
                 let list = crate::play::cod4::weapon_list(s.gamestate().unwrap());
                 let m40 = list.iter().position(|w| w == "m40a3_mp").unwrap();
-                s.drawn_view = s.drawn_view.map(|v| crate::cod4_viewmodel::ViewPs {
+                s.level.drawn_view = s.level.drawn_view.map(|v| crate::cod4_viewmodel::ViewPs {
                     weapon: m40 as u32 + 1,
                     weap_flags: 0,
                     pos_frac: 1.0,

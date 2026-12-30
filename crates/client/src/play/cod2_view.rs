@@ -325,7 +325,7 @@ pub struct ViewFx {
     latch: SightLatch,
     gun: GunState,
     /// The life `gun` sways in (`spawn_key`).
-    spawn: Option<(i32, i32)>,
+    spawn: Option<vcod_common::net::snapshot::ViewOwner>,
     breath: cod2_shock::HoldBreath,
     /// The last frame's `cg.time`, for `cg.frametime` (Mac 0x1d4a50).
     last_ms: Option<i32>,

@@ -220,7 +220,7 @@ impl Cod4Hud {
     /// The view last drawn: under a flashbang's shock (0x53d080), under its weapon's sight overlay
     /// (0x53d0d0).
     pub(super) fn flashed_and_scoped(&self, s: &Cod4Session, now: i32) -> (bool, bool) {
-        let scoped = s.drawn_view.is_some_and(|ps| {
+        let scoped = s.level.drawn_view.is_some_and(|ps| {
             let held = |l: &Loaded| {
                 let list = crate::play::cod4::weapon_list(s.gamestate()?);
                 let def = l.weapon(&list, ps.view_weapon())?;

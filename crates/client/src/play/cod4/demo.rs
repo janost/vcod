@@ -138,14 +138,14 @@ impl Cod4Session {
         &self,
         predicted: Option<&pm::PlayerState>,
     ) -> Option<vcod_cod4::net::demo::Archive> {
-        let time = self.cg_time?;
+        let time = self.level.cg_time?;
         // Unpredicted, the view is the last cmd's over the newest
         // `delta_angles`, as the scene draws it.
         let Some(ps) = predicted else {
             let snap = &self.client().snapshots.last()?.ps;
             return Some(vcod_cod4::net::demo::Archive::unpredicted(
                 snap,
-                self.cmd_angles,
+                self.level.cmd_angles,
                 time,
             ));
         };
@@ -183,7 +183,6 @@ impl Cod4Session {
         let n = d.gamestates;
         let mut s = Self::new(Source::Demo(Box::new(d)));
         s.gamestates = n;
-        s.level_gamestates = n;
         s.set_loaded();
         Ok(s)
     }

@@ -130,7 +130,7 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
         // `+left`, and the mouse under `+strafe`, in the cmd (0x462ff0, 0x4635d4).
         s.input.key(Action::Strafe, true);
         assert_eq!(s.mlook_strafe(), (false, true));
-        let yaw = |s: &Cod4Session| s.sent_cmds.back().unwrap().angles[1];
+        let yaw = |s: &Cod4Session| s.level.sent_cmds.back().unwrap().angles[1];
         s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
         let was = yaw(s);
         s.input.key(Action::Strafe, false);
@@ -140,9 +140,9 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
         s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
         let turned = yaw(s).wrapping_sub(was) as i16;
         assert!((turned - 2548).abs() <= 2, "14 degrees, {turned}");
-        assert_eq!(s.sent_cmds.back().unwrap().right_move, 9);
+        assert_eq!(s.level.sent_cmds.back().unwrap().right_move, 9);
         s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-        assert_eq!(s.sent_cmds.back().unwrap().right_move, 0, "one cmd's");
+        assert_eq!(s.level.sent_cmds.back().unwrap().right_move, 0, "one cmd's");
         s.keep_snapshots = 40;
         let (mut fired_late, mut scenes, mut max_len) = (0, 0, 0);
         let (mut last_time, mut stuck, mut held) = (0, 0, false);
@@ -213,7 +213,7 @@ fn cod4_live_pitch_held_past_the_limit_stays_at_the_limit() {
             if k == 1 {
                 // Still until the server has run every held cmd, so that its last push has taken
                 // all the excess back.
-                let last = s.sent_cmds.back().map_or(0, |c| c.server_time);
+                let last = s.level.sent_cmds.back().map_or(0, |c| c.server_time);
                 let run = |s: &Cod4Session| {
                     s.client()
                         .snapshots

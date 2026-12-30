@@ -6326,7 +6326,15 @@ mod tests {
         cs[7] = "m1carbine_mp".into();
         let (bsp, world, _) = reread_live_map(&fs, &cs).unwrap();
         let mut live = LivePhase::new(world, live_weapons(&fs, &cs[7]));
-        live.clock.update(1000, 5000, 1, 0);
+        live.clock.update(
+            1000,
+            play::clock::SnapTimes {
+                newest: 5000,
+                prev: None,
+                num: 1,
+            },
+            0,
+        );
         let time = live.clock.server_time();
         live.drawn_pos.insert(3, Vec3::ONE);
         live.seat_frac = 1.0;
