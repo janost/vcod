@@ -39,6 +39,17 @@ pub const COD4_POINTS: usize = COD4_POOLS[2] * 2;
 const COD4_MAX_TRIS: usize = 255;
 const COD4_MAX_POINTS: usize = 765;
 
+/// How a mark goes over the end of its life (`CG_AddMarks`; [`Mark::rgba_at`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fade {
+    /// All but UO's: the last half, the alpha from full.
+    Alpha,
+    /// The last half, the colour from its own.
+    Colour,
+    /// UO: the last 15 %, the alpha from its own (0x3002e946).
+    UoAlpha,
+}
+
 /// One `Decal` element's call into `CG_ImpactMark`, with the values the
 /// effect spawner sampled (CoDMP.exe 0x496896..0x4969b1).
 #[derive(Clone, Debug, PartialEq)]
@@ -51,7 +62,7 @@ pub struct MarkRequest {
     pub orientation: f32,
     pub rgba: [f32; 4],
     /// Effects always pass 1: the fade window writes alpha, not colour.
-    pub alpha_fade: bool,
+    pub fade: Fade,
     /// Half the square's side (`size`).
     pub radius: f32,
     /// Milliseconds (`life`); negative reads as 20 s. `None` is CoD4's, which stays until the
@@ -662,7 +673,7 @@ pub struct Mark {
     time_ms: i32,
     life_ms: Option<i32>,
     pub shader: String,
-    alpha_fade: bool,
+    fade: Fade,
     color: [f32; 4],
     /// The way the image's s and t run on the surface.
     pub axes: [[f32; 3]; 2],
@@ -678,8 +689,7 @@ pub struct Mark {
 
 impl Mark {
     /// The vertex colour bytes `CG_AddMarks` leaves at `now_ms`: the
-    /// creation colour, and past half the life `remaining * 255 / (life /
-    /// 2)` in the alpha (alpha fade) or scaling the colour (otherwise).
+    /// creation colour, then its [`Fade`].
     pub fn rgba_at(&self, now_ms: i32) -> [u8; 4] {
         let byte = |f: f32| f as i32 as u8;
         let mut out = self.color.map(|c| byte(c * 255.0));
@@ -687,15 +697,19 @@ impl Mark {
             return out;
         };
         let remaining = self.time_ms.wrapping_add(life_ms).wrapping_sub(now_ms);
-        let half = f64::from(life_ms) * 0.5;
-        if f64::from(remaining) < half {
-            let fade = (f64::from(remaining) * 255.0 / half) as i32;
-            if self.alpha_fade {
-                out[3] = fade as u8;
-            } else {
+        let (share, from) = match self.fade {
+            Fade::UoAlpha => (0.15, self.color[3]),
+            Fade::Alpha | Fade::Colour => (0.5, 1.0),
+        };
+        let window = f64::from(life_ms) * share;
+        if f64::from(remaining) < window {
+            let fade = (f64::from(remaining) * f64::from(from) * 255.0 / window) as i32;
+            if self.fade == Fade::Colour {
                 for (o, c) in out.iter_mut().zip(self.color).take(3) {
                     *o = byte(fade as f32 * c);
                 }
+            } else {
+                out[3] = fade as u8;
             }
         }
         out
@@ -838,7 +852,7 @@ fn mark_of(
         time_ms: now_ms,
         life_ms: (req.life_ms).map(|l| if l < 0 { DEFAULT_LIFE_MS } else { l }),
         shader: shader.to_string(),
-        alpha_fade: req.alpha_fade,
+        fade: req.fade,
         color: req.rgba,
         axes: [axis[1], axis[2]].map(|a| a.to_array()),
         origin: req.origin,
@@ -1125,7 +1139,7 @@ pub(crate) mod tests {
             dir: Vec3::Z,
             orientation: 0.0,
             rgba: [1.0; 4],
-            alpha_fade: true,
+            fade: Fade::Alpha,
             radius,
             life_ms: Some(8000),
             entity: None,
@@ -1578,7 +1592,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn marks_fade_over_the_second_half_of_their_life_then_expire() {
+    fn marks_fade_over_the_end_of_their_life_then_expire() {
         let world = floor();
         let mut pool = MarkPool::default();
         let mut req = request(Vec3::new(30.0, -20.0, 0.0), 2.0);
@@ -1591,8 +1605,15 @@ pub(crate) mod tests {
         assert_eq!(m.rgba_at(7000), [127, 63, 255, 127]);
         assert_eq!(m.rgba_at(9000), [127, 63, 255, 0]);
         let mut dim = m.clone();
-        dim.alpha_fade = false;
+        dim.fade = Fade::Colour;
         assert_eq!(dim.rgba_at(7000), [63, 31, 127, 191]);
+        dim.fade = Fade::UoAlpha;
+        let alpha = [5000, 7800, 8400, 9000].map(|t| dim.rgba_at(t)[3]);
+        assert_eq!(
+            alpha,
+            [191, 191, 95, 0],
+            "UO's last 1200 ms, off its own alpha"
+        );
 
         pool.expire(9000);
         assert_eq!(pool.len(), 1);

@@ -1264,7 +1264,7 @@ mod tests {
             dir: glam::Vec3::Z,
             orientation: 0.0,
             rgba: [1.0; 4],
-            alpha_fade: true,
+            fade: marks::Fade::Alpha,
             radius: 8.0,
             life_ms: Some(life_ms),
         };

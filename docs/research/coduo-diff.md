@@ -1614,6 +1614,16 @@ vcod: `play::quake::Quakes::shake_uo` adds the offset on a UO connection
 `MsvcRand`; `a_uo_shake_jitters_the_eye_within_its_strength` pins the
 draws. The floor is left out, being 0.
 
+#### 19.1.2 The fade of a mark
+
+`CG_AddMarks` is 0x3002e8c0, 1.1's 0x300238f0 (cod11-events-and-fx.md 9.3)
+with another window (VERIFIED (the instructions), 0x3002e940..0x3002e970):
+a mark goes over the last 0.15 (0x3007c018) of its life, `fade = ftol(left *
+alpha * 255 / (life * 0.15))`, `alpha` the mark's own (`+0x20`), where 1.1
+and 1.5 take the last half and start at 255. So a rocket's soot mark of 20 s
+stands whole for 17 s. Every permanent mark goes by it, a bullet hole too
+(INFERRED, the one pool). vcod: `marks::Fade::UoAlpha`.
+
 ### 19.2 Client-traced rounds
 
 A vehicle MG's round (`CMD_VEH_FireTurret` 0x8ee02, `CMD_VEH_FireAltTurret`

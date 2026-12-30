@@ -1409,6 +1409,7 @@ impl LiveCx<'_> {
             night: uo
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
+            late_fade: uo,
         });
         // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);

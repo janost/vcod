@@ -4,7 +4,7 @@
 
 use crate::fx::efx::{self, Effect, Emitter, Kind, R1, R3, Ramp, RampMode};
 use crate::fx::{cod2, cod2_cloud, cod2_tracer, cod4_trail};
-use crate::marks::MarkRequest;
+use crate::marks::{Fade, MarkRequest};
 use glam::Vec3;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -1005,8 +1005,7 @@ struct SpawnCx {
     cull_from: Option<Vec3>,
     /// The camera's frustum, for `frustumCull` (CoD4 only).
     frustum: Option<Frustum>,
-    /// [`UoRules::peaks`].
-    peaks: bool,
+    uo: UoRules,
     /// The light at `at`, for a CoD4 effect with an element that takes some.
     light: Option<[u8; 3]>,
     /// This play of the effect, and the one whose runner started it, or itself.
@@ -1184,7 +1183,11 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         }
         let life = sample_r1(rng, em.life) / 1000.0;
         if behavior == Behavior::Decal {
-            let mut req = decal_request(rng, em, at, life, cx.struck);
+            let fade = match cx.uo.late_fade {
+                true => Fade::UoAlpha,
+                false => Fade::Alpha,
+            };
+            let mut req = decal_request(rng, em, at, life, cx.struck, fade);
             let repose = posed.filter(|_| !due(spawn, now));
             if let Some((_, f)) = repose {
                 req.origin = f.unrotate(req.origin - f.origin);
@@ -1292,7 +1295,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             Ramped::Rgb,
         ]
         .map(|c| {
-            let peaks = cx.peaks && !matches!(c, Ramped::Length);
+            let peaks = cx.uo.peaks && !matches!(c, Ramped::Length);
             LiveRamp::sample(rng, ramps[c as usize], peaks)
         });
         if !own_height {
@@ -1505,6 +1508,7 @@ fn decal_request(
     at: SpawnAt,
     life: f32,
     entity: Option<u32>,
+    fade: Fade,
 ) -> MarkRequest {
     let dir = match at {
         SpawnAt::Surface { normal, .. } => normal,
@@ -1528,7 +1532,7 @@ fn decal_request(
         dir,
         orientation,
         rgba: [rgb.x, rgb.y, rgb.z, alpha],
-        alpha_fade: true,
+        fade,
         radius,
         life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
         entity,
@@ -2410,6 +2414,8 @@ pub struct UoRules {
     /// `sv_night` (systeminfo): every tracer drawn
     /// [`TRACER_NIGHT_SCALE`] times as wide.
     pub night: bool,
+    /// Marks go by [`Fade::UoAlpha`].
+    pub late_fade: bool,
 }
 
 /// A United Offensive `CameraShake` element (CoDUOMP.exe 0x4a908a): the
@@ -2872,7 +2878,7 @@ impl FxSystem {
             view: self.view,
             cull_from,
             frustum: self.frustum,
-            peaks: self.uo_rules.peaks,
+            uo: self.uo_rules,
             light: effect.and_then(|e| self.light_on(e, at)),
             instance,
             owner: parent.runner.map_or(instance, |(owner, _)| owner),
@@ -3073,7 +3079,7 @@ impl FxSystem {
             view: self.view,
             cull_from: None,
             frustum: self.frustum,
-            peaks: self.uo_rules.peaks,
+            uo: self.uo_rules,
             light: self.light_on(&effect, at),
             instance: 0,
             owner: 0,
@@ -3734,7 +3740,7 @@ mod tests {
                 dir: Vec3::Z,
                 orientation: 90.0,
                 rgba: [1.0; 4],
-                alpha_fade: true,
+                fade: Fade::Alpha,
                 radius: 2.0,
                 life_ms: Some(1000),
             }]
