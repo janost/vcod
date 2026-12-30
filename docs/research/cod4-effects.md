@@ -1876,6 +1876,15 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.
 - **The draw.** Its sort key 24 puts a mark on list 8 (0x61a6fa..0x61a712), with
   polygon offset 2 and no depth write. VERIFIED (the instructions, the zone).
+- **The order.** List 8 is not sorted: of the lists 6 to 8 only 6 is (0x5fa3f5), and the
+  merge (0x5fa496) copies each as it is. The marks go in as their chain has them
+  (0x49d900, one for the world, one for each model or entity). 0x49ba20 puts a new mark
+  before the first of its material and light (0x49b530), but at the head of the chain
+  when it meets one before that whose sphere overlaps its own, and at the end when it
+  meets neither. VERIFIED (the instructions). So of two marks that overlap the newer
+  lies under the older. On mp_crash's ground a concrete hole, which falls on one
+  triangle alone, lies under the dirt marks round it. VERIFIED (the picture). vcod:
+  `MarkPool::place_of`.
 - **No end.** 0x49c750 is handed no life, and nothing changes a mark's colour
   after 0x49bdb0. An impact's pieces on the world are one mark. The pools
   (0x49b5d0) hold 512 marks, 2048 groups of two triangles in one light (0x49b960)
