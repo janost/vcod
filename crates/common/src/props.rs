@@ -12,7 +12,7 @@ use crate::mapworld::{DrawVert, MapWorld};
 use crate::mesh::IndexRange;
 use crate::model;
 use crate::shader::{RgbGen, Sprite};
-use crate::static_light::{self, ModelLights, StaticLighting};
+use crate::static_light::{self, LitBy, ModelLights, StaticLighting};
 use glam::{Mat3, Vec3};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -86,6 +86,8 @@ pub struct SkinDraw {
     /// The first stage `rgbGen` of a `.stype` skin. `None` is the implicit model skin,
     /// `lightingDiffuse` (0x4fc440).
     pub rgb: Option<RgbGen>,
+    /// Kept out of retail's surface cache by its stages (0x4fcc70).
+    pub uncached: bool,
 }
 
 /// One placement's surface in [`Props::verts`], in placement order.
@@ -404,6 +406,9 @@ pub fn skin_type(skin: &str) -> Option<String> {
 /// lump names any number of placements.
 const MAX_PROP_VERTS: usize = 8 << 20;
 
+/// The vertices of a surface that retail's cache still takes (0x4e57e0).
+const MAX_CACHED_VERTS: usize = 512;
+
 /// A batch's skin, and its placement when the skin reflects.
 type GroupKey = (String, Option<u32>);
 
@@ -420,7 +425,7 @@ fn build_with(
     let mut skins: Vec<String> = Vec::new();
     // the `Baked` surfaces' index in `surfs` and `rgbGen`, and the normal each vertex is lit
     // with: retail's, the scaled axis renormalised
-    let mut baked: Vec<(usize, Option<RgbGen>)> = Vec::new();
+    let mut baked: Vec<(usize, Option<RgbGen>, LitBy)> = Vec::new();
     let mut surfs: Vec<PropSurf> = Vec::new();
     let mut lit_normals: Vec<Vec3> = Vec::new();
     let mut verts: Vec<DrawVert> = Vec::new();
@@ -479,6 +484,11 @@ fn build_with(
         let mut this: HashMap<(u8, GroupKey), (u32, u32)> = HashMap::new();
         let meshes = model.lods.iter().map(|l| (&l.surfaces, &l.materials));
         for (li, (surfaces, materials)) in meshes.enumerate() {
+            // retail joins a LOD's surfaces of one skin into one (0x504200)
+            let mut joined: HashMap<Option<&String>, usize> = HashMap::new();
+            for s in surfaces {
+                *joined.entry(materials.get(s.material)).or_default() += s.verts.len();
+            }
             for surf in surfaces {
                 let Some(skin) = materials.get(surf.material) else {
                     continue;
@@ -512,7 +522,11 @@ fn build_with(
                 let lit = draw.light == SkinLight::Baked
                     && matches!(draw.rgb, None | Some(RgbGen::LightingDiffuse));
                 if draw.light == SkinLight::Baked {
-                    baked.push((surfs.len(), draw.rgb.clone()));
+                    let by = match draw.uncached || joined[&Some(skin)] > MAX_CACHED_VERTS {
+                        true => LitBy::Gl,
+                        false => LitBy::Cache,
+                    };
+                    baked.push((surfs.len(), draw.rgb.clone(), by));
                 }
                 surfs.push(PropSurf {
                     placement: pi as u32,
@@ -565,7 +579,7 @@ fn build_with(
     // Vertex alpha 255 marks a `lightingDiffuse` skin, which dynamic lights relight (the client's
     // `prop_relight`). A model's own colours keep the alpha they store (cod2-materials.md 9.2).
     let identity = static_light::identity_byte();
-    for (surf, rgb) in baked {
+    for (surf, rgb, by) in baked {
         let pi = surfs[surf].placement as usize;
         let range = surfs[surf].verts.clone();
         let p = &placements[pi];
@@ -573,7 +587,7 @@ fn build_with(
         for (v, n) in verts[range.clone()].iter_mut().zip(&lit_normals[range]) {
             v.color = match &rgb {
                 None | Some(RgbGen::LightingDiffuse) => match (&lighting, &model_lights[pi]) {
-                    (Some(l), Some(m)) => l.vertex_color(m, Vec3::from(v.pos), *n),
+                    (Some(l), Some(m)) => l.vertex_color(m, Vec3::from(v.pos), *n, by),
                     _ => [identity, identity, identity, 255],
                 },
                 Some(RgbGen::IdentityLighting) => [identity, identity, identity, 0],
@@ -1397,7 +1411,7 @@ mod tests {
     }
 
     #[test]
-    fn lights_mp_carentan_props_per_vertex() {
+    fn lights_a_maps_props_per_vertex() {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
@@ -1461,5 +1475,28 @@ mod tests {
             let same = ours.is_some_and(|w| (w - sky).abs() < 1e-4);
             assert!(same, "{what}: sky {ours:?}, retail {sky}");
         }
+        // mp_chateau's suit of armour: two surfaces of one skin, 1188 and 252 vertices, in a cone
+        // light
+        let data = crate::testing::stock_file(&fs, "maps/mp/mp_chateau.bsp");
+        let bsp = bsp::parse(&data).unwrap();
+        let mut lighting = StaticLighting::new(&bsp);
+        let props = build(&fs, &bsp, &mut lighting, &|_| SkinDraw::default());
+        let models = placements(&bsp.entities);
+        let suit = |s: &&PropSurf| models[s.placement as usize].model == "armorsuit";
+        let mut surfs = 0;
+        for s in props.surfs.iter().filter(suit) {
+            let (lo, hi) = props.bounds[s.placement as usize];
+            let m = lighting.model_lights((lo + hi) * 0.5);
+            let differs = s.verts.clone().any(|v| {
+                let (p, n) = (props.verts[v].pos.into(), props.vert_lit_normal[v].into());
+                let [cache, gl] =
+                    [LitBy::Cache, LitBy::Gl].map(|by| lighting.vertex_color(&m, p, n, by));
+                assert_eq!(props.verts[v].color, gl, "surface {surfs}");
+                cache != gl
+            });
+            assert!(differs, "surface {surfs} is in the light");
+            surfs += 1;
+        }
+        assert_eq!(surfs, 2);
     }
 }

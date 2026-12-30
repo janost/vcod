@@ -6,7 +6,7 @@
 //! for the frame that draws it.
 
 use super::*;
-use vcod_common::static_light::{self, SceneLight, StaticLighting};
+use vcod_common::static_light::{self, LitBy, SceneLight, StaticLighting};
 
 /// The placements' LODs that can relight, with what each was last drawn with.
 pub(super) struct PropRelight {
@@ -91,7 +91,12 @@ impl PropRelight {
                     .zip(&p.normals)
                     .map(|(v, n)| match n {
                         Some(n) => DrawVert {
-                            color: lighting.vertex_color(&m, glam::Vec3::from(v.pos), *n),
+                            color: lighting.vertex_color(
+                                &m,
+                                glam::Vec3::from(v.pos),
+                                *n,
+                                LitBy::Gl,
+                            ),
                             ..*v
                         },
                         None => *v,
@@ -194,7 +199,7 @@ mod tests {
             match n {
                 Some(n) => assert_eq!(
                     v.color,
-                    lighting.vertex_color(&m, glam::Vec3::from(b.pos), *n)
+                    lighting.vertex_color(&m, glam::Vec3::from(b.pos), *n, LitBy::Gl)
                 ),
                 None => assert_eq!(v.color, b.color),
             }

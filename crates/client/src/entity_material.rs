@@ -17,8 +17,8 @@ use crate::texture_settings::{Mips, TextureSettings};
 use vcod_common::assets;
 use vcod_common::material::{
     AlphaGen, BlendFactor, Bundle, Clamp, Cull, DEFAULT_IMAGE, DepthFunc, ImageRef, Material,
-    MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_OPAQUE, Sprite, Stage, TcGen, TexEnv,
-    TexSemantic,
+    MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_OPAQUE, Sprite, Stage, TcGen, TcMod,
+    TexEnv, TexSemantic,
 };
 use vcod_common::model::Vertex;
 use vcod_common::pk3::Pk3Fs;
@@ -236,6 +236,20 @@ pub fn bind_texture_name(mut sh: Shader, path: &str) -> Shader {
         }
     }
     sh
+}
+
+/// Whether a static model's surface of this template goes into the surface cache (0x4fcc70,
+/// 0x4fcb40): one `rgbGen` for every stage, and texture coordinates that stand still.
+pub fn takes_cache(sh: &Shader) -> bool {
+    let first = &sh.stages[0].rgb_gen;
+    sh.stages.iter().all(|st| {
+        &st.rgb_gen == first
+            && st.bundles.iter().all(|b| {
+                b.tc_gen != TcGen::Environment
+                    && (b.tcmods.iter())
+                        .all(|m| matches!(m, TcMod::Scale(..) | TcMod::Transform(_)))
+            })
+    })
 }
 
 /// Whether some stage takes the light grid: retail picks an entity's lights
@@ -1480,6 +1494,7 @@ mod tests {
         let text = "{ { tcGen bogus { map a.tga } } \
             { map $texturename blendFunc add depthWrite } }";
         let sh = from_stype("metal@x", text, &mut WarnSet::new()).unwrap();
+        assert!(takes_cache(&sh));
         assert_eq!(sh.stages.len(), 1);
         assert_eq!((sh.stages[0].blend, sh.stages[0].depth_write), (None, None));
     }
@@ -1490,6 +1505,7 @@ mod tests {
             { map textures/sfx/environmap_1day.jpg tcgen environment rgbgen lightingdiffuse } \
             { map $texturename blendFunc GL_ONE_MINUS_SRC_ALPHA GL_SRC_ALPHA rgbgen lightingdiffuse } }";
         let sh = from_stype("metal_env@x", env, &mut WarnSet::new()).unwrap();
+        assert!(!takes_cache(&sh), "the reflection moves with the eye");
         assert_eq!(sh.stages.len(), 2);
         assert_eq!(sh.stages[0].bundles[0].tc_gen, TcGen::Environment);
         assert_eq!(

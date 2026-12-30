@@ -960,12 +960,12 @@ impl StaticLighting {
     }
 
     /// One vertex's colour (0x4e5210): `p` in world space, `n` unit.
-    pub fn vertex_color(&self, m: &ModelLights, p: Vec3, n: Vec3) -> [u8; 4] {
+    pub fn vertex_color(&self, m: &ModelLights, p: Vec3, n: Vec3, by: LitBy) -> [u8; 4] {
         if !self.lit() {
             let i = identity_byte();
             return [i, i, i, 255];
         }
-        shade_vertex(&self.world, m, p, n)
+        shade_vertex(&self.world, m, p, n, by)
     }
 }
 
@@ -1005,7 +1005,17 @@ fn table_cos(deg: f32) -> f32 {
 /// f32 count never reaches the exponent.
 const MAX_SPOT_EXPONENT: f32 = 128.0;
 
-fn shade_vertex(world: &WorldLight, m: &ModelLights, p: Vec3, n: Vec3) -> [u8; 4] {
+/// Who lights a static model's vertex. The two turn a cone light opposite ways, so in retail it
+/// lights a cached surface behind it and any other in front (cod11-light-grid-and-leaf-lights.md 8.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LitBy {
+    /// The surface cache (0x4e5210).
+    Cache,
+    /// GL's own lights (0x4d63a0), as an entity model's.
+    Gl,
+}
+
+fn shade_vertex(world: &WorldLight, m: &ModelLights, p: Vec3, n: Vec3, by: LitBy) -> [u8; 4] {
     let mut c = world.sky * m.sky + world.ambient;
     for (l, w) in &m.lights {
         let (ndl, atten) = if l.directional {
@@ -1017,7 +1027,10 @@ fn shade_vertex(world: &WorldLight, m: &ModelLights, p: Vec3, n: Vec3) -> [u8; 4
             let [k, lin, quad] = l.atten;
             let mut atten = w / ((d * quad + lin) * d + k);
             if l.spot_cutoff != NO_CONE {
-                let cs = v.dot(l.spot_dir);
+                let cs = match by {
+                    LitBy::Cache => v.dot(l.spot_dir),
+                    LitBy::Gl => -v.dot(l.spot_dir),
+                };
                 if cs > table_cos(l.spot_cutoff) {
                     let mut i = 0.0;
                     while i < l.spot_exponent.min(MAX_SPOT_EXPONENT) {
@@ -1205,10 +1218,10 @@ mod tests {
         };
         let world = WorldLight::default();
         // 10 units straight below, facing it: (80.8 + 10.1) / 100
-        let up = shade_vertex(&world, &m, Vec3::ZERO, Vec3::Z);
+        let up = shade_vertex(&world, &m, Vec3::ZERO, Vec3::Z, LitBy::Cache);
         assert_eq!(up, [232, 232, 232, 255]);
         // facing away keeps only the ambient tenth
-        let down = shade_vertex(&world, &m, Vec3::ZERO, -Vec3::Z);
+        let down = shade_vertex(&world, &m, Vec3::ZERO, -Vec3::Z, LitBy::Cache);
         assert_eq!(down, [26, 26, 26, 255]);
     }
 
@@ -1225,7 +1238,7 @@ mod tests {
             lights: vec![(under, 1.0), (up, 1.0)],
             sky: 0.0,
         };
-        let px = |n: Vec3| shade_vertex(&lighting_world, &m, Vec3::ZERO, n)[0];
+        let px = |n: Vec3| shade_vertex(&lighting_world, &m, Vec3::ZERO, n, LitBy::Cache)[0];
         // up: 0.4 full, side: 0.75 of it, down: half
         assert_eq!(px(Vec3::Z), 102);
         assert_eq!(px(Vec3::X), 77);
@@ -1245,10 +1258,26 @@ mod tests {
             lights: vec![(l, 1.0)],
             sky: 0.0,
         };
+        let turned = Light {
+            spot_dir: -Vec3::Z,
+            ..l
+        };
+        let beam = ModelLights {
+            lights: vec![(turned, 1.0)],
+            sky: 0.0,
+        };
         let w = WorldLight::default();
-        assert_eq!(shade_vertex(&w, &m, Vec3::ZERO, Vec3::Z)[0], 232);
+        assert_eq!(
+            shade_vertex(&w, &m, Vec3::ZERO, Vec3::Z, LitBy::Cache)[0],
+            232
+        );
+        assert_eq!(shade_vertex(&w, &m, Vec3::ZERO, Vec3::Z, LitBy::Gl)[0], 0);
+        assert_eq!(
+            shade_vertex(&w, &beam, Vec3::ZERO, Vec3::Z, LitBy::Gl)[0],
+            232
+        );
         // 45 degrees off the axis is outside a 30 degree cone
-        let off = shade_vertex(&w, &m, Vec3::new(10.0, 0.0, 0.0), Vec3::Z);
+        let off = shade_vertex(&w, &m, Vec3::new(10.0, 0.0, 0.0), Vec3::Z, LitBy::Cache);
         assert_eq!(off[0], 0);
     }
 
@@ -1263,7 +1292,13 @@ mod tests {
             sky: 0.0,
         };
         // Straight down the axis the cone's cosine is 1: the light is whole.
-        let c = shade_vertex(&WorldLight::default(), &m, Vec3::ZERO, Vec3::Z);
+        let c = shade_vertex(
+            &WorldLight::default(),
+            &m,
+            Vec3::ZERO,
+            Vec3::Z,
+            LitBy::Cache,
+        );
         assert!(c[0] > 200, "{c:?}");
     }
 
