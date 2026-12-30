@@ -113,6 +113,9 @@ enum Kind {
     Residue,
     /// Type 2 with `+0x14` -1, tested by the report (0x300268e0).
     ResidueFlame,
+    /// A residue's flame with `+0x14` 0: what it struck first was no player
+    /// (0x3002655e). Drawn white and never tested.
+    SpentFlame,
     /// Type 2 with `+0x14` 0 or 1: a stream chunk's flame, never tested.
     Trail,
     /// Type 5, `flameSmoke{n}`.
@@ -148,9 +151,9 @@ struct Chunk {
     /// A stream chunk's or a residue's next trail step and its share of the
     /// life to the one after (`+0x130`, `+0x138`).
     trail: Option<(f64, f64)>,
-    /// A stream chunk may leave a residue on its first bounce (`+0x14`,
-    /// `+0x124`).
-    may_residue: bool,
+    /// It has bounced (`+0x124`). Only a first bounce leaves a residue or
+    /// spends a residue's flame; a flame inherits its residue's.
+    struck: bool,
     /// `+0xa8`: lowers the chunk by `a8 * dt * age` in units of 1000 ticks, so
     /// a negative one climbs (0x30025990).
     a8: f32,
@@ -174,7 +177,7 @@ impl Chunk {
     /// strikes its owner's body and the local player.
     fn pass(&self) -> u32 {
         match self.kind {
-            Kind::ResidueFlame => ENTITYNUM_WORLD,
+            Kind::ResidueFlame | Kind::SpentFlame => ENTITYNUM_WORLD,
             _ => self.owner,
         }
     }
@@ -374,7 +377,6 @@ fn merge(c: &mut Chunk, n: &Chunk) {
         (c.base, c.base_at, c.pos) = (n.base, n.base_at, n.pos);
         (c.a8, c.dir, c.speed) = (n.a8, n.dir, n.speed);
     }
-    c.may_residue |= n.may_residue;
 }
 
 /// Whether a chunk of another body's live stream is alike the last drawn one
@@ -500,11 +502,15 @@ fn move_chunk(
         c.friction = 0.5;
         (c.base, c.seen, c.base_at, c.seen_at) = (tr.endpos, tr.endpos, now, now);
         c.pos = tr.endpos;
-        if std::mem::take(&mut c.may_residue)
+        if !std::mem::replace(&mut c.struck, true)
             && entity >= max_clients
             && !NO_RESIDUE_SURFACES.contains(&sound_material(tr.surface_flags))
         {
-            return Some(tr.normal);
+            match c.kind {
+                Kind::Stream => return Some(tr.normal),
+                Kind::ResidueFlame => c.kind = Kind::SpentFlame,
+                _ => {}
+            }
         }
         return None;
     }
@@ -816,7 +822,6 @@ impl FlameSystem {
             let mut flame = Chunk {
                 kind: Kind::Trail,
                 trail: None,
-                may_residue: false,
                 ..*c
             };
             move_chunk(&mut flame, next, world, streams, &mut self.last_trace);
@@ -940,7 +945,7 @@ impl FlameSystem {
             born: now,
             life,
             trail: Some((next_emit, f64::from(RESIDUE_STEP_MS / life))),
-            may_residue: false,
+            struck: false,
             a8: RESIDUE_SINK,
             // `+0xbc` 0.08 (0x30027c1e), never used at speed 0.
             friction: 0.08,
@@ -1121,7 +1126,10 @@ impl FlameSystem {
                     break;
                 }
                 let c = self.chunks[i];
-                if !c.drawn || c.kind == Kind::Trail || (self.rand() * 5.0) as u32 != 0 {
+                if !c.drawn
+                    || matches!(c.kind, Kind::Trail | Kind::SpentFlame)
+                    || (self.rand() * 5.0) as u32 != 0
+                {
                     continue;
                 }
                 let frac = (now - c.born) as f32 / c.life;
@@ -1231,7 +1239,7 @@ impl FlameSystem {
             moved: born,
             own: n.own_view,
             trail: Some((first, step_k)),
-            may_residue: true,
+            struck: false,
             a8: STREAM_A8,
             friction: 1.0,
             chain: Some((o.chain, aim, o.pos)),
@@ -1354,7 +1362,7 @@ fn sprite(c: &Chunk, eye: Vec3, forward: Vec3, near: &mut u32) -> Option<(Vec3, 
 fn colour(kind: Kind, frac: f32, halve: bool) -> [f32; 4] {
     let byte = |v: f32| f32::from(v as u8 >> u8::from(halve)) / 255.0;
     match kind {
-        Kind::Stream | Kind::Trail | Kind::Residue => {
+        Kind::Stream | Kind::Trail | Kind::Residue | Kind::SpentFlame => {
             let g = byte(255.0);
             [g, g, g, 1.0]
         }
@@ -1498,7 +1506,7 @@ mod tests {
             moved: born,
             own: false,
             trail: None,
-            may_residue: false,
+            struck: false,
             a8: 0.0,
             friction: 0.0,
             chain: None,
@@ -1686,10 +1694,9 @@ mod tests {
             kind: Kind::Smoke(1),
             ..near
         }));
-        assert!(!burns(Chunk {
-            kind: Kind::Trail,
-            ..near
-        }));
+        for kind in [Kind::Trail, Kind::SpentFlame] {
+            assert!(!burns(Chunk { kind, ..near }), "{kind:?}");
+        }
         assert!(!burns(Chunk {
             life: 1000.0,
             ..near
@@ -2801,18 +2808,17 @@ mod tests {
     /// flame passes both.
     #[test]
     fn a_residue_flame_strikes_its_owners_body() {
-        let world = vcod_common::collision::test_world(&[]);
-        let bounced = |kind: Kind, bodies: &[Body], local: Option<Victim>| {
+        let open = vcod_common::collision::test_world(&[]);
+        let flown = |flame: Chunk, world: &CollisionWorld, bodies: &[Body], local| {
             let w = ChunkWorld {
-                world: &world,
+                world,
                 bodies,
                 local,
                 max_clients: 64,
             };
             let mut c = Chunk {
-                kind,
                 speed: 200.0,
-                ..fire(7, Vec3::new(160.0, 0.0, 30.0), 16.0, 0.0, 5000.0)
+                ..flame
             };
             let mut last = None;
             for k in 1..=12 {
@@ -2824,18 +2830,44 @@ mod tests {
                     &mut last,
                 );
             }
-            c.dir.x < 0.0
+            (c.dir.x < 0.0, c.kind)
         };
+        let flame = |kind| Chunk {
+            kind,
+            ..fire(7, Vec3::new(160.0, 0.0, 30.0), 16.0, 0.0, 5000.0)
+        };
+        let (residue, trail) = (flame(Kind::ResidueFlame), flame(Kind::Trail));
         let body = [standing(7, 200.0)];
-        assert!(bounced(Kind::ResidueFlame, &body, None));
-        assert!(!bounced(Kind::Trail, &body, None));
-        let local = Victim {
+        assert!(flown(residue, &open, &body, None).0);
+        assert!(!flown(trail, &open, &body, None).0);
+        let local = Some(Victim {
             client: 7,
             origin: Vec3::new(200.0, 0.0, 0.0),
             ..VICTIM
+        });
+        assert!(flown(residue, &open, &[], local).0);
+        assert!(!flown(trail, &open, &[], local).0);
+
+        // 0x3002631f..0x3002655e: what it strikes first says whether it still burns.
+        let wall = |surface: u32| {
+            vcod_common::collision::synthetic_world(
+                &[("textures/test/wall", CONTENTS_SOLID, surface << 20)],
+                &[(0, [184.0, -512.0, -64.0], [200.0, 512.0, 256.0])],
+            )
         };
-        assert!(bounced(Kind::ResidueFlame, &[], Some(local)));
-        assert!(!bounced(Kind::Trail, &[], Some(local)));
+        let (brick, snow) = (wall(2), wall(19));
+        let bounced = Chunk {
+            struck: true,
+            ..residue
+        };
+        for (what, flame, world, bodies, want) in [
+            ("a wall", residue, &brick, &[][..], Kind::SpentFlame),
+            ("a player", residue, &open, &body[..], Kind::ResidueFlame),
+            ("snow", residue, &snow, &[], Kind::ResidueFlame),
+            ("a second face", bounced, &brick, &[], Kind::ResidueFlame),
+        ] {
+            assert_eq!(flown(flame, world, bodies, None), (true, want), "{what}");
+        }
     }
 
     /// 0x300255d8.
@@ -2864,7 +2896,7 @@ mod tests {
         use vcod_common::collision::synthetic_world;
         let chunk = |y: f32| Chunk {
             speed: START_SPEED,
-            may_residue: true,
+            struck: false,
             ..fire(7, Vec3::new(0.0, y, 0.0), 16.0, 0.0, LIFE_MS)
         };
         let wall_at = |x: f32| {
