@@ -1117,7 +1117,7 @@ impl Cod1Module {
             .is_some_and(|s| s.ps.deployed());
         let muzzle_boxes = match self.script.as_mut() {
             Some(rt) if eng.proto.is_uo() && deployed => {
-                rt.muzzle_boxes(crate::game::combat::BIPOD_MUZZLE_MASK)
+                rt.muzzle_boxes(vcod_common::pmove::aim::BIPOD_MASK)
             }
             _ => Vec::new(),
         };

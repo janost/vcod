@@ -1817,15 +1817,15 @@ impl Renderer {
 
     /// Picks each instance's lights (one pick per distinct origin, so a
     /// player's parts share one), points its `light_set` at them and writes
-    /// the sets that changed.
-    pub(super) fn write_entity_lights(&mut self) {
+    /// the sets that changed. CoD1's go to the instances `seen` alone.
+    pub(super) fn write_entity_lights(&mut self, seen: &[bool]) {
         let d = &mut self.dynamic;
         if let Some(c4) = &mut d.cod4_light {
             // one block per distinct lighting origin, as `R_AllocModelLighting`'s cache
             // keeps, over the box its instances span
             let n = d.instances.len();
             let mut origins: Vec<(glam::Vec3, [glam::Vec3; 2])> = Vec::with_capacity(n);
-            let mut seen: BitsMap<[u32; 3], u32> =
+            let mut picked: BitsMap<[u32; 3], u32> =
                 BitsMap::with_capacity_and_hasher(n, Default::default());
             let ents = d
                 .instances
@@ -1838,7 +1838,7 @@ impl Renderer {
                     continue;
                 }
                 let key = origin.to_array().map(f32::to_bits);
-                raw.light_set = *seen.entry(key).or_insert_with(|| {
+                raw.light_set = *picked.entry(key).or_insert_with(|| {
                     origins.push((*origin, [lo, hi]));
                     origins.len() as u32 - 1
                 });
@@ -1860,7 +1860,7 @@ impl Renderer {
             return;
         }
         let mut sets = Vec::new();
-        let mut seen: BitsMap<[u32; 3], u32> =
+        let mut picked: BitsMap<[u32; 3], u32> =
             BitsMap::with_capacity_and_hasher(d.instances.len(), Default::default());
         if let Some(c2) = &d.cod2_light {
             // CoD2: a lit model's light set is its grid sample
@@ -1873,7 +1873,7 @@ impl Renderer {
                     continue;
                 }
                 let key = origin.to_array().map(f32::to_bits);
-                raw.light_set = *seen.entry(key).or_insert_with(|| {
+                raw.light_set = *picked.entry(key).or_insert_with(|| {
                     sets.push(c2.entity_set(*origin, self.identity_light, &points));
                     sets.len() as u32 - 1
                 });
@@ -1884,14 +1884,22 @@ impl Renderer {
                 &self.level.entity_scene_lights,
                 self.dynamic_light,
             );
-            for ((model, raw), origin) in d.instances.iter_mut().zip(&d.light_origins) {
+            for (((model, raw), origin), seen) in
+                d.instances.iter_mut().zip(&d.light_origins).zip(seen)
+            {
                 // retail picks only for a model with a lit surface (0x50e3e0)
                 if !d.models[*model].lit {
                     raw.light_set = 0;
                     continue;
                 }
+                // in the instances' order, as the first model near a grid point settles it
+                if !seen {
+                    raw.light_set = 0;
+                    lighting.settle(*origin);
+                    continue;
+                }
                 let key = origin.to_array().map(f32::to_bits);
-                raw.light_set = *seen.entry(key).or_insert_with(|| {
+                raw.light_set = *picked.entry(key).or_insert_with(|| {
                     let l = lighting.entity_lights(*origin, &scene);
                     sets.push(entity_light::pack(&l, None, self.identity_light));
                     sets.len() as u32 - 1

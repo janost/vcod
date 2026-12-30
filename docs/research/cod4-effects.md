@@ -989,7 +989,8 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   half a unit off the line, and the body samples the image's
   anti-diagonal. vcod: `cod2_tracer::beam` builds those quads off the
   drawn eye; retail divides by a zero count on the last 12 units, vcod
-  draws one segment there. `cod4_live_tracer_draws_the_corkscrew_beam`
+  draws one segment there.
+  `cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew`
   fires the M16 on the live path, checks one tracer comes out a cap,
   12 segments and a cap, and that it lights the frame against the same
   frame without it. VERIFIED (the test, ours).
@@ -1078,9 +1079,10 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   at 0x84caa0 over 255.0 (0x456674..0x45667f); the sight test is
   `fWeaponPosFrac == 1.0` (`fld1; fcomp [ps+0xf4]`, 0x456695); the two
   ends come from the call at 0x4566bb and the eye from the one at
-  0x4566cc. VERIFIED (the code). That the float is last frame's
-  `aimSpreadScale` (`cg.lastFrame`), the callee
-  `BG_GetSpreadForWeapon`, and the hip
+  0x4566cc. VERIFIED (the code). The float is `cg.lastFrame`'s
+  `aimSpreadScale`: 0x447980 copies it from `cg.predictedPlayerState`
+  (0x794a9c) as a frame starts to predict. VERIFIED (the instructions, the
+  running client). The callee `BG_GetSpreadForWeapon` and the hip
   direction off the drawn view (`gunPitch`, `gunYaw`) are INFERRED.
 - The eye (0x456580) is no drawn one: off a turret it is
   `BG_GetPlayerViewOrigin` (0x40d250, the server's 0x805399c) at `cg.time`
@@ -1216,6 +1218,29 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
 - Left out: vehicles' client-side rounds and the exit effect 1.7's
   `CG_BulletHitEvent` adds at a player target (flag 4 along the muzzle
   line) on the server's event.
+
+#### 12.2.1 A view that is not predicted
+
+- In a demo, or following a player, the shot rides the snapshot's playerstate
+  (0x44e283), and 1.7's frame (0x452780) sets the next snapshot (0x452866)
+  ahead of the prediction (0x452a57) and the gun's angles (0x452ac2). So a
+  round reads what the last frame left: `cg.predictedPlayerState`, the newer
+  snapshot's playerstate of that frame with the lerped fields (0x446fb0), its
+  `commandTime` as the seed, and `gunPitch` and `gunYaw`. `lastFrame`'s
+  `aimSpreadScale` is then the one of two frames ago. VERIFIED (the
+  instructions).
+- The seed of another player's round is the same `commandTime`. VERIFIED (the
+  instructions).
+- The running client in gdb at 0x456470, 20 frames a second: a demo of an M4 from
+  the hip, crouched, sighted and strafing, an M1014, and a second player's M4,
+  56 rounds. vcod fires each with the same seed and spread; the recorder's start
+  on the same point and leave within 0.05 degrees, the rest being the gun kick's
+  random draws. VERIFIED. The capture `play-1.7-kill-shooter` as a demo gives the
+  30 rounds of `a_demos_own_rounds_spread_as_retails`.
+- Another player's rounds leave retail from his pose of the last frame, vcod's
+  from this one's: 1 to 3 units on, at 20 frames a second. VERIFIED (the same
+  trace).
+- vcod: `Cod4Session::aim_unpredicted` off `LastFrame`.
 
 ### 12.3 Turrets' rounds, tracer starts and rolls
 
@@ -1694,7 +1719,7 @@ crash_fire_smoke_fades_with_distance_and_spawns_in_view` runs mp_crash's
 ambience from that view for 10 s: the fire smoke draws under a fifth of
 its alpha (at most 0.036 over 5 sprites), and none with the view turned
 180 degrees. VERIFIED (the test, ours; it fails with the fade left
-out). `renderer::cod4_worldfx_live::cod4_live_crash_sedan_spot_fades_the_fire_smoke`
+out). `renderer::cod4_worldfx_live::cod4_live_crash_sedan_spot_smokes_fills_and_writes_floatz`
 holds the same on the live session, a `setviewpos` to the spot turned to
 yaw -56 (the fire 1177 units off; five smoke sprites at alpha 0.001 to
 0.040). VERIFIED (the test, ours). At the first view's yaw -15 that fire

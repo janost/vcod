@@ -124,9 +124,10 @@ use frame::*;
 use fx_pass::*;
 use hud_pass::*;
 pub(crate) use multidraw::PassCensus;
-/// Test only: one entity draw of [`Renderer::ent_census`].
+/// Test only: one entity draw of [`Renderer::ent_census`]: its instance, whether it draws under
+/// EQUAL and whether the prepass takes it.
 #[cfg(test)]
-pub(crate) type EntCensus = (u32, u32, u32, usize, bool, bool);
+pub(crate) type EntCensus = (u32, bool, bool);
 pub(crate) use multidraw::{
     Args, CastFrame, FrameDraws, GeomBuf, Geometry, GeometryBufs, RunEncoder, RunKey,
 };
@@ -587,10 +588,6 @@ pub struct Renderer {
     prof_gpu: Option<crate::frame_prof::GpuStamps>,
     /// The main pass's fragment counts by draw kind (`VCOD_FRAG_STATS`).
     pub(crate) frag_stats: Option<crate::frame_prof::FragStats>,
-    /// Test only: the main pass draws this instance's entity surfaces, or its
-    /// one surface, alone; the prepass keeps them all.
-    #[cfg(test)]
-    pub(crate) ent_only: std::cell::Cell<Option<(u32, Option<u32>)>>,
     /// Test only: the last frame's entity draws.
     #[cfg(test)]
     pub(crate) ent_census: std::cell::RefCell<Vec<EntCensus>>,
@@ -1174,8 +1171,6 @@ impl Renderer {
             cod4_lod: (1.0, 0.0),
             prof_gpu,
             frag_stats,
-            #[cfg(test)]
-            ent_only: Default::default(),
             #[cfg(test)]
             ent_census: Default::default(),
             gpu_groups,
