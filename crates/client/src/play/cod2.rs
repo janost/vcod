@@ -163,19 +163,14 @@ pub struct Cod2Session {
     demo: Option<Box<DemoPlay>>,
     client: Client,
     view: NetView,
+    level: Level,
     /// When the newest snapshot came in; the render clock runs from it.
     snap_at: Instant,
     last_cmd: Instant,
     last_packet: Instant,
-    /// Cmds not yet sent.
-    pending: Vec<UserCmd2>,
-    /// How many new cmds each of the last [`Self::packet_dup`] packets carried, newest last.
-    dup: VecDeque<usize>,
     /// `cl_packetdup` and `cl_maxpackets` ([`Self::set_packet_rates`]).
     packet_dup: usize,
     max_packets: i32,
-    /// The gamestate whose view the camera took its angles from.
-    aimed_for: u32,
     /// A gamestate came in whose `cp` is not queued yet: no cmd goes out
     /// until it is, or a pure server drops us at the first `clc_move`.
     cp_owed: bool,
@@ -209,44 +204,27 @@ pub struct Cod2Session {
     silent_frames: SilentFrames,
     /// Ping, rates, losses and fragments, for the overlay.
     pub meter: NetMeter,
-    /// `cg_drawLagometer`'s two rings (cod2-protocol.md 18.6).
+    /// `cg_drawLagometer`'s two rings (cod2-protocol.md 18.6): a graph of the connection.
     pub lagometer: Lagometer,
-    /// The frames' snapshot pairs, for the F3 `lerp` line.
+    /// The connection's snapshot pairs, for the F3 `lerp` line.
     pub lerp: LerpStats,
-    /// This frame's `cg.time`, `CG_ProcessSnapshots`' once [`Self::fly`]
-    /// ran it; `None` until then and after a gamestate.
-    cg_time: Option<i32>,
-    /// The gamestate [`Self::take_map_change`] last looked at, and the map
-    /// the caller has loaded.
-    level_gamestates: u32,
+    /// The map the caller has loaded.
     loaded_map: String,
-    /// A `B` / `n` not yet taken by [`Self::take_restart`].
+    /// A `B` / `n` not yet taken by [`Self::take_restart`]: a gamestate for the same map right after
+    /// it leaves its marks and sounds to clear.
     restart_pending: bool,
-    /// The newest `b` (the scoreboard, the `score` reply), split into words.
-    scores: Option<Vec<String>>,
     /// Kept only while `Some` (the probe's `VCOD_PROBE_CMDS` log).
     pub command_log: Option<Vec<String>>,
-    /// `h` / `i` chat lines: whether team chat, and the line's argument, still to localize.
+    /// `h` / `i` chat lines: whether team chat, and the line's argument, still to localize. The
+    /// queues here outlive a gamestate: the last words of a level are still shown.
     chat: Vec<(bool, String)>,
     /// `e`, `f`, and the bold `c`, `g`, since the HUD last took them.
     game_messages: Vec<(bool, String)>,
     /// OOB `print`s (rcon's answers).
     prints: Vec<String>,
-    sound_commands: Vec<SoundCommand>,
-    /// The script menu indices [`Self::join`] answered since the last
-    /// gamestate or restart: the next `t` for one is the player's.
-    answered: Vec<usize>,
-    /// `t`, `u`, `K` and `v` for the player's UI, tokenized.
+    /// `t`, `u`, `K` and `v` for the player's UI, tokenized. A `v` sets a dvar for good.
     menu_commands: Vec<Vec<String>>,
-    /// The newest snapshot's `delta_angles`, to turn the view by a change.
-    last_delta: Option<(i32, [i32; 3])>,
-    events: EventTracker,
     sounds: Cod2Sounds,
-    fx: Cod2Fx,
-    /// The gamestate `events`, `sounds` and `fx` were filled under.
-    events_for: u32,
-    /// The gamestate [`Self::take_level_effects`] last listed effects for.
-    fx_for: u32,
     /// What the keys hold: buttons, stance, the weapon selection.
     pub input: Cod2Input,
     /// The console or a chat line is up: the cmd's talk bit.
@@ -255,56 +233,96 @@ pub struct Cod2Session {
     pub voice: crate::voice::VoiceLink,
     /// `s_playerMute`: the clients whose frames `CL_VoicePacket` drops.
     pub muted: [bool; 64],
-    /// The client clock and the cmd clock over it; local ms run from `epoch`.
+    /// The clocks' local ms run from here.
     epoch: Instant,
-    clock: ServerClock,
-    cmd_clock: CmdClock,
-    /// Every cmd built, oldest first, at most [`KEPT_CMDS`].
-    sent: VecDeque<UserCmd2>,
-    predictor: Cod2Predictor,
     /// The [`NetView::mirror_writes`] the predictor's rules were read at.
     rules_for: u32,
     /// Off under the probe's `VCOD_PROBE_NO_BODIES`, to measure what other bodies change.
     pub predict_bodies: bool,
-    /// The map's collision world the prediction runs over, and its map.
+    /// The map's collision world the prediction runs over, and its map: a gamestate for the same
+    /// map keeps it.
     world: Option<(String, CollisionWorld)>,
-    /// The map whose collision failed to build and the gamestate count it failed under.
-    world_failed: Option<(String, u32)>,
-    weapons: PakCache<LevelWeapons>,
+    /// The prediction counters since the last [`Self::take_predict_stats`].
+    predict_log: PredictLog,
+    /// Runs on over the levels, as retail's one `rand()` does.
+    jitter_rng: crate::fx::sim::Rng,
+}
+
+/// What one level fills, replaced whole by the next gamestate: `CL_ClearState` empties `cl` (Mac
+/// 0x1d5553) and `CG_Init` starts a new cgame.
+#[derive(Default)]
+struct Level {
+    /// [`Cod2Session::take_map_change`] looked at this gamestate.
+    taken: bool,
+    clock: ServerClock,
+    cmd_clock: CmdClock,
+    /// This frame's `cg.time`, `CG_ProcessSnapshots`' once [`Cod2Session::fly`]
+    /// ran it; `None` until then.
+    cg_time: Option<i32>,
+    /// Every cmd built, oldest first, at most [`KEPT_CMDS`].
+    sent: VecDeque<UserCmd2>,
+    /// Cmds not yet sent.
+    pending: Vec<UserCmd2>,
+    /// How many new cmds each of the last [`Cod2Session::packet_dup`] packets carried, newest last.
+    dup: VecDeque<usize>,
+    predictor: Cod2Predictor,
     /// This frame's prediction, and the newest snapshot with the predicted playerstate in it.
     predicted: Option<(Predicted2, SnapshotView)>,
     /// The prediction's events not yet taken.
     predicted_events: Vec<Event2>,
-    /// The prediction counters since the last [`Self::take_predict_stats`].
-    predict_log: PredictLog,
+    /// The map whose collision failed to build.
+    world_failed: Option<String>,
+    weapons: PakCache<LevelWeapons>,
+    /// The camera took its angles from the level's first view.
+    aimed: bool,
+    /// The newest snapshot's `delta_angles`, to turn the view by a change.
+    last_delta: Option<(i32, [i32; 3])>,
+    events: EventTracker,
+    fx: Cod2Fx,
+    /// [`Cod2Session::take_level_effects`] listed them.
+    effects_listed: bool,
+    sound_commands: Vec<SoundCommand>,
+    /// The newest `b` (the scoreboard, the `score` reply), split into words.
+    scores: Option<Vec<String>>,
+    /// The script menu indices [`Cod2Session::join`] answered, since the last restart too: the next
+    /// `t` for one is the player's.
+    answered: Vec<usize>,
     /// Each ridden gun model's `tag_aim` and `tag_player` bind positions,
     /// the gunner's eye (`None`: the model or a tag did not load).
     gun_tags: PakCache<HashMap<String, Option<(Vec3, Vec3)>>>,
     /// This frame's view jitter on a firing gun, pitch and yaw degrees.
     jitter: [f32; 2],
-    jitter_rng: crate::fx::sim::Rng,
     life: Life,
-    /// This frame's landing dips of the eye and the gun, and its step's
-    /// offset of the eye.
-    land_dips: (f32, f32),
-    step_dip: f32,
+}
+
+impl Level {
+    fn new() -> Self {
+        Level {
+            clock: ServerClock::cod2(),
+            ..Level::default()
+        }
+    }
 }
 
 /// What the own view carries through one life, replaced whole by the next's
 /// (`CG_Respawn`, Mac 0x1e3c56).
 #[derive(Default)]
 struct Life {
-    /// The gamestate and the `cod2_input::spawn_key`.
-    of: Option<(u32, (i32, i32))>,
+    /// The `cod2_input::spawn_key`.
+    of: Option<(i32, i32)>,
     /// The view kick and the gun spring.
     recoil: Cod2Recoil,
     /// The last landing and the last step.
     land: crate::play::cod2_view::Land,
     step: crate::play::cod2_view::Step,
+    /// This frame's landing dips of the eye and the gun, and its step's
+    /// offset of the eye.
+    land_dips: (f32, f32),
+    step_dip: f32,
 }
 
 impl Life {
-    fn check_respawn(&mut self, of: (u32, (i32, i32))) {
+    fn check_respawn(&mut self, of: (i32, i32)) {
         if self.of != Some(of) {
             *self = Life {
                 of: Some(of),
@@ -335,14 +353,12 @@ impl Cod2Session {
             demo: None,
             client,
             view: NetView::default(),
+            level: Level::new(),
             snap_at: now,
             last_cmd: now,
             last_packet: now - Duration::from_secs(1),
-            pending: Vec::new(),
-            dup: VecDeque::new(),
             packet_dup: DEFAULT_PACKET_DUP,
             max_packets: DEFAULT_MAX_PACKETS,
-            aimed_for: 0,
             cp_owed: false,
             downloads: None,
             got: Fetched::default(),
@@ -364,57 +380,34 @@ impl Cod2Session {
             meter: NetMeter::default(),
             lagometer: Lagometer::default(),
             lerp: LerpStats::default(),
-            cg_time: None,
-            level_gamestates: 0,
             loaded_map: String::new(),
             restart_pending: false,
-            scores: None,
             command_log: None,
             chat: Vec::new(),
             game_messages: Vec::new(),
             prints: Vec::new(),
-            sound_commands: Vec::new(),
-            answered: Vec::new(),
             menu_commands: Vec::new(),
-            last_delta: None,
-            events: EventTracker::default(),
             sounds: Cod2Sounds::default(),
-            fx: Cod2Fx::default(),
-            events_for: 0,
-            fx_for: 0,
             input: Cod2Input::default(),
             talking: false,
             voice: crate::voice::VoiceLink::cod2(),
             muted: [false; 64],
             epoch: frame_now(),
-            clock: ServerClock::cod2(),
-            cmd_clock: CmdClock::default(),
-            sent: VecDeque::new(),
-            predictor: Cod2Predictor::default(),
             rules_for: 0,
             predict_bodies: true,
             world: None,
-            world_failed: None,
-            weapons: PakCache::default(),
-            predicted: None,
-            predicted_events: Vec::new(),
             predict_log: PredictLog::default(),
-            gun_tags: PakCache::default(),
-            jitter: [0.0; 2],
             jitter_rng: crate::fx::sim::Rng::new(0x6a69_7474),
-            life: Life::default(),
-            land_dips: (0.0, 0.0),
-            step_dip: 0.0,
         }
     }
 
     /// The map of a gamestate that replaced the loaded one's map, once. A gamestate for the same
     /// map (`map_restart`) keeps it.
     pub fn take_map_change(&mut self) -> Option<String> {
-        if self.view.gamestates == self.level_gamestates || !self.settled() {
+        if self.level.taken || !self.settled() {
             return None;
         }
-        self.level_gamestates = self.view.gamestates;
+        self.level.taken = true;
         let map = self.map_name()?.to_string();
         if map == self.loaded_map {
             log::info!("cod2: new gamestate for {map}, the map stays loaded");
@@ -427,7 +420,7 @@ impl Cod2Session {
 
     /// The newest `b` reply since the last call.
     pub fn take_scores(&mut self) -> Option<Vec<String>> {
-        self.scores.take()
+        self.level.scores.take()
     }
 
     /// The chat lines since the last call, oldest first.
@@ -620,7 +613,7 @@ impl Cod2Session {
     /// The ridden gun's `tag_aim` and `tag_player`, for [`Self::gunner_eye`].
     fn ensure_gun_tags(&mut self, fs: &Pk3Fs) {
         if let Some(model) = self.ridden_gun().map(|(m, _)| m)
-            && !self.gun_tags.of(fs).contains_key(&model)
+            && !self.level.gun_tags.of(fs).contains_key(&model)
         {
             let path = format!("xmodel/{model}");
             let bones = vcod_common::model::load_bones(fs, &model);
@@ -628,7 +621,7 @@ impl Cod2Session {
                 let tag = |n: &str| b.iter().find(|x| x.name == n).map(|x| x.pos);
                 Some((tag("tag_aim")?, tag("tag_player")?))
             });
-            self.gun_tags.of(fs).insert(model, tags);
+            self.level.gun_tags.of(fs).insert(model, tags);
         }
     }
 
@@ -648,21 +641,16 @@ impl Cod2Session {
         self.stats.commands += p.commands.len();
         if p.gamestate && self.view.gamestates > 0 {
             self.stats.new_gamestates += 1;
-            self.last_delta = None;
         }
         if p.gamestate {
             log::debug!("cod2 gamestate {:.0}", self.real_ms());
-            self.clock = ServerClock::cod2();
-            self.cmd_clock.reset();
-            self.sent.clear();
-            self.pending.clear();
-            self.dup.clear();
-            self.predictor.reset();
-            self.predicted = None;
-            self.cg_time = None;
+            let Cod2Predictor { rules, stats, .. } = self.level.predictor;
+            self.level = Level::new();
+            // The mantle anims among the rules come with the map, which can stay loaded; the
+            // counters are the connection's.
+            self.level.predictor.rules = rules;
+            self.level.predictor.stats = stats;
             self.input.reset();
-            self.weapons = PakCache::default();
-            self.answered.clear();
         }
         if let Some(n) = p.snapshot {
             self.stats.snapshots += 1;
@@ -674,7 +662,8 @@ impl Cod2Session {
         self.view.update(&self.client.parser, &p);
         if self.rules_for != self.view.mirror_writes {
             self.rules_for = self.view.mirror_writes;
-            self.predictor
+            self.level
+                .predictor
                 .read_mirror(|i| self.view.configstrings.get(i).as_bytes());
         }
         self.meter.message(clock_now());
@@ -736,7 +725,7 @@ impl Cod2Session {
         // `b`: the scoreboard (cod2-protocol.md 5, 1.1's shape).
         if text == b"b" || text.starts_with(b"b ") {
             let words = vcod_cod2::net::latin1(text);
-            self.scores = Some(words.split_whitespace().map(str::to_string).collect());
+            self.level.scores = Some(words.split_whitespace().map(str::to_string).collect());
             return;
         }
         // `h` chat, `i` team chat (`CG_ServerCommand` Mac 0x1e2ea4):
@@ -759,7 +748,7 @@ impl Cod2Session {
             &vcod_cod2::net::latin1(text),
             &self.view.configstrings,
         ) {
-            self.sound_commands.push(c);
+            self.level.sound_commands.push(c);
             return;
         }
         // `a <index>` (`G_SelectWeaponIndex`, the use key's weapon swap): the next cmd asks for it
@@ -773,7 +762,7 @@ impl Cod2Session {
         if text == b"B" || text == b"n" {
             self.stats.restarts += 1;
             self.restart_pending = true;
-            self.answered.clear();
+            self.level.answered.clear();
             // The level's entities spawn again: nothing lerps across.
             self.view.reset_lerp();
             return;
@@ -817,14 +806,14 @@ impl Cod2Session {
             .view
             .configstrings
             .script_menu(n)
-            .filter(|_| !self.answered.contains(&n))
+            .filter(|_| !self.level.answered.contains(&n))
             .and_then(|menu| self.join.as_ref()?.response(menu));
         let Some(response) = answer else {
             // Answered once already, or one no join answers: the player's.
             self.menu_commands.push(words);
             return;
         };
-        self.answered.push(n);
+        self.level.answered.push(n);
         let mr = format!("mr {} {n} {response}", self.client.server_id());
         self.client.add_reliable(&mr);
         self.stats.menu_replies += 1;
@@ -1030,8 +1019,12 @@ impl Cod2Session {
         if let Some(d) = &self.demo {
             return d.clock.time();
         }
-        if self.clock.started() {
-            return Some(self.cg_time.unwrap_or_else(|| self.clock.server_time()));
+        if self.level.clock.started() {
+            return Some(
+                self.level
+                    .cg_time
+                    .unwrap_or_else(|| self.level.clock.server_time()),
+            );
         }
         let gap = self
             .view
@@ -1047,8 +1040,8 @@ impl Cod2Session {
         let Some(snap) = self.view.snap.as_ref().map(|s| s.server_time.raw()) else {
             return 0;
         };
-        if self.clock.started() {
-            return self.clock.cmd_time(snap);
+        if self.level.clock.started() {
+            return self.level.clock.cmd_time(snap);
         }
         snap + since(self.snap_at).as_millis() as i32
     }
@@ -1067,7 +1060,8 @@ impl Cod2Session {
         let real = self.real_ms() as i32;
         if let Some(s) = &self.view.snap {
             let prev = self.view.prev.as_ref().map(|p| p.server_time.raw());
-            self.clock
+            self.level
+                .clock
                 .update_cod2(real, s.server_time.raw(), prev, s.message_num as u32);
         }
     }
@@ -1075,10 +1069,10 @@ impl Cod2Session {
     /// `CG_DrawActiveFrame`'s start (Mac 0x1d4a50): the lagometer's frame, then
     /// `CG_ProcessSnapshots` picks the pair to draw between (cod2-protocol.md 18.5).
     fn process_snapshots(&mut self) {
-        if self.demo.is_some() || !self.clock.started() {
+        if self.demo.is_some() || !self.level.clock.started() {
             return;
         }
-        let t = self.clock.server_time();
+        let t = self.level.clock.server_time();
         self.lagometer.frame(t);
         let (time, read) = self.view.process(t);
         self.lagometer.read(&read);
@@ -1086,7 +1080,7 @@ impl Cod2Session {
             return;
         };
         self.lagometer.latest = newest.server_time.raw();
-        self.cg_time = Some(time);
+        self.level.cg_time = Some(time);
         if let Some(c) = self.view.cursor()
             && let Some(f) = self.view.frame(time)
         {
@@ -1112,7 +1106,7 @@ impl Cod2Session {
     pub fn frame(&self) -> Option<Frame<'_>> {
         let t = self.render_time()?;
         let mut f = self.view.frame(t)?;
-        if let Some((_, snap)) = &self.predicted {
+        if let Some((_, snap)) = &self.level.predicted {
             f.snap = snap;
         }
         Some(f)
@@ -1120,7 +1114,7 @@ impl Cod2Session {
 
     /// `cg.predictedPlayerState`: the predicted one, else [`Self::frame`]'s two lerped.
     pub fn drawn_ps(&self, f: &Frame) -> vcod_cod2::pmove::PlayerState {
-        match &self.predicted {
+        match &self.level.predicted {
             Some((p, _)) => vcod_cod2::pmove::PlayerState {
                 origin: p.origin,
                 ..p.drawn.clone()
@@ -1131,7 +1125,7 @@ impl Cod2Session {
 
     /// Whether this frame's own playerstate is predicted.
     pub fn predicting(&self) -> bool {
-        self.predicted.is_some()
+        self.level.predicted.is_some()
     }
 
     /// The newest snapshot's `pm_flags` and `eFlags`, as `CL_MouseMove` reads them.
@@ -1172,8 +1166,8 @@ impl Cod2Session {
         if let Some(view) = self.death_view() {
             return Some(view);
         }
-        let (p, _) = self.predicted.as_ref()?;
-        let dips = (self.land_dips.0, self.step_dip);
+        let (p, _) = self.level.predicted.as_ref()?;
+        let dips = (self.level.life.land_dips.0, self.level.life.step_dip);
         let mut eye = crate::play::cod2_predict::first_person_eye(
             &p.drawn,
             p.origin,
@@ -1186,8 +1180,8 @@ impl Cod2Session {
             eye = at;
         }
         let mut angles = p.drawn.view_angles;
-        angles[0] += self.jitter[0];
-        angles[1] += self.jitter[1];
+        angles[0] += self.level.jitter[0];
+        angles[1] += self.level.jitter[1];
         Some((eye, angles))
     }
 
@@ -1201,7 +1195,7 @@ impl Cod2Session {
 
     /// Where the body the view rides stands.
     pub fn body_origin(&self) -> Option<Vec3> {
-        if let Some((p, _)) = &self.predicted {
+        if let Some((p, _)) = &self.level.predicted {
             return Some(p.origin);
         }
         let f = self.frame()?;
@@ -1237,7 +1231,7 @@ impl Cod2Session {
         if let Some(at) = self.gunner_eye(ps.view_angles) {
             return at;
         }
-        let dips = (self.land_dips.0, self.step_dip);
+        let dips = (self.level.life.land_dips.0, self.level.life.step_dip);
         crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
     }
 
@@ -1245,7 +1239,7 @@ impl Cod2Session {
     /// cod2-turrets.md 9). `None` off a gun or before its tags load.
     fn gunner_eye(&self, view: [f32; 3]) -> Option<Vec3> {
         let (model, n) = self.ridden_gun()?;
-        let Some(Some((aim, player))) = self.gun_tags.get(&model) else {
+        let Some(Some((aim, player))) = self.level.gun_tags.get(&model) else {
             return None;
         };
         let f = self.frame()?;
@@ -1274,8 +1268,11 @@ impl Cod2Session {
                 None => return [0.0; 2],
             }
         };
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
-        let [v, h] = self.weapons.get(weapon).map_or([0.0; 2], |w| {
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
+        let [v, h] = self.level.weapons.get(weapon).map_or([0.0; 2], |w| {
             [
                 w.def.float("vertViewJitter"),
                 w.def.float("horizViewJitter"),
@@ -1287,8 +1284,8 @@ impl Cod2Session {
 
     /// The counters [`PredictLog`] keeps, since the last call.
     pub fn take_predict_stats(&mut self) -> PredictLog {
-        let s = self.predictor.stats;
-        let max = self.predictor.take_max();
+        let s = self.level.predictor.stats;
+        let max = self.level.predictor.take_max();
         let log = PredictLog {
             frames: s.frames,
             misses: s.misses,
@@ -1309,7 +1306,7 @@ impl Cod2Session {
     /// `CG_DrawDisconnect` (Mac 0x1cd848, cod2-protocol.md 18.2): the server has not run the oldest
     /// of the last 128 cmds though its time has come. False until 128 cmds were built.
     pub fn interrupted(&self) -> bool {
-        if self.demo.is_some() || self.sent.len() < CMD_BACKUP {
+        if self.demo.is_some() || self.level.sent.len() < CMD_BACKUP {
             return false;
         }
         let Some(f) = self.render_time().and_then(|t| self.view.frame(t)) else {
@@ -1318,7 +1315,7 @@ impl Cod2Session {
         let t = f.time_ms;
         // `cg.snap`: the older of the two the frame draws between.
         let ps = &f.prev.unwrap_or(f.snap).ps;
-        let oldest = self.sent[self.sent.len() - CMD_BACKUP].server_time;
+        let oldest = self.level.sent[self.level.sent.len() - CMD_BACKUP].server_time;
         ps.command_time < Msec::from_raw(oldest) && oldest <= t
     }
 
@@ -1331,20 +1328,20 @@ impl Cod2Session {
             self.opts.rate,
             self.opts.snaps,
         )];
-        if let (Some(snap), true) = (&self.view.snap, self.clock.started()) {
-            lines.push(self.clock.line(snap.server_time));
+        if let (Some(snap), true) = (&self.view.snap, self.level.clock.started()) {
+            lines.push(self.level.clock.line(snap.server_time));
         }
-        if self.cg_time.is_some() {
+        if self.level.cg_time.is_some() {
             let l = self.lerp;
             lines.push(format!(
                 "lerp: frames {}  held {}  extrap {}  (newest two: held {} extrap {})",
                 l.frames, l.held, l.extrapolated, l.two_held, l.two_extrapolated
             ));
         }
-        let p = self.predictor.stats;
+        let p = self.level.predictor.stats;
         lines.push(format!(
             "pred {}  miss {}  corrected {}  missed {}",
-            if self.predicted.is_some() {
+            if self.level.predicted.is_some() {
                 "on"
             } else {
                 "off"
@@ -1363,10 +1360,9 @@ impl Cod2Session {
         let Some(map) = self.map_name().map(str::to_string) else {
             return;
         };
-        let gamestates = self.view.gamestates;
         if self.world.as_ref().is_some_and(|(m, _)| *m == map)
-            || self.world_failed.as_ref() == Some(&(map.clone(), gamestates))
-            || (gamestates != self.level_gamestates && map != self.loaded_map)
+            || self.level.world_failed.as_ref() == Some(&map)
+            || (!self.level.taken && map != self.loaded_map)
         {
             return;
         }
@@ -1384,23 +1380,24 @@ impl Cod2Session {
     /// `map`'s collision, which the load builds beside the renderer's upload (`cod2_front`).
     pub fn install_world(&mut self, fs: &Pk3Fs, map: &str, built: anyhow::Result<CollisionWorld>) {
         // The mantle's anims, which the predictor climbs along.
-        self.predictor.rules.mantle_anims = vcod_cod2::pmove::mantle::anims(fs);
+        self.level.predictor.rules.mantle_anims = vcod_cod2::pmove::mantle::anims(fs);
         match built {
             Ok(cw) => {
                 self.world = Some((map.to_string(), cw));
-                self.world_failed = None;
+                self.level.world_failed = None;
             }
             Err(e) => {
                 log::warn!("cod2: no collision for {map}, not predicting: {e:#}");
                 self.world = None;
-                self.world_failed = Some((map.to_string(), self.view.gamestates));
+                self.level.world_failed = Some(map.to_string());
             }
         }
     }
 
     /// 0 when the weapon's file is missing.
     fn move_scale(&self, weapon: i32) -> f32 {
-        self.weapons
+        self.level
+            .weapons
             .get(weapon)
             .map_or(0.0, |w| w.def.float("moveSpeedScale"))
     }
@@ -1412,7 +1409,7 @@ impl Cod2Session {
         let Some(snap) = &self.view.snap else {
             return cmd;
         };
-        let kick = self.life.recoil.view_kick();
+        let kick = self.level.life.recoil.view_kick();
         for (i, v) in view.iter().enumerate() {
             cmd.angles[i] = (angle_to_short(*v + kick[i]) - snap.ps.delta_angles[i]) & 0xffff;
         }
@@ -1432,10 +1429,10 @@ impl Cod2Session {
     /// Keeps a built cmd for the next packet and the prediction.
     fn keep(&mut self, cmd: UserCmd2) {
         self.input.keys.mouse_axes = [0; 2];
-        self.pending.push(cmd);
-        self.sent.push_back(cmd);
-        while self.sent.len() > KEPT_CMDS {
-            self.sent.pop_front();
+        self.level.pending.push(cmd);
+        self.level.sent.push_back(cmd);
+        while self.level.sent.len() > KEPT_CMDS {
+            self.level.sent.pop_front();
         }
     }
 
@@ -1443,7 +1440,8 @@ impl Cod2Session {
     /// `CoD2MP_s.exe` 0x4ca400).
     pub fn stance_button(&self) -> bool {
         const STANCE: i32 = bit::PRONE | bit::CROUCH | bit::STANCE_HELD;
-        self.sent
+        self.level
+            .sent
             .iter()
             .rev()
             .take(2)
@@ -1468,6 +1466,7 @@ impl Cod2Session {
             self.last_cmd = clock_now();
             let mut cmd = self.client.idle_cmd(self.cmd_time());
             if self
+                .level
                 .sent
                 .back()
                 .is_some_and(|c| c.server_time >= cmd.server_time)
@@ -1499,32 +1498,33 @@ impl Cod2Session {
         // No new cmd: the clock stands. Retail still makes and sends one a frame (`CL_CreateCmd`,
         // Mac 0x189f0e), so the newest goes again, at most at the off-LAN pace.
         if self.settled()
-            && self.pending.is_empty()
+            && self.level.pending.is_empty()
             && !self.cp_owed
-            && (self.sent.is_empty() || since(self.last_packet) < self.off_lan_gap())
+            && (self.level.sent.is_empty() || since(self.last_packet) < self.off_lan_gap())
         {
             return Ok(());
         }
         let Some(sock) = &mut self.sock else {
-            self.pending.clear();
+            self.level.pending.clear();
             return Ok(());
         };
-        let new = self.pending.len();
-        let n =
-            packet_cmds(new, &self.dup, self.sent.len()).max(usize::from(!self.sent.is_empty()));
+        let new = self.level.pending.len();
+        let n = packet_cmds(new, &self.level.dup, self.level.sent.len())
+            .max(usize::from(!self.level.sent.is_empty()));
         let cmds: Vec<UserCmd2> = self
+            .level
             .sent
             .iter()
-            .skip(self.sent.len() - n)
+            .skip(self.level.sent.len() - n)
             .copied()
             .collect();
         // Before anything is taken: an error loses no cmd.
         let pkts = self.client.build_packets(&cmds)?;
-        self.pending.clear();
+        self.level.pending.clear();
         self.last_packet = clock_now();
-        self.dup.push_back(new);
-        while self.dup.len() > self.packet_dup {
-            self.dup.pop_front();
+        self.level.dup.push_back(new);
+        while self.level.dup.len() > self.packet_dup {
+            self.level.dup.pop_front();
         }
         for pkt in &pkts {
             sock.send(pkt);
@@ -1573,13 +1573,19 @@ impl Cod2Session {
         if self.settled() && !self.cp_owed && self.view.snap.is_some() {
             self.got.budget = DownloadBudget::default();
             let now = self.cmd_time();
-            let last = self.sent.back().map_or(i32::MIN, |c| c.server_time);
+            let last = self.level.sent.back().map_or(i32::MIN, |c| c.server_time);
             // Past what the pump sent while the map loaded.
-            for t in self.cmd_clock.due(now).into_iter().filter(|&t| t > last) {
+            for t in self
+                .level
+                .cmd_clock
+                .due(now)
+                .into_iter()
+                .filter(|&t| t > last)
+            {
                 let c = self.play_cmd(t, view);
                 self.keep(c);
             }
-            if self.sent.back().is_none_or(|c| c.server_time < now) {
+            if self.level.sent.back().is_none_or(|c| c.server_time < now) {
                 draw_cmd = Some(self.play_cmd(now, view));
             }
         }
@@ -1595,7 +1601,7 @@ impl Cod2Session {
             log::warn!("cod2: send failed: {e:#}");
         }
         self.predict(fs, draw_cmd);
-        self.jitter = self.gun_jitter(fs);
+        self.level.jitter = self.gun_jitter(fs);
         if let Some((eye, _)) = self.view() {
             cam.pos = eye;
         } else if let Some(f) = self.frame() {
@@ -1613,21 +1619,21 @@ impl Cod2Session {
         };
         let (num, delta) = (s.ps.client_num, s.ps.delta_angles);
         let own = s.ps.followed().is_none();
-        let back = own && self.last_delta.is_some_and(|(n, _)| n != num);
+        let back = own && self.level.last_delta.is_some_and(|(n, _)| n != num);
         let over = own && s.ps.pm_type == vcod_cod2::pmove::pm_type::INTERMISSION;
-        if self.aimed_for != self.view.gamestates || back || over {
-            self.aimed_for = self.view.gamestates;
+        if !self.level.aimed || back || over {
+            self.level.aimed = true;
             let [pitch, yaw, _] = s.ps.viewangles;
             cam.pitch = -pitch.to_radians();
             cam.yaw = yaw.to_radians();
-        } else if let Some((_, old)) = self.last_delta
+        } else if let Some((_, old)) = self.level.last_delta
             && own
             && old != delta
         {
             cam.pitch -= short_to_angle(delta[0] - old[0]).to_radians();
             cam.yaw += short_to_angle(delta[1] - old[1]).to_radians();
         }
-        self.last_delta = Some((num, delta));
+        self.level.last_delta = Some((num, delta));
         self.input.sync(&s.ps.raw);
     }
 
@@ -1641,12 +1647,15 @@ impl Cod2Session {
 
     /// `draw_cmd` is the cmd being built: drawn, not kept.
     fn predict(&mut self, fs: &Pk3Fs, draw_cmd: Option<UserCmd2>) {
-        self.predicted = None;
+        self.level.predicted = None;
         self.ensure_world(fs);
         let Some(weapon) = self.view.snap.as_ref().map(|s| s.ps.weapon) else {
             return;
         };
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         let scale = self.move_scale(weapon);
         let now = self.real_ms();
         self.place_brush_models();
@@ -1663,25 +1672,25 @@ impl Cod2Session {
             return;
         };
         if snap.ps.followed().is_some() {
-            self.predictor.reset();
+            self.level.predictor.reset();
             return;
         }
-        let Some(p) = self.predictor.predict(
+        let Some(p) = self.level.predictor.predict(
             &snap.ps.raw,
-            &self.sent,
+            &self.level.sent,
             draw_cmd.as_ref(),
             world,
             &bodies,
             frame.as_ref().map(|f| (f, snap.server_time.raw())),
-            Some(self.weapons.params()),
+            Some(self.level.weapons.params()),
             scale,
             now,
         ) else {
             return;
         };
-        let time = self.clock.server_time();
+        let time = self.level.clock.server_time();
         for &(event, parm) in &p.events {
-            self.predicted_events.push(Event2 {
+            self.level.predicted_events.push(Event2 {
                 entity: snap.ps.client_num as u32,
                 event,
                 parm,
@@ -1707,33 +1716,32 @@ impl Cod2Session {
         p.drawn_ws.write_wire(&mut raw);
         shown.ps = PlayerView::new(&raw, snap.ps.own_client_num);
         shown.ps.origin = p.origin.to_array();
-        self.predicted = Some((p, shown));
+        self.level.predicted = Some((p, shown));
     }
 
     /// Once a gamestate, after [`Self::take_events`]: every effect the level registers, for the
     /// client to build ahead of their first play.
     pub fn take_level_effects(&mut self, fs: &dyn AssetSource) -> Option<Vec<String>> {
-        if self.view.gamestates == 0 || self.fx_for == self.view.gamestates {
+        if self.view.gamestates == 0 || self.level.effects_listed {
             return None;
         }
-        self.fx_for = self.view.gamestates;
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level.effects_listed = true;
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         Some(
-            self.fx
-                .level_effects(&self.view.configstrings, &self.weapons, fs),
+            self.level
+                .fx
+                .level_effects(&self.view.configstrings, &self.level.weapons, fs),
         )
     }
 
     /// Each event once, as its snapshot becomes current (the older of [`Self::frame`]'s two, as the
     /// cgame walks them).
     pub fn take_events(&mut self) -> Vec<Event2> {
-        if self.events_for != self.view.gamestates {
-            self.events_for = self.view.gamestates;
-            self.events = EventTracker::default();
-            self.fx = Cod2Fx::default();
-        }
         // The move's own events come off the prediction instead.
-        self.events.predicting = self.predicted.is_some();
+        self.level.events.predicting = self.level.predicted.is_some();
         // `CG_SetNextSnap` (Mac 0x1dee08) checks a snapshot's events as it
         // becomes `cg.nextSnap`.
         let next = self
@@ -1741,17 +1749,17 @@ impl Cod2Session {
             .and_then(|t| self.view.frame(t))
             .map(|f| f.snap);
         let mut out = match next {
-            Some(cur) => self.events.transition(cur),
+            Some(cur) => self.level.events.transition(cur),
             None => Vec::new(),
         };
-        out.append(&mut self.predicted_events);
+        out.append(&mut self.level.predicted_events);
         if let Some(f) = self.frame()
             && f.snap.ps.pm_flags & PMF_FIRST_PERSON != 0
             && out
                 .iter()
                 .any(|e| e.event == EV_NOAMMO && e.entity as i32 == f.snap.ps.client_num)
         {
-            let held = cod2_input::held(&f.snap.ps.raw, self.weapons.params());
+            let held = cod2_input::held(&f.snap.ps.raw, self.level.weapons.params());
             if let Some(w) = held.out_of_ammo(self.input.weapons().0) {
                 self.input.select(w);
             }
@@ -1762,7 +1770,7 @@ impl Cod2Session {
     /// What the weapon keys read this frame; `cycle_delay_ms` is `cg_weaponCycleDelay`.
     pub fn binds(&self, cycle_delay_ms: i32) -> Option<Binds> {
         let f = self.frame()?;
-        let defs = self.weapons.params();
+        let defs = self.level.weapons.params();
         Some(Binds::of(&f.snap.ps.raw, defs, cycle_delay_ms))
     }
 
@@ -1770,50 +1778,54 @@ impl Cod2Session {
     /// `EV_STEP_VIEW` the eye, though not in a demo (`CG_EntityEvent`, Mac 0x1e4650, tests `cg +
     /// 8`).
     pub fn recoil_frame(&mut self, events: &[Event2], fs: &Pk3Fs) {
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
             return;
         };
         let Some(mut f) = self.view.frame(t) else {
             return;
         };
-        if let Some((_, snap)) = &self.predicted {
+        if let Some((_, snap)) = &self.level.predicted {
             f.snap = snap;
         }
         let ps = &f.snap.ps;
-        let life = super::cod2_input::spawn_key(&ps.raw);
-        self.life.check_respawn((self.view.gamestates, life));
-        let rules = &self.predictor.rules;
+        self.level
+            .life
+            .check_respawn(cod2_input::spawn_key(&ps.raw));
+        let rules = &self.level.predictor.rules;
         let fall = (rules.fall_damage_min_height, rules.fall_damage_max_height);
         for e in events.iter().filter(|e| e.entity as i32 == ps.client_num) {
             if let Some(c) = crate::play::cod2_view::land_change(e.event, e.parm, fall) {
-                self.life.land.land(c, f.time_ms);
+                self.level.life.land.land(c, f.time_ms);
             }
             if e.event == vcod_cod2::net::events::EV_STEP_VIEW && self.demo.is_none() {
-                self.life.step.step(e.parm, f.time_ms);
+                self.level.life.step.step(e.parm, f.time_ms);
             }
         }
-        let eye = self.life.land.eye(f.time_ms);
-        self.land_dips = (eye, self.life.land.gun(f.time_ms));
-        self.step_dip = self.life.step.eye(f.time_ms);
+        let eye = self.level.life.land.eye(f.time_ms);
+        self.level.life.land_dips = (eye, self.level.life.land.gun(f.time_ms));
+        self.level.life.step_dip = self.level.life.step.eye(f.time_ms);
         let weapon = crate::play::cod2_recoil::kick_weapon(ps);
-        let def = self.weapons.get(weapon).map(|w| &w.kick);
-        self.life.recoil.frame(events, ps, def, f.time_ms);
+        let def = self.level.weapons.get(weapon).map(|w| &w.kick);
+        self.level.life.recoil.frame(events, ps, def, f.time_ms);
     }
 
     /// The movement dvars as the server set them.
     pub fn rules(&self) -> &vcod_cod2::pmove::Rules {
-        &self.predictor.rules
+        &self.level.predictor.rules
     }
 
     /// The gun spring's pitch and yaw, degrees.
     pub fn gun_kick(&self) -> [f32; 2] {
-        self.life.recoil.gun_kick()
+        self.level.life.recoil.gun_kick()
     }
 
     /// This frame's landing drop of the view weapon on its world z.
     pub fn land_gun(&self) -> f32 {
-        self.land_dips.1
+        self.level.life.land_dips.1
     }
 
     /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`.
@@ -1825,7 +1837,10 @@ impl Cod2Session {
         muzzles: &HashMap<u32, Vec3>,
     ) -> (ShotCues, (String, Option<String>, i32)) {
         self.sounds.muzzles.clone_from(muzzles);
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         let cur = self
             .render_time()
             .and_then(|t| self.view.frame(t))
@@ -1842,7 +1857,7 @@ impl Cod2Session {
             .flat_map(|e| {
                 let shooter = e.is_player_shot().then_some(e.entity);
                 let cs = &self.view.configstrings;
-                let cues = self.sounds.cues(e, cur, cs, &self.weapons, view);
+                let cues = self.sounds.cues(e, cur, cs, &self.level.weapons, view);
                 cues.into_iter().map(move |c| (shooter, c))
             })
             .collect();
@@ -1851,12 +1866,15 @@ impl Cod2Session {
 
     /// The loop sounds and the missiles' projectile sounds.
     pub fn loop_sounds(&mut self, fs: &Pk3Fs) -> (LoopSounds, LoopSounds) {
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
             return Default::default();
         };
         match self.view.frame(t) {
-            Some(f) => self.sounds.loops(&f, &self.weapons),
+            Some(f) => self.sounds.loops(&f, &self.level.weapons),
             None => Default::default(),
         }
     }
@@ -1872,7 +1890,7 @@ impl Cod2Session {
 
     /// The sound server commands since the last call, oldest first.
     pub fn take_sound_commands(&mut self) -> Vec<SoundCommand> {
-        std::mem::take(&mut self.sound_commands)
+        std::mem::take(&mut self.level.sound_commands)
     }
 
     /// The effects `events` play this frame and the looping fx entities due, seen from `view`;
@@ -1884,31 +1902,41 @@ impl Cod2Session {
         view: Vec3,
         scene: crate::play::cod2_fx::FxScene,
     ) -> Vec<FxPlay> {
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
             return Vec::new();
         };
         match self.view.frame(t) {
             Some(f) => self
+                .level
                 .fx
-                .frame(&f, events, view, Some(fs), &self.weapons, scene),
+                .frame(&f, events, view, Some(fs), &self.level.weapons, scene),
             None => Vec::new(),
         }
     }
 
     /// The `viewFlashEffect` of CS 7 weapon `weapon`.
     pub fn view_flash_effect(&mut self, weapon: i32, fs: &dyn AssetSource) -> Option<String> {
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
-        self.weapons.get(weapon)?.fx.view_flash.clone()
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
+        self.level.weapons.get(weapon)?.fx.view_flash.clone()
     }
 
     pub fn ensure_weapons(&mut self, fs: &dyn AssetSource) {
-        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
     }
 
     /// The level's weapon files as [`Self::ensure_weapons`] last read them.
     pub fn weapons(&self) -> &LevelWeapons {
-        &self.weapons
+        &self.level.weapons
     }
 
     /// `CL_Frame` (Mac 0x14b182) sends the whole userinfo the frame after a userinfo dvar changed,
@@ -2079,7 +2107,7 @@ impl Cod2Session {
     pub(crate) fn joined_on(map: &str) -> Self {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
         s.name_map(map);
-        s.level_gamestates = s.view.gamestates;
+        s.level.taken = true;
         s.loaded_map = map.into();
         s
     }
@@ -2095,6 +2123,7 @@ impl Cod2Session {
         };
         self.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs);
         self.view.gamestates += 1;
+        self.level = Level::new();
     }
 }
 
@@ -2194,7 +2223,7 @@ pub(crate) mod tests {
             origin: Vec3::ZERO,
             events: Vec::new(),
         };
-        s.predicted = Some((predicted, shown));
+        s.level.predicted = Some((predicted, shown));
         let f = s.frame().unwrap();
         assert!(f.prev.is_some() && f.frac < 1.0, "{f:?}");
         assert_eq!(s.hud_view(&f, glam::Mat4::IDENTITY).1[1], 90.0);
@@ -2203,13 +2232,13 @@ pub(crate) mod tests {
     #[test]
     fn a_respawn_starts_without_the_last_lifes_recoil() {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
-        s.life.check_respawn((1, (0, 1)));
-        s.life.recoil = crate::play::cod2_recoil::kicked();
-        s.life.check_respawn((1, (0, 1)));
-        assert_ne!(s.life.recoil.view_kick(), [0.0; 3]);
-        s.life.check_respawn((1, (0, 2)));
+        s.level.life.check_respawn((0, 1));
+        s.level.life.recoil = crate::play::cod2_recoil::kicked();
+        s.level.life.check_respawn((0, 1));
+        assert_ne!(s.level.life.recoil.view_kick(), [0.0; 3]);
+        s.level.life.check_respawn((0, 2));
         assert_eq!(s.gun_kick(), [0.0; 2]);
-        assert_eq!(s.life.recoil.view_kick(), [0.0; 3]);
+        assert_eq!(s.level.life.recoil.view_kick(), [0.0; 3]);
     }
 
     #[test]
@@ -2371,13 +2400,8 @@ pub(crate) mod tests {
             got.is_some()
         });
         let mut s = got.unwrap().unwrap();
-        let state = (
-            s.settled(),
-            s.map_name(),
-            s.view.gamestates,
-            s.level_gamestates,
-        );
-        assert_eq!(state, (true, Some("mp_toujane"), 1, 1));
+        let state = (s.settled(), s.map_name(), s.view.gamestates, s.level.taken);
+        assert_eq!(state, (true, Some("mp_toujane"), 1, true));
         assert_eq!((s.loaded_map.as_str(), s.fs_game()), ("mp_toujane", None));
         s.disconnect();
     }
@@ -2574,9 +2598,9 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(20));
         s.poll(None);
         assert_eq!(s.packet_wait(), Duration::from_millis(1000));
-        let sent = s.sent.len();
+        let sent = s.level.sent.len();
         s.send_move(None, 0, 0, 0).unwrap();
-        assert_eq!(s.sent.len(), sent, "no cmd in CA_CONNECTED");
+        assert_eq!(s.level.sent.len(), sent, "no cmd in CA_CONNECTED");
         s.on_gamestate();
         assert!(s.settled());
 
@@ -2587,7 +2611,7 @@ pub(crate) mod tests {
                 s.last_packet = clock_now() - Duration::from_secs(2);
                 s.send_move(None, 0, 0, 0).unwrap();
             }
-            assert_eq!(s.dup.len(), kept, "cl_packetdup {dup}");
+            assert_eq!(s.level.dup.len(), kept, "cl_packetdup {dup}");
         }
     }
 
@@ -2891,8 +2915,8 @@ pub(crate) mod tests {
             still.angles,
             [angle_to_short(10.0), angle_to_short(20.0), 0]
         );
-        s.life.recoil = crate::play::cod2_recoil::kicked();
-        let kick = s.life.recoil.view_kick();
+        s.level.life.recoil = crate::play::cod2_recoil::kicked();
+        let kick = s.level.life.recoil.view_kick();
         assert!(kick[0] < -0.5, "the view kicked up, {kick:?}");
         let cmd = s.play_cmd(1000, [10.0, 20.0]);
         assert_eq!(
@@ -3049,14 +3073,14 @@ pub(crate) mod tests {
         // Our weapon and the weapons held, then the rounds of the frag, the rifle and the pistol.
         let pick = |held: u32, rounds: [i32; 3], entity: u32| {
             let mut s = session(None);
-            *s.weapons.of(&Pk3Fs::empty()) = crate::play::cod2_weapons::tests::level(&files);
+            *s.level.weapons.of(&Pk3Fs::empty()) = crate::play::cod2_weapons::tests::level(&files);
             let mut ps = PlayerState2::default();
             let mut set = |n: &str, v: u32| ps.f[field_index(&PLAYER_STATE_FIELDS, n)] = v;
             set("pm_flags", vcod_cod2::net::flags::PMF_OWN_VIEW as u32);
             set("weapon", 2);
             set("weapons[0]", held);
             set("weaponslots[0]", 2 << 8 | 3 << 16);
-            for (def, n) in s.weapons.params().iter().flatten().zip(rounds) {
+            for (def, n) in s.level.weapons.params().iter().flatten().zip(rounds) {
                 ps.ammo[def.ammo_index] = n;
             }
             s.input.sync(&ps);
@@ -3068,7 +3092,7 @@ pub(crate) mod tests {
                 entities: Vec::new(),
                 clients: Vec::new(),
             });
-            s.predicted_events.push(Event2 {
+            s.level.predicted_events.push(Event2 {
                 event: EV_NOAMMO,
                 ..crate::play::cod2_recoil::tests::shot(entity)
             });
@@ -3153,6 +3177,36 @@ pub(crate) mod tests {
         s.server_command(b"B");
         s.server_command(b"t 2");
         assert_eq!(s.stats.menu_replies, 2);
+    }
+
+    #[test]
+    fn a_gamestate_leaves_nothing_of_the_last_level() {
+        let gamestate = || vcod_cod2::net::Parsed {
+            gamestate: true,
+            ..Default::default()
+        };
+        for new_level in [false, true] {
+            let mut s = session(None);
+            s.server_command(b"b 1 0 0");
+            s.server_command(b"o end_music");
+            let shot = crate::play::cod2_recoil::tests::shot(0);
+            s.level.predicted_events.push(shot);
+            if new_level {
+                s.on_message(gamestate());
+            }
+            assert_eq!(s.take_scores().is_none(), new_level, "the scoreboard");
+            let sounds = s.take_sound_commands();
+            assert_eq!(sounds.is_empty(), new_level, "the music");
+            assert_eq!(s.take_events().is_empty(), new_level, "our last shot");
+        }
+        // The mantle anims come with the map, which stays over a `map_restart`.
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let mut s = session(None);
+        s.install_world(&fs, "mp_x", Err(anyhow::anyhow!("no map")));
+        s.on_message(gamestate());
+        assert!(s.rules().mantle_anims.is_some(), "no mantle any more");
     }
 
     /// `CL_OpenScriptMenu_f`: slots count from 1246.
@@ -3343,13 +3397,13 @@ pub(crate) mod tests {
         s.keep(s.client.idle_cmd(100));
         let at = s.last_packet;
         assert!(s.send_due().is_err());
-        assert_eq!((s.pending.len(), s.last_packet), (1, at));
-        assert!(s.dup.is_empty());
+        assert_eq!((s.level.pending.len(), s.last_packet), (1, at));
+        assert!(s.level.dup.is_empty());
 
         s.client.reliable_acknowledge = 99;
         s.send_due().unwrap();
-        assert_eq!((s.pending.len(), s.stats.packets_sent), (0, 1));
-        assert_eq!(s.dup, [1]);
+        assert_eq!((s.level.pending.len(), s.stats.packets_sent), (0, 1));
+        assert_eq!(s.level.dup, [1]);
     }
 
     #[test]

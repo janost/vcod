@@ -33,7 +33,7 @@ impl Cod2Session {
                 bail!("the demo ends before its gamestate");
             }
         }
-        s.level_gamestates = s.view.gamestates;
+        s.level.taken = true;
         s.loaded_map = s.map_name().unwrap_or_default().to_string();
         Ok(s)
     }

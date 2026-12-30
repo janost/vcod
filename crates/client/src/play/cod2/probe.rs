@@ -508,7 +508,7 @@ pub fn probe(
                 ps.raw.i32("weaponTime"),
                 nz(&ps.raw.ammoclip),
                 nz(&ps.raw.ammo),
-                s.sent.back().map_or(0, |c| c.buttons),
+                s.level.sent.back().map_or(0, |c| c.buttons),
                 shown,
             );
         }
@@ -591,7 +591,7 @@ pub fn probe(
                     ps.pm_flags,
                     ps.raw.i32("weaponstate"),
                     ps.raw.ammoclip.iter().sum::<i32>() + ps.raw.ammo.iter().sum::<i32>(),
-                    s.sent.back().map_or(0, |c| c.buttons),
+                    s.level.sent.back().map_or(0, |c| c.buttons),
                 );
                 predict_all.frames += pl.frames;
                 predict_all.misses += pl.misses;
