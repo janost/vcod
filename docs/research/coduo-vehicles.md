@@ -3255,6 +3255,13 @@ No engine code draws a death. `_tankdrive_gmi::init_tank` threads
 3. waits 0.5 s, clears its contents, runs `radiusDamage(origin + (0, 0,
    25), 300, 150, 10)` and deletes itself.
 
+`1st_exp_v2.efx`'s fire (`delay 1000 7000`, `evenDistribution`) starts a second
+after the death (`efx-grammar.md` R6). `2nd_exp.efx` leaves one scorch on the
+ground (`fx/explosions/impacts/generic_a.efx`, 300 s), its half side drawn from
+100 to 250 and its alpha from 0.5 to 0.75, so how dark the ground stays is
+chance. VERIFIED, film: with the shader, turn, size and alpha of five retail
+plays, vcod's ground has retail's brightness within 0.1 of 255.
+
 The `deathmodel` swap is commented out (VERIFIED, the scripts in
 `pakuo0*.pk3`). The four tank types share these effects.
 
