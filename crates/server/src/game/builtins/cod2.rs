@@ -237,8 +237,8 @@ fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
 pub const COD2_MAX_WEAPONS: usize = 63;
 
 /// `G_GetWeaponIndexForName` (0x8120dd0; cod2-protocol.md 15.3): the index is the order the level
-/// first named each weapon, registered on first use, a name with no file as the default weapon.
-/// Past level init it only looks up. `None` for `none` or an empty name.
+/// first named each weapon, registered on first use. Past level init it only looks up. `None` for
+/// `none`, an empty name or a weapon with no file.
 pub fn register_weapon(host: &mut GameHost, name: &str) -> Option<usize> {
     if name.is_empty() || name.eq_ignore_ascii_case("none") {
         return None;
@@ -257,12 +257,11 @@ pub fn register_weapon(host: &mut GameHost, name: &str) -> Option<usize> {
     }
     let fs = host.fs.clone()?;
     let file = host.cod2_mut().weapon_files.get(&fs, name, || {
-        let text = [name, vcod_cod2::weapon::DEFAULT_WEAPON]
-            .iter()
-            .find_map(|file| fs.read(&format!("weapons/mp/{file}")))?;
+        let def = vcod_common::weapon::load(&*fs, name).ok()?;
+        let text = fs.read(&format!("weapons/mp/{name}")).unwrap_or_default();
         let keys = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&text));
         Some(crate::game::host::WeaponFile {
-            def: vcod_common::weapon::WeaponDef::from_map(&keys),
+            def,
             keys,
             cod2_def: Default::default(),
         })
@@ -293,6 +292,9 @@ pub fn register_weapon(host: &mut GameHost, name: &str) -> Option<usize> {
     Some(host.cod2().weapons.len())
 }
 
+/// `bg_numItems` (rodata 0x8154ed8): configstring 8 carries one bit each.
+const COD2_ITEMS: usize = 131;
+
 /// Configstrings 7 and 8, the whole list once, as `G_InitGame`'s tail (0x8109096) and `G_RunFrame`
 /// write them (0x8106ec0, 0x8106f7c). A restart that registers the same list writes nothing
 /// (cod2-map-cycle.md 3).
@@ -304,11 +306,11 @@ pub fn write_weapon_configstrings(host: &mut GameHost) {
         vcod_cod2::net::protocol::CS_WEAPONS,
         host.cod2().weapons.join(" "),
     );
-    let weapons = host.cod2().weapons.len();
-    let digits: String = (0..host.defs.num_items().div_ceil(4))
+    let registered = host.cod2().weapons.len() + 1;
+    let digits: String = (0..COD2_ITEMS.div_ceil(4))
         .map(|d| {
             let nibble = (0..4)
-                .filter(|b| d * 4 + b <= weapons || host.items.has(d * 4 + b))
+                .filter(|b| d * 4 + b < registered.min(COD2_ITEMS))
                 .fold(0u32, |n, b| n | 1 << b);
             char::from_digit(nibble, 16).unwrap_or('0')
         })
@@ -335,14 +337,12 @@ fn g_register_weapon(host: &mut GameHost, keys: &vcod_common::xmodel::WeaponKeys
     }
 }
 
-/// `precacheItem(name)` (`Scr_PrecacheItem` 0x8114918): `G_FindItem` (0x80df226) tries the health
-/// items ahead of the weapons.
+/// `precacheItem(name)` (`Scr_PrecacheItem` 0x8114918), weapons only; retail's `G_FindItem`
+/// (0x80df226) tries the static items first.
 fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheItem")?;
     let name = string_or_localized(cx, args.first(), "precacheItem takes an item name")?;
-    if crate::items::is_item(&host.defs, &name) {
-        host.register_item(&name)?;
-    } else if register_weapon(host, &name).is_none() {
+    if register_weapon(host, &name).is_none() {
         return Err(ErrorKind::Custom(format!("unknown item '{name}'")));
     }
     Ok(Value::Undefined)

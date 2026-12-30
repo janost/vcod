@@ -89,6 +89,9 @@ impl Cod4Session {
             };
             let fired = self.aim_shots(i, fired);
             force_stance(&mut self.input, &fired);
+            let t = self.client().snapshots[i].server_time.raw();
+            let left = self.rings.keys().filter(|n| !rings.contains_key(n));
+            self.gone.extend(left.map(|&n| (n, t)));
             self.fired.extend(fired);
             self.lines.extend(lines);
             self.ps_ring = ps_ring;

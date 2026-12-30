@@ -1849,22 +1849,56 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   (`smodelVisData`, 0x49dac1), at whatever LOD, so it goes with the model past the
   cull distance (0x63ae3d). VERIFIED (the instructions). `fx_marks_smodels 0`
   hides them (0x5fa3be).
-- **Entities.** Only a bullet's effect names one, the entity it hit (0x458ba2,
-  0x4a14f0); every other effect names none (0x4a26a2).
-  `cg_marks_ents_player_only` (0x748650, 0 by default) leaves out other players'
-  bullets (0x458b69). A brush entity (`solid` 0xffffff) takes the `wc/` mark
-  (0x49bf80), a model entity within its radius and the mark's the `mc/` one
-  (0x49c570). It is cut in the pose of that moment (0x625690), a mark a bone and
-  surface, the bones a script hid left out (0x625510), and kept in the bone's
-  space: 0x49d230 and 0x49d720 draw it where the bone stands, 0x49d7c0 with the
-  brush entity. The marks go when the entity's hidden parts take the bone
-  (0x49ca60), when one of its models changes (0x49cbc0), when its DObj goes
-  (0x4351d3), and with an entity of the last snapshot that the next one lacks
-  (0x44dfeb). VERIFIED (the instructions); the snapshots' part INFERRED.
 - vcod: `MarkPass::bind_lit` binds the world's material on every light of the
   surfaces and the models' on every light of the static models, for the pipelines
   each draws with. It takes every static model in reach, not 32, and counts one in
-  view as drawn when a wall hides it. It marks no entity.
+  view as drawn when a wall hides it.
+
+### 21.1 The marks on entities
+
+- **Which.** A client-side bullet's effect names the entity it hit (0x458ba2,
+  0x4a14f0), each contact its own: the first (0x455c0d), an exit (0x4560f8), an
+  entry behind it (0x456154). A runner hands it to its children
+  (0x4a1f75..0x4a1f89), but not one bolted to a bone (0x4a1f47), and an element's
+  impact effect names none (0x4a3f1d). `cg_marks_ents_player_only` (0x748650, 0 by
+  default) leaves out other players' bullets (0x458b69). The server leaves
+  `groundEntityNum` of its `EV_BULLET_HIT` events unwritten, so with
+  `sv_clientSideBullets 0` no entity takes a mark. VERIFIED (the instructions of
+  both binaries).
+- **The cut.** A brush entity (`solid` 0xffffff) takes the `wc/` mark (0x49bf80),
+  a model entity the `mc/` one (0x49c570), in the pose of that moment (0x625690).
+  Each surface of the first LOD on each bone (`XRigidVertList`) is a mark of its
+  own, cut in the bone's space (0x624a50). 0x625510 leaves out decals, `nomarks`,
+  surfaces without the mark's types, those skinned over several bones (0x625585)
+  and the bones a script hid. Marks have a kind, +0x33 & 0xc0: 0 the world, 0x40 a
+  static model, 0x80 a brush entity, 0xc0 a model. VERIFIED (the instructions;
+  seven rounds on a brush entity left seven of 0x80 in the running client).
+- **The draw.** They are drawn where the bone or the brush entity stands (0x49d230,
+  0x49d720, 0x49d7c0) as their entity is (0x5f94f0), with no cull of their own, and
+  each of them counts as drawn that frame. VERIFIED (the instructions, the pictures
+  of a door, a car and a brush slab that turn).
+- **The end.** All of an entity's marks go when the next snapshot lacks it
+  (0x44df56..0x44dfeb) and when its type or model is another (0x435130, 0x49c960);
+  those on a bone when it is hidden (0x49ca60). Of a player or a corpse each model
+  counts alone (0x49cbc0). A teleport frees none. VERIFIED (the instructions, the
+  pictures of a car that becomes its wreck and of a door deleted and followed by
+  another). So a number freed and spawned again with the same model between two
+  snapshots would keep its marks, but `G_Spawn` (`cod4_lnxded` 0x80cbbe8) takes a
+  number again only 500 ms after it was freed, unless over 1021 are in use. VERIFIED
+  (the instructions).
+- **A model's normal is not turned.** Trap: for a round on a model entity 0x58d113
+  copies the struck triangle's normal in its bone's space, and neither 0x57f0c0 nor
+  the bullet (0x459ab3..0x459b04) turns it into the world. The cut turns it into
+  the bone's space once more (0x625690), and its test for triangles within 60
+  degrees (0x623c80) then finds none. On a sedan at yaw -70 the side window's
+  normal came out as (0.01, 0.95, 0.32), and one of ten hits left a mark. VERIFIED
+  (the running client in gdb). So retail's holes are on models that stand near yaw
+  0, and on roofs and bonnets at any yaw. The impact effect takes the same normal.
+  A brush entity's trace turns it (0x4f54a0).
+- vcod: `MarkPool::strike`, `carry` and `free_entity`. Its trace turns the normal,
+  so a hole is on every model that takes one, at any yaw. A model's marks go
+  through the entity pass with its instance's bones, a brush model's through the
+  world's lit pass.
 
 ## 22. The smoke grenades round the killcam
 

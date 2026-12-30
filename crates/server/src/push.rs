@@ -33,9 +33,6 @@ pub struct PushRules {
     /// A push that a client blocks still tries the rest of the list, names the last blocker and
     /// links them all again (CoD2's 0x810f4f0).
     pub tries_all: bool,
-    /// A `script_model` pushes by its box and its model's bounds together (1.7's 0x8099d7b): what
-    /// rests on it rides along. Not measured on the other games.
-    pub models: bool,
     /// `ps.delta_angles[1]` past a turn of so many degrees: shorts, or 1.7's degrees (0x8099015).
     pub turn: fn(f32, f32) -> f32,
     /// The mover's turn as axes: `AngleVectors` with the right negated.
@@ -52,7 +49,6 @@ impl PushRules {
         capsule: false,
         default_mask: 0x11,
         tries_all: false,
-        models: false,
         turn: turn_shorts,
         axis: vcod_common::x87::rotation_matrix,
     };
@@ -65,7 +61,6 @@ impl PushRules {
     /// 1.7's 0x8098bba, 0x8099840 and 0x8099a5b are CoD2's (cod4-pmove.md 21).
     pub const COD4: PushRules = PushRules {
         list_mask: 0x600_0180,
-        models: true,
         turn: |delta, deg| delta + deg,
         axis: |turn| {
             let [f, r, u] = vcod_common::x87::angle_vectors_libm(turn);
@@ -160,7 +155,7 @@ pub trait PushWorld {
     /// the world, the brush models and, but for an item, the bodies but the passed entity's.
     fn spot_clear(
         &self,
-        pusher: Option<Pusher>,
+        pusher: Pusher,
         from: Vec3,
         to: Vec3,
         probe: &Probe,
@@ -186,7 +181,7 @@ impl PushWorld for CollisionWorld {
     /// zero-length capsule is never `startsolid` under terrain (movers doc 12).
     fn spot_clear(
         &self,
-        pusher: Option<Pusher>,
+        pusher: Pusher,
         from: Vec3,
         to: Vec3,
         p: &Probe,
@@ -490,7 +485,7 @@ fn first_named(
 /// or a UO vehicle's collmap. `None` for a box.
 fn entity_clip(host: &GameHost, step: &Step, n: u32) -> Option<Pusher> {
     if n == step.number {
-        return step.pusher;
+        return Some(step.pusher);
     }
     let id = host.ents.handle(n)?;
     match host.ents.get(id).and_then(|e| e.brush_model) {
@@ -701,7 +696,7 @@ mod tests {
         Step {
             ent: vcod_gsc::EntId(100, 0),
             number: 100,
-            pusher: Some(vcod_common::collision::Pusher::Model(1)),
+            pusher: vcod_common::collision::Pusher::Model(1),
             from: (Vec3::ZERO, Vec3::ZERO),
             to: (Vec3::X, Vec3::ZERO),
             moved: (Vec3::X, Vec3::ZERO),
@@ -821,7 +816,7 @@ mod tests {
             };
             let push = Step {
                 number: 177,
-                pusher: Some(slab),
+                pusher: slab,
                 from: (Vec3::ZERO, Vec3::ZERO),
                 to: (Vec3::new(0.0, -8.0, 0.0), Vec3::ZERO),
                 moved: (Vec3::new(0.0, -8.0, 0.0), Vec3::ZERO),

@@ -270,6 +270,8 @@ What the frame checks see:
 - `VCOD_FRAME_DIGEST` (`frame_digest.rs`) hashes what the frame hands the
   renderer (view, view weapon, entities, HUD list, sounds, effects,
   console), never a pixel. A shader-only change leaves it the same.
+  Two runs of one `timedemo` give the same file on every game. Two of a
+  plain `demo` do not: its frames fall where the wall clock puts them.
   Under it the menus' colour pulses and edit cursor blink run on the
   drawn `serverTime` (`Ui::set_digest_clock`), so a menu up during a
   replay digests the same twice.

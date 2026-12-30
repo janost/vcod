@@ -388,6 +388,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         light_grid: None,
         clip: None,
         sun: None,
+        sun_file: None,
         model_lighting: None,
         entity_lighting: None,
         model_lights: Vec::new(),

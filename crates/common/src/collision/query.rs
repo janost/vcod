@@ -252,9 +252,9 @@ impl CollisionWorld {
         mins: Vec3,
         maxs: Vec3,
         mask: u32,
-        pusher: Option<Pusher>,
+        pusher: Pusher,
     ) -> Trace {
-        self.trace_with_mask(start, end, mins, maxs, mask, false, pusher)
+        self.trace_with_mask(start, end, mins, maxs, mask, false, Some(pusher))
     }
 
     /// Bullet segment, retail's `trap_LocationalTrace`: [`MASK_SHOT`] (on a

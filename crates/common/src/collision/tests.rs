@@ -237,7 +237,7 @@ fn a_pusher_copy_is_tested_on_its_own() {
     assert!(world.box_position_test(at, mins, maxs, MASK_PLAYERSOLID));
     let up = at + Vec3::new(0.0, 0.0, 8.0);
     assert!(!world.box_position_test(up, mins, maxs, MASK_PLAYERSOLID));
-    let t = world.box_trace_except(at, up, mins, maxs, MASK_PLAYERSOLID, Some(copy));
+    let t = world.box_trace_except(at, up, mins, maxs, MASK_PLAYERSOLID, copy);
     assert!(!t.startsolid && t.fraction == 1.0);
     world.set_world_copy(171, Some((Vec3::new(0.0, 0.0, 8.0), Vec3::ZERO, 0)));
     assert!(
@@ -1059,7 +1059,7 @@ fn a_capsule_on_two_floor_brushes_reads_the_first_in_leaf_order() {
 }
 
 /// Model 0 in retail's leaf order alone, then the rest as `walk_tree`
-/// clips it after its leaf walk: retail's answer to a trace.
+/// clips it after its leaf walk, no prim left out by its box: retail's answer to a trace.
 fn leaf_order_trace(
     world: &CollisionWorld,
     start: Vec3,
@@ -1075,16 +1075,17 @@ fn leaf_order_trace(
     };
     let sweep = TraceInput {
         boxed,
+        long: false,
         ..TraceInput::new(start, end, mins, maxs, capsule, MASK_PLAYERSOLID)
     };
     let mut trace = Trace::clear(end);
-    world.clip_leaf_walk(world.leaf_walk.as_ref().unwrap(), &sweep, &mut trace);
+    world.clip_leaf_walk::<false>(world.leaf_walk.as_ref().unwrap(), &sweep, &mut trace);
     world.trace_world(&mut Walk::new(sweep, true), &mut trace);
     trace
 }
 
-/// A standing player's sweeps, as a capsule and as a box, on two stock maps (bsp-ibsp59-format.md,
-/// "The leaf walk"): near ties, stops at 0, and terrain no leaf on the walk lists.
+/// A standing player's sweeps, as a capsule and as a box, and long rays (bsp-ibsp59-format.md, "The
+/// leaf walk"): near ties, stops at 0, and terrain no leaf on the walk lists.
 #[test]
 fn near_ties_read_as_retails_leaf_order() {
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
@@ -1099,7 +1100,7 @@ fn near_ties_read_as_retails_leaf_order() {
         let (lo, hi) = crate::mesh::map_bounds(&bsp);
         let (lo, hi) = (Vec3::from(lo), Vec3::from(hi));
         let mut s = 0x2545F4914F6CDD1Du64;
-        let (mut traces, mut wrong) = (0, Vec::new());
+        let (mut traces, mut stopped, mut wrong) = (0, 0, Vec::new());
         for k in 0..6000 {
             let r = |s: &mut u64| Vec3::new(rng(s), rng(s), rng(s));
             let p = lo + (hi - lo) * r(&mut s);
@@ -1116,26 +1117,39 @@ fn near_ties_read_as_retails_leaf_order() {
                 }
                 _ => (o + Vec3::Z * 18.0, o - Vec3::Z * 9.0),
             };
-            let boxed = k % 2 == 1;
-            let ours = world.trace_shape(a, b, mins, maxs, MASK_PLAYERSOLID, false, None, boxed);
-            let retail = leaf_order_trace(&world, a, b, mins, maxs, boxed);
-            traces += 1;
-            let key = |t: &Trace| {
-                (
-                    t.fraction.to_bits(),
-                    t.normal.to_array().map(f32::to_bits),
-                    t.surface_flags,
-                    t.startsolid,
-                    t.allsolid,
-                )
-            };
-            if key(&ours) != key(&retail) {
-                wrong.push(format!(
-                    "{map} {a} -> {b} boxed {boxed}: {ours:?} vs {retail:?}"
-                ));
+            let eye = o + Vec3::Z * 60.0;
+            let far = eye + (r(&mut s) - Vec3::splat(0.5)) * 8192.0;
+            let none = Vec3::ZERO;
+            for (a, b, mins, maxs, boxed) in [
+                (a, b, mins, maxs, k % 2 == 1),
+                (eye, far, none, none, false),
+                (o + Vec3::Z * 18.0, far, mins, maxs, false),
+            ] {
+                let ours =
+                    world.trace_shape(a, b, mins, maxs, MASK_PLAYERSOLID, false, None, boxed);
+                let retail = leaf_order_trace(&world, a, b, mins, maxs, boxed);
+                traces += 1;
+                stopped += usize::from(maxs == none && ours.fraction < 1.0);
+                let key = |t: &Trace| {
+                    (
+                        t.fraction.to_bits(),
+                        t.normal.to_array().map(f32::to_bits),
+                        t.surface_flags,
+                        t.startsolid,
+                        t.allsolid,
+                    )
+                };
+                if key(&ours) != key(&retail) {
+                    wrong.push(format!(
+                        "{map} {a} -> {b} boxed {boxed}: {ours:?} vs {retail:?}"
+                    ));
+                }
             }
         }
-        assert!(traces > 2000, "{map}: {traces}");
+        assert!(
+            traces > 6000 && stopped > 1000,
+            "{map}: {traces}, {stopped}"
+        );
         assert!(
             wrong.is_empty(),
             "{} of {traces}:\n{}",
@@ -2587,6 +2601,24 @@ mod uo {
             check_leaf_fixture(&fs, Some("tdm"), "partcontents-uo.txt"),
             63
         );
+    }
+
+    /// Two partitions' faces on mp_italy, 2.5 units apart along a ray at 4 degrees: 0.125 off its
+    /// plane the first stop lies outside the box of its own partition.
+    #[test]
+    fn a_grazing_ray_stops_before_the_partitions_box() {
+        let Some(fs) = crate::testing::uo_fs() else {
+            return;
+        };
+        let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_italy.bsp").unwrap()).unwrap();
+        let none = StaticModels::default();
+        let world = CollisionWorld::with_statics(&bsp, &none, TraceBuild::server(Arith::Stored));
+        let (a, b) = (
+            Vec3::new(-1703.1289, -10632.337, 140.8147),
+            Vec3::new(6096.934, -8197.143, -440.31458),
+        );
+        let t = world.shot_trace(a, b);
+        assert!((t.fraction - 0.250702).abs() < 1e-6, "{t:?}");
     }
 
     /// Retail UO passes mp_streets' arch corner 391 from behind and stops on its mirror 393

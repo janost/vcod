@@ -401,7 +401,7 @@ pub struct Map {
     pub vertices: Vec<WorldVertex>,
     pub indices: Vec<u16>,
     pub surfaces: Vec<Surface>,
-    /// The world's list, then any a surface adds, then the static models'.
+    /// The world's list, then any a surface adds, then the static models', then the sun's flare.
     pub materials: Vec<MapMaterial>,
     /// `MapWorld::mark_materials`.
     pub mark_materials: Vec<(u32, Option<u32>)>,
@@ -440,6 +440,8 @@ pub struct Map {
     /// `GfxWorld::sunLight`'s colour, the sun's `sunDiffuse`
     /// (cod4-world.md 9.6.1).
     pub sun_colour: [f32; 3],
+    /// What draws the sun (cod4-world.md 14).
+    pub sun_flare: Option<vcod_common::sun::MapSun>,
     pub entity_string: String,
     /// Each `{ }` block's pairs in order.
     pub entities: Vec<Vec<(String, String)>>,
@@ -916,6 +918,18 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         cull_groups.push(cg);
     }
 
+    let sun_flare = g.sun_flare.clone().map(|(mut sun, flare)| {
+        sun.file.flare = flare.map(|id| {
+            let m = map_material(a, id);
+            let name = m.name.clone();
+            if !materials.iter().any(|m| m.name == name) {
+                materials.push(m);
+            }
+            name
+        });
+        sun
+    });
+
     Ok(Map {
         bsp_name: g.name.clone(),
         mins: g.mins,
@@ -960,6 +974,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         shadow_geom,
         sun_light_index: g.sun_primary_light_index,
         sun_colour: g.sun_colour,
+        sun_flare,
         entity_string: String::new(),
         entities: Vec::new(),
         light_grid: crate::lightgrid::LightGrid::from_world(&g.light_grid)?,

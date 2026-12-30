@@ -103,11 +103,10 @@ impl ScriptRuntime {
             id
         });
         let row = crate::items::classname_index(&self.host.weapons, classname).unwrap();
+        crate::game::item::attach(&mut self.host, id, row);
         let host = &mut self.host;
-        self.vm.with_cx(|cx| {
-            crate::game::item::attach(host, cx, id, row);
-            crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM);
-        });
+        self.vm
+            .with_cx(|cx| crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM));
         id
     }
 

@@ -766,18 +766,15 @@ impl Cod4Level {
     }
 
     /// `G_RunMissile`'s trace of missile `m` (0x80b4020): [`Self::missile_trace`] passing its
-    /// `r.ownerNum`, then the script models (cod4-combat.md 10.2.4) and the other grenades by their
-    /// model's collision, all but those its owner threw (cod4-collision.md 3.4.1.4).
+    /// `r.ownerNum`, then the other grenades by their model's collision, all but those its owner
+    /// threw (cod4-collision.md 3.4.1.4).
     fn run_trace(&mut self, m: &Missile4, start: Vec3, end: Vec3) -> Hit {
         let thrower = m.owner.and_then(Attacker::client);
         let mut hit = self.missile_trace(start, end, thrower, MASK_GRENADE);
         let pass = crate::game::builtins::cod4_trace::owner_num(&self.rt.host, m.id.0);
-        let models = (self.rt)
-            .with_host(|h, cx| super::entity_damage::script_model_boxes(h, cx, MASK_GRENADE));
         let grenades = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_GRENADE);
-        let grenades = grenades.into_iter().map(|(b, owner, _)| (b, owner));
         // A start in solid already reads fraction 0 (`missile_trace`).
-        for (b, owner) in models.into_iter().map(|b| (b, None)).chain(grenades) {
+        for (b, owner, _) in grenades {
             if b.id == m.id || pass.is_some_and(|p| b.id.0 == p || owner == Some(p)) {
                 continue;
             }

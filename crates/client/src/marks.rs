@@ -6,10 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
 
-use glam::{Affine3A, Vec3};
+use glam::{Affine3A, Mat4, Vec3};
 use vcod_common::contents::SURF_NOMARKS;
 use vcod_common::mapworld::{MapWorld, NO_LIGHTMAP, TriangleSoup};
+use vcod_common::model::Model;
 use vcod_common::vis::Frustum;
+
+use crate::cod4_fly::Part;
 
 /// The cgame's mark pool, a fragment an entry (0x30023440 links 0x400 of 0x174 bytes).
 pub const MAX_MARKS: usize = 1024;
@@ -30,6 +33,8 @@ const MAX_CLIP_IN: usize = 0x3d;
 const DEFAULT_LIFE_MS: i32 = 20000;
 /// CoD4's pools (0x49b5d0, cod4-effects.md 21), as [`Mark::cost`] counts.
 const COD4_POOLS: [usize; 3] = [512, 2048, 3072];
+/// The points they hold.
+pub const COD4_POINTS: usize = COD4_POOLS[2] * 2;
 /// The triangles and points of a CoD4 mark (0x625bc1, 0x625bc8), one past which is not placed.
 const COD4_MAX_TRIS: usize = 255;
 const COD4_MAX_POINTS: usize = 765;
@@ -52,6 +57,29 @@ pub struct MarkRequest {
     /// Milliseconds (`life`); negative reads as 20 s. `None` is CoD4's, which stays until the
     /// pool needs its place.
     pub life_ms: Option<i32>,
+    /// The entity a CoD4 bullet struck, which takes marks of its own ([`MarkPool::strike`]).
+    pub entity: Option<u32>,
+}
+
+/// An entity as a frame draws it, for the marks on it.
+pub struct MarkEntity<'a> {
+    pub body: MarkBody<'a>,
+    /// The bones `hidePart` hid, bone `b` at word `b >> 5`, bit `0x80000000 >> (b & 31)`.
+    pub hidden: [u32; 4],
+}
+
+pub enum MarkBody<'a> {
+    Model {
+        model: &'a Model,
+        parts: &'a [Part],
+        /// Its place in the frame's `Renderer::set_dynamic_models`.
+        instance: usize,
+    },
+    Brush {
+        /// Into `MapWorld::models`.
+        model: usize,
+        pose: Mat4,
+    },
 }
 
 /// What lights a surface and the marks on it.
@@ -178,6 +206,43 @@ impl Placed {
     }
 }
 
+/// An entity model's triangles that take marks, in the bind pose, a surface for each bone of one.
+struct EntityMesh {
+    surfaces: Surfaces,
+    /// Per surface.
+    bones: Vec<u8>,
+}
+
+impl EntityMesh {
+    /// Of a surface with [`Part::marks`] all of a triangle's vertices are on one bone.
+    fn of(model: &Model, parts: &[Part]) -> EntityMesh {
+        let mut out = EntityMesh {
+            surfaces: Surfaces::default(),
+            bones: Vec::new(),
+        };
+        let surfaces = model.lods.first().map_or(&[][..], |l| &l.surfaces);
+        for (s, types) in (surfaces.iter().zip(parts)).filter_map(|(s, p)| Some((s, p.marks?))) {
+            let mut by_bone = BTreeMap::<u8, Vec<[ClipVert; 3]>>::new();
+            for tri in s.indices.as_chunks::<3>().0 {
+                let v = tri.map(|i| &s.verts[usize::from(i)]);
+                by_bone
+                    .entry(v[0].bone_indices[0])
+                    .or_default()
+                    .push(v.map(|v| ClipVert {
+                        pos: v.pos.into(),
+                        lm: [0.0; 2],
+                        normal: v.normal.into(),
+                    }));
+            }
+            for (bone, tris) in by_bone {
+                out.surfaces.push(SurfaceLight::NONE, types, tris);
+                out.bones.push(bone);
+            }
+        }
+        out
+    }
+}
+
 /// The box around the box `lo` to `hi` moved by `by`.
 fn moved_box(by: &Affine3A, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
     let half = (hi - lo) * 0.5;
@@ -197,11 +262,15 @@ struct MarkShader {
 }
 
 /// The triangles that take marks: model 0's drawn soups whose material lacks
-/// `nomarks`, in soup order, and CoD4's static models at LOD 0
-/// (cod4-effects.md 21). No brush model does, and no prop of another game.
+/// `nomarks`, in soup order, and CoD4's brush models and static models at LOD 0
+/// (cod4-effects.md 21). No other game's brush model or prop does.
 #[derive(Default)]
 pub struct MarkWorld {
     world: Surfaces,
+    /// CoD4's brush models', by `MapWorld::models`; none for model 0.
+    brushes: Vec<Surfaces>,
+    /// Entity models' by name, each made on its first hit.
+    entities: HashMap<String, EntityMesh>,
     /// The static models' surfaces, each in its model's space.
     meshes: Vec<Surfaces>,
     placed: Vec<Placed>,
@@ -243,19 +312,28 @@ impl MarkWorld {
             primary: bsp.soup_lights.get(si).copied().unwrap_or(0),
         };
 
-        let mut out = MarkWorld::default();
-        let world_soups = bsp.models.first().map_or(0..bsp.soups.len(), |m| {
-            m.first_soup as usize..(m.first_soup + m.num_soups) as usize
-        });
-        let soups = bsp.soups.get(world_soups.clone()).unwrap_or_default();
-        for (si, soup) in world_soups.zip(soups) {
-            let probe = bsp.soup_probes.get(si).copied();
-            // a CoD4 mark's set reads both (cod4-effects.md 21)
-            let unlit = probe == Some(0) || (probe.is_some() && soup.lightmap == NO_LIGHTMAP);
-            if takes(soup) && !unlit {
-                let types = types(soup.material.into());
-                out.world.push(light(si), types, tris(soup));
+        let of_soups = |soups: Range<usize>| {
+            let mut out = Surfaces::default();
+            for (si, soup) in soups.clone().zip(bsp.soups.get(soups).unwrap_or_default()) {
+                let probe = bsp.soup_probes.get(si).copied();
+                // a CoD4 mark's set reads both (cod4-effects.md 21)
+                let unlit = probe == Some(0) || (probe.is_some() && soup.lightmap == NO_LIGHTMAP);
+                if takes(soup) && !unlit {
+                    let types = types(soup.material.into());
+                    out.push(light(si), types, tris(soup));
+                }
             }
+            out
+        };
+        let mut models = (bsp.models.iter())
+            .map(|m| m.first_soup as usize..(m.first_soup + m.num_soups) as usize);
+        let mut out = MarkWorld {
+            world: of_soups(models.next().unwrap_or(0..bsp.soups.len())),
+            ..MarkWorld::default()
+        };
+        if !bsp.mark_materials.is_empty() {
+            out.brushes.push(Surfaces::default());
+            out.brushes.extend(models.map(of_soups));
         }
 
         let mut mesh_of: HashMap<u32, usize> = HashMap::new();
@@ -318,9 +396,10 @@ impl MarkWorld {
         out
     }
 
-    /// The lights of the world's surfaces, each once.
+    /// The lights of the world's and the brush models' surfaces, each once.
     pub fn lights(&self) -> BTreeSet<SurfaceLight> {
-        self.world.list.iter().map(|s| s.light).collect()
+        let all = std::iter::once(&self.world).chain(&self.brushes);
+        all.flat_map(|s| &s.list).map(|s| s.light).collect()
     }
 
     /// The lights of the static models, each once.
@@ -332,6 +411,15 @@ impl MarkWorld {
     pub fn on_models(&self, shader: &str) -> Option<&str> {
         let (name, _) = self.shaders.get(shader)?.on_models.as_ref()?;
         Some(name)
+    }
+}
+
+impl MarkBody<'_> {
+    pub fn stands(&self) -> Stands {
+        match *self {
+            MarkBody::Model { instance, .. } => Stands::Instance(instance),
+            MarkBody::Brush { model, pose } => Stands::Brush(model, pose),
+        }
     }
 }
 
@@ -446,11 +534,11 @@ fn chop(input: &[ClipVert], normal: Vec3, dist: f32, out: &mut Vec<ClipVert>) {
     }
 }
 
-/// `R_MarkFragments` over `set`, `placed`'s mesh or the world: the triangles within 60 degrees of
-/// the normal (`axis[0]`) and of the `needs` types, clipped to the square of half-side `radius`
-/// and to `radius` either side of its plane.
+/// `R_MarkFragments` over the surfaces `list` of `set`, `placed`'s mesh or in `origin`'s own space:
+/// the triangles within 60 degrees of the normal (`axis[0]`) and of the `needs` types, clipped to
+/// the square of half-side `radius` and to `radius` either side of its plane.
 fn mark_fragments(
-    set: &Surfaces,
+    (set, list): (&Surfaces, &[MarkSurface]),
     placed: Option<&Placed>,
     needs: u32,
     origin: Vec3,
@@ -490,8 +578,7 @@ fn mark_fragments(
     let mut out: Vec<Fragment> = Vec::new();
     let mut used_points = 0usize;
     let (mut a, mut b) = (Vec::with_capacity(64), Vec::with_capacity(64));
-    let surfaces = set
-        .list
+    let surfaces = list
         .iter()
         .filter(|s| s.types & needs == needs)
         .filter(|s| s.mins.cmple(maxs).all() && s.maxs.cmpge(mins).all())
@@ -556,12 +643,21 @@ fn mark_fragments(
     out
 }
 
-/// One impact in the pool, on the world or on one static model.
+/// What a mark lies on.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum On {
+    World,
+    /// By its place in `MapWorld::static_lods`.
+    Static(u32),
+    /// By number: the bone of its model, `None` its brush model. The mark is in that one's space.
+    Entity(u32, Option<u8>),
+}
+
+/// One impact in the pool, on one thing.
 #[derive(Clone, Debug)]
 pub struct Mark {
-    /// The static model's place in `MapWorld::static_lods`.
-    model: Option<u32>,
-    /// Its model is not drawn.
+    pub on: On,
+    /// Its static model is not drawn.
     hidden: bool,
     time_ms: i32,
     life_ms: Option<i32>,
@@ -620,12 +716,20 @@ pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Vec<Mark> {
         _ => return Vec::new(),
     };
     let shader = world.shaders.get(&req.shader);
-    let cut =
-        |set, placed, needs| mark_fragments(set, placed, needs, req.origin, &axis, req.radius);
+    let cut = |set: &Surfaces, placed, needs| {
+        mark_fragments(
+            (set, &set.list),
+            placed,
+            needs,
+            req.origin,
+            &axis,
+            req.radius,
+        )
+    };
     let pieces = cut(&world.world, None, shader.map_or(0, |s| s.needs));
     let mut out = Vec::new();
     if !pieces.is_empty() {
-        out.extend(mark_of(req, &axis, now_ms, &req.shader, None, pieces));
+        out.extend(mark_of(req, &axis, now_ms, &req.shader, On::World, pieces));
     }
     if let Some((name, needs)) = shader.and_then(|s| s.on_models.as_ref()) {
         let (lo, hi) = mark_box(req.origin, &axis, req.radius);
@@ -633,11 +737,76 @@ pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Vec<Mark> {
         for p in world.placed.iter().filter(near) {
             let pieces = cut(&world.meshes[p.mesh], Some(p), *needs);
             if !pieces.is_empty() {
-                out.extend(mark_of(req, &axis, now_ms, name, Some(p.at), pieces));
+                out.extend(mark_of(req, &axis, now_ms, name, On::Static(p.at), pieces));
             }
         }
     }
     out
+}
+
+/// The marks of `req` on `entity`, one for each surface and bone or one for a brush model, in the
+/// space of what each lies on (0x625690, 0x49bf80). `bone` poses the entity.
+fn place_on(
+    world: &mut MarkWorld,
+    req: &MarkRequest,
+    now_ms: i32,
+    entity: u32,
+    ent: &MarkEntity,
+    bone: &dyn Fn(u8) -> Affine3A,
+) -> Vec<Mark> {
+    let axis = match mark_axes(req.dir, req.orientation) {
+        Some(axis) if req.radius > 0.0 => axis,
+        _ => return Vec::new(),
+    };
+    let Some(shader) = world.shaders.get(&req.shader) else {
+        return Vec::new();
+    };
+    let cut = |set: &Surfaces, list: &[MarkSurface], needs, at: Affine3A, name: &str, on: On| {
+        let to = at.inverse();
+        let (origin, axis) = (
+            to.transform_point3(req.origin),
+            axis.map(|a| to.transform_vector3(a)),
+        );
+        let pieces = mark_fragments((set, list), None, needs, origin, &axis, req.radius);
+        if pieces.is_empty() {
+            return None;
+        }
+        let mark = mark_of(req, &axis, now_ms, name, on, pieces)?;
+        Some(Mark { origin, ..mark })
+    };
+    match ent.body {
+        MarkBody::Brush { model, pose } => {
+            let Some(set) = world.brushes.get(model) else {
+                return Vec::new();
+            };
+            let (at, on) = (Affine3A::from_mat4(pose), On::Entity(entity, None));
+            let mark = cut(set, &set.list, shader.needs, at, &req.shader, on);
+            mark.into_iter().collect()
+        }
+        MarkBody::Model { model, parts, .. } => {
+            let Some((name, needs)) = &shader.on_models else {
+                return Vec::new();
+            };
+            if !world.entities.contains_key(&model.name) {
+                let mesh = EntityMesh::of(model, parts);
+                world.entities.insert(model.name.clone(), mesh);
+            }
+            let mesh = &world.entities[&model.name];
+            let bones = mesh.surfaces.list.iter().zip(&mesh.bones);
+            let shown = bones.filter(|(_, b)| !hides(&ent.hidden, **b));
+            let of_one = |(s, &b): (&MarkSurface, &u8)| {
+                let (one, on) = (std::slice::from_ref(s), On::Entity(entity, Some(b)));
+                cut(&mesh.surfaces, one, *needs, bone(b), name, on)
+            };
+            shown.filter_map(of_one).collect()
+        }
+    }
+}
+
+/// Whether [`MarkEntity::hidden`] has `bone`.
+fn hides(hidden: &[u32; 4], bone: u8) -> bool {
+    let word = hidden.get(usize::from(bone >> 5));
+    word.is_some_and(|w| w & (0x8000_0000 >> (bone & 31)) != 0)
 }
 
 /// `pieces` as a mark of `shader`, or none for a CoD4 mark of too many triangles.
@@ -646,7 +815,7 @@ fn mark_of(
     axis: &[Vec3; 3],
     now_ms: i32,
     shader: &str,
-    model: Option<u32>,
+    on: On,
     mut pieces: Vec<Fragment>,
 ) -> Option<Mark> {
     let mut tris = BTreeMap::<SurfaceLight, usize>::new();
@@ -664,7 +833,7 @@ fn mark_of(
         return None;
     }
     Some(Mark {
-        model,
+        on,
         hidden: false,
         time_ms: now_ms,
         life_ms: (req.life_ms).map(|l| if l < 0 { DEFAULT_LIFE_MS } else { l }),
@@ -684,10 +853,37 @@ fn mark_of(
     })
 }
 
+/// Where a frame draws an entity with marks.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum Stands {
+    /// By its place in the frame's `Renderer::set_dynamic_models`.
+    Instance(usize),
+    /// Into `MapWorld::models`, and its pose.
+    Brush(usize, Mat4),
+}
+
+/// An entity with marks: its number and its model, by which 0x435130 tells it from the next one
+/// of that number.
+struct Carrier {
+    entity: u32,
+    model: Carried,
+    /// [`MarkEntity::hidden`] as of the last frame that drew it.
+    hidden: [u32; 4],
+    /// `None`: this frame does not draw it.
+    stands: Option<Stands>,
+}
+
+#[derive(PartialEq)]
+enum Carried {
+    Model(String),
+    Brush(usize),
+}
+
 /// The live marks, oldest first.
 #[derive(Default)]
 pub struct MarkPool {
     marks: VecDeque<Mark>,
+    carriers: Vec<Carrier>,
     /// The last frame drawn.
     frame: u32,
     /// Bumped whenever a mark is added or removed.
@@ -697,7 +893,81 @@ pub struct MarkPool {
 impl MarkPool {
     /// `CG_ImpactMark` for a permanent mark.
     pub fn impact(&mut self, world: &MarkWorld, req: &MarkRequest, now_ms: i32) {
-        for mut mark in place(world, req, now_ms) {
+        self.add(place(world, req, now_ms));
+    }
+
+    /// The marks of `req` on the entity it struck. `bone` poses the entity.
+    pub fn strike(
+        &mut self,
+        world: &mut MarkWorld,
+        req: &MarkRequest,
+        now_ms: i32,
+        (entity, ent): (u32, &MarkEntity),
+        bone: &dyn Fn(u8) -> Affine3A,
+    ) {
+        let marks = place_on(world, req, now_ms, entity, ent, bone);
+        if !marks.is_empty() && !self.carriers.iter().any(|c| c.entity == entity) {
+            self.carriers.push(Carrier {
+                entity,
+                model: match ent.body {
+                    MarkBody::Model { model, .. } => Carried::Model(model.name.clone()),
+                    MarkBody::Brush { model, .. } => Carried::Brush(model),
+                },
+                hidden: ent.hidden,
+                stands: Some(ent.body.stands()),
+            });
+        }
+        self.add(marks);
+    }
+
+    /// Where this frame draws the entities with marks. One of another model takes its marks along
+    /// (0x49c960), a bone that was hidden its own (0x49ca60).
+    pub fn carry<'a>(&mut self, state: &dyn Fn(u32) -> Option<MarkEntity<'a>>) {
+        let mut carriers = std::mem::take(&mut self.carriers);
+        carriers.retain_mut(|c| {
+            let ent = state(c.entity);
+            c.stands = ent.as_ref().map(|e| e.body.stands());
+            let Some(ent) = ent else {
+                return true;
+            };
+            let same = match (&c.model, &ent.body) {
+                (Carried::Model(name), MarkBody::Model { model, .. }) => *name == model.name,
+                (Carried::Brush(was), MarkBody::Brush { model, .. }) => was == model,
+                _ => false,
+            };
+            if !same {
+                self.free(|m| matches!(m.on, On::Entity(n, _) if n == c.entity));
+            } else if ent.hidden != c.hidden {
+                let hid = |b: Option<u8>| b.is_some_and(|b| hides(&ent.hidden, b));
+                self.free(|m| matches!(m.on, On::Entity(n, b) if n == c.entity && hid(b)));
+                c.hidden = ent.hidden;
+            }
+            same
+        });
+        self.carriers = carriers;
+    }
+
+    /// The marks on entity `n` go, as with one the next snapshot lacks (0x44dfeb).
+    pub fn free_entity(&mut self, n: u32) {
+        if self.carriers.iter().any(|c| c.entity == n) {
+            self.free(|m| matches!(m.on, On::Entity(e, _) if e == n));
+            self.carriers.retain(|c| c.entity != n);
+        }
+    }
+
+    /// Where this frame draws entity `n`.
+    pub fn stands(&self, n: u32) -> Option<Stands> {
+        self.carriers.iter().find(|c| c.entity == n)?.stands
+    }
+
+    fn free(&mut self, gone: impl Fn(&Mark) -> bool) {
+        let before = self.marks.len();
+        self.marks.retain(|m| !gone(m));
+        self.generation += u64::from(self.marks.len() != before);
+    }
+
+    fn add(&mut self, marks: Vec<Mark>) {
+        for mut mark in marks {
             mark.drawn = self.frame;
             match mark.life_ms {
                 Some(_) => self.free_oldest(mark.pieces.len()),
@@ -737,18 +1007,46 @@ impl MarkPool {
         }
     }
 
-    /// A frame draws the marks in `view` (`FX_CullSphere`, 0x4a6290), those on a static model
-    /// with it. `culled` says that one is too far off to draw.
-    pub fn draw(&mut self, view: &Frustum, culled: impl Fn(u32) -> bool) {
+    /// A frame draws the marks in `view` (`FX_CullSphere`, 0x4a6290), those on a static model or
+    /// an entity with it. `culled` says that a static model is too far off to draw, `seen` that an
+    /// instance is in view.
+    pub fn draw(
+        &mut self,
+        view: &Frustum,
+        culled: impl Fn(u32) -> bool,
+        seen: impl Fn(usize) -> bool,
+    ) {
         self.frame += 1;
+        let carriers: Vec<(u32, Option<Mat4>, bool)> = (self.carriers.iter())
+            .map(|c| match c.stands {
+                Some(Stands::Instance(i)) => (c.entity, None, seen(i)),
+                Some(Stands::Brush(_, pose)) => (c.entity, Some(pose), true),
+                None => (c.entity, None, false),
+            })
+            .collect();
+        let in_view = |at: Vec3, radius: f32| {
+            let culls = |(n, d): &(Vec3, f32)| n.dot(at) + d <= -radius;
+            !view.planes.iter().any(culls)
+        };
         for m in &mut self.marks {
-            let hidden = m.model.is_some_and(&culled);
-            if hidden != m.hidden {
-                m.hidden = hidden;
-                self.generation += 1;
-            }
-            let culls = |(n, d): &(Vec3, f32)| n.dot(m.origin) + d <= -m.radius;
-            if !hidden && !view.planes.iter().any(culls) {
+            let drawn = match m.on {
+                On::Entity(n, _) => {
+                    let c = carriers.iter().find(|c| c.0 == n);
+                    c.is_some_and(|&(_, pose, seen)| match pose {
+                        Some(pose) => in_view(pose.transform_point3(m.origin), m.radius),
+                        None => seen,
+                    })
+                }
+                On::World | On::Static(_) => {
+                    let hidden = matches!(m.on, On::Static(at) if culled(at));
+                    if hidden != m.hidden {
+                        m.hidden = hidden;
+                        self.generation += 1;
+                    }
+                    !hidden && in_view(m.origin, m.radius)
+                }
+            };
+            if drawn {
                 m.drawn = self.frame;
             }
         }
@@ -756,11 +1054,7 @@ impl MarkPool {
 
     /// Frees the marks whose life ran out (`CG_AddMarks`' first test).
     pub fn expire(&mut self, now_ms: i32) {
-        let before = self.marks.len();
-        self.marks.retain(|m| !m.expired(now_ms));
-        if self.marks.len() != before {
-            self.generation += 1;
-        }
+        self.free(|m| m.expired(now_ms));
     }
 
     /// Changes whenever the set of marks to draw does (not their fade).
@@ -780,6 +1074,7 @@ impl MarkPool {
 
     pub fn clear(&mut self) {
         self.marks.clear();
+        self.carriers.clear();
         self.generation += 1;
     }
 }
@@ -819,7 +1114,8 @@ pub(crate) mod tests {
     }
 
     fn on_floor(needs: u32, origin: Vec3, axis: &[Vec3; 3], radius: f32) -> Vec<Fragment> {
-        mark_fragments(&floor().world, None, needs, origin, axis, radius)
+        let world = floor().world;
+        mark_fragments((&world, &world.list), None, needs, origin, axis, radius)
     }
 
     fn request(origin: Vec3, radius: f32) -> MarkRequest {
@@ -832,6 +1128,7 @@ pub(crate) mod tests {
             alpha_fade: true,
             radius,
             life_ms: Some(8000),
+            entity: None,
         }
     }
 
@@ -964,7 +1261,7 @@ pub(crate) mod tests {
                     ..request(at(t), radius)
                 };
                 pool.impact(world, &req, t);
-                pool.draw(&Frustum::from_view_proj(view), |_| false);
+                pool.draw(&Frustum::from_view_proj(view), |_| false, |_| false);
             }
             let mut left: Vec<i32> = pool.marks.iter().map(|m| m.time_ms).collect();
             left.truncate(n);
@@ -1129,9 +1426,140 @@ pub(crate) mod tests {
         let all = Frustum { planes: Vec::new() };
         for (gone, left) in [(true, 1), (true, 1), (false, 2), (false, 2)] {
             let before = (pool.generation(), pool.newest_first().count());
-            pool.draw(&all, |model| gone && model == 0);
+            pool.draw(&all, |model| gone && model == 0, |_| false);
             assert_eq!(pool.newest_first().count(), left);
             assert_eq!(pool.generation() == before.0, before.1 == left);
+        }
+    }
+
+    /// A world of `n` brush models like the floor, whose `wc/hole` is `mc/hole` on a model.
+    pub(crate) fn with_brushes(n: usize) -> MarkWorld {
+        let hole = MarkShader {
+            needs: 0x10,
+            on_models: Some(("mc/hole".into(), 0x20)),
+        };
+        MarkWorld {
+            brushes: std::iter::repeat_with(|| floor().world).take(n).collect(),
+            shaders: HashMap::from([("wc/hole".to_string(), hole)]),
+            ..MarkWorld::default()
+        }
+    }
+
+    /// cod4-effects.md 21.1, on a model with the floor's quad on bone 0, a half up on bone 1 and,
+    /// of several bones, on bone 2.
+    #[test]
+    fn an_entity_keeps_its_marks_as_long_as_it_is_the_same() {
+        let quad = |bone: u8| vcod_common::model::Surface {
+            verts: [[-64.0, -64.0], [64.0, -64.0], [64.0, 64.0], [-64.0, 64.0]]
+                .map(|[x, y]| vcod_common::model::Vertex {
+                    pos: [x, y, f32::from(bone) * 0.5],
+                    normal: [0.0, 0.0, 1.0],
+                    uv: [0.0; 2],
+                    bone_indices: [bone, 0, 0, 0],
+                    bone_weights: [1.0, 0.0, 0.0, 0.0],
+                    color: [255; 4],
+                    tangent: [0.0; 3],
+                    binormal: [0.0; 3],
+                })
+                .to_vec(),
+            indices: vec![0, 3, 2, 0, 2, 1],
+            material: 0,
+        };
+        let model = |name: &str| {
+            let mut m = Model::rig(name, Vec::new());
+            m.lods[0].surfaces = [0, 1, 2].map(quad).to_vec();
+            m
+        };
+        let (door, wreck) = (model("door"), model("wreck"));
+        let parts = [Some(0x30), Some(0x20), None].map(|marks| Part {
+            bits: [0; 4],
+            marks,
+        });
+        let on = |model, hidden| MarkEntity {
+            body: MarkBody::Model {
+                model,
+                parts: &parts,
+                instance: 4,
+            },
+            hidden: [hidden, 0, 0, 0],
+        };
+        let brush = |model| MarkEntity {
+            body: MarkBody::Brush {
+                model,
+                pose: Mat4::from_translation(Vec3::X * 100.0),
+            },
+            hidden: [0; 4],
+        };
+        let mut world = with_brushes(3);
+        let mut pool = MarkPool::default();
+        // stood up a hundred units off, facing back at the origin
+        let stood = Affine3A::from_rotation_translation(
+            glam::Quat::from_rotation_arc(Vec3::Z, Vec3::NEG_X),
+            Vec3::X * 100.0,
+        );
+        let req = |dir| MarkRequest {
+            shader: "wc/hole".into(),
+            dir,
+            life_ms: None,
+            entity: Some(70),
+            ..request(Vec3::X * 100.0, 4.0)
+        };
+        let mut shoot = |pool: &mut MarkPool, ent: &MarkEntity| {
+            let (dir, at) = match ent.body {
+                MarkBody::Model { .. } => (Vec3::NEG_X, stood),
+                MarkBody::Brush { .. } => (Vec3::Z, Affine3A::IDENTITY),
+            };
+            pool.strike(&mut world, &req(dir), 0, (70, ent), &|_| at);
+            pool.marks.len()
+        };
+        assert_eq!(
+            shoot(&mut pool, &on(&door, 0)),
+            2,
+            "one a bone, none on the skinned"
+        );
+        for m in &pool.marks {
+            let On::Entity(70, Some(bone)) = m.on else {
+                panic!("{:?}", m.on);
+            };
+            assert_eq!(m.shader, "mc/hole");
+            for v in m.pieces.iter().flat_map(|p| &p.verts) {
+                let [x, y, z] = v.pos;
+                let flat = (z - f32::from(bone) * 0.5).abs() < 1e-3;
+                assert!(
+                    flat && x.abs() < 4.1 && y.abs() < 4.1,
+                    "in its model's space: {v:?}"
+                );
+            }
+        }
+        // each a frame's entity 70 and the marks left
+        let hid = 0x4000_0000;
+        let frames: [(&str, Option<MarkEntity>, usize); 4] = [
+            ("not drawn", None, 2),
+            ("as it was", Some(on(&door, 0)), 2),
+            ("bone 1 hidden", Some(on(&door, hid)), 1),
+            ("another model of its number", Some(on(&wreck, hid)), 0),
+        ];
+        for (what, ent, want) in frames {
+            let ent = std::cell::Cell::new(ent);
+            pool.carry(&|_| ent.take());
+            assert_eq!(pool.marks.len(), want, "{what}");
+        }
+        assert_eq!(
+            shoot(&mut pool, &on(&wreck, hid)),
+            1,
+            "none on the hidden bone"
+        );
+        pool.free_entity(71);
+        assert_eq!(pool.marks.len(), 1);
+        pool.free_entity(70);
+        assert_eq!(pool.marks.len(), 0, "gone from a snapshot");
+
+        assert_eq!(shoot(&mut pool, &brush(1)), 1);
+        assert_eq!(pool.marks[0].shader, "wc/hole");
+        assert!((pool.marks[0].origin - Vec3::ZERO).length() < 1e-3);
+        for (model, want) in [(1, 1), (2, 0)] {
+            pool.carry(&|_| Some(brush(model)));
+            assert_eq!(pool.marks.len(), want, "brush model {model}");
         }
     }
 

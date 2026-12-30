@@ -997,6 +997,90 @@ mod tests {
         assert_eq!(shot("clear", vec![shell(2, front)]), [90; 2], "`nofog`");
     }
 
+    /// cod4-effects.md 21.1: the entity's own instance poses a hole on it.
+    #[test]
+    fn a_hole_moves_with_its_entity() {
+        use crate::marks::{MarkBody, MarkEntity, MarkRequest, tests::with_brushes};
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let mut text = String::new();
+        for (n, level) in [("sheet", 90), ("mc/hole", 200)] {
+            fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
+            text += &format!(
+                "skins/{n}
+{{
+cull none
+{{
+map skins/{n}.tga
+rgbGen identity
+}}
+}}
+"
+            );
+        }
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.marks.load(with_brushes(0), Vec::new());
+        let sheet = skin("sheet", vec![shell(0, [0, 1, 2])], &["sheet.tga"]);
+        let handle = r.upload_dynamic_model(&fs, &sheet).unwrap();
+        let hole = MarkRequest {
+            shader: "wc/hole".into(),
+            origin: Vec3::X * 50.0,
+            dir: Vec3::NEG_X,
+            orientation: 0.0,
+            rgba: [1.0; 4],
+            alpha_fade: true,
+            radius: 8.0,
+            life_ms: None,
+            entity: Some(70),
+        };
+        let parts = [crate::cod4_fly::Part {
+            marks: Some(0x20),
+            ..Default::default()
+        }];
+        let still = glam::Mat4::IDENTITY;
+        let aside = glam::Mat4::from_translation(Vec3::Y * 20.0);
+        let frames = [
+            ("shot", still, still, vec![hole], None, 200),
+            ("moved", aside, still, vec![], None, 90),
+            ("back", still, still, vec![], None, 200),
+            (
+                "its bone moved",
+                glam::Mat4::IDENTITY,
+                aside,
+                vec![],
+                None,
+                90,
+            ),
+            ("gone", still, still, vec![], Some(70), 90),
+        ];
+        for (what, by, bone, requests, gone, want) in frames {
+            r.set_dynamic_models(&[super::super::DynamicModelInstance {
+                model: handle,
+                transform: glam::Mat4::from_translation(Vec3::X * 50.0) * by,
+                bones: Some(vec![bone]),
+                light_origin: Vec3::ZERO,
+                shader_time: None,
+                lod_scale: 0.0,
+                white: false,
+            }]);
+            let state = |n: u32| {
+                (n == 70).then_some(MarkEntity {
+                    body: MarkBody::Model {
+                        model: &sheet,
+                        parts: &parts,
+                        instance: 0,
+                    },
+                    hidden: [0; 4],
+                })
+            };
+            r.mark_entities(&fs, &requests, 1.0, gone.into_iter(), &state);
+            r.set_marks(&fs, &requests, &[], 1.0, true);
+            assert_eq!(middle(&mut r)[0], want, "{what}");
+        }
+    }
+
     #[test]
     fn a_skin_takes_its_entitys_colour() {
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
