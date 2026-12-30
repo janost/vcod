@@ -7,7 +7,7 @@ use crate::configstrings::CsRange;
 use crate::follow::SessionState;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
-use crate::game::profile::{DeleteFrees, WeaponNumbering};
+use crate::game::profile::DeleteFrees;
 use crate::game::slot::ClientSlot;
 use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
@@ -497,16 +497,6 @@ fn spawn_think(
     (at, view[1], sim, touched)
 }
 
-/// What 1.7's `spawn` makes beside the weapons (`G_CallSpawnEntity`'s table, 0x821f920).
-const SPAWNS_4: [&str; 6] = [
-    "info_notnull",
-    "info_notnull_big",
-    "trigger_radius",
-    "script_model",
-    "script_origin",
-    "script_vehicle_collmap",
-];
-
 /// `spawn(classname, origin [, spawnflags])` (0x5d268): a live entity with
 /// the fields set, numbered after everything already in the table. An item
 /// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
@@ -542,9 +532,8 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
         let sf = cx.intern_folded("spawnflags");
         host.set_field(cx, id, sf, Value::Int(flags))?;
     }
-    // `G_SpawnItem` for a `bg_itemlist` classname: it falls from this frame's item pass, so the
-    // landing aligns the angles the script writes after `spawn` returns.
-    // `GScr_Spawn` (CoD2 0x81112bc, 1.7 0x80bf638) leaves the entity behind.
+    // `GScr_Spawn` (1.1d 0x5d308, 1.5b 0x5c9f5, UO 0x67948, CoD2 0x8111366, 1.7 0x80bf638) leaves
+    // the entity behind.
     let unable = || ErrorKind::Custom(format!("unable to spawn \"{name}\" entity"));
     if host.as_cod4().is_some() {
         if let Some(weapon) = name.strip_prefix("weapon_") {
@@ -552,23 +541,20 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
             super::cod4::spawn_weapon(host, cx, id, index.ok_or_else(unable)?, flags & 1 != 0);
             return Ok(Value::Entity(id));
         }
-        if !SPAWNS_4.contains(&name.as_str()) {
-            return Err(unable());
-        }
-    }
-    if let Some(index) = host.item_of_class(&name) {
+    } else if let Some(index) = host.item_of_class(&name) {
         let defs = host.defs.clone();
         if let Some(item) = crate::items::item_name(&defs, index) {
             host.register_item(item)?;
         }
+        // It falls from this frame's item pass, so the landing aligns the angles the script writes
+        // after `spawn` returns.
         crate::game::item::spawn_in_place(host, cx, id, index, flags);
-    } else if name.starts_with("weapon_")
-        && host.profile.weapons == WeaponNumbering::Registered
-        && !host.initializing
-    {
-        // A weapon the level has not.
+        return Ok(Value::Entity(id));
+    }
+    if !(host.profile.spawn.classes.iter()).any(|c| c.contains(&name.as_str())) {
         return Err(unable());
-    } else if name == "script_model" {
+    }
+    if name == "script_model" {
         crate::game::spawn::link_script_model(host, cx, id);
     } else if name == "script_brushmodel" {
         crate::game::spawn::link_script_entity(host, cx, &[], id, &name);
@@ -1118,6 +1104,15 @@ mod tests {
             let Value::Entity(id) = spawn(&mut host, cx, None, &[cls, at]).unwrap() else {
                 panic!("spawn returns the entity");
             };
+            let field = cx.intern_folded("model");
+            let Value::String(model) = host.get_field(cx, id, field) else {
+                panic!("the item has a model");
+            };
+            assert_eq!(cx.resolve(model), "xmodel/health_medium");
+            let unknown = Value::String(cx.intern_exact("nosuch_class"));
+            let text = "unable to spawn \"nosuch_class\" entity".into();
+            let refused = spawn(&mut host, cx, None, &[unknown, at]);
+            assert_eq!(refused, Err(ErrorKind::Custom(text)));
             id
         });
         assert_eq!(host.ents.get(id).unwrap().item.unwrap().index, 68);

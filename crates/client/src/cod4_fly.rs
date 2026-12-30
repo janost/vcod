@@ -25,9 +25,17 @@ use crate::cod4_fx::Cod4Effects;
 
 /// A watched session's sounds and effects.
 pub type Av = (Cod4Sounds, Cod4Effects);
-/// By model name, each surface's `XSurface.partBits` in its LOD's order; empty for a model without
-/// a mesh.
-pub type Parts = HashMap<String, Vec<[u32; 4]>>;
+/// By model name, its surfaces' in their LOD's order; empty for a model without a mesh.
+pub type Parts = HashMap<String, Vec<Part>>;
+
+/// What an entity model's surface has beside its mesh.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Part {
+    /// `XSurface.partBits`, what a `hidePart` takes it off by.
+    pub bits: [u32; 4],
+    /// The surface types a mark finds on it; `None` takes no mark (0x625510, cod4-effects.md 21.1).
+    pub marks: Option<u32>,
+}
 /// Files by path for the search path's overlay.
 pub type OverlayFiles = Vec<(String, vcod_common::pk3::Overlay)>;
 
@@ -36,7 +44,7 @@ pub type OverlayFiles = Vec<(String, vcod_common::pk3::Overlay)>;
 pub struct LevelParts {
     /// By name, their materials in [`Cod4Map::materials`].
     pub models: HashMap<String, vcod_common::model::Model>,
-    /// What an entity's `hidePart`s take off a model, by model name.
+    /// What hides and marks a model's surfaces, by model name.
     pub parts: Parts,
     /// The weapons asked for: world and projectile model names.
     pub weapons: HashMap<String, WeaponModels>,
@@ -1185,15 +1193,20 @@ fn entity_models(
             log::debug!("cod4: no zone holds xmodel {name}");
             continue;
         };
+        let mut marks = Vec::new();
         let skinned = vcod_cod4::anim::model_parts(a, x, [0; 4], |id| {
             let i = add_whole_material(m, zones, a, id) as usize;
-            m.materials[i].name.clone()
+            let mat = &m.materials[i];
+            marks.push((!mat.nomarks).then_some(mat.surface_types));
+            mat.name.clone()
         });
         match skinned {
-            Ok(Some((model, bits))) => {
-                if bits.iter().any(|b| *b != [0; 4]) {
-                    parts.insert(name.clone(), bits);
-                }
+            Ok(Some((model, surfaces))) => {
+                let part = |(s, marks): (&vcod_cod4::anim::SurfacePart, Option<u32>)| Part {
+                    bits: s.bits,
+                    marks: marks.filter(|_| !s.deformed),
+                };
+                parts.insert(name.clone(), surfaces.iter().zip(marks).map(part).collect());
                 models.insert(name, model);
             }
             Ok(None) => {

@@ -1791,6 +1791,23 @@ INFERRED, from the stock scripts' order: they require it, since
 errors on an occupied slot (below), so a player who changed side would fail to
 respawn if his last life's pistol still held the pistol slot.
 
+The free `spawn` makes an item's classname (15) or one of the `spawns` table's
+(8). VERIFIED (the tables): 1.5b's (0x84580) has 1.1's 27 names, UO's (0xae800)
+has `trigger_dammage`, `trigger_mount`, `script_vehicle`,
+`script_vehicle_collmap` and `script_vehicle_owner_icon` besides, CoD2's and
+1.7's are in cod2-gsc-diff.md 2.4 and cod4-combat.md 6.1.1. Any other name is
+the script error `unable to spawn "<classname>" entity`, the entity left
+behind. VERIFIED (the instructions: 1.1d 0x5d308, 1.5b 0x5c9f5, UO 0x67948; live
+on 1.1d at `developer 1`, where it ends the level; 1.5b's script ran on with
+`undefined`). The map load keeps such a block (7, case four). vcod:
+`SpawnRules::classes`.
+
+`.model` of an item reads its row's model: `G_SpawnItem` and `LaunchItem` call
+`G_SetModel` (1.1d 0x4e6a0 and 0x4dcbc, 1.5b 0x4cfa8 and 0x4bedd, UO 0x561e1 and
+0x550cd, 1.7 0x80907af and 0x80914b4). VERIFIED (the instructions; live on
+1.1d, 1.5b and UO: `item_health` reads `xmodel/health_medium`, `mpweapon_mp40`
+`xmodel/weapon_MP40`). vcod: `item::set_model`.
+
 ### `positionWouldTelefrag(origin)`, `functions[96]` 0x5a834
 
 Takes one vector, no receiver, returns 0 or 1 through `Scr_AddInt`. It adds two

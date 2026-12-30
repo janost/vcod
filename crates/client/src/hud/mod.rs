@@ -635,7 +635,6 @@ impl Hud {
             spectator::build(&lines, &self.fonts, &v, &mut out);
         }
         let now_ms = (f.now * 1000.0) as i32;
-        let clocked = out.len();
         // 1.1 sends the vote's end as server time, 1.5 and UO the ms left.
         let relative = !f.protocol.is_v1();
         self.vote
@@ -694,7 +693,6 @@ impl Hud {
                 .build(&self.fonts, now_ms, &v.left(), &mut out);
             self.bold_messages.build(&self.fonts, now_ms, &v, &mut out);
         }
-        crate::frame_digest::hud_clocked(clocked..out.len());
         if let Some(field) = self.chat_field.as_ref().filter(|_| board_down) {
             chat::field(field, &self.fonts, f.localized, &v.left(), &mut out);
         }

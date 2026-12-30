@@ -1666,8 +1666,7 @@ impl LiveCx<'_> {
         self.fx.step(dt, time, Some(&*world));
         prof.next(frame_prof::Stage::Fx);
         let chained = self.fx.spawn_chained(self.fs, time);
-        // Placed by the wall-clock step (the brass).
-        frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
+        self.audio.play_fx(self.fs, chained);
         // A UO effect's `CameraShake` shakes as an earthquake does (uo cgame vmMain 16,
         // 0x3002b0e0).
         for sh in self.fx.take_shakes() {
@@ -1692,7 +1691,7 @@ impl LiveCx<'_> {
             && *last_loop_snap != Some(newest.message_num)
         {
             *last_loop_snap = Some(newest.message_num);
-            let loops: HashMap<u32, (i32, Vec3)> = newest
+            let loops: BTreeMap<u32, (i32, Vec3)> = newest
                 .entities
                 .iter()
                 .filter_map(|(&num, e)| {
@@ -1709,9 +1708,8 @@ impl LiveCx<'_> {
         // UO's sound blend entities, every frame
         // off the drawn pair (uo cgame 0x30021860).
         if let Some(Drawn { a, b, f, .. }) = drawn {
-            // A blend restarts when its voice ran out,
-            // on the wall clock.
-            frame_digest::clocked(|| {
+            // A blend restarts when its voice ran out.
+            frame_digest::unfed(|| {
                 self.audio.step_sound_blends(
                     self.fs,
                     p,
@@ -1728,7 +1726,7 @@ impl LiveCx<'_> {
         self.audio.step(entity_pos, entity_angles, Some(&*world));
 
         prof.next(frame_prof::Stage::Pose);
-        // The brass below steps on wall-clock time.
+        // Without the effects' models below.
         frame_digest::models(instances);
         // After the events, so a case ejected this frame
         // draws this frame.

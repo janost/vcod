@@ -17,7 +17,8 @@ use crate::texture_settings::{Mips, TextureSettings};
 use vcod_common::assets;
 use vcod_common::material::{
     AlphaGen, BlendFactor, Bundle, Clamp, Cull, DEFAULT_IMAGE, DepthFunc, ImageRef, Material,
-    MaterialLib, ModelLight, RgbGen, SORT_OPAQUE, Sprite, Stage, TcGen, TexEnv, TexSemantic,
+    MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_OPAQUE, Sprite, Stage, TcGen, TexEnv,
+    TexSemantic,
 };
 use vcod_common::model::Vertex;
 use vcod_common::pk3::Pk3Fs;
@@ -341,14 +342,15 @@ impl EntSkin {
 /// texels serve as detail too: detail.rgb - 0.5 adds nothing.
 const DEFAULT_MAPS: [Handle; 3] = [FLAT_NORMAL, BLACK, FLAT_NORMAL];
 
-/// Blend pair, depth write, depth test, whether the draw culls back faces, and whether it adds the
-/// frame's point lights (`fs_points`).
+/// Blend pair, depth write, depth test, whether the draw culls back faces, whether it adds the
+/// frame's point lights (`fs_points`), and a CoD4 material's polygon offset.
 pub(crate) type EntPipelineKey = (
     Option<(BlendFactor, BlendFactor)>,
     bool,
     DepthFunc,
     bool,
     bool,
+    Option<PolygonOffset>,
 );
 
 /// Stage `i` of `sh`'s pipeline key, as [`EntityMaterials::skin`] builds
@@ -356,7 +358,15 @@ pub(crate) type EntPipelineKey = (
 pub(crate) fn stage_key(sh: &Material, i: usize) -> EntPipelineKey {
     let st = &sh.stages[i];
     let depth_write = sh.classify_stage(i).is_some_and(|c| c.depth_write);
-    (st.blend, depth_write, st.depth_func, entity_cull(sh), false)
+    let offset = sh.depth_bias.filter(|_| is_cod4_set(sh));
+    (
+        st.blend,
+        depth_write,
+        st.depth_func,
+        entity_cull(sh),
+        false,
+        offset,
+    )
 }
 
 /// The key that adds the point lights over a CoD4 lit material's stage
@@ -368,21 +378,29 @@ fn points_key(sh: &Material) -> Option<EntPipelineKey> {
         Some(_) => DepthFunc::LessEqual,
         None => DepthFunc::Equal,
     };
-    Some((Some(under), false, depth, entity_cull(sh), true))
+    Some((
+        Some(under),
+        false,
+        depth,
+        entity_cull(sh),
+        true,
+        sh.depth_bias,
+    ))
 }
 
 /// Every pipeline key a stock CoD2 xmodel draws with, built with the level's
 /// first models, so a later level's new model builds none in play
 /// (cod2-client-perf.md, "The sd level's first frame").
 pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
-    (None, true, DepthFunc::LessEqual, true, false),
-    (None, true, DepthFunc::LessEqual, false, false),
+    (None, true, DepthFunc::LessEqual, true, false, None),
+    (None, true, DepthFunc::LessEqual, false, false, None),
     (
         Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
         false,
         DepthFunc::LessEqual,
         true,
         false,
+        None,
     ),
     (
         Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
@@ -390,6 +408,7 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
         DepthFunc::LessEqual,
         false,
         false,
+        None,
     ),
     (
         Some((BlendFactor::SrcAlpha, BlendFactor::One)),
@@ -397,6 +416,7 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
         DepthFunc::LessEqual,
         true,
         false,
+        None,
     ),
     (
         Some((BlendFactor::Zero, BlendFactor::SrcColor)),
@@ -404,6 +424,7 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
         DepthFunc::LessEqual,
         true,
         false,
+        None,
     ),
     (
         Some((BlendFactor::One, BlendFactor::One)),
@@ -411,6 +432,7 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
         DepthFunc::LessEqual,
         true,
         false,
+        None,
     ),
 ];
 
@@ -546,7 +568,7 @@ impl EntityMaterials {
                     &passes,
                     target,
                     EntPass::World,
-                    &(b, w, d, cull, false),
+                    &(b, w, d, cull, false, None),
                     color,
                 )
             })
@@ -573,7 +595,10 @@ impl EntityMaterials {
             textures,
         };
         // pipeline 0 is opaque, the implicit skin's
-        materials.pipeline(device, (None, true, DepthFunc::LessEqual, false, false));
+        materials.pipeline(
+            device,
+            (None, true, DepthFunc::LessEqual, false, false, None),
+        );
         materials
     }
 
@@ -716,7 +741,7 @@ fn ent_floatz_pipeline(
     samples: u32,
     cull: bool,
 ) -> wgpu::RenderPipeline {
-    let key = (None, true, DepthFunc::LessEqual, cull, false);
+    let key = (None, true, DepthFunc::LessEqual, cull, false, None);
     let target = (crate::soft_particles::LINZ_FORMAT, samples, "fs_floatz");
     ent_pipeline_to(device, passes, target, EntPass::World, &key, true)
 }
@@ -732,7 +757,7 @@ fn ent_pipeline_to(
     color: bool,
 ) -> wgpu::RenderPipeline {
     let floatz = entry == "fs_floatz";
-    let (blend, depth_write, depth_func, cull, points) = key;
+    let (blend, depth_write, depth_func, cull, points, offset) = key;
     let planes = [
         ("FLOATZ_NEAR", f64::from(crate::camera::Z_NEAR)),
         ("FLOATZ_FAR", f64::from(crate::camera::Z_FAR)),
@@ -801,7 +826,7 @@ fn ent_pipeline_to(
                 DepthFunc::Always => wgpu::CompareFunction::Always,
             }),
             stencil: Default::default(),
-            bias: Default::default(),
+            bias: offset.map(crate::renderer::depth_bias).unwrap_or_default(),
         }),
         multisample: wgpu::MultisampleState {
             count: samples,

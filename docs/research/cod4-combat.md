@@ -2087,6 +2087,16 @@ last cmd (0x80a7e2a). `ClientConnect` (0x80a83d4) memsets the whole client
 (the instructions). vcod: `Player4::respawned`,
 `Cod4ClientState::spawned`, `combat::Life4` and `combat::Body4State`.
 
+#### 10.2.4 Script models
+
+`G_RunMissile`'s traces meet every linked script model whose contents meet the
+grenade mask 0x2806891 by its collision surfaces, as a round does
+(cod4-collision.md 3.4.1.1): 0x2080 shares 0x2000 and 0x80 with it. VERIFIED,
+the sedan of cod4-pmove.md 21.4, whose hood a C4 strikes, sticks to and rests
+on. So a frag bounces off a parked car's script model, and an entity open to
+damage takes the impact's `damage` (10.2). INFERRED. vcod:
+`Cod4Level::run_trace`. The bots' lob probe knows the clip map alone.
+
 ### 10.3 The burst
 
 At its fuse `G_ExplodeMissile` moves the grenade to its point with each

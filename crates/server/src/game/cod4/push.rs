@@ -43,7 +43,7 @@ impl PushWorld for Cod4Clip<'_> {
 
     fn spot_clear(
         &self,
-        _: Pusher,
+        _: Option<Pusher>,
         _: Vec3,
         to: Vec3,
         p: &Probe,

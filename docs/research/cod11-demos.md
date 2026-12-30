@@ -158,7 +158,10 @@ too, and the next one can delta from a frame ahead of the file's first
   `clc.timeDemoStart` (`0x15ef018`) takes `Sys_Milliseconds` on the
   first such frame. `CL_FirstSnapshot` sets the base to the first
   snapshot's time (VERIFIED, `0x404d00`), so after a gamestate inside a
-  demo the count carries on from the new base;
+  demo the count carries on from the new base. The cgame's effects and
+  fades run on `cg.time` and step with it. vcod's run on its frame clock,
+  which moves 50 ms a frame while a `timedemo` plays on any game
+  (`App::timedemo_step`); the start and the report stay on the wall;
 - then messages while `cl.snap.serverTime <= cl.serverTime`, stopping if
   the state leaves 6, which a gamestate in the demo does.
 

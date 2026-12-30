@@ -1383,7 +1383,7 @@ mod tests {
             let item = host.ents.spawn(cx).unwrap();
             host.set_field(cx, item, origin, Value::Vector([0.0; 3]))
                 .unwrap();
-            crate::game::item::attach(&mut host, item, 1);
+            crate::game::item::attach(&mut host, cx, item, 1);
             crate::game::item::link(&mut host, cx, item, crate::game::item::CONTENTS_ITEM);
             let walk = |host: &GameHost, at: f32, mask| -> Vec<u32> {
                 host.area

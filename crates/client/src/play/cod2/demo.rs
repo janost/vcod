@@ -50,6 +50,10 @@ impl Cod2Session {
         self.demo.is_some()
     }
 
+    pub(crate) fn is_timedemo(&self) -> bool {
+        (self.demo.as_ref()).is_some_and(|d| d.clock.timedemo.is_some())
+    }
+
     /// `cl_freezeDemo` for the next frames.
     pub fn set_freeze_demo(&mut self, freeze: bool) {
         if let Some(d) = self.demo.as_mut() {
@@ -65,10 +69,7 @@ impl Cod2Session {
 
     /// `CL_DemoCompleted`'s line under `timedemo`, when any time passed.
     pub fn timedemo_report(&self) -> Option<String> {
-        self.demo
-            .as_ref()?
-            .clock
-            .timedemo_report(self.real_ms() as i32)
+        self.demo.as_ref()?.clock.timedemo_report()
     }
 
     /// `CL_ReadDemoMessage` (Mac 0x14c132): one record parsed, false once the file has none. A
@@ -148,7 +149,7 @@ impl Cod2Session {
         // the csv's row counts the frames before this one's
         if let (Some(td), Some(csv)) = (d.clock.timedemo.as_ref(), d.csv.as_mut()) {
             let map = self.view.configstrings.map_name().unwrap_or_default();
-            csv.frame(map, td, real);
+            csv.frame(map, td);
         }
         let until = d.clock.tick(real).expect("seeded");
         self.input.keys.time = until;
@@ -247,16 +248,11 @@ mod tests {
         assert!(plain.demo.as_ref().unwrap().csv.is_none());
         let mut s = Cod2Session::play_demo(data.to_vec(), true).unwrap();
         s.write_timedemo_csv(dir.clone(), 3);
-        // A fixed 16 ms frame on the frame clock (`cl_avidemo`'s step), so
-        // no run packs several frames into the first millisecond.
-        let step = Some(std::time::Duration::from_millis(16));
         let mut frames = 0;
         while !s.demo_over() && frames < 5000 {
-            crate::frame_clock::tick(std::time::Instant::now(), step);
             s.fly(&mut cam, &fs);
             frames += 1;
         }
-        crate::frame_clock::tick(std::time::Instant::now(), None);
         assert!(s.demo_over(), "the demo never ended");
         let counted = s
             .demo
@@ -275,14 +271,8 @@ mod tests {
                 (f.parse().unwrap(), ms.parse().unwrap())
             })
             .collect();
-        // A start stamped at 0 ms reads as none, so a frame in the
-        // session's first millisecond writes no row.
         assert!(counted > 800, "{counted} frames");
-        assert!(rows.len() as i32 >= counted - 3, "{} rows", rows.len());
-        assert_eq!(rows.last().map(|r| r.0), Some(counted - 1));
-        for w in rows.windows(2) {
-            assert_eq!(w[1].0, w[0].0 + 1);
-        }
+        assert!(rows.iter().map(|r| r.0).eq(1..counted), "{rows:?}");
         assert!(rows.iter().all(|r| r.1 >= 0));
     }
 

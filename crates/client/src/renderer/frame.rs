@@ -443,7 +443,8 @@ impl Renderer {
             return;
         };
         let casters = self.frame_casters(&frame);
-        self.reserve_ent_records(&ent_draws, &casters);
+        let mark_records = self.place_entity_marks();
+        self.reserve_ent_records(&ent_draws, &casters, mark_records);
         self.reserve_frame_draws(&ent_draws, &casters);
         // the tables group binds what the frame's records and images need
         self.tables.prepare(&self.device);
@@ -892,7 +893,10 @@ impl Renderer {
                         pass.set_bind_group(0, &self.camera_bg, &[]);
                         let lit = self.world.as_ref().and_then(|w| w.cod2.as_ref());
                         let lit = lit.map(|w| (w, &self.tables.group));
-                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time), lit);
+                        let n = match self.marks_model(ri) {
+                            true => self.draw_model_marks(&mut pass, ri),
+                            false => self.marks.draw(&mut pass, ri, ShaderClock(frame.time), lit),
+                        };
                         // a run's lights after its stages, as a batch's,
                         // unless they wait for the shadow mask
                         let d = match dlights_from.is_none_or(|at| k >= at) {
@@ -1386,10 +1390,18 @@ impl Renderer {
             self.lod_cvars.1,
         );
         let models = self.world.as_ref().map(|w| &w.static_lods);
-        self.marks.pool.draw(&frustum, |at| {
-            let lod = models.and_then(|l| l.get(at as usize));
-            lod.is_none_or(|l| l.pick(frame.eye.into(), cod4_lod.0, cod4_lod.1).is_none())
-        });
+        let d = &self.dynamic;
+        self.marks.pool.draw(
+            &frustum,
+            |at| {
+                let lod = models.and_then(|l| l.get(at as usize));
+                lod.is_none_or(|l| l.pick(frame.eye.into(), cod4_lod.0, cod4_lod.1).is_none())
+            },
+            |src| {
+                let at = d.instance_src.binary_search(&src);
+                at.is_ok_and(|k| instance_seen(d, k, &frustum))
+            },
+        );
         self.cod4_lod = cod4_lod;
         self.sky_drawn = false;
         if let Some(world) = &mut self.world {
@@ -1812,9 +1824,9 @@ impl Renderer {
     }
 
     /// Empties the entity records and grows their table to this frame's bound:
-    /// the scene pass, the depth prepass and the shadow casters
-    /// ([`FrameCasters::records`]).
-    fn reserve_ent_records(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
+    /// the scene pass, the depth prepass, the shadow casters
+    /// ([`FrameCasters::records`]) and the entities' `marks`.
+    fn reserve_ent_records(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters, marks: usize) {
         let d = &self.dynamic;
         let bound: usize = ent_draws
             .iter()
@@ -1832,7 +1844,10 @@ impl Renderer {
         let points = usize::from(self.points_lit()) * ent_draws.len();
         let records = self.tables.ent_records.get_mut();
         records.truncate(0);
-        records.reserve(&self.device, (bound + points + casters.records()) as u32);
+        records.reserve(
+            &self.device,
+            (bound + points + casters.records() + marks) as u32,
+        );
         self.tables.stages.reserve_rows(&self.device);
     }
 

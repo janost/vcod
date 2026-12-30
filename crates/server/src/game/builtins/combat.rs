@@ -10,6 +10,7 @@ use crate::game::script::CALLBACK_SETUP;
 use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Scope, TempEntity};
 use glam::Vec3;
+use vcod_common::collision::{CollisionWorld, Trace};
 use vcod_common::net::protocol::ENTITYNUM_WORLD;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Value};
 
@@ -675,16 +676,28 @@ fn bullet_world(host: &mut GameHost, start: Vec3, end: Vec3) -> BulletHit {
     let _p = crate::tick_profile::phase("bullet/world");
     let t = host.world.as_ref().map(|w| {
         let t = w.collision.shot_trace(start, end);
-        (t, w.collision.entity_num(&t))
+        let surface = point_surface(host, &w.collision, &t);
+        (t, w.collision.entity_num(&t), surface)
     });
     // A brush entity's clip names its entity, a world copy's included.
-    let hit = t.filter(|(t, _)| t.fraction < 1.0).map(|(t, n)| {
+    let hit = t.filter(|t| t.0.fraction < 1.0).map(|(t, n, surface)| {
         let ent = (n < vcod_common::net::protocol::ENTITYNUM_WORLD)
             .then(|| host.ents.handle(n))
             .flatten();
-        (t.fraction, t.normal, ent, t.surface_flags)
+        (t.fraction, t.normal, ent, surface)
     });
-    (hit, t.map_or(end, |(t, _)| t.endpos))
+    (hit, t.map_or(end, |t| t.0.endpos))
+}
+
+/// The surface flags of a point trace's contact `t`: CoD2 clears a brush entity's (0x809d33a;
+/// cod2-combat.md 9.3).
+pub(crate) fn point_surface(host: &GameHost, world: &CollisionWorld, t: &Trace) -> u32 {
+    let entity = world.entity_num(t) < ENTITYNUM_WORLD;
+    if entity && host.profile.game == vcod_common::game::Game::Cod2 {
+        0
+    } else {
+        t.surface_flags
+    }
 }
 
 /// [`bullet_hit`]'s entity pass over the world trace's answer.
