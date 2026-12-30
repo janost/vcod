@@ -3,6 +3,7 @@
 //!
 //! The BVH walk and the leaf-order replay.
 
+use super::box_tree::Segment;
 use super::build::BvhNode;
 use super::clip::NEAR_TIE;
 use super::clip::{
@@ -14,7 +15,7 @@ use crate::bounds::Bounds;
 use crate::leafwalk::{Item, LeafWalk, Listing};
 use crate::patch::Arith;
 use crate::terrain::CapsuleSweep;
-use glam::Vec3;
+use glam::{Vec3, Vec3A};
 
 impl CollisionWorld {
     pub(super) fn walk_tree(&self, sweep: TraceInput, trace: &mut Trace) {
@@ -51,10 +52,16 @@ impl CollisionWorld {
         if self.world_root == u32::MAX {
             return;
         }
-        match &self.leaf_walk {
-            Some(leaves) if sweep.slanted() => self.clip_leaf_walk::<true>(leaves, sweep, trace),
-            Some(leaves) => self.clip_leaf_walk::<false>(leaves, sweep, trace),
-            None => {}
+        if let Some(leaves) = &self.leaf_walk {
+            if sweep.slanted() {
+                self.clip_leaf_walk::<true>(leaves, sweep, trace);
+            } else {
+                self.clip_leaf_walk::<false>(leaves, sweep, trace);
+            }
+            // The rest is the brush models'.
+            if sweep.world_only {
+                return;
+            }
         }
         if trace.fraction > sweep.stop {
             self.trace_world(&mut Walk::new(*sweep, self.leaf_walk.is_some()), trace);
@@ -215,7 +222,7 @@ impl CollisionWorld {
         let node = &self.nodes[i as usize];
         walk.swept.meets(&node.bounds)
             && node.kinds & walk.kinds != 0
-            && (!walk.sweep.long
+            && (walk.sweep.long.is_none()
                 || node.kinds & BvhNode::LOOSE != 0
                 || !walk.sweep.misses(&node.bounds))
     }
@@ -274,7 +281,7 @@ impl CollisionWorld {
             // brush's planes cost far more to set up.
             if !walk.swept.meets(bounds)
                 || brushes != matches!(prim, Prim::Brush(_))
-                || (sw.long && TraceInput::tight(*prim) && sw.misses(bounds))
+                || (TraceInput::tight(*prim) && sw.misses(bounds))
             {
                 continue;
             }
@@ -593,8 +600,8 @@ pub(super) struct TraceInput {
     pub(super) stop: f32,
     /// The sweep as retail's trace set-up hands it to the capsule clips.
     pub(super) swept: CapsuleSweep,
-    /// Long enough for [`Self::misses`] to test it.
-    pub(super) long: bool,
+    /// The segment [`Self::misses`] tests, of a sweep long enough for it.
+    pub(super) long: Option<Segment>,
 }
 
 impl TraceInput {
@@ -623,7 +630,8 @@ impl TraceInput {
             sight: false,
             stop: 0.0,
             swept: capsule_sweep(start, end, mins, maxs),
-            long: (end - start).length_squared() >= LONG * LONG,
+            long: ((end - start).length_squared() >= LONG * LONG)
+                .then(|| Segment::new(start, end, 1.0)),
         }
     }
 
@@ -631,7 +639,9 @@ impl TraceInput {
     /// few. The two walks cost the same at about 128 units off (bsp-ibsp59-format.md).
     fn slanted(&self) -> bool {
         let away = (self.end - self.start).abs();
-        self.long && self.capsule.radius == 0.0 && away.element_sum() - away.max_element() >= 128.0
+        self.long.is_some()
+            && self.capsule.radius == 0.0
+            && away.element_sum() - away.max_element() >= 128.0
     }
 
     /// Prims [`Self::misses`] may cull by their box. Not patches, whose leaf-walk clip reaches past
@@ -659,30 +669,15 @@ impl TraceInput {
     /// that covers every clip's epsilon. A short one's box already hugs it and is never tested:
     /// this spares a long ray the prims off its line.
     pub(super) fn misses(&self, bounds: &Bounds) -> bool {
-        if !self.long {
+        let Some(segment) = &self.long else {
             return false;
-        }
-        let (lo, hi) = (Vec3::from(bounds.lo), Vec3::from(bounds.hi));
-        let d = self.end - self.start;
-        let pad = Vec3::splat(1.0 + 0.01 * (hi - lo).max_element() + self.sphere.length());
-        let (lo, hi) = (lo - self.maxs - pad, hi - self.mins + pad);
-        let (mut t0, mut t1) = (0.0f32, 1.0f32);
-        for a in 0..3 {
-            let s = self.start[a];
-            if d[a] == 0.0 {
-                if s < lo[a] || s > hi[a] {
-                    return true;
-                }
-                continue;
-            }
-            let (ta, tb) = ((lo[a] - s) / d[a], (hi[a] - s) / d[a]);
-            t0 = t0.max(ta.min(tb));
-            t1 = t1.min(ta.max(tb));
-            if t0 > t1 {
-                return true;
-            }
-        }
-        false
+        };
+        let Bounds { lo, hi } = *bounds;
+        let pad = Vec3A::splat(1.0 + 0.01 * (hi - lo).max_element() + self.sphere.length());
+        segment.misses(
+            lo - Vec3A::from(self.maxs) - pad,
+            hi - Vec3A::from(self.mins) + pad,
+        )
     }
 }
 
