@@ -234,8 +234,8 @@ impl<'a> MoveWorld<'a> {
         }
     }
 
-    /// `CG_Trace` (1.1 cgame 0x30029030, UO 0x30035310), which passes the capsule argument 0: a
-    /// player stops it with his box, not his capsule (CoDUOMP.exe 0x427a50; cod11-player-clip.md 2.6).
+    /// `CG_Trace` (1.1 cgame 0x30029030, UO 0x30035310), which passes the capsule argument 0: its
+    /// box, not its capsule, meets brushes and players (CoDUOMP.exe 0x427a50; cod11-player-clip.md 2.6).
     pub fn cg_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
         self.live_trace(start, end, mins, maxs, mask, true)
     }
@@ -249,7 +249,10 @@ impl<'a> MoveWorld<'a> {
         mask: u32,
         boxes: bool,
     ) -> Trace {
-        let mut t = self.world.move_trace(start, end, mins, maxs, mask);
+        let mut t = match boxes {
+            true => (self.world).box_sweep(start, end, mins, maxs, mask, None),
+            false => self.world.move_trace(start, end, mins, maxs, mask),
+        };
         // A sweep that starts in water reads water, whatever it stops on (coduo-movement.md 17.1).
         let in_water = || {
             let still = (self.world).move_trace(start, start, mins, maxs, CONTENTS_WATER);

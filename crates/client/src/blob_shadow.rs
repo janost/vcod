@@ -6,7 +6,7 @@
 use glam::Vec3;
 use vcod_common::collision::{CollisionWorld, MASK_PLAYERSOLID};
 
-use crate::marks::MarkRequest;
+use crate::marks::{Fade, MarkRequest};
 
 /// `CG_RegisterGraphics` (0x30020da0) registers it by this name.
 pub const SHADOW_SHADER: &str = "markShadow";
@@ -30,7 +30,7 @@ pub fn player_shadow(world: &CollisionWorld, viewer: Vec3, origin: Vec3) -> Opti
         dir: tr.normal,
         orientation: 0.0,
         rgba: [grey, grey, grey, 1.0],
-        alpha_fade: false,
+        fade: Fade::Colour,
         radius: SHADOW_RADIUS,
         life_ms: Some(-1),
     })
