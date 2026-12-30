@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glam::Vec3;
 use vcod_cod4::assets::misc::StringTable;
 use vcod_cod4::install::Install;
 use vcod_cod4::source::Cod4Source;
@@ -786,6 +787,27 @@ pub fn dobj_radius(
         .iter()
         .fold(radius(model), |r, &(m, _)| r + radius(cx.resolve(m)));
     Some(sum as f32)
+}
+
+/// What `.model`'s collision surfaces add to the script model `id`'s own empty box when it pushes
+/// (`G_MoverTeam` 0x8099d7b, `XModelGetStaticBounds` 0x81c7676).
+pub fn model_box(
+    host: &mut crate::game::host::GameHost,
+    cx: &mut vcod_gsc::Cx,
+    id: vcod_gsc::EntId,
+) -> Option<(Vec3, Vec3)> {
+    let field = cx.intern_folded("model");
+    let vcod_gsc::Value::String(model) = vcod_gsc::Host::get_field(host, cx, id, field) else {
+        return None;
+    };
+    let surfs = host
+        .cod4()
+        .model_coll
+        .get(&cx.resolve(model).to_ascii_lowercase())?;
+    let own = (Vec3::ZERO, Vec3::ZERO);
+    Some((surfs.iter()).fold(own, |(lo, hi), s| {
+        (lo.min(s.mins.into()), hi.max(s.maxs.into()))
+    }))
 }
 
 /// `G_LogPrintf` (0x80b43c4) from the game: `text` queued with
