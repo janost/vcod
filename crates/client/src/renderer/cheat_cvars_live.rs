@@ -281,7 +281,7 @@ fn cod1_spots_show_retails_colours() {
         r.render(Frame::new(eye.into(), view, 80.0, r.aspect(), 1.0), None);
         Some(r.read_offscreen().expect("offscreen target").2)
     };
-    let spots: [(&str, _, _, _, [Patch; 2]); 2] = [
+    let spots: [(&str, _, _, _, [Patch; 2]); 3] = [
         (
             "two lit windows in one plane",
             "mp_powcamp",
@@ -300,6 +300,16 @@ fn cod1_spots_show_retails_colours() {
             [
                 ((590, 372, 20), [64.6, 63.0, 59.1]),
                 ((330, 226, 8), [51.8, 47.5, 42.3]),
+            ],
+        ),
+        (
+            "a suit of armour in a cone light, too many vertices for the surface cache",
+            "mp_chateau",
+            [304.0, 704.0, 265.0],
+            (3.0, 60.0),
+            [
+                ((770, 540, 20), [83.3, 88.8, 85.4]),
+                ((640, 470, 30), [35.3, 37.0, 35.4]),
             ],
         ),
     ];

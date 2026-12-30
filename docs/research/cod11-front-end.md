@@ -3824,9 +3824,71 @@ Activision motd nor `cl_motdString`.
   which is fullscreen, so `main` shows and the join goes on under it. In
   states 4 and 5 the cgame draws the map's picture and the screen goes over it
   without the menu's (argument 1). VERIFIED (decompile).
-- vcod: `Ui::connect_screen` over `NetClient::join_stage`. While a map downloads
-  or loads it keeps this screen with its own line at y 85; retail shows the
-  map's picture there from the gamestate on.
+- vcod: `Ui::connect_screen` over `NetClient::join_stage`.
+
+### 22.2 The loading screen
+
+- `CG_DrawInformation` (`cgame_mp_x86.dll` 1.1 `0x3001fa10`, argument 0) draws
+  `levelshots/<mapname>.tga` over 640 x 480 in white, `menu/art/unknownmap`
+  for a map without one. Its load bar (`0x30019090`) has the rect 200, 468,
+  240, 10 and is drawn one unit inside it: the ground 0.5 grey at alpha 0.3,
+  the share done white at 0.3. The same in 1.5 (`0x30020ca0`) and UO
+  (`uo_cgame_mp_x86.dll`, `0x3002a530`). VERIFIED (decompile).
+- `UI_DrawConnectScreen` with argument 1 goes over it: a black band 0, 0, 640,
+  100, the game type's name (6.1; the bare word for one that is not in the
+  list) at y 55 and the serverinfo's `mapname` as it is at y 85, both centred,
+  scale 0.5, style 6. VERIFIED (decompile, the film).
+- The bar's share is the hunk memory in use over `com_expectedhunkusage`, which
+  comes from `hunkusage.dat`, the record of an earlier load of that map. A map
+  that has no record gets no bar. VERIFIED (decompile). The cgame draws the
+  screen again (trap `0x19`) between its `LOADING... %s` steps; about 28
+  different pictures on mp_carentan, the first bar at a third. VERIFIED (film,
+  1.1 joining a 1.1d server).
+- `CG_DrawActiveFrame` (`0x30033980`) goes on drawing it until the first snapshot
+  is in. VERIFIED (decompile).
+- Every gamestate brings it, so a map change and a demo do too. VERIFIED (film;
+  1.5 and UO by a demo of mp_carentan, which has no record and so no bar).
+- vcod: `Ui::loading_screen` and `load_bar`. The load holds the frame, so
+  `LoadSteps` draws the screen between its steps: at its start, after the
+  collision map, the world, the view weapons and the models. The share is the
+  time those steps take, not the memory, and the bar always shows.
+
+### 22.3 The download's lines
+
+- `0x4000dea0` in 1.1's UI, below the first line of state 3, whose second line
+  it replaces. Three black bands at alpha 0.2 over the whole width: y 239, 240,
+  241, heights 85, 83, 81. In each the share done in red at alpha 0.15,
+  `int(got / size * 640)` wide and 2, 1 and 0 more. Text at scale 0.5, style 3,
+  0.75 grey. VERIFIED (asm, the film):
+
+  | What | x | y |
+  |---|---|---|
+  | `EXE_DOWNLOADING`, `EXE_EST_TIME_LEFT`, `EXE_TRANS_RATE` | 24 | 265, 290, 315 |
+  | the pak with its percentage | 192 | 265 |
+  | the time left | 264 | 290 |
+  | the rate, a second | 200 | 315 |
+  | `EXE_ESTIMATING` until there is a time | centred | 290 |
+  | the bytes in brackets | centred | 375, before 4096 bytes 395 |
+
+- Retail cuts the first 8 letters off `main/<pak>`, so `bonneville.pk3` reads
+  `neville.pk3`. vcod shows the whole name.
+- vcod: `Ui::download_lines`. The rate and the time left are CoD4's code
+  (`cod4_hud/connect.rs`, `rates`).
+
+### 22.4 The server's next map
+
+- `loadingnewmap\n<map>\n<gametype>` (out of band) sets `cl_serverloadmap` and
+  `cl_serverloadgametype`. Once the snapshots go silent, by the test of
+  Connection Interrupted (`cod11-hud-protocol.md` 9.16), `CG_DrawActiveFrame`
+  (`0x30033980`) draws `CG_DrawInformation` with argument 1 and nothing else:
+  the new map's picture at 0.75, the titles of 22.2 in 0.75 grey, style 3 and
+  without the band, and `CGAME_WAITINGFORSERVERLOAD` at y 435. The line is
+  centred without its dots, which are `Milliseconds / 750 & 3` in number.
+  VERIFIED (decompile; film of a 1.1d server stopped for 6 s after its `map`).
+- The first such frame closes the script popups with their responses off and
+  sends Esc to the open menu, the closes of `CG_MapRestart`. VERIFIED
+  (decompile).
+- vcod: `Ui::server_loads_screen`, from `live_frame`.
 
 ## 23. The CD key menu
 

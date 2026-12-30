@@ -294,6 +294,35 @@ Read with gdb off the retail clients under Wine
   mp_tigertown, and on all 264 of UO's mp_foy, whose tree cards (`copse1`,
   `copse2`, `singletree1`, terrain with contents 0x2082) stop the rays.
 
+### 8.2 The surfaces that GL lights
+
+Retail lights a prop's surface by section 8 only if the surface cache takes it.
+0x505260 draws every other one uncached, lit by GL as an entity model is
+(section 13). The two agree but for a cone light: GL lights what the cone shines
+on, section 8 what is behind the lamp.
+
+- VERIFIED (decompile): 0x4e57e0 (1.5 0x506ae0, UO 0x513340) refuses a surface of
+  more than 512 vertices. 0x504200 first joins a LOD's surfaces of one
+  material into one, so their vertices count together.
+- VERIFIED (decompile): 0x4fcc70 gives a material no cached twin, so GL draws it,
+  if it has a deform, a `nextbundle`, a `tcGen environment`, a `tcMod` other than
+  `scale` and `transform`, an `alphaGen` that varies, or stages with different
+  `rgbGen`s (0x4fcb40 per stage). Among the stock `lightingDiffuse` templates
+  these are `metal_env`, `wood_env`, the treads, wheels and propellers, the
+  objectives and the pickups, and UO's airplane types.
+- VERIFIED (film, 1.1, 800x600): the suit of armour of mp_chateau at (341 721
+  193), 1440 vertices under a type 7 light at (341 691 274). Its breastplate is
+  83 89 85 in retail, 43 46 43 by section 8 and 83 89 86 by GL's rule. No
+  16-pixel block of the picture is off with the second.
+- vcod measurement, the props whose colour the rule changes, by up to: 1.1's
+  mp_chateau (the suit, 79 of 255) and mp_railyard (a Panzer IV, 34), UO's
+  mp_berlin (a halftrack and Panzer IVs, 48). Eight single player maps have some
+  more, up to 121. mp_powcamp's 400 props with a cone light among their eight are
+  all cached.
+- vcod: `LitBy`, chosen in `props::build` and `entity_material::takes_cache`. An
+  `alphaGen` is not looked at: no stock template that varies one has a single
+  `rgbGen`.
+
 ## 9. Which stage gets which colour
 
 - VERIFIED, the string loads and stores at 0x4f8c69-0x4f8e34: the
@@ -456,8 +485,9 @@ vcod (`renderer/prop_relight.rs`):
   `Light` block's size stands in for the intensity (INFERRED: the efx
   renderer's call is not traced). A map without leaf lights keeps its
   `identityLight` props unlit.
-- INFERRED: the vertex colour comes from section 8's byte rounding where
-  retail's GL lighting keeps floats; a difference under one byte.
+- The relit vertices take a cone light GL's way (8.2). INFERRED: the vertex
+  colour comes from section 8's byte rounding where retail's GL lighting keeps
+  floats; a difference under one byte.
 - The world takes the dlight pass with every scene light, fx and cgame
   alike, as the projection of 0x4ff690 over the soups each light reaches
   (`cod11-shader-scripts.md` section 3, 3.1), and so do the marks with a
@@ -780,8 +810,8 @@ it reads are labelled; the design is not a claim about retail.
   `1 / (c + l d + q d^2)`. GL's spot test is
   `dot(-L, spot direction) >= cos(cutoff)`, while the static vertex pass
   (section 8) tests `dot(L, +0x54)`. With the same `+0x54` the two disagree
-  in sign, so a cone light lights static models in its cone and entity
-  models on its back side. vcod keeps both as retail sets them.
+  in sign: GL lights what the cone shines on, the static vertex pass what is
+  behind the lamp (8.2). vcod keeps both as retail sets them.
 
 The lighting origins the cgame (`cgame_mp_x86.dll`) sets, VERIFIED from
 the refEntity stores before each `0x3d` (add refEntity) trap:
