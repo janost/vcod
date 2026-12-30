@@ -39,7 +39,7 @@ use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
-use crate::play::cod2_sound::{Cod2Sounds, ShotCues, SoundCommand};
+use crate::play::cod2_sound::{self, ShotCues, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
 use crate::play::third_person;
@@ -224,7 +224,6 @@ pub struct Cod2Session {
     prints: Vec<String>,
     /// `t`, `u`, `K` and `v` for the player's UI, tokenized. A `v` sets a dvar for good.
     menu_commands: Vec<Vec<String>>,
-    sounds: Cod2Sounds,
     /// What the keys hold: buttons, stance, the weapon selection.
     pub input: Cod2Input,
     /// The console or a chat line is up: the cmd's talk bit.
@@ -387,7 +386,6 @@ impl Cod2Session {
             game_messages: Vec::new(),
             prints: Vec::new(),
             menu_commands: Vec::new(),
-            sounds: Cod2Sounds::default(),
             input: Cod2Input::default(),
             talking: false,
             voice: crate::voice::VoiceLink::cod2(),
@@ -744,10 +742,9 @@ impl Cod2Session {
             }
             return;
         }
-        if let Some(c) = crate::play::cod2_sound::sound_command(
-            &vcod_cod2::net::latin1(text),
-            &self.view.configstrings,
-        ) {
+        if let Some(c) =
+            cod2_sound::sound_command(&vcod_cod2::net::latin1(text), &self.view.configstrings)
+        {
             self.level.sound_commands.push(c);
             return;
         }
@@ -1101,11 +1098,15 @@ impl Cod2Session {
         }
     }
 
+    /// [`Self::frame`] with the server's own playerstate.
+    fn drawn(&self) -> Option<Frame<'_>> {
+        self.view.frame(self.render_time()?)
+    }
+
     /// `None` before the first snapshot. While the body is predicted `snap.ps` is the predicted
     /// playerstate.
     pub fn frame(&self) -> Option<Frame<'_>> {
-        let t = self.render_time()?;
-        let mut f = self.view.frame(t)?;
+        let mut f = self.drawn()?;
         if let Some((_, snap)) = &self.level.predicted {
             f.snap = snap;
         }
@@ -1138,7 +1139,7 @@ impl Cod2Session {
     /// turns it on (Mac 0x1d4a50); the newest snapshot, which the prediction runs on, may have him
     /// alive again.
     fn death_view(&self) -> Option<(Vec3, [f32; 3])> {
-        let next = self.view.frame(self.render_time()?)?.snap;
+        let next = self.drawn()?.snap;
         let f = self.frame()?;
         if next.ps.pm_type.min(f.snap.ps.pm_type) < vcod_cod2::pmove::pm_type::DEAD {
             return None;
@@ -1251,7 +1252,7 @@ impl Cod2Session {
 
     /// `CG_CalcViewValues`' firing gunner (Mac 0x1d3b28): `crandom()` times `vertViewJitter` and
     /// `horizViewJitter`, fresh each frame and never in the cmd (cod2-turrets.md 9).
-    fn gun_jitter(&mut self, fs: &Pk3Fs) -> [f32; 2] {
+    fn gun_jitter(&mut self) -> [f32; 2] {
         let weapon = {
             let Some(f) = self.frame() else {
                 return [0.0; 2];
@@ -1268,10 +1269,6 @@ impl Cod2Session {
                 None => return [0.0; 2],
             }
         };
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
         let [v, h] = self.level.weapons.get(weapon).map_or([0.0; 2], |w| {
             [
                 w.def.float("vertViewJitter"),
@@ -1309,7 +1306,7 @@ impl Cod2Session {
         if self.demo.is_some() || self.level.sent.len() < CMD_BACKUP {
             return false;
         }
-        let Some(f) = self.render_time().and_then(|t| self.view.frame(t)) else {
+        let Some(f) = self.drawn() else {
             return false;
         };
         let t = f.time_ms;
@@ -1565,6 +1562,10 @@ impl Cod2Session {
             return self.demo_fly(cam, fs);
         }
         self.poll(Some(fs));
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         self.advance_clock();
         self.process_snapshots();
         self.turn_to_snapshot(cam);
@@ -1601,7 +1602,7 @@ impl Cod2Session {
             log::warn!("cod2: send failed: {e:#}");
         }
         self.predict(fs, draw_cmd);
-        self.level.jitter = self.gun_jitter(fs);
+        self.level.jitter = self.gun_jitter();
         if let Some((eye, _)) = self.view() {
             cam.pos = eye;
         } else if let Some(f) = self.frame() {
@@ -1652,10 +1653,6 @@ impl Cod2Session {
         let Some(weapon) = self.view.snap.as_ref().map(|s| s.ps.weapon) else {
             return;
         };
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
         let scale = self.move_scale(weapon);
         let now = self.real_ms();
         self.place_brush_models();
@@ -1709,8 +1706,7 @@ impl Cod2Session {
         }
         // The playerstate drawn over `cg.nextSnap`'s entities.
         let mut shown = self
-            .render_time()
-            .and_then(|t| self.view.frame(t))
+            .drawn()
             .map_or_else(|| snap.clone(), |f| f.snap.clone());
         let mut raw = p.drawn.to_wire(&snap.ps.raw);
         p.drawn_ws.write_wire(&mut raw);
@@ -1726,10 +1722,6 @@ impl Cod2Session {
             return None;
         }
         self.level.effects_listed = true;
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
         Some(
             self.level
                 .fx
@@ -1777,15 +1769,8 @@ impl Cod2Session {
     /// After [`Self::take_events`]: own shots kick, own landings dip the eye and the gun, own
     /// `EV_STEP_VIEW` the eye, though not in a demo (`CG_EntityEvent`, Mac 0x1e4650, tests `cg +
     /// 8`).
-    pub fn recoil_frame(&mut self, events: &[Event2], fs: &Pk3Fs) {
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
-        let Some(t) = self.render_time() else {
-            return;
-        };
-        let Some(mut f) = self.view.frame(t) else {
+    pub fn recoil_frame(&mut self, events: &[Event2]) {
+        let Some(mut f) = self.render_time().and_then(|t| self.view.frame(t)) else {
             return;
         };
         if let Some((_, snap)) = &self.level.predicted {
@@ -1830,24 +1815,15 @@ impl Cod2Session {
 
     /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`.
     pub fn sound_cues(
-        &mut self,
+        &self,
         events: &[Event2],
-        fs: &Pk3Fs,
         view: Vec3,
         muzzles: &HashMap<u32, Vec3>,
     ) -> (ShotCues, (String, Option<String>, i32)) {
-        self.sounds.muzzles.clone_from(muzzles);
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
-        let cur = self
-            .render_time()
-            .and_then(|t| self.view.frame(t))
-            .map(|f| f.snap);
+        let cur = self.drawn().map(|f| f.snap);
         let text = self.view.configstrings.get(3);
         let now = cur.map_or(0, |s| s.server_time.raw());
-        let (alias, fade) = crate::play::cod2_sound::ambient(text, now);
+        let (alias, fade) = cod2_sound::ambient(text, now);
         let ambient = (text.to_string(), alias, fade);
         let Some(cur) = cur else {
             return (Vec::new(), ambient);
@@ -1857,7 +1833,7 @@ impl Cod2Session {
             .flat_map(|e| {
                 let shooter = e.is_player_shot().then_some(e.entity);
                 let cs = &self.view.configstrings;
-                let cues = self.sounds.cues(e, cur, cs, &self.level.weapons, view);
+                let cues = cod2_sound::cues(e, cur, cs, &self.level.weapons, muzzles, view);
                 cues.into_iter().map(move |c| (shooter, c))
             })
             .collect();
@@ -1865,27 +1841,16 @@ impl Cod2Session {
     }
 
     /// The loop sounds and the missiles' projectile sounds.
-    pub fn loop_sounds(&mut self, fs: &Pk3Fs) -> (LoopSounds, LoopSounds) {
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
-        let Some(t) = self.render_time() else {
-            return Default::default();
-        };
-        match self.view.frame(t) {
-            Some(f) => self.sounds.loops(&f, &self.level.weapons),
+    pub fn loop_sounds(&self) -> (LoopSounds, LoopSounds) {
+        match self.drawn() {
+            Some(f) => cod2_sound::loops(&f, &self.level.weapons),
             None => Default::default(),
         }
     }
 
     pub fn sound_blends(&self) -> Vec<crate::audio::blend::BlendSource> {
-        let Some(t) = self.render_time() else {
-            return Vec::new();
-        };
-        self.view
-            .frame(t)
-            .map_or_else(Vec::new, |f| Cod2Sounds::blends(&f))
+        self.drawn()
+            .map_or_else(Vec::new, |f| cod2_sound::blends(&f))
     }
 
     /// The sound server commands since the last call, oldest first.
@@ -1902,14 +1867,7 @@ impl Cod2Session {
         view: Vec3,
         scene: crate::play::cod2_fx::FxScene,
     ) -> Vec<FxPlay> {
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
-        let Some(t) = self.render_time() else {
-            return Vec::new();
-        };
-        match self.view.frame(t) {
+        match self.render_time().and_then(|t| self.view.frame(t)) {
             Some(f) => self
                 .level
                 .fx
@@ -1919,22 +1877,11 @@ impl Cod2Session {
     }
 
     /// The `viewFlashEffect` of CS 7 weapon `weapon`.
-    pub fn view_flash_effect(&mut self, weapon: i32, fs: &dyn AssetSource) -> Option<String> {
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
+    pub fn view_flash_effect(&self, weapon: i32) -> Option<String> {
         self.level.weapons.get(weapon)?.fx.view_flash.clone()
     }
 
-    pub fn ensure_weapons(&mut self, fs: &dyn AssetSource) {
-        self.level
-            .weapons
-            .of(fs)
-            .ensure(fs, &self.view.configstrings);
-    }
-
-    /// The level's weapon files as [`Self::ensure_weapons`] last read them.
+    /// The level's weapon files as [`Self::fly`] last read them.
     pub fn weapons(&self) -> &LevelWeapons {
         &self.level.weapons
     }
@@ -2667,7 +2614,7 @@ pub(crate) mod tests {
             let mut fs = Pk3Fs::empty();
             let file = format!("WEAPONFILE\\clipSize\\{size}");
             fs.overlay("weapons/mp/kar98k_mp", file.into_bytes());
-            s.ensure_weapons(&fs);
+            s.fly(&mut FlyCamera::new(Vec3::ZERO, 0.0), &fs);
             s.weapons().get(1).unwrap().params.clip_size
         };
         assert_eq!([clip_size(5), clip_size(30)], [5, 30]);

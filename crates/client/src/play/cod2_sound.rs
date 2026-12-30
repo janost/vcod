@@ -152,12 +152,6 @@ pub(crate) fn muzzle_point(snap: &SnapshotView, shooter: i32, view: Vec3) -> Opt
     Some(origin + Vec3::Z * up)
 }
 
-#[derive(Default)]
-pub struct Cod2Sounds {
-    /// The drawn bodies' world `tag_flash` by entity, where a fire sound and a whizby start.
-    pub muzzles: HashMap<u32, Vec3>,
-}
-
 /// Trimmed; `None` when blank or the file did not load.
 fn key(weapons: &LevelWeapons, index: i32, key: &str) -> Option<String> {
     Some(weapons.get(index)?.def.str(key).trim())
@@ -170,258 +164,250 @@ fn first_key(weapons: &LevelWeapons, index: i32, keys: &[&str]) -> Option<String
     keys.iter().find_map(|k| key(weapons, index, k))
 }
 
-impl Cod2Sounds {
-    /// `CG_EntityEvent`'s sounds (Mac 0x1e4650) for `e`, heard at `view` (the whizby's eye). An
-    /// alias the table lacks is left for the audio system to count as a miss.
-    pub fn cues(
-        &mut self,
-        e: &Event2,
-        snap: &SnapshotView,
-        cs: &ConfigStrings,
-        weapons: &LevelWeapons,
-        view: Vec3,
-    ) -> Vec<Cue> {
-        let on_ent = |alias: String| Cue::on(alias, e.entity, e.pos);
-        let at_point = |alias: String| Cue::new(alias, Source::Point(e.pos));
-        // The `_plr` aliases: the playerstate's own body seen first person.
-        let plr = snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && e.entity == snap.ps.client_num as u32;
-        let p = if plr { "_plr" } else { "" };
-        let block = |base: i32| {
-            (base..base + ev::SURFACE_EVENTS)
-                .contains(&e.event)
-                .then(|| surface_name(e.event - base))
-        };
-        let w = e.weapon;
-        let mut out = Vec::new();
-        if let Some(s) = block(ev::EV_FOOTSTEP_RUN) {
-            out.push(on_ent(format!("step_run{p}_{s}")));
-            out.push(on_ent(format!("gear_rattle{p}_run")));
-        } else if let Some(s) = block(ev::EV_FOOTSTEP_WALK) {
-            out.push(on_ent(format!("step_walk{p}_{s}")));
-            out.push(on_ent(format!("gear_rattle{p}_walk")));
-        } else if let Some(s) = block(ev::EV_FOOTSTEP_PRONE) {
-            out.push(on_ent(format!("step_prone{p}_{s}")));
-            out.push(on_ent(format!("gear_rattle{p}_walk")));
-        } else if let Some(s) = block(ev::EV_JUMP) {
-            out.push(on_ent(format!("step_run{p}_{s}")));
-            out.push(on_ent(format!("gear_rattle{p}_run")));
-        } else if let Some(s) = block(ev::EV_LANDING) {
-            out.push(on_ent(format!("land{p}_{s}")));
-        } else if let Some(s) = block(ev::EV_LANDING_PAIN) {
-            out.push(on_ent(format!("land{p}_{s}")));
-            out.push(on_ent("land_damage".into()));
+/// `CG_EntityEvent`'s sounds (Mac 0x1e4650) for `e`, heard at `view` (the whizby's eye). A fire
+/// sound and a whizby start at `muzzles`, the drawn bodies' world `tag_flash` by entity. An
+/// alias the table lacks is left for the audio system to count as a miss.
+pub fn cues(
+    e: &Event2,
+    snap: &SnapshotView,
+    cs: &ConfigStrings,
+    weapons: &LevelWeapons,
+    muzzles: &HashMap<u32, Vec3>,
+    view: Vec3,
+) -> Vec<Cue> {
+    let on_ent = |alias: String| Cue::on(alias, e.entity, e.pos);
+    let at_point = |alias: String| Cue::new(alias, Source::Point(e.pos));
+    // The `_plr` aliases: the playerstate's own body seen first person.
+    let plr = snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && e.entity == snap.ps.client_num as u32;
+    let p = if plr { "_plr" } else { "" };
+    let block = |base: i32| {
+        (base..base + ev::SURFACE_EVENTS)
+            .contains(&e.event)
+            .then(|| surface_name(e.event - base))
+    };
+    let w = e.weapon;
+    let mut out = Vec::new();
+    if let Some(s) = block(ev::EV_FOOTSTEP_RUN) {
+        out.push(on_ent(format!("step_run{p}_{s}")));
+        out.push(on_ent(format!("gear_rattle{p}_run")));
+    } else if let Some(s) = block(ev::EV_FOOTSTEP_WALK) {
+        out.push(on_ent(format!("step_walk{p}_{s}")));
+        out.push(on_ent(format!("gear_rattle{p}_walk")));
+    } else if let Some(s) = block(ev::EV_FOOTSTEP_PRONE) {
+        out.push(on_ent(format!("step_prone{p}_{s}")));
+        out.push(on_ent(format!("gear_rattle{p}_walk")));
+    } else if let Some(s) = block(ev::EV_JUMP) {
+        out.push(on_ent(format!("step_run{p}_{s}")));
+        out.push(on_ent(format!("gear_rattle{p}_run")));
+    } else if let Some(s) = block(ev::EV_LANDING) {
+        out.push(on_ent(format!("land{p}_{s}")));
+    } else if let Some(s) = block(ev::EV_LANDING_PAIN) {
+        out.push(on_ent(format!("land{p}_{s}")));
+        out.push(on_ent("land_damage".into()));
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    let pick = |keys: &[&str]| first_key(weapons, w, keys);
+    let alias = match e.event {
+        ev::EV_FOLIAGE_SOUND => Some("movement_foliage".to_string()),
+        // The item index is the weapon's (`CG_RegisterWeapon`).
+        ev::EV_ITEM_PICKUP => {
+            Some(key(weapons, e.parm, "pickupSound").unwrap_or_else(|| "weap_pickup".into()))
         }
-        if !out.is_empty() {
-            return out;
+        ev::EV_AMMO_PICKUP => Some(
+            key(weapons, e.parm, "ammoPickupSound").unwrap_or_else(|| "weap_ammo_pickup".into()),
+        ),
+        ev::EV_NOAMMO => {
+            let clip_only = weapons.get(w).is_some_and(|d| d.def.flag("clipOnly"));
+            (!clip_only).then(|| "player_out_of_ammo".to_string())
         }
-        let pick = |keys: &[&str]| first_key(weapons, w, keys);
-        let alias = match e.event {
-            ev::EV_FOLIAGE_SOUND => Some("movement_foliage".to_string()),
-            // The item index is the weapon's (`CG_RegisterWeapon`).
-            ev::EV_ITEM_PICKUP => {
-                Some(key(weapons, e.parm, "pickupSound").unwrap_or_else(|| "weap_pickup".into()))
-            }
-            ev::EV_AMMO_PICKUP => Some(
-                key(weapons, e.parm, "ammoPickupSound")
-                    .unwrap_or_else(|| "weap_ammo_pickup".into()),
-            ),
-            ev::EV_NOAMMO => {
-                let clip_only = weapons.get(w).is_some_and(|d| d.def.flag("clipOnly"));
-                (!clip_only).then(|| "player_out_of_ammo".to_string())
-            }
-            ev::EV_RELOAD if plr => pick(&[
-                "reloadSoundPlayer",
-                "reloadEmptySoundPlayer",
-                "reloadSound",
-                "reloadEmptySound",
-            ]),
-            ev::EV_RELOAD => pick(&["reloadSound", "reloadEmptySound"]),
-            ev::EV_RELOAD_FROM_EMPTY if plr => pick(&[
-                "reloadEmptySoundPlayer",
-                "reloadSoundPlayer",
-                "reloadEmptySound",
-                "reloadSound",
-            ]),
-            ev::EV_RELOAD_FROM_EMPTY => pick(&["reloadEmptySound", "reloadSound"]),
-            ev::EV_RELOAD_START if plr => pick(&["reloadStartSoundPlayer", "reloadStartSound"]),
-            ev::EV_RELOAD_START => pick(&["reloadStartSound"]),
-            ev::EV_RELOAD_END if plr => pick(&["reloadEndSoundPlayer", "reloadEndSound"]),
-            ev::EV_RELOAD_END => pick(&["reloadEndSound"]),
-            ev::EV_RAISE_WEAPON => {
-                Some(pick(&["raiseSound"]).unwrap_or_else(|| "weap_raise".into()))
-            }
-            ev::EV_PUTAWAY_WEAPON => {
-                Some(pick(&["putawaySound"]).unwrap_or_else(|| "weap_putaway".into()))
-            }
-            ev::EV_WEAPON_ALT => pick(&["altSwitchSound"]),
-            ev::EV_PULLBACK_WEAPON => pick(&["pullbackSound"]),
-            ev::EV_RECHAMBER_WEAPON if plr => pick(&["rechamberSoundPlayer", "rechamberSound"]),
-            ev::EV_RECHAMBER_WEAPON => pick(&["rechamberSound"]),
-            ev::EV_MELEE_SWIPE => pick(&["meleeSwipeSound"]),
-            _ => None,
-        };
-        if let Some(a) = alias {
-            return vec![on_ent(a)];
+        ev::EV_RELOAD if plr => pick(&[
+            "reloadSoundPlayer",
+            "reloadEmptySoundPlayer",
+            "reloadSound",
+            "reloadEmptySound",
+        ]),
+        ev::EV_RELOAD => pick(&["reloadSound", "reloadEmptySound"]),
+        ev::EV_RELOAD_FROM_EMPTY if plr => pick(&[
+            "reloadEmptySoundPlayer",
+            "reloadSoundPlayer",
+            "reloadEmptySound",
+            "reloadSound",
+        ]),
+        ev::EV_RELOAD_FROM_EMPTY => pick(&["reloadEmptySound", "reloadSound"]),
+        ev::EV_RELOAD_START if plr => pick(&["reloadStartSoundPlayer", "reloadStartSound"]),
+        ev::EV_RELOAD_START => pick(&["reloadStartSound"]),
+        ev::EV_RELOAD_END if plr => pick(&["reloadEndSoundPlayer", "reloadEndSound"]),
+        ev::EV_RELOAD_END => pick(&["reloadEndSound"]),
+        ev::EV_RAISE_WEAPON => Some(pick(&["raiseSound"]).unwrap_or_else(|| "weap_raise".into())),
+        ev::EV_PUTAWAY_WEAPON => {
+            Some(pick(&["putawaySound"]).unwrap_or_else(|| "weap_putaway".into()))
         }
-        let fire = |last: bool| {
-            let fire = match plr {
-                true => pick(&["fireSoundPlayer", "fireSound"]),
-                false => pick(&["fireSound"]),
-            };
-            let last_shot = match plr {
-                true => pick(&["lastShotSoundPlayer", "lastShotSound"]),
-                false => pick(&["lastShotSound"]),
-            };
-            if last { last_shot.or(fire) } else { fire }
+        ev::EV_WEAPON_ALT => pick(&["altSwitchSound"]),
+        ev::EV_PULLBACK_WEAPON => pick(&["pullbackSound"]),
+        ev::EV_RECHAMBER_WEAPON if plr => pick(&["rechamberSoundPlayer", "rechamberSound"]),
+        ev::EV_RECHAMBER_WEAPON => pick(&["rechamberSound"]),
+        ev::EV_MELEE_SWIPE => pick(&["meleeSwipeSound"]),
+        _ => None,
+    };
+    if let Some(a) = alias {
+        return vec![on_ent(a)];
+    }
+    let fire = |last: bool| {
+        let fire = match plr {
+            true => pick(&["fireSoundPlayer", "fireSound"]),
+            false => pick(&["fireSound"]),
         };
-        let surf = surface_name(e.surf);
-        let explosion = || pick(&["projExplosionSound"]);
-        // `CG_FireWeapon` (Mac 0x1d823c) plays from the entity's world `tag_flash`, carried with
-        // it; a body without the tag plays at the event's own position.
-        let flash = match self.muzzles.get(&e.entity) {
-            Some(&pos) if !plr => Source::Tag { num: e.entity, pos },
-            _ => on_ent(String::new()).source,
+        let last_shot = match plr {
+            true => pick(&["lastShotSoundPlayer", "lastShotSound"]),
+            false => pick(&["lastShotSound"]),
         };
-        let at_flash = |alias: String| Cue::new(alias, flash);
-        match e.event {
-            ev::EV_FIRE_WEAPON | ev::EV_FIRE_WEAPONB | ev::EV_FIRE_WEAPON_MG42 => {
+        if last { last_shot.or(fire) } else { fire }
+    };
+    let surf = surface_name(e.surf);
+    let explosion = || pick(&["projExplosionSound"]);
+    // `CG_FireWeapon` (Mac 0x1d823c) plays from the entity's world `tag_flash`, carried with
+    // it; a body without the tag plays at the event's own position.
+    let flash = match muzzles.get(&e.entity) {
+        Some(&pos) if !plr => Source::Tag { num: e.entity, pos },
+        _ => on_ent(String::new()).source,
+    };
+    let at_flash = |alias: String| Cue::new(alias, flash);
+    match e.event {
+        ev::EV_FIRE_WEAPON | ev::EV_FIRE_WEAPONB | ev::EV_FIRE_WEAPON_MG42 => {
+            out.extend(fire(false).map(at_flash));
+        }
+        ev::EV_FIRE_WEAPON_LASTSHOT => out.extend(fire(true).map(at_flash)),
+        ev::EV_FIRE_QUADBARREL_1 | ev::EV_FIRE_QUADBARREL_2 => {
+            for _ in 0..2 {
                 out.extend(fire(false).map(at_flash));
             }
-            ev::EV_FIRE_WEAPON_LASTSHOT => out.extend(fire(true).map(at_flash)),
-            ev::EV_FIRE_QUADBARREL_1 | ev::EV_FIRE_QUADBARREL_2 => {
-                for _ in 0..2 {
-                    out.extend(fire(false).map(at_flash));
-                }
-            }
-            ev::EV_MELEE_HIT => out.push(Cue::on("melee_hit", e.other_entity as u32, e.pos)),
-            ev::EV_MELEE_MISS => out.push(Cue::on("melee_hit_other", e.other_entity as u32, e.pos)),
-            ev::EV_SOUND_ALIAS | ev::EV_SOUND_ALIAS_AS_MASTER => {
-                let name = cs.get(CS_SOUND_ALIASES + e.parm as usize);
-                if !name.is_empty() {
-                    out.push(on_ent(name.to_string()));
-                }
-            }
-            // `CG_BulletHitEvent` (Mac 0x1db1f4): a client hit's large row is read against 183, so
-            // 186 plays the spray (cod2-sound.md 7.2).
-            ev::EV_SHOTGUN_HIT
-            | ev::EV_BULLET_HIT_SMALL
-            | ev::EV_BULLET_HIT_LARGE
-            | ev::EV_BULLET_HIT_CLIENT_SMALL
-            | ev::EV_BULLET_HIT_CLIENT_LARGE => {
-                let base = match e.event {
-                    ev::EV_BULLET_HIT_SMALL | ev::EV_BULLET_HIT_CLIENT_SMALL => "bullet_small",
-                    ev::EV_BULLET_HIT_LARGE => "bullet_large",
-                    _ => "bulletspray_small",
-                };
-                out.push(at_point(format!("{base}_{surf}")));
-                // The shooter's drawn `tag_flash`, else `CG_CalcMuzzlePoint`'s
-                // view or stance point.
-                let first = snap.ps.pm_flags & PMF_FIRST_PERSON != 0
-                    && e.other_entity == snap.ps.client_num;
-                let muzzle = u32::try_from(e.other_entity)
-                    .ok()
-                    .filter(|_| !first)
-                    .and_then(|n| self.muzzles.get(&n).copied())
-                    .or_else(|| muzzle_point(snap, e.other_entity, view));
-                if let Some(at) = muzzle.and_then(|m| whizby(m, e.pos, view)) {
-                    out.push(Cue::new("whizby", Source::Point(at)));
-                }
-            }
-            ev::EV_GRENADE_BOUNCE => out.push(at_point(format!("grenade_bounce_{surf}"))),
-            ev::EV_GRENADE_EXPLODE => {
-                out.push(at_point(format!("grenade_explode_{surf}")));
-                out.extend(explosion().map(at_point));
-            }
-            ev::EV_ROCKET_EXPLODE | ev::EV_ROCKET_EXPLODE_NOMARKS => {
-                out.push(at_point(format!("rocket_explode_{surf}")));
-                out.extend(explosion().map(at_point));
-            }
-            // Played unless the entity carries the flag and the blast is
-            // 50 ms old or more.
-            ev::EV_CUSTOM_EXPLODE
-                if e.eflags & EF_EXPLOSION_RUNS == 0
-                    || snap.server_time.since(Msec::from_raw(e.time)) < 50 =>
-            {
-                out.extend(explosion().map(at_point));
-            }
-            ev::EV_GRENADE_SUICIDE => out.push(at_point("grenade_explode_default".into())),
-            _ => {}
         }
-        out
+        ev::EV_MELEE_HIT => out.push(Cue::on("melee_hit", e.other_entity as u32, e.pos)),
+        ev::EV_MELEE_MISS => out.push(Cue::on("melee_hit_other", e.other_entity as u32, e.pos)),
+        ev::EV_SOUND_ALIAS | ev::EV_SOUND_ALIAS_AS_MASTER => {
+            let name = cs.get(CS_SOUND_ALIASES + e.parm as usize);
+            if !name.is_empty() {
+                out.push(on_ent(name.to_string()));
+            }
+        }
+        // `CG_BulletHitEvent` (Mac 0x1db1f4): a client hit's large row is read against 183, so
+        // 186 plays the spray (cod2-sound.md 7.2).
+        ev::EV_SHOTGUN_HIT
+        | ev::EV_BULLET_HIT_SMALL
+        | ev::EV_BULLET_HIT_LARGE
+        | ev::EV_BULLET_HIT_CLIENT_SMALL
+        | ev::EV_BULLET_HIT_CLIENT_LARGE => {
+            let base = match e.event {
+                ev::EV_BULLET_HIT_SMALL | ev::EV_BULLET_HIT_CLIENT_SMALL => "bullet_small",
+                ev::EV_BULLET_HIT_LARGE => "bullet_large",
+                _ => "bulletspray_small",
+            };
+            out.push(at_point(format!("{base}_{surf}")));
+            // The shooter's drawn `tag_flash`, else `CG_CalcMuzzlePoint`'s
+            // view or stance point.
+            let first =
+                snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && e.other_entity == snap.ps.client_num;
+            let muzzle = u32::try_from(e.other_entity)
+                .ok()
+                .filter(|_| !first)
+                .and_then(|n| muzzles.get(&n).copied())
+                .or_else(|| muzzle_point(snap, e.other_entity, view));
+            if let Some(at) = muzzle.and_then(|m| whizby(m, e.pos, view)) {
+                out.push(Cue::new("whizby", Source::Point(at)));
+            }
+        }
+        ev::EV_GRENADE_BOUNCE => out.push(at_point(format!("grenade_bounce_{surf}"))),
+        ev::EV_GRENADE_EXPLODE => {
+            out.push(at_point(format!("grenade_explode_{surf}")));
+            out.extend(explosion().map(at_point));
+        }
+        ev::EV_ROCKET_EXPLODE | ev::EV_ROCKET_EXPLODE_NOMARKS => {
+            out.push(at_point(format!("rocket_explode_{surf}")));
+            out.extend(explosion().map(at_point));
+        }
+        // Played unless the entity carries the flag and the blast is
+        // 50 ms old or more.
+        ev::EV_CUSTOM_EXPLODE
+            if e.eflags & EF_EXPLOSION_RUNS == 0
+                || snap.server_time.since(Msec::from_raw(e.time)) < 50 =>
+        {
+            out.extend(explosion().map(at_point));
+        }
+        ev::EV_GRENADE_SUICIDE => out.push(at_point("grenade_explode_default".into())),
+        _ => {}
     }
+    out
 }
 
 /// What a frame's events sound, a player's shot with its shooter.
 pub type ShotCues = Vec<(Option<u32>, Cue)>;
 
-impl Cod2Sounds {
-    /// `CG_EntityEffects` (Mac 0x163dd0): every entity's `loopSound`, keyed by index; `CG_Missile`
-    /// (Mac 0x1646da): a missile's `projectileSound` once its `es.time` is reached, unless `eFlags`
-    /// 0x20, keyed by weapon.
-    pub fn loops(&self, frame: &Frame, weapons: &LevelWeapons) -> (LoopSounds, LoopSounds) {
-        let cs = frame.configstrings;
-        let (mut loops, mut missiles) = (BTreeMap::new(), BTreeMap::new());
-        for e in &frame.snap.entities {
-            let idx = e.raw.i32_at(es!("loopSound"));
-            let missile = e.etype == ev::ET_MISSILE
-                && e.eflags & EF_NODRAW == 0
-                && e.raw.i32_at(es!("time")) <= frame.time_ms
-                && e.weapon > 0;
-            if idx <= 0 && !missile {
-                continue;
-            }
-            let pos = frame.entity_origin(e);
-            if idx > 0 {
-                let alias = cs.get(CS_SOUND_ALIASES + idx as usize);
-                let alias = (!alias.is_empty()).then(|| alias.to_string());
-                loops.insert(e.number, (idx, alias, pos));
-            }
-            if missile {
-                let alias = key(weapons, e.weapon, "projectileSound");
-                missiles.insert(e.number, (e.weapon, alias, pos));
-            }
+/// `CG_EntityEffects` (Mac 0x163dd0): every entity's `loopSound`, keyed by index; `CG_Missile`
+/// (Mac 0x1646da): a missile's `projectileSound` once its `es.time` is reached, unless `eFlags`
+/// 0x20, keyed by weapon.
+pub fn loops(frame: &Frame, weapons: &LevelWeapons) -> (LoopSounds, LoopSounds) {
+    let cs = frame.configstrings;
+    let (mut loops, mut missiles) = (BTreeMap::new(), BTreeMap::new());
+    for e in &frame.snap.entities {
+        let idx = e.raw.i32_at(es!("loopSound"));
+        let missile = e.etype == ev::ET_MISSILE
+            && e.eflags & EF_NODRAW == 0
+            && e.raw.i32_at(es!("time")) <= frame.time_ms
+            && e.weapon > 0;
+        if idx <= 0 && !missile {
+            continue;
         }
-        (loops, missiles)
+        let pos = frame.entity_origin(e);
+        if idx > 0 {
+            let alias = cs.get(CS_SOUND_ALIASES + idx as usize);
+            let alias = (!alias.is_empty()).then(|| alias.to_string());
+            loops.insert(e.number, (idx, alias, pos));
+        }
+        if missile {
+            let alias = key(weapons, e.weapon, "projectileSound");
+            missiles.insert(e.number, (e.weapon, alias, pos));
+        }
     }
+    (loops, missiles)
 }
 
-impl Cod2Sounds {
-    /// `CG_SoundBlend` (Mac 0x16351c): the aliases at `eventParms[0]` and `[1]` (either 0 plays
-    /// nothing), crossfaded by the lerped `leanf`. No stock 1.3 server makes such an entity: no
-    /// script call spawns it.
-    pub fn blends(frame: &Frame) -> Vec<BlendSource> {
-        let cs = frame.configstrings;
-        let mut out = Vec::new();
-        for e in &frame.snap.entities {
-            if e.etype != ev::ET_SOUND_BLEND {
-                continue;
-            }
-            let alias = |field: usize| {
-                let i = usize::try_from(e.raw.i32_at(field))
-                    .ok()
-                    .filter(|&i| i > 0)?;
-                let a = cs.get(CS_SOUND_ALIASES + i);
-                (!a.is_empty()).then(|| a.to_string())
-            };
-            let (Some(a), Some(b)) = (alias(es!(4 "eventParms")[0]), alias(es!(4 "eventParms")[1]))
-            else {
-                continue;
-            };
-            let next = e.raw.f32_at(es!("leanf"));
-            let cur = frame
-                .prev
-                .and_then(|p| p.entity(e.number))
-                .map_or(next, |p| p.raw.f32_at(es!("leanf")));
-            out.push(BlendSource {
-                entity: e.number,
-                aliases: [a, b],
-                blend: cur + (next - cur) * frame.frac,
-                pitch_scale: 1.0,
-                pos: frame.entity_origin(e),
-            });
+/// `CG_SoundBlend` (Mac 0x16351c): the aliases at `eventParms[0]` and `[1]` (either 0 plays
+/// nothing), crossfaded by the lerped `leanf`. No stock 1.3 server makes such an entity: no
+/// script call spawns it.
+pub fn blends(frame: &Frame) -> Vec<BlendSource> {
+    let cs = frame.configstrings;
+    let mut out = Vec::new();
+    for e in &frame.snap.entities {
+        if e.etype != ev::ET_SOUND_BLEND {
+            continue;
         }
-        out
+        let alias = |field: usize| {
+            let i = usize::try_from(e.raw.i32_at(field))
+                .ok()
+                .filter(|&i| i > 0)?;
+            let a = cs.get(CS_SOUND_ALIASES + i);
+            (!a.is_empty()).then(|| a.to_string())
+        };
+        let (Some(a), Some(b)) = (alias(es!(4 "eventParms")[0]), alias(es!(4 "eventParms")[1]))
+        else {
+            continue;
+        };
+        let next = e.raw.f32_at(es!("leanf"));
+        let cur = frame
+            .prev
+            .and_then(|p| p.entity(e.number))
+            .map_or(next, |p| p.raw.f32_at(es!("leanf")));
+        out.push(BlendSource {
+            entity: e.number,
+            aliases: [a, b],
+            blend: cur + (next - cur) * frame.frac,
+            pitch_scale: 1.0,
+            pos: frame.entity_origin(e),
+        });
     }
+    out
 }
 
 /// The ambient configstring, `n\<alias>\t\<time>`, as `CG_StartAmbient` reads it (CoD2 Mac
@@ -485,7 +471,6 @@ mod tests {
         let mut client: Option<Client> = None;
         let mut view = NetView::default();
         let mut tracker = EventTracker::default();
-        let mut sounds = Cod2Sounds::default();
         let mut weapons = LevelWeapons::default();
         let mut events = Vec::new();
         let mut cues = Vec::new();
@@ -520,11 +505,12 @@ mod tests {
                 weapons.ensure(fs, &view.configstrings);
             }
             for e in tracker.transition(cur) {
-                for c in sounds.cues(
+                for c in super::cues(
                     &e,
                     cur,
                     &view.configstrings,
                     &weapons,
+                    &HashMap::new(),
                     Vec3::from(cur.ps.eye()),
                 ) {
                     cues.push((cur.server_time.raw(), e.entity, c.alias));
@@ -566,8 +552,7 @@ mod tests {
             clients: Vec::new(),
         };
         let cs = ConfigStrings::default();
-        let mut sounds = Cod2Sounds::default();
-        let mut alias = |event: i32| {
+        let alias = |event: i32| {
             let e = Event2 {
                 entity: 70,
                 event,
@@ -584,7 +569,14 @@ mod tests {
                 angles: Vec3::ZERO,
                 from_ps: false,
             };
-            let c = sounds.cues(&e, &snap, &cs, &LevelWeapons::default(), Vec3::ZERO);
+            let c = cues(
+                &e,
+                &snap,
+                &cs,
+                &LevelWeapons::default(),
+                &HashMap::new(),
+                Vec3::ZERO,
+            );
             assert_eq!(c.len(), 1);
             c[0].alias.clone()
         };
@@ -618,7 +610,6 @@ mod tests {
         };
         let table = crate::audio::cod2::load(&fs).for_map("mp_toujane");
         let mut bank = crate::audio::bank::SoundBank::at_rate(0);
-        let mut sounds = Cod2Sounds::default();
         let at = |event: i32, weapon: i32, surf: i32| Event2 {
             entity: 0,
             event,
@@ -654,7 +645,7 @@ mod tests {
             at(ev::EV_SHOTGUN_HIT, kar, dirt),
             at(ev::EV_BULLET_HIT_CLIENT_SMALL, kar, 7),
         ] {
-            let c = sounds.cues(&e, cur, cs, &weapons, Vec3::ZERO);
+            let c = super::cues(&e, cur, cs, &weapons, &HashMap::new(), Vec3::ZERO);
             assert!(!c.is_empty(), "{:?}", ev::event_name(e.event));
             heard.extend(c.into_iter().map(|c| c.alias));
         }
@@ -743,19 +734,24 @@ mod tests {
         let mut first = snap_of(&[], 100);
         first.ps.pm_flags = PMF_FIRST_PERSON;
         first.ps.client_num = 3;
-        let mut sounds = Cod2Sounds::default();
-        let mut heard = |e: Event2, snap: &SnapshotView| -> Vec<(String, u32)> {
-            sounds
-                .cues(&e, snap, &cs, &LevelWeapons::default(), Vec3::ZERO)
-                .into_iter()
-                .map(|c| {
-                    let num = match c.source {
-                        Source::Entity { num, .. } => num,
-                        _ => u32::MAX,
-                    };
-                    (c.alias, num)
-                })
-                .collect()
+        let heard = |e: Event2, snap: &SnapshotView| -> Vec<(String, u32)> {
+            cues(
+                &e,
+                snap,
+                &cs,
+                &LevelWeapons::default(),
+                &HashMap::new(),
+                Vec3::ZERO,
+            )
+            .into_iter()
+            .map(|c| {
+                let num = match c.source {
+                    Source::Entity { num, .. } => num,
+                    _ => u32::MAX,
+                };
+                (c.alias, num)
+            })
+            .collect()
         };
         let on = |names: &[&str], n: u32| -> Vec<(String, u32)> {
             names.iter().map(|a| (a.to_string(), n)).collect()
@@ -887,13 +883,13 @@ mod tests {
         e.etype = ev::ET_EVENTS + e.event;
         e.other_entity = 2;
         e.pos = hit;
-        let mut sounds = Cod2Sounds::default();
         let cs = ConfigStrings::default();
-        let c = sounds.cues(
+        let c = cues(
             &e,
             &snap,
             &cs,
             &LevelWeapons::default(),
+            &HashMap::new(),
             Vec3::new(500.0, 100.0, 0.0),
         );
         let got: Vec<_> = c
@@ -911,11 +907,12 @@ mod tests {
         let mut own = snap_of(&[], 100);
         own.ps.pm_flags = PMF_FIRST_PERSON;
         own.ps.client_num = 2;
-        let c = sounds.cues(
+        let c = cues(
             &e,
             &own,
             &cs,
             &LevelWeapons::default(),
+            &HashMap::new(),
             Vec3::new(500.0, 100.0, 0.0),
         );
         assert_eq!(c.len(), 1);
@@ -972,7 +969,7 @@ mod tests {
             frac: 1.0,
             configstrings: &cs,
         };
-        let (loops, missiles) = Cod2Sounds::default().loops(&frame, &LevelWeapons::default());
+        let (loops, missiles) = loops(&frame, &LevelWeapons::default());
         assert_eq!(
             loops.get(&80),
             Some(&(7, Some("bomb_tick".to_string()), Vec3::new(1.0, 2.0, 3.0)))
@@ -1001,14 +998,12 @@ mod tests {
         let mut first = snap_of(&[], 100);
         first.ps.pm_flags = PMF_FIRST_PERSON;
         first.ps.client_num = 3;
-        let mut sounds = Cod2Sounds::default();
         let weapons = weapons_of(&fs, &cs);
-        let mut heard = |ev_num: i32, weapon: i32, snap: &SnapshotView| -> Vec<String> {
+        let heard = |ev_num: i32, weapon: i32, snap: &SnapshotView| -> Vec<String> {
             let mut e = event(3, ev_num, 6);
             e.weapon = weapon;
             e.parm = weapon;
-            sounds
-                .cues(&e, snap, &cs, &weapons, Vec3::ZERO)
+            cues(&e, snap, &cs, &weapons, &HashMap::new(), Vec3::ZERO)
                 .into_iter()
                 .map(|c| c.alias)
                 .collect()
@@ -1270,24 +1265,23 @@ mod tests {
         first.ps.pm_flags = PMF_FIRST_PERSON;
         first.ps.client_num = 3;
         let flash = Vec3::new(10.0, 20.0, 50.0);
-        let mut sounds = Cod2Sounds::default();
         let weapons = weapons_of(&fs, &cs);
         let mut e = event(3, ev::EV_FIRE_WEAPON, 0);
         e.weapon = 1;
         e.pos = Vec3::new(10.0, 0.0, 0.0);
-        let source = |sounds: &mut Cod2Sounds, snap: &SnapshotView| {
-            let c = sounds.cues(&e, snap, &cs, &weapons, Vec3::ZERO);
+        let source = |flash: Option<Vec3>, snap: &SnapshotView| {
+            let muzzles = flash.map(|f| (3, f)).into_iter().collect();
+            let c = cues(&e, snap, &cs, &weapons, &muzzles, Vec3::ZERO);
             assert_eq!(c.len(), 1, "{c:?}");
             c[0].source
         };
         let body = Source::Entity { num: 3, pos: e.pos };
-        assert_eq!(source(&mut sounds, &third), body);
-        sounds.muzzles.insert(3, flash);
+        assert_eq!(source(None, &third), body);
         assert_eq!(
-            source(&mut sounds, &third),
+            source(Some(flash), &third),
             Source::Tag { num: 3, pos: flash }
         );
-        assert_eq!(source(&mut sounds, &first), body);
+        assert_eq!(source(Some(flash), &first), body);
     }
 
     #[test]
@@ -1301,22 +1295,20 @@ mod tests {
         e.pos = Vec3::new(1000.0, 0.0, 0.0);
         let cs = ConfigStrings::default();
         let view = Vec3::new(500.0, 100.0, 0.0);
-        let mut sounds = Cod2Sounds::default();
-        let whiz = |sounds: &mut Cod2Sounds| {
-            sounds
-                .cues(&e, &snap, &cs, &LevelWeapons::default(), view)
+        let whiz = |muzzle: Option<Vec3>| {
+            let muzzles = muzzle.map(|m| (2, m)).into_iter().collect();
+            cues(&e, &snap, &cs, &LevelWeapons::default(), &muzzles, view)
                 .into_iter()
                 .find(|c| c.alias == "whizby")
                 .map(|c| c.source.pos())
         };
-        assert_eq!(whiz(&mut sounds), Some(Vec3::new(484.0, 0.0, 0.0)));
+        assert_eq!(whiz(None), Some(Vec3::new(484.0, 0.0, 0.0)));
         // A flash 200 units along the shot: still 16 back from the closest
         // point, which has not moved.
-        sounds.muzzles.insert(2, Vec3::new(200.0, 0.0, 0.0));
-        assert_eq!(whiz(&mut sounds), Some(Vec3::new(484.0, 0.0, 0.0)));
+        let along = Vec3::new(200.0, 0.0, 0.0);
+        assert_eq!(whiz(Some(along)), Some(Vec3::new(484.0, 0.0, 0.0)));
         // One past the eye's margin: no whizby.
-        sounds.muzzles.insert(2, Vec3::new(450.0, 0.0, 0.0));
-        assert_eq!(whiz(&mut sounds), None);
+        assert_eq!(whiz(Some(Vec3::new(450.0, 0.0, 0.0))), None);
     }
 
     /// `CG_SoundBlend`.
@@ -1344,7 +1336,7 @@ mod tests {
             frac: 0.5,
             configstrings: &cs,
         };
-        let got = Cod2Sounds::blends(&frame);
+        let got = blends(&frame);
         assert_eq!(got.len(), 1);
         let b = &got[0];
         assert_eq!(b.entity, 70);
