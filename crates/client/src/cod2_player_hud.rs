@@ -9,6 +9,7 @@ use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::ui_menu::UiItem;
 
 use crate::frontend::{Painter, Ui};
@@ -568,7 +569,7 @@ pub struct PlayerHud {
     damage: [DamageIcon; 8],
     rng: u32,
     /// The `cod2_input::spawn_key` the clocks were set for, and when.
-    spawn: Option<(i32, i32)>,
+    spawn: Option<ViewOwner>,
     spawned_at: i32,
     /// `CG_DamageFeedback`'s kick and red flash.
     kick: DamageKick,
@@ -1102,7 +1103,7 @@ impl PlayerHud {
     }
 
     /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
-    fn reset_for_spawn(&mut self, spawn: (i32, i32), now: i32) {
+    fn reset_for_spawn(&mut self, spawn: ViewOwner, now: i32) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
@@ -2205,9 +2206,9 @@ mod tests {
             ms: DAMAGE_ICON_MS,
             yaw: 90.0,
         };
-        hud.spawn = Some((0, 2));
+        hud.spawn = Some(ViewOwner::life(0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
-        hud.reset_for_spawn((0, 3), 1500);
+        hud.reset_for_spawn(ViewOwner::life(0, 3), 1500);
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
         hud.pulse.step(1.0, 1510);

@@ -6,7 +6,7 @@ use glam::Vec3;
 use vcod_cod4::net::clmsg::UserCmd;
 use vcod_cod4::net::conn::{ConnState, angle2short, cmd_angles};
 use vcod_cod4::net::delta::PlayerState;
-use vcod_cod4::net::parse::{Client, Snapshot};
+use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self as pm, Cmd};
 use vcod_common::fguard;
@@ -99,7 +99,7 @@ impl Cod4Session {
     /// mouse's counts).
     pub fn move_selector(&mut self, [pitch, yaw]: [f32; 2]) {
         let k = SELECTOR_SPEED / 100.0;
-        let at = &mut self.selector.at;
+        let at = &mut self.level.selector.at;
         at[0] = fguard::clamp(at[0] - yaw * k, 0.0, 1.0);
         at[1] = fguard::clamp(at[1] + pitch * k, 0.0, 1.0);
     }
@@ -135,28 +135,28 @@ impl Cod4Session {
             self.command(&a);
         }
         self.take_own_view();
-        if let Some(d) = self.ran_dry.take() {
+        if let Some(d) = self.level.ran_dry.take() {
             self.out_of_ammo_change(&d);
         }
         // A packet no scene sent since the last step goes out first, with
         // no predicted origin.
-        if self.packet_due {
+        if self.level.packet_due {
             self.send_packet(None)?;
         }
         let time = self.cmd_time();
         let Source::Live { conn, .. } = &mut self.source else {
             return Ok(());
         };
-        let level = level_of(&conn.client, self.gamestate_snaps);
+        let level = conn.client.level_snapshots().last();
         // One cmd a frame once the cgame is up (`iw3mp.exe` 0x463e09), stamped `cl.serverTime` even
         // when the clock stands (0x463e15..0x463e53, cod4-netfields.md 14.3.3).
         if conn.state() == ConnState::Active {
             // `CL_SetUserCmdAimValues`: the recoil rides the cmd's angles.
-            let [kp, ky, kr] = self.kick.view_kick();
+            let [kp, ky, kr] = self.level.kick.view_kick();
             let c = own_cmd(
                 level.map(|s| &s.ps),
                 time,
-                [self.view[0] + kp, self.view[1] + ky, kr],
+                [self.level.view[0] + kp, self.level.view[1] + ky, kr],
                 &self.input,
                 self.talking,
             );
@@ -168,28 +168,28 @@ impl Cod4Session {
             let world = self.world.as_ref().map(|w| &*w.clip);
             (c.melee_charge_yaw, c.melee_charge_dist) = melee_charge(
                 level,
-                self.last_frame.as_ref().map(|l| &l.ps),
-                [self.view[0] + kp, self.view[1] + ky],
+                self.level.last_frame.as_ref().map(|l| &l.ps),
+                [self.level.view[0] + kp, self.level.view[1] + ky],
                 c.buttons,
                 world,
             );
-            selector_cmd(&mut self.selector, &mut c, location_selection(level));
-            self.pending.push(c);
+            selector_cmd(&mut self.level.selector, &mut c, location_selection(level));
+            self.level.pending.push(c);
             // Unpredicted (a linked body), the drawn view is still
             // this cmd's over the newest `delta_angles`.
-            self.cmd_angles = Some(c.angles);
-            if self.sent_cmds.len() == cod4_predict::CMD_BACKUP {
-                self.sent_cmds.pop_front();
+            self.level.cmd_angles = Some(c.angles);
+            if self.level.sent_cmds.len() == cod4_predict::CMD_BACKUP {
+                self.level.sent_cmds.pop_front();
             }
-            self.sent_cmds.push_back(Cmd::from(&c));
+            self.level.sent_cmds.push_back(Cmd::from(&c));
         }
         // A packet carries every cmd built since the last and
         // `cl_packetdup`'s again.
         if conn.ready_to_send() {
             // The scene sends it once its prediction has run this cmd, as the cgame's frame does; a
             // step with no scene to come sends it now.
-            let no_scene = conn.client.gamestate.is_none() || self.cg_time.is_none();
-            self.packet_due = true;
+            let no_scene = conn.client.gamestate.is_none() || self.level.cg_time.is_none();
+            self.level.packet_due = true;
             if no_scene {
                 self.send_packet(None)?;
             }
@@ -201,7 +201,7 @@ impl Cod4Session {
     /// before the clock starts.
     pub(super) fn cmd_time(&self) -> i32 {
         let newest = self.level_snapshot().map(|s| s.server_time.raw());
-        match (self.cg_time, newest) {
+        match (self.level.cg_time, newest) {
             (Some(t), Some(n)) => t.min(n.saturating_add(5000)),
             (t, _) => t.unwrap_or(0),
         }
@@ -214,12 +214,12 @@ impl Cod4Session {
         &mut self,
         origin: Option<vcod_cod4::net::demo::Archive>,
     ) -> Result<()> {
-        self.packet_due = false;
+        self.level.packet_due = false;
         let Source::Live { conn, .. } = &mut self.source else {
             return Ok(());
         };
-        let sent = conn.send(&self.pending, origin);
-        self.pending.clear();
+        let sent = conn.send(&self.level.pending, origin);
+        self.level.pending.clear();
         sent
     }
 
@@ -235,30 +235,29 @@ impl Cod4Session {
         };
         let u = |n: &str| ps.get(n).unwrap_or(0);
         if u("clientNum") != own || u("otherFlags") & 2 != 0 {
-            self.own_delta = None;
+            self.level.own_delta = None;
             return;
         }
         let delta = [
             ps_f32(&ps, "delta_angles[0]"),
             ps_f32(&ps, "delta_angles[1]"),
         ];
-        if self.own_delta != Some(delta) {
+        if self.level.own_delta != Some(delta) {
             // The view moves by the delta's change, a plain wrap (the short grid would drift); only
             // the first own playerstate takes viewangles, stale otherwise (cod4-netfields.md 7).
-            self.view = match self.own_delta {
+            self.level.view = match self.level.own_delta {
                 Some(old) => std::array::from_fn(|i| {
-                    (self.view[i] + delta[i] - old[i] + 180.0).rem_euclid(360.0) - 180.0
+                    (self.level.view[i] + delta[i] - old[i] + 180.0).rem_euclid(360.0) - 180.0
                 }),
                 None => [ps_f32(&ps, "viewangles[0]"), ps_f32(&ps, "viewangles[1]")],
             };
-            self.own_delta = Some(delta);
-            self.view_jump = true;
+            self.level.own_delta = Some(delta);
+            self.level.view_jump = true;
         }
         let held = held_words(&ps);
-        self.input.keys.time = self.cg_time.unwrap_or(0);
+        self.input.keys.time = self.level.cg_time.unwrap_or(0);
         self.input.sync(
-            own,
-            ps.stats[4],
+            ps.view_owner(),
             u("weapon") as u8,
             u("offHandIndex") as u8,
             held,
@@ -287,12 +286,12 @@ impl Cod4Session {
     /// Degrees (pitch, yaw), added as `CL_MouseMove` adds them: past the pitch limit the turn piles
     /// up until the server's `delta_angles` push takes it back, while the drawn view stays clamped.
     pub fn turn(&mut self, by: [f32; 2]) {
-        self.view = turned(self.view, by);
+        self.level.view = turned(self.level.view, by);
     }
 
     /// Whether the server turned the view since the last call: [`Self::view`] is the camera's now.
     pub fn take_view_jump(&mut self) -> bool {
-        std::mem::take(&mut self.view_jump)
+        std::mem::take(&mut self.level.view_jump)
     }
 
     /// The held weapons of `inventoryType` 0, in index order.
@@ -311,7 +310,7 @@ impl Cod4Session {
     /// The weapon an `altMode` action slot shows (0 for none), in `Cod4Input::action_slot`'s order,
     /// and whether `selected` is an alt mode (the slot's active state).
     pub fn alt_toggle_weapon(&self, selected: u8) -> (u8, bool) {
-        let Some((_, defs)) = &self.level_defs else {
+        let Some((_, defs)) = &self.level.defs else {
             return (0, false);
         };
         let def = |w: u8| defs.get(usize::from(w));
@@ -355,7 +354,7 @@ impl Cod4Session {
         };
         let now = snap.server_time;
         let primaries = self.held_primaries();
-        let defs = self.level_defs.as_ref().map(|(_, d)| d.clone());
+        let defs = self.level.defs.as_ref().map(|(_, d)| d.clone());
         let alt_of = |w: u8| -> u8 {
             defs.as_ref()
                 .and_then(|d| d.get(usize::from(w)))
@@ -374,7 +373,7 @@ impl Cod4Session {
             return true;
         }
         let primaries = self.held_primaries();
-        let defs = self.level_defs.as_ref().map_or(&[][..], |(_, d)| d);
+        let defs = self.level.defs.as_ref().map_or(&[][..], |(_, d)| d);
         self.input.effect(effect, &primaries, defs)
     }
 
@@ -393,7 +392,7 @@ impl Cod4Session {
     /// weapon cancels the auto holster (+1288). The arm for an empty hand
     /// (`weaponLatestPrimaryIdx`) is left out.
     fn out_of_ammo_change(&mut self, d: &Dry) {
-        let Some((_, defs)) = &self.level_defs else {
+        let Some((_, defs)) = &self.level.defs else {
             return;
         };
         let primaries = self.held_primaries();
@@ -438,14 +437,6 @@ fn location_selection(level: Option<&Snapshot>) -> u32 {
     level.map_or(0, |s| {
         s.ps.word(vcod_cod4::ps_word!("locationSelectionInfo"))
     })
-}
-
-/// `c`'s newest snapshot when it came after the newest gamestate, before which `gamestate_snaps`
-/// were read.
-pub(super) fn level_of(c: &Client, gamestate_snaps: usize) -> Option<&Snapshot> {
-    (c.total_snapshots() > gamestate_snaps)
-        .then(|| c.snapshots.last())
-        .flatten()
 }
 
 /// `CL_CreateCmd`'s location selector arm (not measured): while `loc` is set the cmd carries only

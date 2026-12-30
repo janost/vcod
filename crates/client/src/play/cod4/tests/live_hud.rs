@@ -61,10 +61,10 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             let side = side.expect("no open 240 units round the spawn");
             let d = Vec3::new(side.to_radians().cos(), side.to_radians().sin(), 0.0);
             let at = (feet + d * 240.0 + Vec3::Z * 8.0).to_array();
-            s.view = [0.0, side - 90.0];
+            s.level.view = [0.0, side - 90.0];
             // A steady turn, so only the shock changes the gun's lag. Half a second eases in little
             // of the file's scale: ten times that.
-            for d in &mut s.level_defs.as_mut().unwrap().1 {
+            for d in &mut s.level.defs.as_mut().unwrap().1 {
                 d.aim.sway_shellshock_scale *= 10.0;
             }
             let turn = [0.0, 4.0 * 360.0 / 65536.0];
@@ -576,7 +576,7 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
                 // Turned to it: where we look after the spawn is the
                 // spawn point's, not the test's.
                 let to = icon - f.eye;
-                f.s.view = [
+                f.s.level.view = [
                     -to.z.atan2(to.truncate().length()).to_degrees(),
                     to.y.atan2(to.x).to_degrees(),
                 ];

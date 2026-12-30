@@ -24,6 +24,7 @@ use vcod_cod4::pmove::weapon::{WeaponDef, WeaponDefs};
 use vcod_cod4::pmove::{
     self, CONTENTS_BODY, Cmd, PlayerState, PmWorld, Pmove, Rules, Tr, WeaponMove,
 };
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::playerpose::LeanDvars;
 
 /// `cg_viewZSmoothingMin`, `Max` and `Time` (seconds) at their registered defaults.
@@ -259,17 +260,16 @@ impl Cod4World {
 /// What a client has fired of a playerstate's ring.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ring {
-    /// `clientNum` and the spawn count (`stats[4]`).
-    pub owner: (u32, i32),
+    pub owner: ViewOwner,
     pub sequence: i32,
     pub events: [u32; 4],
 }
 
 impl Ring {
-    /// `spawn`: the spawn count, which the predicted state does not hold.
-    pub fn of(ps: &PlayerState, spawn: i32) -> Ring {
+    /// `spawns`: the spawn count, which the predicted state does not hold.
+    pub fn of(ps: &PlayerState, spawns: i32) -> Ring {
         Ring {
-            owner: (ps.client_num, spawn),
+            owner: ViewOwner::life(ps.client_num as i32, spawns),
             sequence: ps.event_sequence & 0xff,
             events: ps.events,
         }
@@ -277,7 +277,7 @@ impl Ring {
 
     pub fn of_wire(ps: &delta::PlayerState) -> Ring {
         Ring {
-            owner: (ps.word(vcod_cod4::ps_word!("clientNum")), ps.stats[4]),
+            owner: ps.view_owner(),
             sequence: (ps.word(vcod_cod4::ps_word!("eventSequence")) & 0xff) as i32,
             events: vcod_cod4::ps_word!(4 "events").map(|w| ps.word(w)),
         }
@@ -1006,7 +1006,7 @@ mod tests {
     #[test]
     fn new_events_picks_new_and_corrected_slots() {
         let ring = |sequence, events| Ring {
-            owner: (0, 1),
+            owner: ViewOwner::life(0, 1),
             sequence,
             events,
         };

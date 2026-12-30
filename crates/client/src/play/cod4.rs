@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use vcod_cod4::net::capture::{self, Item, Line};
 use vcod_cod4::net::clmsg::{ClOp, UserCmd};
-use vcod_cod4::net::conn::{Conn, apply_configstrings};
+use vcod_cod4::net::conn::{Conn, Received, apply_configstrings};
 use vcod_cod4::net::delta::{ClientState, EntityState, PlayerState};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::parse::{Client, Gamestate, Op, Snapshot};
@@ -16,7 +16,7 @@ use vcod_common::fguard;
 use vcod_common::net::{JoinError, Msec, SilentFrames};
 
 use crate::cod4_fly::EntityAssets;
-use crate::play::clock::ServerClock;
+use crate::play::clock::{self, ServerClock, SnapTimes};
 use crate::play::cod4_input::Cod4Input;
 use crate::play::cod4_kick;
 use crate::play::cod4_menus::ScriptMenus;
@@ -182,38 +182,16 @@ const OOB_DISCONNECT_QUIET: Duration = Duration::from_millis(3000);
 
 pub struct Cod4Session {
     source: Source,
+    pub(crate) level: Level,
     /// The active profile's stats file, written back as the stats change.
     profile: Option<super::cod4_profile::ProfileStats>,
-    /// Snapshots already walked for events.
+    /// The client's snapshots already walked for events; its list keeps the last level's.
     walked: usize,
-    /// What has fired of our own playerstate's ring.
-    ps_ring: Option<Ring>,
-    /// The level's weapon defs by number, and the weapon list they were built off.
-    level_defs: Option<(Arc<[String]>, Vec<WeaponDef>)>,
-    /// The last scene's solid entities but our own, which the client-side rounds meet.
-    pub shot_solids: Vec<Solid>,
     /// Each legs anim's movetype bits, which another player's spread reads; without them his
     /// `eFlags` stance stands in, never sighted.
     pub legs_movetypes: Option<Arc<[u64]>>,
-    rings: HashMap<u32, u32>,
-    /// Entities the snapshots stopped naming, with the first that did (0x44dfeb).
-    gone: Vec<(u32, i32)>,
-    /// Event entities in the last walked snapshot.
-    temps: HashSet<u32>,
-    fired: Vec<Fired>,
+    /// For the console, the last level's too.
     lines: Vec<String>,
-    /// `cl.serverTimeDelta` and its adjusts (cod4-client-view.md 1).
-    clock: ServerClock,
-    /// `cl.serverTime`, the time drawn; `None` before a snapshot.
-    cg_time: Option<i32>,
-    /// The view live cmds carry (pitch, yaw); the cmd's angles are it less the playerstate's
-    /// `delta_angles`.
-    pub view: [f32; 2],
-    /// The server turned our view (a spawn, `setPlayerAngles`): the camera has to take
-    /// [`Self::view`].
-    view_jump: bool,
-    /// The `delta_angles` (pitch, yaw) of the newest own playerstate.
-    own_delta: Option<[f32; 2]>,
     /// The keys live cmds carry (`play::cod4_input`).
     pub input: Cod4Input,
     /// The server's script menus and their answers.
@@ -221,36 +199,22 @@ pub struct Cod4Session {
     /// A menu or the console holds the keys: cmds carry only that bit.
     pub talking: bool,
     pub voice: crate::voice::VoiceLink,
-    /// Cmds built since the last packet.
-    pending: Vec<UserCmd>,
-    /// A capture's newest cmd angles: a snapshot leaves the view out unless it is locked
-    /// (cod4-netfields.md 7).
-    cmd_angles: Option<[u16; 3]>,
     /// The newest server command read off the client's queue.
     cmd_seq: i32,
+    /// Those not yet taken; a gamestate's message brings some of its own.
     commands: Vec<Vec<u8>>,
-    /// What prediction moves through; `None` draws the snapshots.
+    /// What prediction moves through; `None` draws the snapshots. The map's, which a gamestate can
+    /// keep, as its [`Self::dynents`], [`Self::physics`] and [`Self::legs_movetypes`].
     world: Option<Arc<Cod4World>>,
     /// The server's mirrored dvars as the last [`Self::scene`] read them.
     mirror: Option<MirrorDvars>,
-    pub predictor: Cod4Predictor,
-    /// A live session's cmds as sent, oldest first, at most `CMD_BACKUP`.
-    sent_cmds: VecDeque<Cmd>,
-    /// Session ms the newest snapshot came in, and this step's.
-    snap_at_ms: f64,
+    /// This step's session ms.
     now_ms: f64,
-    /// The cmd clock's offset off session ms, and the last time it read.
+    /// A capture's cmd clock: the session ms its newest snapshot came in, and its offset off them.
+    snap_at_ms: f64,
     cmd_delta: Option<f64>,
-    cmd_last: i32,
-    /// Snapshots the cmd clock has slewed on.
-    cmd_snaps: usize,
-    /// Snapshots read before the newest gamestate, which clears `cl` (cod4-netfields.md 14.3.2):
-    /// the last level's snapshots give no clock.
-    gamestate_snaps: usize,
-    /// Gamestates read since the join, and the count the level last took
-    /// ([`Self::take_map_change`]).
+    /// Gamestates read since the join.
     gamestates: u32,
-    level_gamestates: u32,
     loaded: Option<(String, EntityAssets)>,
     /// `cl_timeout`: this long without a message, six frames in a row, drops the session.
     pub timeout: Duration,
@@ -259,23 +223,10 @@ pub struct Cod4Session {
     dropped: Option<String>,
     /// The systeminfo last handed out by [`Self::take_systeminfo`].
     systeminfo_seen: Option<Vec<u8>>,
-    /// Our predicted body's EV_NOAMMO this frame: the weapon and ammo it ran dry with.
-    ran_dry: Option<Dry>,
-    /// The location selector (`beginLocationSelection`, cod4-hud.md 15.8).
-    pub selector: Selector,
     /// `record`'s file, while one is open (cod4-demos.md 1).
     recording: Option<vcod_cod4::net::demo::Recording>,
-    last_frame: Option<LastFrame>,
-    /// The scene sends a due live packet once its prediction has run this frame's cmd
-    /// ([`Self::send_packet`]), else the next step.
-    packet_due: bool,
-    /// The recoil and the landing dip, and how many of [`Self::fired`] they have taken.
-    pub kick: cod4_kick::Cod4Kick,
-    /// The last hit's kick, which the drawn view eases in.
+    /// The last hit's kick, which the drawn view eases in; the caller sets it each frame.
     pub(crate) damage_kick: vcod_cod4::pmove::aim::DamageKick,
-    /// The last [`Self::scene`]'s playerstate.
-    pub(crate) drawn_view: Option<crate::cod4_viewmodel::ViewPs>,
-    kick_seen: usize,
     /// [`KEEP_SNAPSHOTS`]; a test sheds sooner.
     keep_snapshots: usize,
     /// The `physicsLaunch`ed parts this client flies (`play::cod4_physics`).
@@ -291,6 +242,71 @@ pub struct Cod4Session {
     pub third_person: cod4_third_person::Dvars,
     /// `nightVisionDisableEffects`: no night vision look, overlay or worn state for the HUD.
     pub night_vision_off: bool,
+}
+
+/// What one level fills, replaced whole by the next gamestate: it clears `cl` (cod4-netfields.md
+/// 14.3.2, 14.3.3), and `CG_Init` its own (cod4-map-cycle.md 6.1).
+#[derive(Default)]
+pub(crate) struct Level {
+    /// [`Cod4Session::take_map_change`] looked at this gamestate.
+    taken: bool,
+    /// `cl.serverTimeDelta` and its adjusts (cod4-client-view.md 1).
+    clock: ServerClock,
+    /// `cl.serverTime`, the time drawn; `None` before a snapshot.
+    cg_time: Option<i32>,
+    /// The view live cmds carry (pitch, yaw); the cmd's angles are it less the playerstate's
+    /// `delta_angles`.
+    pub(crate) view: [f32; 2],
+    /// The server turned our view (a spawn, `setPlayerAngles`): the camera has to take
+    /// [`Self::view`].
+    view_jump: bool,
+    /// The `delta_angles` (pitch, yaw) of the newest own playerstate.
+    own_delta: Option<[f32; 2]>,
+    /// Cmds built since the last packet.
+    pending: Vec<UserCmd>,
+    /// The scene sends a due live packet once its prediction has run this frame's cmd
+    /// ([`Cod4Session::send_packet`]), else the next step.
+    packet_due: bool,
+    /// A live session's cmds as sent, oldest first, at most `CMD_BACKUP`.
+    sent_cmds: VecDeque<Cmd>,
+    /// The newest cmd's angles: a snapshot leaves the view out unless it is locked
+    /// (cod4-netfields.md 7).
+    cmd_angles: Option<[u16; 3]>,
+    /// The last time the cmd clock read, which never goes back.
+    cmd_last: Option<i32>,
+    /// The location selector (`beginLocationSelection`, cod4-hud.md 15.8).
+    pub(crate) selector: Selector,
+    pub(crate) predictor: Cod4Predictor,
+    /// No round of a new level may read the last one's.
+    last_frame: Option<LastFrame>,
+    /// Our predicted body's EV_NOAMMO this frame: the weapon and ammo it ran dry with.
+    ran_dry: Option<Dry>,
+    /// The weapon defs by number, and the weapon list they were built off.
+    defs: Option<(Arc<[String]>, Vec<WeaponDef>)>,
+    /// What has fired of our own playerstate's ring, and of each entity's.
+    ps_ring: Option<Ring>,
+    rings: HashMap<u32, u32>,
+    /// Event entities in the last walked snapshot.
+    temps: HashSet<u32>,
+    /// Entities the snapshots stopped naming, with the first that did (0x44dfeb).
+    gone: Vec<(u32, i32)>,
+    fired: Vec<Fired>,
+    /// The recoil and the landing dip, and how many of [`Self::fired`] they have taken.
+    kick: cod4_kick::Cod4Kick,
+    kick_seen: usize,
+    /// The last scene's solid entities but our own, which the client-side rounds meet.
+    pub(crate) shot_solids: Vec<Solid>,
+    /// The last [`Cod4Session::scene`]'s playerstate.
+    pub(crate) drawn_view: Option<crate::cod4_viewmodel::ViewPs>,
+}
+
+impl Level {
+    fn new() -> Self {
+        Level {
+            clock: ServerClock::new(clock::Rules::Cod4),
+            ..Level::default()
+        }
+    }
 }
 
 /// What `CG_OutOfAmmoChange` reads of the predicted playerstate.
@@ -355,59 +371,37 @@ impl Cod4Session {
         }))
     }
 
+    /// The caller loads the map of the gamestate that `source` already read.
     fn new(source: Source) -> Self {
         Cod4Session {
             source,
+            level: Level {
+                taken: true,
+                ..Level::new()
+            },
             profile: None,
             walked: 0,
-            ps_ring: None,
-            level_defs: None,
-            shot_solids: Vec::new(),
             legs_movetypes: None,
-            rings: HashMap::new(),
-            gone: Vec::new(),
-            temps: HashSet::new(),
-            fired: Vec::new(),
             lines: Vec::new(),
-            clock: ServerClock::cod4(),
-            cg_time: None,
-            view: [0.0; 2],
-            view_jump: false,
-            own_delta: None,
             input: Cod4Input::default(),
             menus: ScriptMenus::default(),
             talking: false,
             voice: Default::default(),
-            pending: Vec::new(),
-            cmd_angles: None,
             cmd_seq: 0,
             commands: Vec::new(),
             world: None,
             mirror: None,
-            predictor: Cod4Predictor::default(),
-            sent_cmds: VecDeque::new(),
             snap_at_ms: 0.0,
             now_ms: 0.0,
             cmd_delta: None,
-            cmd_last: i32::MIN,
-            cmd_snaps: 0,
-            gamestate_snaps: 0,
             gamestates: 0,
-            level_gamestates: 0,
             loaded: None,
-            ran_dry: None,
             timeout: TIMEOUT,
             silent_frames: SilentFrames::default(),
             dropped: None,
             systeminfo_seen: None,
-            selector: Selector::default(),
             recording: None,
-            last_frame: None,
-            packet_due: false,
-            kick: Default::default(),
             damage_kick: Default::default(),
-            drawn_view: None,
-            kick_seen: 0,
             keep_snapshots: KEEP_SNAPSHOTS,
             physics: Default::default(),
             restarts: 0,
@@ -450,10 +444,10 @@ impl Cod4Session {
     /// kept cmds though its time has come, `cg.snap->ps.commandTime < serverTime <= cg.time`. False
     /// until 128 cmds were sent, and in a demo or a capture.
     pub fn interrupted(&self) -> bool {
-        if !self.is_live() || self.sent_cmds.len() < cod4_predict::CMD_BACKUP {
+        if !self.is_live() || self.level.sent_cmds.len() < cod4_predict::CMD_BACKUP {
             return false;
         }
-        let (Some(time), Some(oldest)) = (self.cg_time, self.sent_cmds.front()) else {
+        let (Some(time), Some(oldest)) = (self.level.cg_time, self.level.sent_cmds.front()) else {
             return false;
         };
         let snaps = &self.client().snapshots;
@@ -475,8 +469,8 @@ impl Cod4Session {
             return Vec::new();
         };
         let mut lines = vec![conn.meter.line(Instant::now(), conn.sock.is_lan())];
-        if let (Some(snap), true) = (self.level_snapshot(), self.clock.started()) {
-            lines.push(self.clock.line(snap.server_time));
+        if let (Some(snap), true) = (self.level_snapshot(), self.level.clock.started()) {
+            lines.push(self.level.clock.line(snap.server_time));
         }
         lines
     }
@@ -512,26 +506,11 @@ impl Cod4Session {
     }
 
     /// The map a new gamestate names when it is not the loaded one, or names models or weapons the
-    /// load did not (a new gametype), once: the caller loads it (cod4-map-cycle.md 6). Any new
-    /// gamestate starts the level's own state over, as `CL_ParseGamestate` restarts the cgame.
+    /// load did not (a new gametype), once: the caller loads it (cod4-map-cycle.md 6).
     pub fn take_map_change(&mut self) -> Option<String> {
-        if self.gamestates == self.level_gamestates {
+        if std::mem::replace(&mut self.level.taken, true) {
             return None;
         }
-        self.level_gamestates = self.gamestates;
-        self.walked = self.client().snapshots.len();
-        self.ps_ring = None;
-        self.level_defs = None;
-        self.rings.clear();
-        self.temps.clear();
-        self.gone.clear();
-        self.cg_time = None;
-        self.own_delta = None;
-        self.cmd_angles = None;
-        self.pending.clear();
-        self.sent_cmds.clear();
-        self.cmd_last = i32::MIN;
-        self.predictor.reset();
         self.restart_dynents();
         let map = self.map_name()?;
         let from = match &self.loaded {
@@ -550,7 +529,7 @@ impl Cod4Session {
     pub fn set_world(&mut self, world: Arc<Cod4World>) {
         self.world = Some(world);
         self.mirror = None;
-        self.predictor.reset();
+        self.level.predictor.reset();
         self.restart_dynents();
     }
 
@@ -595,7 +574,7 @@ impl Cod4Session {
 
     /// The newest snapshot, once one came since the newest gamestate.
     pub fn level_snapshot(&self) -> Option<&Snapshot> {
-        cmd::level_of(self.client(), self.gamestate_snaps)
+        self.client().level_snapshots().last()
     }
 
     pub fn gamestate(&self) -> Option<&Gamestate> {
@@ -759,185 +738,19 @@ impl Cod4Session {
     pub fn step(&mut self, now_ms: f64) -> Result<()> {
         let upload = self.menus.take_upload_stats();
         self.save_profile(upload);
-        let now = clock_now();
-        // Before the reads: the frame looks up what a stall queued (cod4-map-sweep.md 5).
-        let client = match &mut self.source {
-            Source::Live { conn, .. } => Some(&mut conn.client),
-            Source::Demo(d) => Some(&mut d.client),
-            Source::Capture { .. } => None,
-        };
-        if let Some(c) = client
-            && c.snapshots.len() >= 2 * self.keep_snapshots
-        {
-            let n = c.shed(self.keep_snapshots);
-            self.walked = self.walked.saturating_sub(n);
-        }
-        match &mut self.source {
-            Source::Capture {
-                lines,
-                next,
-                session,
-                applied,
-                start_ms,
-                ..
-            } => {
-                while *next < lines.len() && (lines[*next].ms as f64) <= *start_ms as f64 + now_ms {
-                    let line = &lines[*next];
-                    *next += 1;
-                    let snaps = session.client.snapshots.len();
-                    // A line that does not decode is skipped, as a live
-                    // illegible message is.
-                    match session.feed(line) {
-                        Ok(Some(Item::Client { msg, .. })) => {
-                            let last = msg.ops.iter().rev().find_map(|o| match o {
-                                ClOp::Move { cmds, .. } => cmds.last().map(|(c, _)| c.angles),
-                                _ => None,
-                            });
-                            self.cmd_angles = last.or(self.cmd_angles);
-                        }
-                        Ok(Some(Item::Server { parsed, .. })) => {
-                            apply_configstrings(&mut session.client, applied, &parsed);
-                        }
-                        Ok(_) => {}
-                        Err(e) => log::warn!("cod4: capture line at {} ms: {e:#}", line.ms),
-                    }
-                    if session.client.snapshots.len() > snaps {
-                        self.snap_at_ms = line.ms.saturating_sub(*start_ms) as f64;
-                    }
-                }
-            }
-            Source::Live { conn, last_msg, .. } => {
-                if conn.overflowed() {
-                    self.dropped
-                        .get_or_insert_with(|| JoinError::Overflow.to_string());
-                    return Ok(());
-                }
-                // The step after a gamestate runs once its level is loaded
-                // (`Cod4Client::start_map_load`).
-                conn.cgame_up()?;
-                let got = conn.poll(now)?;
-                if !got.is_empty() {
-                    *last_msg = now;
-                }
-                // `CL_ConnectionlessPacket`'s `print` (rcon's answers) goes
-                // to the console with the other lines.
-                for text in conn.take_prints() {
-                    let text = text.trim_end_matches('\n');
-                    if !text.is_empty() {
-                        self.lines.push(text.to_string());
-                    }
-                }
-                let menus = &self.menus;
-                self.voice
-                    .hear(conn.take_voice(), now_ms, |c| menus.is_muted(c));
-                if let Some(batch) = self.voice.due(now_ms) {
-                    conn.send_voice(&batch)?;
-                }
-                // `CL_DisconnectPacket`: an out-of-band `disconnect` counts past 3 s of silence.
-                if let Some(why) = conn.take_disconnect()
-                    && now.saturating_duration_since(*last_msg) >= OOB_DISCONNECT_QUIET
-                    && self.dropped.is_none()
-                {
-                    self.dropped = Some(match why.is_empty() {
-                        true => "EXE_SERVER_DISCONNECTED".into(),
-                        false => why,
-                    });
-                }
-                // `CL_CheckTimeout` (0x46c590): six frames in a row past
-                // `cl_timeout` without a sequenced message.
-                let silent = now.saturating_duration_since(*last_msg);
-                if self.silent_frames.timed_out(silent, self.timeout) && self.dropped.is_none() {
-                    self.dropped = Some(JoinError::TimedOut.to_string());
-                }
-                if let Some(rec) = self.recording.as_mut() {
-                    // A CoD4x side channel gamestate has no netchan message.
-                    for r in got.iter().filter(|r| !r.msg.is_empty()) {
-                        // `CL_ParseSnapshot` (0x4737d5), before `CL_PacketEvent` writes.
-                        let snaps = &conn.client.snapshots;
-                        for o in &r.parsed.ops {
-                            if let Op::Snapshot(i) = o {
-                                let base = snaps[*i].base.map(|b| snaps[b].message_num);
-                                rec.wait.snapshot(snaps[*i].message_num, base);
-                            }
-                        }
-                        if let Err(e) = rec.write(r.sequence as i32, &r.msg, &conn.client.archive) {
-                            log::warn!("cod4: demo write: {e}");
-                        }
-                    }
-                    conn.no_delta = rec.wait.waiting();
-                }
-                // The snapshots read past each op, so a gamestate knows
-                // how many came before it.
-                let mut after = got
-                    .iter()
-                    .flat_map(|r| &r.parsed.ops)
-                    .filter(|o| matches!(o, Op::Snapshot(_)))
-                    .count();
-                for r in &got {
-                    for op in &r.parsed.ops {
-                        match op {
-                            Op::Gamestate => {
-                                self.gamestates += 1;
-                                self.gamestate_snaps = conn.client.total_snapshots() - after;
-                                // The delta and the old time go too: the level's first snapshot
-                                // pegs a fresh one (cod4-netfields.md 14.3.2).
-                                self.clock = ServerClock::cod4();
-                                self.cg_time = None;
-                                // cod4-netfields.md 14.3.3.
-                                self.view = [0.0; 2];
-                                self.kick = Default::default();
-                                self.own_delta = None;
-                                self.input.new_gamestate();
-                                // `cl` is cleared: nothing goes until the
-                                // level is up.
-                                self.packet_due = false;
-                                self.pending.clear();
-                            }
-                            Op::Snapshot(_) => {
-                                after -= 1;
-                                self.snap_at_ms = now_ms;
-                            }
-                            Op::ServerCommand { text, .. } => {
-                                log::debug!(
-                                    "cod4: server command {}",
-                                    vcod_common::text::latin1(text)
-                                )
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            Source::Demo(d) => self.gamestates = d.gamestates,
-        }
+        self.shed();
         self.now_ms = now_ms;
-        let c = self.client();
-        let (n, newest) = (
-            c.total_snapshots(),
-            c.snapshots.last().map(|s| s.server_time),
-        );
-        if let Some(t) = newest {
-            self.slew_cmd_clock(t.raw(), n > self.cmd_snaps);
-        }
-        self.cmd_snaps = n;
-        // `CL_SetCGameTime` (iw3mp.exe 0x45c440): once a frame, the
-        // delta adjusted when a snapshot came.
-        if let Source::Demo(d) = &mut self.source {
-            if let Some(t) = d.frame(now_ms.floor() as i32) {
-                self.cg_time = Some(t);
+        match &self.source {
+            Source::Capture { .. } => self.read_capture(),
+            Source::Live { conn, .. } if conn.overflowed() => {
+                self.dropped
+                    .get_or_insert_with(|| JoinError::Overflow.to_string());
+                return Ok(());
             }
-        } else if let Some(new) = self.level_snapshot() {
-            let snaps = &self.client().snapshots;
-            let prev = snaps
-                .len()
-                .checked_sub(2)
-                .map(|i| snaps[i].server_time.raw());
-            let n = self.client().total_snapshots() as u32;
-            let t = self
-                .clock
-                .update_cod2(now_ms.floor() as i32, new.server_time.raw(), prev, n);
-            self.cg_time = Some(t);
+            Source::Live { .. } => self.read_live()?,
+            Source::Demo(_) => {}
         }
+        self.step_clock();
         let new = self.queue_commands();
         for text in &new {
             if let Some(why) = drop_reason(text)
@@ -950,7 +763,7 @@ impl Cod4Session {
         if new.iter().any(|t| is_map_restart(t)) {
             // The next snapshot's events are the baseline (0x79446c, set at
             // 0x44b446; cod4-client-view.md 5.4).
-            self.ps_ring = None;
+            self.level.ps_ring = None;
             self.restart_dynents();
         }
         if self.is_live() {
@@ -958,6 +771,181 @@ impl Cod4Session {
         }
         self.walk();
         Ok(())
+    }
+
+    /// Before the reads: the frame looks up what a stall queued (cod4-map-sweep.md 5).
+    fn shed(&mut self) {
+        let client = match &mut self.source {
+            Source::Live { conn, .. } => &mut conn.client,
+            Source::Demo(d) => &mut d.client,
+            Source::Capture { .. } => return,
+        };
+        if client.snapshots.len() >= 2 * self.keep_snapshots {
+            let n = client.shed(self.keep_snapshots);
+            self.walked = self.walked.saturating_sub(n);
+        }
+    }
+
+    fn read_capture(&mut self) {
+        let Source::Capture {
+            lines,
+            next,
+            session,
+            applied,
+            start_ms,
+            ..
+        } = &mut self.source
+        else {
+            return;
+        };
+        let mut came = false;
+        while *next < lines.len() && (lines[*next].ms as f64) <= *start_ms as f64 + self.now_ms {
+            let line = &lines[*next];
+            *next += 1;
+            let snaps = session.client.snapshots.len();
+            // A line that does not decode is skipped, as a live
+            // illegible message is.
+            match session.feed(line) {
+                Ok(Some(Item::Client { msg, .. })) => {
+                    let last = msg.ops.iter().rev().find_map(|o| match o {
+                        ClOp::Move { cmds, .. } => cmds.last().map(|(c, _)| c.angles),
+                        _ => None,
+                    });
+                    self.level.cmd_angles = last.or(self.level.cmd_angles);
+                }
+                Ok(Some(Item::Server { parsed, .. })) => {
+                    apply_configstrings(&mut session.client, applied, &parsed);
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("cod4: capture line at {} ms: {e:#}", line.ms),
+            }
+            if session.client.snapshots.len() > snaps {
+                self.snap_at_ms = line.ms.saturating_sub(*start_ms) as f64;
+                came = true;
+            }
+        }
+        if let Some(t) = session.client.snapshots.last().map(|s| s.server_time) {
+            self.slew_cmd_clock(t.raw(), came);
+        }
+    }
+
+    fn read_live(&mut self) -> Result<()> {
+        let Source::Live { conn, last_msg } = &mut self.source else {
+            return Ok(());
+        };
+        let now = clock_now();
+        // The step after a gamestate runs once its level is loaded
+        // (`Cod4Client::start_map_load`).
+        conn.cgame_up()?;
+        let got = conn.poll(now)?;
+        if !got.is_empty() {
+            *last_msg = now;
+        }
+        // `CL_ConnectionlessPacket`'s `print` (rcon's answers) goes
+        // to the console with the other lines.
+        for text in conn.take_prints() {
+            let text = text.trim_end_matches('\n');
+            if !text.is_empty() {
+                self.lines.push(text.to_string());
+            }
+        }
+        let menus = &self.menus;
+        self.voice
+            .hear(conn.take_voice(), self.now_ms, |c| menus.is_muted(c));
+        if let Some(batch) = self.voice.due(self.now_ms) {
+            conn.send_voice(&batch)?;
+        }
+        self.check_timeout(now);
+        self.record_messages(&got);
+        for op in got.iter().flat_map(|r| &r.parsed.ops) {
+            match op {
+                Op::Gamestate => self.on_gamestate(),
+                Op::ServerCommand { text, .. } => {
+                    log::debug!("cod4: server command {}", vcod_common::text::latin1(text))
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The server's `disconnect` or its silence ends the session.
+    fn check_timeout(&mut self, now: Instant) {
+        let Source::Live { conn, last_msg } = &mut self.source else {
+            return;
+        };
+        let silent = now.saturating_duration_since(*last_msg);
+        // `CL_DisconnectPacket`: an out-of-band `disconnect` counts past 3 s of silence.
+        if let Some(why) = conn.take_disconnect()
+            && silent >= OOB_DISCONNECT_QUIET
+            && self.dropped.is_none()
+        {
+            self.dropped = Some(match why.is_empty() {
+                true => "EXE_SERVER_DISCONNECTED".into(),
+                false => why,
+            });
+        }
+        // `CL_CheckTimeout` (0x46c590): six frames in a row past
+        // `cl_timeout` without a sequenced message.
+        if self.silent_frames.timed_out(silent, self.timeout) && self.dropped.is_none() {
+            self.dropped = Some(JoinError::TimedOut.to_string());
+        }
+    }
+
+    fn record_messages(&mut self, got: &[Received]) {
+        let (Source::Live { conn, .. }, Some(rec)) = (&mut self.source, &mut self.recording) else {
+            return;
+        };
+        // A CoD4x side channel gamestate has no netchan message.
+        for r in got.iter().filter(|r| !r.msg.is_empty()) {
+            // `CL_ParseSnapshot` (0x4737d5), before `CL_PacketEvent` writes.
+            let snaps = &conn.client.snapshots;
+            for o in &r.parsed.ops {
+                if let Op::Snapshot(i) = o {
+                    let base = snaps[*i].base.map(|b| snaps[b].message_num);
+                    rec.wait.snapshot(snaps[*i].message_num, base);
+                }
+            }
+            if let Err(e) = rec.write(r.sequence as i32, &r.msg, &conn.client.archive) {
+                log::warn!("cod4: demo write: {e}");
+            }
+        }
+        conn.no_delta = rec.wait.waiting();
+    }
+
+    /// `CL_ParseGamestate`: the cgame starts over, and what is left of the last level's snapshots
+    /// fires nothing.
+    fn on_gamestate(&mut self) {
+        self.gamestates += 1;
+        self.level = Level::new();
+        self.input.new_gamestate();
+        let c = self.client();
+        self.walked = c.snapshots.len() - c.level_snapshots().len();
+    }
+
+    /// `CL_SetCGameTime` (iw3mp.exe 0x45c440): once a frame, the
+    /// delta adjusted when a snapshot came.
+    fn step_clock(&mut self) {
+        let realtime = self.now_ms.floor() as i32;
+        if let Source::Demo(d) = &mut self.source {
+            let time = d.frame(realtime);
+            if d.gamestates != self.gamestates {
+                self.on_gamestate();
+            } else if time.is_some() {
+                self.level.cg_time = time;
+            }
+            return;
+        }
+        let c = source_client(&self.source);
+        let snaps = c.level_snapshots();
+        if let Some(new) = snaps.last() {
+            let snaps = SnapTimes {
+                newest: new.server_time.raw(),
+                prev: snaps.iter().nth_back(1).map(|s| s.server_time.raw()),
+                num: c.total_snapshots() as u32,
+            };
+            self.level.cg_time = Some(self.level.clock.update(realtime, snaps, 0));
+        }
     }
 
     /// Esc with no script menu up: the server's `g_scriptMainMenu`.
@@ -1087,13 +1075,16 @@ impl Cod4Session {
 
     /// The events fired since the last call, oldest first.
     pub fn take_fired(&mut self) -> Vec<Fired> {
-        self.kick_seen = 0;
-        std::mem::take(&mut self.fired)
+        self.level.kick_seen = 0;
+        std::mem::take(&mut self.level.fired)
     }
 
     /// The entities a snapshot up to server time `t` stopped naming, since the last call.
     pub(crate) fn take_gone(&mut self, t: i32) -> impl Iterator<Item = u32> {
-        self.gone.extract_if(.., move |g| g.1 <= t).map(|g| g.0)
+        self.level
+            .gone
+            .extract_if(.., move |g| g.1 <= t)
+            .map(|g| g.0)
     }
 
     /// Console lines (obituaries, rcon's answers) since the last call.

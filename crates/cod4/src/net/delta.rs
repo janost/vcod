@@ -11,6 +11,7 @@ use super::wire::Dialect;
 use anyhow::{Result, bail, ensure};
 use vcod_common::net::Msec;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
+use vcod_common::net::snapshot::ViewOwner;
 
 /// One netfield row: `{name, offset, bits, changeHints}`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -877,6 +878,14 @@ macro_rules! es_word {
 }
 
 impl PlayerState {
+    /// `clientNum` and `stats[4]` (0x44de5f).
+    pub fn view_owner(&self) -> ViewOwner {
+        ViewOwner::life(
+            self.word(crate::ps_word!("clientNum")) as i32,
+            self.stats[4],
+        )
+    }
+
     /// Word `w`, a [`ps_word!`](crate::ps_word): 0 past a short `words`.
     pub fn word(&self, w: usize) -> u32 {
         self.words.get(w).copied().unwrap_or(0)

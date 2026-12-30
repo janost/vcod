@@ -44,7 +44,7 @@ off (sections 1-3). Our own body is predicted through
   extrapolated frame (clearing the flag), else 1 ms toward the ideal,
   only at `com_timescale` 1. VERIFIED (0x45c126-0x45c1f2). This is CoD2's
   adjust (`cod2-protocol.md` 18.1) but for the reset's target, which
-  vcod's CoD2 clock puts at the ideal. `ServerClock::cod4` runs it.
+  vcod's CoD2 clock puts at the ideal. `clock::Rules::Cod4` runs it.
 - 1.7 has no `Cl_AdjustTimeDelta RESET` warning. VERIFIED: the string is not in the 1.7 image.
 
 ## 2. The snapshots drawn and the lerp
