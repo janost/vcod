@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_favourite_is_typed_in_and_listed() {
+    fn a_favourite_is_added_off_the_list_or_typed_in() {
         let Some(ui) = ui() else { return };
         let dir = tempfile::tempdir().unwrap();
         let mut ui = ui.with_server_cache(
@@ -474,13 +474,43 @@ mod tests {
         );
         ui.browser.lan_targets.clear();
         let mut shell = Shell::new();
+        for show in ["Full", "Empty", "NoPassword"] {
+            shell.execute(&format!("set ui_browserShow{show} 1"));
+        }
         ui.frame(Instant::now(), &shell);
         ui.open_menu("joinserver", &Shell::new(), &mut Vec::new());
+        // Add To Favorites, `visible 0` in the file, adds the picked server of the list.
+        for (picked, message) in [
+            (None, "@EXE_FAVORITENAMEEMPTY"),
+            (Some("10.0.0.9:28960"), "@EXE_FAVORITEADDED"),
+        ] {
+            ui.selected = picked.map(|a| a.parse().unwrap());
+            for addr in ui.selected {
+                let mut lan = browser::Server::new(addr);
+                lan.info = Some(vcod_common::net::master::ServerInfo {
+                    hostname: "Lan".into(),
+                    ..Default::default()
+                });
+                ui.browser.lists[Source::Local as usize].push(lan);
+            }
+            click_named(&mut ui, "joinserver", "addFavorite", &mut shell);
+            assert_eq!(top_name(&ui), "fav_message_popmenu");
+            assert_eq!(ui.fav_message, message);
+            // Its action opens the browser again, which empties and asks the LAN anew.
+            click_named(&mut ui, "fav_message_popmenu", "fav_msg_ok", &mut shell);
+        }
         // Local, then Internet, then Favorites; New Favorite shows on the last.
         click_named(&mut ui, "joinserver", "sourcefield", &mut shell);
         assert_eq!(ui.browser.source, Source::Internet);
         click_named(&mut ui, "joinserver", "sourcefield", &mut shell);
         assert_eq!(shell.cvar("ui_netSource"), Some("2"));
+        let join = ui.find("joinserver").unwrap();
+        let shown = ["addFavorite", "delfavorite"].map(|name| {
+            let items = &ui.menus[join].items;
+            let i = items.iter().position(|it| it.name == name).unwrap();
+            ui.shown(join, i, &shell)
+        });
+        assert_eq!(shown, [false, true], "on Favorites");
         click_named(&mut ui, "joinserver", "createFavorite", &mut shell);
         assert_eq!(top_name(&ui), "createfavorite_popmenu");
         let m = ui.find("createfavorite_popmenu").unwrap();
@@ -496,13 +526,14 @@ mod tests {
         click_named(&mut ui, "createfavorite_popmenu", "yes", &mut shell);
         assert_eq!(top_name(&ui), "fav_message_popmenu");
         assert_eq!(ui.fav_message, "@EXE_FAVORITEADDED");
-        let rows: Vec<String> = ui
+        let mut rows: Vec<String> = ui
             .browser
             .rows()
             .iter()
             .map(|s| s.addr.to_string())
             .collect();
-        assert_eq!(rows, ["10.0.0.7:29661"]);
+        rows.sort();
+        assert_eq!(rows, ["10.0.0.7:29661", "10.0.0.9:28960"]);
     }
 
     #[test]
