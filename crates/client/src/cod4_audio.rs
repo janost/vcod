@@ -3,7 +3,7 @@
 //! `CG_EntityEvent`'s sound arms.
 
 use glam::Vec3;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::weapon::Weapon;
@@ -426,8 +426,8 @@ pub fn loop_sounds(
     configstring: &dyn Fn(u16) -> String,
     client: &[(Vec3, String)],
     pos_of: &dyn Fn(&vcod_cod4::net::delta::EntityState) -> Vec3,
-) -> HashMap<u32, (i32, Option<String>, Vec3)> {
-    let mut out = HashMap::new();
+) -> crate::audio::LoopSounds {
+    let mut out = BTreeMap::new();
     for e in ents {
         let n = ent_u32(e, "loopSound");
         if n == 0 || e.etype() >= crate::play::cod4::ET_EVENTS {

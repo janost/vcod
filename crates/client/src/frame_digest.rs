@@ -6,7 +6,6 @@
 //! change the line. What steps on real time (particles, marks, lights, brass, every `time`
 //! argument) stays out; the `clock` part is printed but not in the frame's hash.
 
-use std::collections::HashMap;
 use std::io::Write;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -238,14 +237,12 @@ pub fn cue(c: &crate::audio::cues::Cue) {
 }
 
 /// `(key, alias, origin)` per entity, as `AudioSystem::reconcile_loops` takes them.
-pub fn loops(what: &str, wanted: &HashMap<u32, (i32, Option<String>, glam::Vec3)>) {
+pub fn loops(what: &str, wanted: &crate::audio::LoopSounds) {
     if !on() {
         return;
     }
     str(Part::Snd, what);
-    let mut ents: Vec<_> = wanted.iter().collect();
-    ents.sort_by_key(|(e, _)| **e);
-    for (e, (key, alias, pos)) in ents {
+    for (e, (key, alias, pos)) in wanted {
         u32(Part::Snd, *e);
         u32(Part::Snd, *key as u32);
         str(Part::Snd, alias.as_deref().unwrap_or(""));

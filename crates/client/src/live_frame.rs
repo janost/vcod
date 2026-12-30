@@ -1692,7 +1692,7 @@ impl LiveCx<'_> {
             && *last_loop_snap != Some(newest.message_num)
         {
             *last_loop_snap = Some(newest.message_num);
-            let loops: HashMap<u32, (i32, Vec3)> = newest
+            let loops: BTreeMap<u32, (i32, Vec3)> = newest
                 .entities
                 .iter()
                 .filter_map(|(&num, e)| {
