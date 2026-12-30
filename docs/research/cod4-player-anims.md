@@ -1492,6 +1492,10 @@ its entity on its own body and head. VERIFIED (the runs, ours):
 - Killed on open floor by a live server, 2 of 6 corpses ran to
   `ragdoll_max_life` at 4 ms frames and 3 of 6 at 100 ms, against 2 of
   retail's six takes (10.5). VERIFIED (the run).
+- Filmed beside three runs of 1.7 each, 20 pictures a second: a corpse on
+  mp_crash's street, two on its stairs and the player's own. Each comes to
+  rest as one of 1.7's or as near to them as they to each other, hands and
+  feet on the limbs to the demo's end. VERIFIED (the pictures).
 - By eye (pending): on mp_crash or any map, kill a player standing in
   the open (`kill` with `sv_cheats 1`, or a bot) and watch the corpse
   fall and lie, at `com_maxfps 0` and `com_maxfps 20`: it should fold at
