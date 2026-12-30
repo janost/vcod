@@ -106,8 +106,8 @@ pub fn cmd_events(ps: &PlayerState, old: i32) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// A CoD2 map's server world: its collision, its PVS and the spawn spots the bots' graph floods
-/// from. No hazard, rubble or cover list: those are CoD1's.
+/// A CoD2 map's server world: its collision, its PVS, the spawn spots the bots' graph floods from
+/// and the hazards it keeps out of. No rubble or cover list: those are CoD1's.
 pub fn level_world(
     map: &vcod_common::mapworld::MapWorld,
     clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
@@ -120,7 +120,7 @@ pub fn level_world(
         spawn: spots.spawn,
         spawn_points: spots.spawn_points.clone(),
         spawns: spots.spawns.clone(),
-        hazards: Vec::new(),
+        hazards: spots.hazards.clone(),
         rubble: Vec::new(),
         nav_cover: Vec::new(),
         nav_goals: Vec::new(),
@@ -387,12 +387,13 @@ pub struct MapParts {
 }
 
 /// What a level reads off the map's entity lump past its spawn: the world's
-/// spawn spot and points ([`level_world`]) and the intermission view, parsed
-/// once per [`MapParts`].
+/// spawn spot, points and hazards ([`level_world`]) and the intermission view,
+/// parsed once per [`MapParts`].
 pub struct MapSpots {
     spawn: ([f32; 3], f32),
     spawn_points: Vec<[f32; 3]>,
     spawns: Vec<crate::nav::Spawn>,
+    hazards: Vec<crate::game::hulls::BrushHull>,
     /// `mp_global_intermission`'s origin and angles (`crate::cod2`'s).
     pub intermission: (glam::Vec3, [f32; 3]),
 }
@@ -404,6 +405,7 @@ impl MapSpots {
             spawn: vcod_common::bsp::find_spawn(&map.entities).unwrap_or(([0.0, 0.0, 64.0], 0.0)),
             spawn_points: crate::nav::spawn_points(&blocks),
             spawns: crate::nav::spawns(&blocks),
+            hazards: crate::world::hazards(map, &blocks),
             intermission: crate::cod2::intermission_spot(map, &blocks),
         }
     }
