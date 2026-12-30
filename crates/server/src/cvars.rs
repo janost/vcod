@@ -943,7 +943,7 @@ impl Cvars {
             // frame's mirror stale, not wipe it.
             return Err(ErrorKind::BadType("cvar mirror range exhausted"));
         }
-        for i in (first..=last).chain(values..=values + last - first) {
+        for i in self.mirror.cvar_mirror() {
             cs[i] = String::new();
         }
         for (n, c) in flagged.iter().enumerate() {

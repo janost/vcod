@@ -161,6 +161,12 @@ impl CsLayout {
         self.bounds(r).0 - 1
     }
 
+    /// The cvar mirror's slots, the names' then the values'.
+    pub fn cvar_mirror(&self) -> impl Iterator<Item = usize> + use<> {
+        let ((first, last), values) = (self.cvar_names, self.cvar_values);
+        (first..=last).chain(values..=values + last - first)
+    }
+
     /// Model paths, by `G_ModelIndex`'s index (1.1 game.mp.i386.so 0x66ed8).
     pub const fn models(&self) -> usize {
         self.base(CsRange::Model)
