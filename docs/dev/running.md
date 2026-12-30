@@ -125,7 +125,7 @@ in its `KNOBS` table.
 | `VCOD_WRITE_ALL=1` | `vcod` | The entity light sets, instances, bones and CoD4 volume blocks written whole each frame, not their changed span, for the `finish` A/B (cod4-client-perf.md 42.1). |
 | `VCOD_C4_DRAW_ORDER=0`, `VCOD_C4_ENTITY_CULL=0`, `VCOD_C4_FLOATZ=0` | `vcod` | CoD4 renderer A/B switches back to the older path, each named in cod4-client-perf.md. |
 | `VCOD_LIT_SPLIT=0` | `vcod` | CoD2 lit draws not split by light kind (cod2-client-perf.md 8). |
-| `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
+| `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` built with `--features testing` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
 | `VCOD_PROBE_RECORD=<dir>/<name>` | `vcod --net-probe`, CoD2 and CoD4 | Records the run as `<name>.dm_1` ([usage.md](../usage.md)). |
 | `VCOD_COD2_TIMEOUT=<secs>`, `VCOD_COD2_LOAD_STALL=<secs>` | CoD2 probe | The join's timeout; a stall before the map load (cod2-protocol.md). |
 | `VCOD_COD2_TRACE_WEAPON=1` | CoD2 probe | A line per snapshot with the weapon's state, clip and reserve. |

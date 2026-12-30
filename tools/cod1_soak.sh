@@ -18,8 +18,9 @@
 #                 arena lists (`mp/*.arena` in the install's paks)
 #   MINUTES       each level's time limit (2)
 #   JOBS          maps at once (1, at most 2)
-#   BIN           a dir holding release vcod and vcod-server (default: this
-#                 checkout's target/release, built first)
+#   BIN           a dir holding release vcod (`--features testing`) and
+#                 vcod-server (default: this checkout's target/release, built
+#                 first)
 #   LVP_ICD       lavapipe's ICD json (required for VK_DRIVER_FILES)
 #   CLIENT_LOG    the client's RUST_LOG (info,vcod=debug: vcod's debug lines
 #                 name missing aliases, tags and menu items)
@@ -94,14 +95,14 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out" || exit 1
 out=$(cd "$out" && pwd) || exit 1
 if [[ -z ${BIN:-} ]]; then
-	(cd "$here" && nice -n 10 cargo build --release -p vcod -p vcod-server) > "$out/build.log" 2>&1 ||
+	(cd "$here" && nice -n 10 cargo build --release -p vcod -p vcod-server --features vcod/testing) > "$out/build.log" 2>&1 ||
 		{ echo "soak: build failed ($out/build.log)" >&2; exit 1; }
 	# Copied out, so the checkout can change under a long run.
 	mkdir -p "$out/bin"
 	cp "$here/target/release/vcod" "$here/target/release/vcod-server" "$out/bin/"
 	BIN=$out/bin
 fi
-need_built "$BIN/vcod" "cargo build --release -p vcod"
+need_built "$BIN/vcod" "cargo build --release -p vcod --features testing"
 need_built "$BIN/vcod-server" "cargo build --release -p vcod-server"
 export BIN COD_DIR LVP_ICD
 [[ ${SOAK_INNER:-} == loop ]] || SOAK_INNER=loop in_ns bash "$0" "$out" "$@"
