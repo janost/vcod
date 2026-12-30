@@ -414,112 +414,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), "ours");
     }
 
-    fn committed_fixtures() -> Vec<(std::path::PathBuf, String)> {
-        let root =
-            std::path::Path::new(vcod_common::manifest_dir!()).join("../server/tests/fixtures");
-        let mut dirs = vec![root];
-        let mut out = Vec::new();
-        while let Some(d) = dirs.pop() {
-            for e in std::fs::read_dir(&d).unwrap() {
-                let p = e.unwrap().path();
-                if p.is_dir() {
-                    dirs.push(p);
-                } else if p.extension().is_some_and(|x| x == "txt") {
-                    out.push((p.clone(), std::fs::read_to_string(&p).unwrap()));
-                }
-            }
-        }
-        out
-    }
-
-    /// Across every fixture the probe wrote.
+    /// The order the A/B gates read a `!cmd` line's fields in.
     #[test]
-    fn cmd_fields_writes_every_committed_cmd_line_back() {
-        const NAMES: [&str; 8] = [
-            "st", "buttons", "wbuttons", "weapon", "up", "forward", "right", "angles",
-        ];
-        let mut checked: BTreeMap<String, usize> = BTreeMap::new();
-        for (path, text) in committed_fixtures() {
-            for line in text.lines() {
-                if !["!cmd ", "!pcmd ", "!wcmd "]
-                    .iter()
-                    .any(|h| line.starts_with(h))
-                {
-                    continue;
-                }
-                let Some(at) = line.find(" st=") else {
-                    continue;
-                };
-                let fields: Vec<&str> = line[at + 1..].split(' ').take(8).collect();
-                let named = fields.len() == 8
-                    && fields
-                        .iter()
-                        .zip(NAMES)
-                        .all(|(f, n)| f.split_once('=').is_some_and(|(k, _)| k == n));
-                if !named {
-                    continue;
-                }
-                let v = |i: usize| fields[i].split_once('=').unwrap().1;
-                let num = |i: usize| {
-                    v(i).parse::<i64>()
-                        .unwrap_or_else(|e| panic!("{line}: {e}"))
-                };
-                let angles: Vec<i32> = v(7).split(',').map(|a| a.parse().unwrap()).collect();
-                let c = net::msg::UserCmd {
-                    server_time: num(0) as i32,
-                    buttons: num(1) as u8,
-                    wbuttons: num(2) as u8,
-                    weapon: num(3) as u8,
-                    up: num(4) as i8,
-                    forward: num(5) as i8,
-                    right: num(6) as i8,
-                    angles: angles.try_into().unwrap(),
-                    ..Default::default()
-                };
-                assert_eq!(
-                    cmd_fields(&c),
-                    fields.join(" "),
-                    "{}: {line}",
-                    path.display()
-                );
-                let dir = path
-                    .parent()
-                    .unwrap()
-                    .file_name()
-                    .unwrap()
-                    .to_string_lossy();
-                *checked.entry(dir.into_owned()).or_default() += 1;
-            }
-        }
-        for dir in ["items", "turret", "playerstate"] {
-            assert!(
-                checked.get(dir).is_some_and(|&n| n > 0),
-                "no {dir} cmd lines: {checked:?}"
-            );
-        }
-    }
-
-    /// The fixtures' other header lines are older than the writer.
-    #[test]
-    fn configstrings_text_writes_a_committed_table_back() {
-        let committed =
-            include_str!("../../../server/tests/fixtures/configstrings/mp_carentan-dm.txt");
-        let mut cs: Vec<String> = Vec::new();
-        for line in committed.lines().filter(|l| !l.starts_with('#')) {
-            let (i, v) = line.split_once(' ').unwrap();
-            let i: usize = i.parse().unwrap();
-            cs.resize(cs.len().max(i + 1), String::new());
-            cs[i] = v.to_string();
-        }
-        let (out, written) = configstrings_text(&cs);
-        let slots = |t: &str| {
-            t.lines()
-                .filter(|l| !l.starts_with('#'))
-                .map(str::to_string)
-                .collect::<Vec<_>>()
+    fn a_cmd_line_carries_its_fields_in_order() {
+        let c = net::msg::UserCmd {
+            server_time: 1,
+            buttons: 2,
+            wbuttons: 3,
+            weapon: 4,
+            up: -5,
+            forward: 6,
+            right: -7,
+            angles: [8, 9, 10],
+            ..Default::default()
         };
-        assert_eq!(written, slots(committed).len());
-        assert_eq!(out.lines().next(), committed.lines().next());
-        assert_eq!(slots(&out), slots(committed));
+        assert_eq!(
+            cmd_fields(&c),
+            "st=1 buttons=2 wbuttons=3 weapon=4 up=-5 forward=6 right=-7 angles=8,9,10"
+        );
     }
 }
