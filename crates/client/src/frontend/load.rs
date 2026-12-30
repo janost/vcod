@@ -246,14 +246,16 @@ impl Ui {
 
     fn with_list_menus(mut self) -> Ui {
         self.list_menus = self.menus.len();
-        self.sync_cod2_rects(0);
+        self.sync_cod2(0);
         self
     }
 
-    /// CoD2: takes the parsed rects of every menu past the first `keep`.
-    fn sync_cod2_rects(&mut self, keep: usize) {
+    /// CoD2: takes the parsed rects of every menu past the first `keep`, whose options without
+    /// effect go grey.
+    fn sync_cod2(&mut self, keep: usize) {
         if let Some(c) = &mut self.cod2 {
             c.sync(&self.menus, keep);
+            cod2::grey_unread(&mut self.menus[keep..]);
         }
     }
 
@@ -315,7 +317,7 @@ impl Ui {
         self.menus.extend(other_game_popup(fs.game()));
         // The script menus go with the rest until the cgame loads them again.
         self.list_menus = self.menus.len();
-        self.sync_cod2_rects(0);
+        self.sync_cod2(0);
         // `UI_Load` reloads the game types too (0x4000871d).
         self.game_types = ui_menu::game_types(fs);
         self.state = item_states(&self.menus);
@@ -384,7 +386,7 @@ impl Ui {
                 None => missing.push(name.clone()),
             }
         }
-        self.sync_cod2_rects(base);
+        self.sync_cod2(base);
         missing
     }
 }

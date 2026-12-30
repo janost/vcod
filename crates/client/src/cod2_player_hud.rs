@@ -481,6 +481,10 @@ pub struct HudInput<'a> {
     /// `cg_drawCrosshair`: off, the held weapon's reticle goes; the scope's
     /// overlay and a mounted gun's reticle stay (`CoD2MP_s.exe` 0x4c9617).
     pub draw_crosshair: bool,
+    /// `hud_enable`: off, most owner draws go.
+    pub enabled: bool,
+    /// [`crate::frontend::Ui::hides_hud`]: the scope's overlay alone stays (0x4c9500).
+    pub hidden: bool,
     /// A command's bound keys as the hints print them, `None` when it has none. `None` while
     /// `cg_hudStanceHintPrints` is 0.
     pub stance_keys: Option<&'a KeyLookup>,
@@ -502,7 +506,7 @@ fn talker(item: &UiItem, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<Hud
         return;
     };
     let name = vcod_common::text::clean_str(&c.name());
-    let th = cx.height(item.text_scale).floor();
+    let th = cx.height(item.text_scale);
     let base = th + y + (h - th) * 0.5;
     cx.text(
         &name,
@@ -711,14 +715,12 @@ impl<'a> Ctx<'a> {
 
     /// `UI_TextWidth`, grid units.
     fn width(&self, s: &str, scale: f32) -> f32 {
-        let f = self.font(scale);
-        font::measure(f, s, scale / f.unit_scale())
+        font::text_units(self.font(scale), s, scale).trunc()
     }
 
     /// `UI_TextHeight`, grid units.
     fn height(&self, scale: f32) -> f32 {
-        let f = self.font(scale);
-        f.max_height as f32 * f.glyph_scale * scale
+        (self.font(scale).line_advance * scale).trunc()
     }
 
     /// `UI_DrawText`: the baseline at grid `(x, y)` under `align`; an owner draw's `style` is its
@@ -820,6 +822,9 @@ impl PlayerHud {
         out: &mut Vec<HudQuad>,
     ) {
         self.time_stance(frame.snap.ps.eflags, input.stance_button, now);
+        if input.hidden {
+            return;
+        }
         let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, now);
         let items = self.items.of(fs).take();
         let items = items.unwrap_or_else(|| load_items(fs));
@@ -883,21 +888,23 @@ impl PlayerHud {
 
     /// The spectator's follow keys (`CG_DrawSpectatorMessage`, Mac 0x1cfeba), then `following` and
     /// the name outside the killcam (`CG_DrawFollow`, Mac 0x1ced8a). `keys` are the bound keys of
-    /// `+attack`, `toggleads` and `+melee`, empty when unbound.
+    /// `+attack`, `toggleads` and `+melee`, empty when unbound, `None` under a menu.
     pub fn follow(
         &self,
         frame: &Frame,
         fonts: &UiFonts,
         (w, h): (f32, f32),
         loc: &Localized,
-        keys: &[String; 3],
+        keys: Option<&[String; 3]>,
         out: &mut Vec<HudQuad>,
     ) {
         let ps = &frame.snap.ps;
         let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, 0);
-        if ps.pm_flags & (PMF_FOLLOW_NEXT | PMF_FOLLOW_STOP) != 0 {
+        if ps.pm_flags & (PMF_FOLLOW_NEXT | PMF_FOLLOW_STOP) != 0
+            && let Some(keys) = keys
+        {
             const SCALE: f32 = 0.208_333_33;
-            let line = cx.height(SCALE).trunc();
+            let line = cx.height(SCALE);
             let mut y = line * -2.0 + 436.0;
             let mut lines = Vec::new();
             if ps.pm_flags & PMF_FOLLOW_NEXT != 0 {
@@ -1212,6 +1219,8 @@ impl PlayerHud {
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
+            enabled: true,
+            hidden: false,
             stance_keys: None,
             stance_button: false,
             hint_fade_ms: 100,
@@ -1249,6 +1258,19 @@ impl PlayerHud {
         let al = item.align;
         let bg = item.background.as_deref().unwrap_or("white");
         let now = cx.now;
+        // cod2-hud.md 1.2.
+        let always = matches!(
+            item.ownerdraw,
+            od::CURSORHINT
+                | od::MANTLE_HINT
+                | od::WEAPON_NAME
+                | od::LOW_HEALTH_OVERLAY
+                | od::AM_TALKING
+                | od::TALKER1..=od::TALKER4
+        );
+        if !input.enabled && !always {
+            return;
+        }
         match item.ownerdraw {
             od::AMMO_VALUE | od::AMMOCLIP_VALUE => self.ammo_value(item, ps, cx, input, out),
             od::AMMO_BACKDROP => {
@@ -1892,7 +1914,9 @@ impl PlayerHud {
     fn crosshair(&self, frame: &Frame, cx: &Ctx, input: &HudInput, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         if ps.eflags & EF_TURRET != 0 {
-            self.turret_crosshair(frame, input.weapons, cx, out);
+            if !input.hidden {
+                self.turret_crosshair(frame, input.weapons, cx, out);
+            }
             return;
         }
         let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
@@ -1900,7 +1924,7 @@ impl PlayerHud {
         };
         self.scope_overlay(weap, ps, input, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
-        if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
+        if input.hidden || !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
         }
         let pos = input.sight;
@@ -2339,6 +2363,8 @@ mod tests {
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
+            enabled: true,
+            hidden: false,
             stance_keys,
             stance_button: false,
             hint_fade_ms: 300,
@@ -2562,12 +2588,16 @@ mod tests {
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
-        let quads = |ps: &mut PlayerState2, sight: f32, on: bool, shock_kick| {
+        // `cg_drawCrosshair`, and whether a menu hides the HUD.
+        const OFF: (bool, bool) = (false, false);
+        const MENU: (bool, bool) = (true, true);
+        let quads = |ps: &mut PlayerState2, sight: f32, (on, hidden), shock_kick| {
             // Up in the newer snapshot; the frame draws `sight`.
             set_ps(ps, "fWeaponPosFrac", 1f32.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
+                hidden,
                 shock_kick,
                 sight,
                 ..input(&weapons, None, &voice)
@@ -2576,19 +2606,18 @@ mod tests {
                 hud.crosshair(&frame(&snap, &cs), cx, &input, out)
             })
         };
-        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+        let shown = |ps: &mut PlayerState2, sight: f32, on| -> Vec<String> {
             let quads = quads(ps, sight, on, [0.0; 2]);
             quads.into_iter().map(|q| q.texture.to_string()).collect()
         };
-        assert_eq!(shown(&mut ps, 0.0, true), ["dot"]);
-        assert!(shown(&mut ps, 0.0, false).is_empty());
-        assert!(
-            shown(&mut ps, 1.0, false)
-                .iter()
-                .any(|t| t.contains("scope"))
-        );
+        assert_eq!(shown(&mut ps, 0.0, (true, false)), ["dot"]);
+        for off in [OFF, MENU] {
+            assert!(shown(&mut ps, 0.0, off).is_empty());
+            let sighted = shown(&mut ps, 1.0, off);
+            assert!(sighted.iter().any(|t| t.contains("scope")));
+        }
         // A shellshock's kick down and to the left leaves the scope up and to the right.
-        let mut corner = |kick| quads(&mut ps, 1.0, false, kick)[0].verts[0];
+        let mut corner = |kick| quads(&mut ps, 1.0, OFF, kick)[0].verts[0];
         let (still, kicked) = (corner([0.0; 2]), corner([0.01, -0.01]));
         assert!(kicked[0] > still[0] + 5.0 && kicked[1] < still[1] - 5.0);
         set_ps(
@@ -2596,7 +2625,7 @@ mod tests {
             "pm_flags",
             vcod_cod2::net::flags::PMF_BINOCULARS as u32,
         );
-        let quads = shown(&mut ps, 1.0, false);
+        let quads = shown(&mut ps, 1.0, OFF);
         assert!(quads.iter().any(|t| t.contains("lenses")), "{quads:?}");
     }
 
@@ -2741,6 +2770,33 @@ mod tests {
         assert_eq!(name(10_000, (0, 2), 1, (0, 0)), one, "his next life");
         assert_eq!(name(20_000, (1, 2), 2, (1, 0)), second, "following");
         assert_eq!(name(24_000, (1, 2), 1, (1, 0)), none, "he changes guns");
+    }
+
+    /// `UI_TextWidth` (CoD2MP_s.exe 0x532250) truncates: 28.8 units are 28 off the right edge.
+    #[test]
+    fn a_right_aligned_text_stands_a_whole_width_off_its_edge() {
+        let cs = configstrings(&[]);
+        let voice = VoiceShown::default();
+        let weapons = rifles(&["\\displayName\\one"]);
+        let s = snap(&holding(30, 90), 1000, &[2]);
+        let stock = UiItem {
+            rect: [-385.0, -15.0, 290.0, 40.0],
+            align: [3, 3],
+            text_scale: 0.4,
+            ..item(od::WEAPON_NAME)
+        };
+        let input = HudInput {
+            selected_at: 1000,
+            ..input(&weapons, None, &voice)
+        };
+        let fonts = crate::hud::hudelem::tests::test_fonts();
+        let loc = Localized::default();
+        let cx = Ctx::new(&fonts, Slot::Default, (800.0, 600.0), &loc, 1000);
+        let mut out = Vec::new();
+        PlayerHud::default().owner_draw(&stock, &frame(&s, &cs), &cx, &input, &mut out);
+        // 800 - (123 + 28) * 1.25 rounded, and half a texel of 1.5 px to the left.
+        let left = out.iter().map(|q| q.verts[0][0]);
+        assert_eq!(left.fold(f32::MAX, f32::min), 611.0 - 0.75);
     }
 
     fn fire(entity: u32, event: i32, parm: i32, pos: glam::Vec3) -> Event2 {

@@ -391,11 +391,6 @@ impl ArchiveKind {
     }
 }
 
-/// The `.pk3`s directly in `dir`, highest priority first.
-fn pk3s_in(dir: &Path) -> Result<Vec<PathBuf>> {
-    archives_in(dir, ArchiveKind::Pk3)
-}
-
 /// `kind`'s archives directly in `dir`, highest priority first: the engine
 /// sorts them ascending and pushes each on the head of the search path.
 fn archives_in(dir: &Path, kind: ArchiveKind) -> Result<Vec<PathBuf>> {
@@ -645,21 +640,25 @@ pub struct ModEntry {
     pub description: String,
 }
 
-/// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `home` other than `main`, `base`
-/// and hidden ones that hold a `.pk3`, each with the first 48 bytes of its `description.txt`,
-/// sorted by name. vcod leaves out United Offensive, which is no mod.
-pub fn mod_list(home: &Home, base: &str) -> Vec<ModEntry> {
+/// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `home` other than `main`, `base` and
+/// hidden ones that hold a pak, by name, each with 48 characters of its `description.txt`. CoD2's
+/// (Mac 0x47470) lists `main` too. vcod leaves out United Offensive, which is no mod.
+pub fn mod_list(home: &Home, base: &str, game: crate::game::Game) -> Vec<ModEntry> {
+    let kind = ArchiveKind::of(game);
+    let listed = |d: &str| {
+        !d.starts_with('.')
+            && (kind == ArchiveKind::Iwd
+                || !d.eq_ignore_ascii_case("main") && !d.eq_ignore_ascii_case(base))
+    };
     // A client of UO downloads into a `uo/` of the home folder without its paks.
     let has_uo = crate::game_dir::has_uo(home.install());
     let mut names: Vec<String> = (home.dirs("").iter())
         .filter_map(|root| Some((root, std::fs::read_dir(root).ok()?)))
         .flat_map(|(root, rd)| rd.flatten().map(move |e| (root, e.file_name())))
         .filter_map(|(root, name)| Some((root, name.into_string().ok()?)))
-        .filter(|(_, d)| {
-            !d.starts_with('.') && !d.eq_ignore_ascii_case("main") && !d.eq_ignore_ascii_case(base)
-        })
+        .filter(|(_, d)| listed(d))
         .filter(|(_, d)| !(has_uo && d.eq_ignore_ascii_case("uo")))
-        .filter(|(root, d)| pk3s_in(&root.join(d)).is_ok_and(|p| !p.is_empty()))
+        .filter(|(root, d)| archives_in(&root.join(d), kind).is_ok_and(|p| !p.is_empty()))
         .map(|(_, name)| name)
         .collect();
     names.sort_by_key(|n| n.to_ascii_lowercase());
@@ -671,7 +670,10 @@ pub fn mod_list(home: &Home, base: &str) -> Vec<ModEntry> {
             .chars()
             .take(48)
             .collect();
-        let description = text.trim_end().to_string();
+        let description = match text.trim_end() {
+            "" if dir.eq_ignore_ascii_case("main") => "Call of Duty 2 Multiplayer".into(),
+            text => text.to_string(),
+        };
         ModEntry { dir, description }
     };
     names.into_iter().map(described).collect()
@@ -2507,12 +2509,13 @@ mod tests {
         std::fs::create_dir(own.path().join("uo")).unwrap();
         make_pk3(&own.path().join("uo"), "fetched.pk3", &[("a.txt", "a")]);
         let home = Home::new(root.path(), Some(own.path()));
-        let lists_uo = || mod_list(&home, "main").iter().any(|m| m.dir == "uo");
+        use crate::game::Game::{Cod1, Cod2};
+        let lists_uo = || mod_list(&home, "main", Cod1).iter().any(|m| m.dir == "uo");
         assert!(lists_uo(), "a mod of that name");
         make_pk3(&root.path().join("uo"), "PakUO00.pk3", &[("a.txt", "a")]);
         assert!(!lists_uo(), "United Offensive");
         let shown = format!("x{}", "\u{fc}".repeat(47));
-        let mods = mod_list(&root.path().into(), "uo");
+        let mods = mod_list(&root.path().into(), "uo", Cod1);
         assert_eq!(
             mods,
             [
@@ -2530,5 +2533,13 @@ mod tests {
                 },
             ]
         );
+        for d in ["main", "zmod"] {
+            make_pk3(&root.path().join(d), "x.iwd", &[("a.txt", "a")]);
+        }
+        let cod2 = || mod_list(&root.path().into(), "main", Cod2);
+        assert_eq!(cod2().len(), 2, "{:?}", cod2());
+        assert_eq!(cod2()[0].description, "Call of Duty 2 Multiplayer");
+        std::fs::write(root.path().join("main/description.txt"), "Ours").unwrap();
+        assert_eq!((&*cod2()[0].dir, &*cod2()[0].description), ("main", "Ours"));
     }
 }

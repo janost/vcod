@@ -497,6 +497,9 @@ pub struct Cod2Draw {
     last_ms: Option<i32>,
     /// The fog configstring last handed to the renderer.
     fog_cs: Option<String>,
+    /// `r_dlightLimit`, `None` for no limit, and how many lights of the entities' the frame took.
+    pub light_limit: Option<usize>,
+    pub lights: usize,
 }
 
 /// What one frame drew.
@@ -532,6 +535,8 @@ impl Cod2Draw {
             drawn,
             last_ms,
             fog_cs,
+            light_limit: _,
+            lights: _,
         } = self;
         scene.models.clear();
         scene.guns.clear();
@@ -792,7 +797,10 @@ impl Cod2Draw {
         r.set_submodels(&built.submodels);
         r.set_dynamic_models(&instances);
         r.set_cookie_entities(casters);
-        r.set_entity_lights(built.lights);
+        let mut lights = built.lights;
+        lights.truncate(self.light_limit.unwrap_or(usize::MAX));
+        self.lights = lights.len();
+        r.set_entity_lights(lights);
         self.drawn = (instances.len(), instances);
         if let Some(fog) = self.fog_change(frame.configstrings) {
             r.set_fog_now(fog);

@@ -253,6 +253,21 @@ fn shot_client(f: &Fired) -> Option<usize> {
         .then(|| crate::play::cod4::ent_u32(e, "clientNum") as usize)
 }
 
+/// `vidConfig`'s aspect on a `w` x `h` window, the window's own with `window_aspect`.
+pub(crate) fn screen(
+    shell: &Shell,
+    (w, h): (f32, f32),
+    window_aspect: bool,
+) -> crate::camera::Cod4Screen {
+    crate::camera::Cod4Screen::of(
+        shell.cvar("r_aspectRatio").unwrap_or_default(),
+        w,
+        h,
+        shell.cvar_bool("r_fullscreen"),
+        window_aspect,
+    )
+}
+
 impl Cod4Client {
     pub(crate) fn new(session: Cod4Session, level: LevelParts) -> Self {
         let mut c = Self {

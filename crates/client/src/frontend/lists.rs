@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+use vcod_common::game::Game;
 use vcod_common::game_dir::{Home, has_uo};
 use vcod_common::pk3::{ModEntry, mod_list};
 use vcod_common::text::atoi_msvc;
@@ -27,8 +28,8 @@ pub(super) enum ModRow {
 }
 
 /// `UI_LoadMods`' rows, at most 64 mods, and United Offensive where its folder would stand.
-pub(super) fn mods_beside((home, base): &(Home, String)) -> Vec<ModRow> {
-    let mut mods = mod_list(home, base);
+pub(super) fn mods_beside((home, base): &(Home, String), game: Game) -> Vec<ModRow> {
+    let mut mods = mod_list(home, base, game);
     mods.truncate(64);
     let uo_at = mods.partition_point(|m| m.dir.to_ascii_lowercase().as_str() < "uo");
     let mut rows: Vec<ModRow> = mods.into_iter().map(ModRow::Mod).collect();
@@ -65,11 +66,21 @@ impl Ui {
             })
             .collect();
         let on = |n: &str| atoi_msvc(&self.ui_cvar(n)) != 0;
+        // 1.1 has none of these.
+        let rule = |n: &str| shell.cvar(n).map_or(-1, atoi_msvc);
         let filter = Filter {
             show_full: on("ui_browserShowFull"),
             show_empty: on("ui_browserShowEmpty"),
             show_password: on("ui_browserShowPassword"),
             show_no_password: on("ui_browserShowNoPassword"),
+            pure_only: rule("ui_browserShowPure") > 0,
+            dedicated_only: rule("ui_browserShowDedicated") > 0,
+            modded: rule("ui_browserMod"),
+            friendly_fire: rule("ui_browserFriendlyfire"),
+            killcam: rule("ui_browserKillcam"),
+            punkbuster: rule("ui_browserShowPunkBuster"),
+            jeeps: rule("ui_browserShowJeeps"),
+            tanks: rule("ui_browserShowTanks"),
             game_type: self
                 .join_game_type()
                 .checked_sub(1)

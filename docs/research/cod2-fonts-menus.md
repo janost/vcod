@@ -179,6 +179,31 @@ grid scale's last bit: the normal font. VERIFIED (retail's film). Of the
 scales in the stock HUD and menus, whole hundredths also change the font of
 1/3 at 576 lines and of 0.255 at 480 lines. INFERRED (the arithmetic).
 
+### 1.3 Widths and heights are whole units
+
+- `UI_TextWidth` (Mac 0x14f08a) returns an int: the row's advances summed in
+  texels (`R_TextWidth`, an int), times the normalized scale, truncated.
+  Windows has it at 0x532250 (`fild`, `fmul`, then the truncating 0x57f114),
+  called by the ammo's draw (0x4c3ae0) and inlined into the weapon name's
+  (0x4c4029..0x4c404c).
+  `UI_TextHeight` (0x14f0d0) does the same with the font's `pixelHeight`.
+  VERIFIED (decompile, asm).
+- So a right-aligned or centred text stands at a whole unit off its edge
+  before the placement scales it, and at 800x600 its x is a multiple of 1.25
+  px. Trap: vcod's HUD kept the fraction, up to a unit, and drew such a text up
+  to 1.25 px too far left ahead of the rounding to whole pixels (1.1). VERIFIED
+  (retail's shots of the weapon name and the reserve ammo at 640x480, 800x600
+  and 1024x768).
+- The product is one multiplication of the int. Adding up scaled advances
+  comes out a last bit under a whole number now and then, and truncates a unit
+  short. `hud::font::text_units` multiplies once, for CoD2's HUD and menus and
+  for both games' hudelems.
+- `Item_Text_AutoWrapped_Paint` centres a line on half its int width by an
+  integer division (Mac 0x166eac), as 1.1 does (0x40014000). VERIFIED
+  (decompiles). Its lines are the text's height plus 1 apart under a height of
+  16, plus 4 from there on (`CoD2MP_s.exe` 0x53f713), where 1.1 adds 5.
+  VERIFIED (asm).
+
 ## 2. Menus
 
 ### Keywords
@@ -366,6 +391,16 @@ folders and its extension, in upper case, and the reference
 (`SetupNewFileParse`, 0x000484c4). VERIFIED (decompile). Stock keeps its files
 in `localizedstrings/` itself. Mods put theirs in `localizedstrings/english/`,
 as on CoD1.
+
+### The Mods list
+
+`FS_GetModList` (Mac 0x47470) leaves out only names that start with a dot, so
+`main` is a row, and a folder counts by its `.iwd`s. Without a
+`description.txt` its row reads `Call of Duty 2 Multiplayer`, any other folder's
+its name. Launch sets `fs_game` to the folder and runs `vid_restart`. VERIFIED
+(decompile; `CoD2MP_s.exe` has the string). 1.1 leaves `main` out
+(cod11-front-end.md 17.2). vcod: `pk3::mod_list`; its row for `main` clears
+`fs_game`.
 
 ## 3. Hudelem placement
 
@@ -560,6 +595,11 @@ arm.
 
 `UI_FeederSelection` (0x15020e) for feeder 0x18 sets
 `ui_playerProfileSelected` to the row's name. VERIFIED.
+The list has no `columns`. `Item_ListBox_Paint` prints the first cell of such a
+row at (x + 5, y + 1 + `elementheight`) and does not add `textalignx` and
+`textaligny`, which it adds with `columns`; the picked row's fill stands at
+(x + 3, y + 3), as wide as the list less 20 and `elementheight` high. The same
+in 1.1 (0x400159b0). VERIFIED (both decompiles).
 `FEEDER_PLAYER_PROFILES` is 0x18. VERIFIED (`ui/menudefinition.h`). In the
 stock `ui/playerprofile.menu`, `player_profile` closes at once under
 `ui_playerProfileAlreadyChosen` 1 and opens `profile_create_popmenu` with
@@ -699,3 +739,44 @@ cod11-front-end.md 20.5.1 and 18.4.1.
 vcod (`EditRule::Cod2` in `frontend/edit_field.rs`) follows all of it but the
 fall-through, the comma point, and a cursor between a `^` and its digit,
 which vcod's paint still draws.
+
+### 4.3 The option and filter rows' dvars
+
+A multi row whose dvar holds none of its list's values prints nothing
+(`Item_Multi_Setting`, as 1.1's), so each needs its dvar's default. Mac
+`R_RegisterDvars` (0xcb8b6), `UI_Init` (0x1506ba), `SND_Init` (0x4b496) and
+`CoD2MP_s.exe` 0x404050. VERIFIED (the calls' arguments). In the UI's flags
+1 is archived, 0x20 latched.
+
+| row | dvar | default | flags | vcod |
+|---|---|---|---|---|
+| Aspect Ratio | `r_aspectRatio` | `auto` | 0x21 | none: its view keeps the window's own aspect (section 3) |
+| Texture Filter | `r_textureMode` | `bilinear` | 1 | `TextureFilter::cod2`; `anisotropic` at `r_anisotropy`'s 8 |
+| Rendering Method Preference | `r_rendererPreference` | `none` | 0x21 | none: one renderer |
+| Number of Dynamic Lights | `r_dlightLimit` | 4 (0..32) | 0 | 0, 2 and 4; its shaders take 4, so High (8) draws as Normal |
+| Optimize for SLI | `r_multiGpu` | 0 | 0 | none: one card |
+| Texture Quality | `r_picmip_manual` | 0 | 1 | as CoD4's (cod4-front-end.md 9.3): Automatic is every level |
+| Sound Quality | `snd_khz` | 44 (11..44) | 0x21 | the mixer's rate, at `snd_restart` |
+| Sound Provider | `mss_3d_provider` | | | none: no Miles |
+| Enable Console | `con_restricted` | 0 | 1 | below |
+| Draw HUD | `hud_enable` | 1 | 1 | cod2-hud.md 1.2 |
+| PunkBuster | `cl_punkbuster` | 0 | | none |
+| Pure Servers only | `ui_browserShowPure` | 1 | 1 | hides `pure` 0 |
+| Dedicated Only | `ui_browserShowDedicated` | 0 | 1 | needs `hw` 1..3 |
+| Mods, Friendly Fire, Killcam, PunkBuster | `ui_browserMod`, `ui_browserFriendlyfire`, `ui_browserKillcam`, `ui_browserShowPunkBuster` | -1 | 1 | from 0 up `mod`, `ff`, `kc`, `pb` must equal it |
+
+- **The filters** (`UI_BuildServerDisplayList`, 0x1520b4) read the server's
+  info strings with `atoi`, a missing key as 0. VERIFIED (decompile). 1.5 has
+  the same six rows with the same defaults (ui_mp_x86.dll 0x40037dfc, the
+  tests 0x4000bf4b..0x4000c0fa), and UO too (0x400401cc,
+  0x4000dbca..0x4000dd1d) with `ui_browserShowJeeps` and `ui_browserShowTanks`
+  (-1) on `jps` and `tnk`, where 0 filters nothing (`jle`, 0x4000dda0,
+  0x4000dde0). VERIFIED (asm). 1.1 has none of them. vcod:
+  `browser::Filter::passes`.
+- **`con_restricted`** 1 keeps a closed console closed, for its key and for
+  `toggleconsole`, unless Shift is held (`Con_ToggleConsole_f`, 0x403910:
+  the key state at `keys + 0x780`, number 160). VERIFIED (asm). The menu's
+  other row, `monkeytoy`, is single player's (`hideDvar` on `ui_multiplayer`).
+- The rows with nothing behind them in vcod keep the default's text, in grey,
+  and take no mouse and no key (`frontend::cod2::grey_unread`, off the
+  console's `NOT_READ`).
