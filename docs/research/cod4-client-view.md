@@ -253,7 +253,11 @@ and `walker_draws_its_view_weapon`; the zones' census is
   the idle clock at the server time times the speed at once. VERIFIED (live:
   a G36C with an ACOG, speed 0.8, first picture at 18550: factor 1, clock
   14840, then 40 more per 50 ms). A spawn zeroes both, so in play nothing of
-  it is left. vcod steps the same; it cut the first frame to 200 ms before.
+  it is left. The move offset too: a crouched or prone recorder's gun is in its
+  place from the first picture. A demo held by `cl_freezeDemo` from its start has
+  the same first frame, unlike CoD1's and CoD2's, whose is 0 (cod2-demos.md 5):
+  1.7's `CL_FirstSnapshot` stores the snapshot's time as `cl.serverTime` too
+  (0x45c29d). VERIFIED (the store; retail's held pictures).
 - The bob: the cycle `bobCycle / 255 * 2 pi + 2 pi`, plus pi / 4, the
   speed `xyspeed * 0.16`, the vertical and horizontal factors capped at
   10, the roll's at the cycle less 0.4712 and 1.5 times the speed, then
