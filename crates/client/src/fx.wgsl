@@ -34,6 +34,7 @@ const FX_VERT_ALPHA_GE128: u32 = 16u;
 const FX_VERT_FEATHER_W: u32 = 32u;
 const FX_VERT_DISTORT: u32 = 64u;
 const FX_VERT_DISTORT_TINT: u32 = 128u;
+const FX_VERT_DEPTH_HACK: u32 = 256u;
 // F_CLAMP_S and F_CLAMP_T (tex_samplers.wgsl) ride the flags too, so
 // sample_image reads them straight off.
 
@@ -69,9 +70,17 @@ fn feather_depth(depth: f32, flags: u32) -> f32 {
     return FEATHER_K * (depth - FEATHER_NEAR);
 }
 
+// The view weapon's projection and depth range (renderer::VM_NEAR, VM_FAR, VM_DEPTH_RANGE).
+const GUN_NEAR: f32 = 0.1;
+const GUN_FAR: f32 = 500.0;
+const GUN_DEPTH: f32 = 0.2;
+
 @vertex fn vs_main(in: VsIn) -> VsOut {
     var out: VsOut;
     out.clip = camera.view_proj * vec4(in.pos, 1.0);
+    if ((in.flags & FX_VERT_DEPTH_HACK) != 0u) {
+        out.clip.z = GUN_DEPTH * GUN_FAR / (GUN_FAR - GUN_NEAR) * (out.clip.w - GUN_NEAR);
+    }
     out.uv = in.uv;
     out.rgba = in.rgba;
     // the near-camera attenuation, per vertex as z_feather.hlsl's vs_main
@@ -152,6 +161,9 @@ fn shade_screen(in: VsOut) -> vec4<f32> {
 // The gap to the scene behind over half the quad's smaller half-extent times
 // vc_softParticles (1..32); a feathered quad's by featherParms.x instead.
 fn soft_fade(in: VsOut) -> f32 {
+    if ((in.flags & FX_VERT_DEPTH_HACK) != 0u) {
+        return 1.0;
+    }
     let frag = in.clip;
     let n = soft.p.x;
     let f = soft.p.y;
