@@ -312,7 +312,7 @@ impl MarkWorld {
             primary: bsp.soup_lights.get(si).copied().unwrap_or(0),
         };
 
-        let of_soups = |soups: Range<usize>| {
+        let of_soups = |soups: &mut dyn Iterator<Item = usize>| {
             let mut out = Surfaces::default();
             for (si, soup) in soups.map(|si| (si, &bsp.soups[si])) {
                 let probe = bsp.soup_probes.get(si).copied();
@@ -327,13 +327,23 @@ impl MarkWorld {
         };
         let mut models = (bsp.models.iter())
             .map(|m| m.first_soup as usize..(m.first_soup + m.num_soups) as usize);
-        let mut out = MarkWorld {
-            world: of_soups(models.next().unwrap_or(0..bsp.soups.len())),
-            ..MarkWorld::default()
-        };
-        if !bsp.mark_materials.is_empty() {
+        let mut world = models.next().unwrap_or(0..bsp.soups.len());
+        let mut out = MarkWorld::default();
+        if bsp.mark_materials.is_empty() {
+            out.world = of_soups(&mut world);
+        } else {
+            // 0x622a80 and 0x623303 read what the trees and cull groups list; the soups after it
+            // are the no-decal copies of the same surfaces
+            let mut listed = vec![false; bsp.soups.len()];
+            let nodes = bsp.aabb_nodes.iter().map(|n| (n.first_soup, n.soup_count));
+            let groups = bsp.cull_groups.iter().map(|g| (g.first_soup, g.soup_count));
+            for si in nodes.chain(groups).flat_map(|(first, n)| first..first + n) {
+                listed[si as usize] = true;
+            }
+            out.world = of_soups(&mut world.filter(|&si| listed[si]));
             out.brushes.push(Surfaces::default());
-            out.brushes.extend(models.map(of_soups));
+            out.brushes
+                .extend(models.map(|mut soups| of_soups(&mut soups)));
         }
 
         let mut mesh_of: HashMap<u32, usize> = HashMap::new();
@@ -1371,11 +1381,16 @@ pub(crate) mod tests {
             surface_types: vec![0x10, 0x30, 0x30, 0x10, 0x20],
             mark_materials: vec![(3, Some(4))],
             indices: vec![0, 3, 2, 0, 2, 1],
+            aabb_nodes: vec![vcod_common::mapworld::AabbNode {
+                first_soup: 0,
+                soup_count: 1,
+                child_count: 0,
+            }],
             models: vec![vcod_common::mapworld::Model {
                 mins: [0.0; 3],
                 maxs: [0.0; 3],
                 first_soup: 0,
-                num_soups: 1,
+                num_soups: 2,
                 first_brush: 0,
                 num_brushes: 0,
                 partitions: (0, 0),
@@ -1409,6 +1424,8 @@ pub(crate) mod tests {
                 });
             };
         soup(0, 0.0, flat, 2.0, Vec3::ZERO, 1);
+        // the floor's no-decal copy, which no tree lists
+        soup(0, 0.0, flat, 2.0, Vec3::ZERO, 1);
         let placed = [(flat, 2.0, Vec3::X * 128.0), (turned, 0.5, Vec3::Z * 100.0)];
         for (light, (axis, scale, origin)) in (7..).zip(placed) {
             soup(1, 0.0, axis, scale, origin, light);
@@ -1424,7 +1441,7 @@ pub(crate) mod tests {
                     mesh: 5,
                     cull_dist: 1e6,
                     casts: true,
-                    lods: vec![(1e6, 1 + 2 * i, 2)],
+                    lods: vec![(1e6, 2 + 2 * i, 2)],
                 },
             )
             .collect();

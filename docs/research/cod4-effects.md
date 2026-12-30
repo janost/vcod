@@ -779,6 +779,9 @@ no map's entities give a `script_fxid` or a `destructable` targetname
 spawn points only block spawns). VERIFIED (`common_mp`'s and the MP map
 zones' rawfiles and entity strings). So no take reaches an 0x80 origin.
 
+vcod's fx system hands each of these effects to world 1 as one play, looping ones too;
+`Cod4Physics::run_loops` runs the loops (9.1.1.1).
+
 The copy paper take (`copypaper-mp_broadcast-1.7.txt`, 2026-11-27, the
 fixture README's recipe): MP5 fire into a box on mp_broadcast until it
 broke, its `fxbody` lines giving the effect's frame, seed and start at
@@ -1871,6 +1874,11 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   then leave out a surface without a lightmap (31) or a probe (0) for a `wc/`
   mark. VERIFIED (the instructions). So concrete's mark lies on the wall and not
   again on the stain painted over it, and no mark on a fence or a grating.
+- **Each surface once.** The gather (0x623440) reads a leaf tree's `surfaceCount` and
+  `startSurfIndex` (+0x1a, +0x1c at 0x622afe) and the cull groups' ranges (0x623303),
+  not the tree's no-decal pair. VERIFIED (the instructions). The no-decal ranges name
+  the same surfaces once more: 92384 of 117039 on 17 of the 21 stock maps. VERIFIED (the
+  zones). vcod's `MarkWorld` takes the soups the trees and cull groups list.
 - **The vertex** (0x49dc00): the surface's position, lightmap coordinates and
   normal, cut by the mark's square; the mark's one axis as the tangent, a
   binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.

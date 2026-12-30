@@ -539,7 +539,14 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
                 .saturating_add(d.life_span_msec.0.max(0))
                 .saturating_add(d.life_span_msec.1.max(0)),
         };
-        let emitters = vec![em];
+        // `Cod4Physics::run_loops` runs a physics element's loop, off one play with the one-shot
+        // elements; here its schedule only counts into the effect's looping life.
+        let emitters = if em.cod4_phys {
+            out.one_shot.emitters.push(em);
+            Vec::new()
+        } else {
+            vec![em]
+        };
         out.loops.push((Effect { emitters }, spec));
     }
     out
@@ -2870,7 +2877,40 @@ mod tests {
                 }
             }
         }
-        assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
+        assert!(
+            tails > 10 && models > 10 && decals > 10,
+            "{tails} tails, {models} models, {decals} decals"
+        );
+    }
+
+    /// cod4-effects.md 9.1.1.4: a looping one's bodies are due off the one play too.
+    #[test]
+    fn an_effect_with_physics_models_plays_once_in_world_1() {
+        let Some((mut sim, mut e, a)) = common_effects() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let physics = vcod_cod4::fx_phys::effects(&[&a]);
+        assert!(physics.values().any(|p| p.elems.iter().any(|e| e.looping)));
+        for (name, effect) in &physics {
+            let play = Play {
+                key: key(name),
+                at: SpawnAt::Point { pos: Vec3::ZERO },
+                bolt: None,
+                struck: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            e.run_loops(&mut sim, &fs, 0.05);
+            let plays = sim.take_phys_plays();
+            let of: Vec<_> = (plays.iter())
+                .map(|p| p.path.strip_suffix("#oneshot").unwrap_or(&p.path))
+                .collect();
+            assert_eq!(of, [key(name)], "{name}");
+            let last = (e.loops.get(&key(name)).into_iter().flatten())
+                .map(|l| l.interval_ms * (l.count - 1))
+                .max();
+            assert_eq!(last.unwrap_or(0), effect.looping_life, "{name}");
+        }
     }
 
     /// The grenade's runner starts `explosions/grenade_flash`: 15 grains 5 ms apart from 100 ms on,
