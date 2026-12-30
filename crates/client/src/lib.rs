@@ -3888,11 +3888,11 @@ impl App {
 
     /// `CL_DemoCompleted` (CoDMP.exe 0x40e920), then `CL_NextDemo` (0x40ed80), which runs
     /// `nextdemo` once and clears it.
-    fn demo_completed(&mut self, event_loop: &ActiveEventLoop, now_ms: i32) {
+    fn demo_completed(&mut self, event_loop: &ActiveEventLoop) {
         let line = self
             .shell
             .cvar_bool("timedemo")
-            .then(|| self.timedemo.report(now_ms))
+            .then(|| self.timedemo.report())
             .flatten();
         self.demo_finished(event_loop, line);
     }
@@ -4213,6 +4213,22 @@ impl App {
             self.shot = Some(screenshot::Command::Screen(shot));
         }
         Some(f.step)
+    }
+
+    /// A `timedemo`'s frame step: `cg.time`'s, on which retail runs the effects, the fades and the
+    /// view weapon.
+    fn timedemo_step(&self) -> Option<std::time::Duration> {
+        let timed = match &self.mode {
+            Mode::Online {
+                net,
+                phase: Phase::Live(_),
+                ..
+            } => net.is_demo() && self.shell.cvar_bool("timedemo"),
+            _ => self.session.timedemo(),
+        };
+        timed.then_some(std::time::Duration::from_millis(
+            play::clock::TIMEDEMO_MS as u64,
+        ))
     }
 
     /// `cls.state` at `CA_ACTIVE`: a game or a demo past its first

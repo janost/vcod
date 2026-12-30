@@ -1,10 +1,10 @@
 //! `VCOD_FRAME_DIGEST=<path>`: a line per drawn game frame, `<frame> <serverTime> <hash>` and then
-//! the hash of each part, all 64-bit FNV-1a. Two playbacks of a `timedemo` must match. Off, every
-//! call is one atomic load.
+//! the hash of each part, all 64-bit FNV-1a. Two playbacks of a `timedemo` give the same file: its
+//! frame clock steps with the demo (`App::timedemo_step`). Off, every call is one atomic load.
 //!
 //! The parts fold in [`Part`] order, so two independent steps that swap places in the frame do not
-//! change the line. What steps on real time (particles, marks, lights, brass, every `time`
-//! argument) stays out; the `clock` part is printed but not in the frame's hash.
+//! change the line. Particles, marks, lights, brass and every `time` argument stay out, and so does
+//! a sound that starts as another's voice ends ([`unfed`]): the device plays that on real time.
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -27,19 +27,14 @@ pub enum Part {
     Fx,
     /// `console::log::print` lines.
     Con,
-    /// What [`clocked`] fed, and the CoD1 HUD's timed windows: printed, not
-    /// in the frame's hash.
-    Clock,
 }
 
-const PARTS: usize = 8;
-const NAMES: [&str; PARTS] = ["view", "vm", "ents", "hud", "snd", "fx", "con", "clock"];
+const PARTS: usize = 7;
+const NAMES: [&str; PARTS] = ["view", "vm", "ents", "hud", "snd", "fx", "con"];
 const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 
 static ON: AtomicBool = AtomicBool::new(false);
-static CLOCKED: AtomicBool = AtomicBool::new(false);
-/// The CoD1 HUD's quads that ride the wall clock, from `Hud::build`.
-static HUD_CLOCKED: Mutex<Option<std::ops::Range<usize>>> = Mutex::new(None);
+static UNFED: AtomicBool = AtomicBool::new(false);
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 struct State {
@@ -79,34 +74,21 @@ pub fn on() -> bool {
 }
 
 pub fn bytes(part: Part, b: &[u8]) {
-    if !on() {
+    if !on() || UNFED.load(Ordering::Relaxed) {
         return;
     }
-    let i = match CLOCKED.load(Ordering::Relaxed) {
-        true => Part::Clock,
-        false => part,
-    } as usize;
+    let i = part as usize;
     if let Some(s) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         s.parts[i] = fnv(s.parts[i], b);
     }
 }
 
-/// Runs `f` with everything it feeds going to [`Part::Clock`].
-pub fn clocked<R>(f: impl FnOnce() -> R) -> R {
-    if !on() {
-        return f();
-    }
-    CLOCKED.store(true, Ordering::Relaxed);
+/// Runs `f` and drops what it feeds.
+pub fn unfed<R>(f: impl FnOnce() -> R) -> R {
+    UNFED.store(true, Ordering::Relaxed);
     let r = f();
-    CLOCKED.store(false, Ordering::Relaxed);
+    UNFED.store(false, Ordering::Relaxed);
     r
-}
-
-/// `Hud::build`'s quads in `range` are timed off the wall clock.
-pub fn hud_clocked(range: std::ops::Range<usize>) {
-    if on() {
-        *HUD_CLOCKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(range);
-    }
 }
 
 pub fn str(part: Part, s: &str) {
@@ -131,13 +113,8 @@ pub fn mat(part: Part, m: &glam::Mat4) {
     f32s(part, &m.to_cols_array());
 }
 
-/// `frame.time` is wall-clock and stays out. `vm_clocked`: the view weapon steps on the wall clock
-/// (CoD1's).
-pub fn view(
-    frame: &crate::renderer::Frame,
-    vm: Option<&crate::renderer::VmDraw>,
-    vm_clocked: bool,
-) {
+/// `frame.time` stays out: a `timedemo`'s starts where the load left the clock.
+pub fn view(frame: &crate::renderer::Frame, vm: Option<&crate::renderer::VmDraw>) {
     if !on() {
         return;
     }
@@ -150,9 +127,6 @@ pub fn view(
         return u32(Part::Vm, 0);
     };
     u32(Part::Vm, 1);
-    if vm_clocked {
-        CLOCKED.store(true, Ordering::Relaxed);
-    }
     mat(Part::Vm, &vm.transform);
     f32s(Part::Vm, &vm.light_origin.to_array());
     f32s(Part::Vm, &[vm.fov_x]);
@@ -162,7 +136,6 @@ pub fn view(
             mat(Part::Vm, b);
         }
     }
-    CLOCKED.store(false, Ordering::Relaxed);
 }
 
 /// Brush model poses, `(model, pose)` as `Renderer::set_submodels` takes.
@@ -201,20 +174,11 @@ pub fn hud(quads: &[crate::hud::HudQuad]) {
     if !on() {
         return;
     }
-    let clocked = HUD_CLOCKED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take()
-        .unwrap_or_default();
-    for (i, q) in quads.iter().enumerate() {
-        let part = match clocked.contains(&i) {
-            true => Part::Clock,
-            false => Part::Hud,
-        };
-        f32s(part, q.verts.as_flattened());
-        f32s(part, q.uvs.as_flattened());
-        f32s(part, &q.rgba);
-        str(part, &q.texture);
+    for q in quads {
+        f32s(Part::Hud, q.verts.as_flattened());
+        f32s(Part::Hud, q.uvs.as_flattened());
+        f32s(Part::Hud, &q.rgba);
+        str(Part::Hud, &q.texture);
     }
 }
 
@@ -267,11 +231,8 @@ pub fn end_frame(server_time: Option<i32>) {
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = guard.as_mut() else { return };
     let parts = std::mem::replace(&mut s.parts, [BASIS; PARTS]);
-    HUD_CLOCKED.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some(t) = server_time else { return };
-    let total = parts[..Part::Clock as usize]
-        .iter()
-        .fold(BASIS, |h, p| fnv(h, &p.to_le_bytes()));
+    let total = parts.iter().fold(BASIS, |h, p| fnv(h, &p.to_le_bytes()));
     let mut line = format!("{} {t} {total:016x}", s.frame);
     for (name, p) in NAMES.iter().zip(parts) {
         line += &format!(" {name}={p:016x}");

@@ -3,6 +3,7 @@
 //! `vcod_common::net::demo`'s.
 
 use super::clock::{DemoClock, ServerClock};
+use crate::frame_clock::wall;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use vcod_common::net::demo;
@@ -54,19 +55,18 @@ pub fn auto_name(dir: &Path, ext: impl std::fmt::Display) -> String {
 }
 
 /// `clc.timeDemoFrames` (0x15ef014) and `clc.timeDemoStart` (0x15ef018): kept across the demo's
-/// gamestates, reset by the next demo.
+/// gamestates, reset by the next demo. The start is `Sys_Milliseconds`, which the frame clock's
+/// steps do not move.
 #[derive(Default)]
 pub struct TimeDemo {
     frames: i32,
-    start_ms: i32,
+    start: Option<Instant>,
 }
 
 impl TimeDemo {
-    /// One drawn frame at local `now_ms`; the count this frame draws at.
-    pub fn step(&mut self, now_ms: i32) -> i32 {
-        if self.start_ms == 0 {
-            self.start_ms = now_ms;
-        }
+    /// One drawn frame; the count it draws at.
+    pub fn step(&mut self) -> i32 {
+        self.start.get_or_insert_with(wall);
         self.frames += 1;
         self.frames
     }
@@ -76,15 +76,16 @@ impl TimeDemo {
         self.frames
     }
 
-    /// Whether a frame has stamped the start (a start of 0 reads as none).
-    pub fn started(&self) -> bool {
-        self.start_ms != 0
+    /// The ms since the first frame; `None` before it.
+    fn ms(&self) -> Option<i32> {
+        let start = self.start?;
+        Some(wall().saturating_duration_since(start).as_millis() as i32)
     }
 
     /// `CL_DemoCompleted`'s line (CoDMP.exe 0x40e920) with `timedemo`
     /// set as the demo ends; nothing when no time has passed.
-    pub fn report(&self, now_ms: i32) -> Option<String> {
-        let ms = now_ms - self.start_ms;
+    pub fn report(&self) -> Option<String> {
+        let ms = self.ms()?;
         (ms > 0).then(|| {
             format!(
                 "{} frames, {:3.1} seconds: {:3.1} fps",
@@ -119,7 +120,7 @@ impl TimedemoCsv {
 
     /// Runs before the frame counts. Every frame tries `FS_FOpenFileWrite` until one opens the
     /// file; each later one writes `<frames counted>,<ms since the last>`.
-    pub fn frame(&mut self, map: &str, td: &TimeDemo, now_ms: i32) {
+    pub fn frame(&mut self, map: &str, td: &TimeDemo) {
         use std::io::Write;
         if self.out.is_none() {
             // the map is the demo's: a drive or stream colon opens nothing
@@ -135,12 +136,11 @@ impl TimedemoCsv {
                 Err(e) => log::warn!("timedemo: {name}: {e}"),
             }
         }
-        if td.started()
-            && let Some(out) = self.out.as_mut()
-        {
-            let _ = writeln!(out, "{},{}", td.frames(), now_ms - self.last_ms);
+        let now = td.ms();
+        if let (Some(ms), Some(out)) = (now, self.out.as_mut()) {
+            let _ = writeln!(out, "{},{}", td.frames(), ms - self.last_ms);
         }
-        self.last_ms = now_ms;
+        self.last_ms = now.unwrap_or(0);
     }
 }
 
@@ -210,7 +210,8 @@ impl DemoTime {
             self.old = self.time;
         }
         if let Some(td) = self.timedemo.as_mut() {
-            self.time = self.base.wrapping_add(td.step(realtime).wrapping_mul(50));
+            let past = td.step().wrapping_mul(super::clock::TIMEDEMO_MS);
+            self.time = self.base.wrapping_add(past);
         }
         Some(self.time)
     }
@@ -222,8 +223,8 @@ impl DemoTime {
 
     /// `CL_DemoCompleted`'s `%i frames, %3.1f seconds: %3.1f fps` under
     /// `timedemo`, when any time passed.
-    pub fn timedemo_report(&self, now_ms: i32) -> Option<String> {
-        self.timedemo.as_ref()?.report(now_ms)
+    pub fn timedemo_report(&self) -> Option<String> {
+        self.timedemo.as_ref()?.report()
     }
 }
 
@@ -265,7 +266,7 @@ pub fn read_frame<T: Transport>(
     }
     let how = DemoClock {
         freeze: knobs.freeze,
-        timedemo_frames: knobs.timedemo.then(|| td.step(realtime)),
+        timedemo_frames: knobs.timedemo.then(|| td.step()),
     };
     let until = clock.time_at(realtime, knobs.nudge, how);
     events.extend(net.pump_demo(now, until));
@@ -324,10 +325,25 @@ pub fn stamp_now() -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use vcod_common::net::Msec;
     use vcod_common::net::protocol::PROTOCOL_V1;
+
+    /// Runs `f` on a clock that its argument moves on by ms.
+    pub(crate) fn on_sim(f: impl FnOnce(&dyn Fn(u64)) + Send + 'static) {
+        use crate::harness::sim;
+        use std::time::Duration;
+        let clock = sim::Clock::new();
+        // no server runs beside it
+        clock.served(Instant::now() + Duration::from_secs(3600));
+        let run = sim::spawn(&clock, move || {
+            f(&|ms| {
+                sim::sleep(Duration::from_millis(ms));
+            })
+        });
+        run.join().unwrap();
+    }
 
     #[test]
     fn the_timedemo_csv_is_named_for_the_map_and_mode() {
@@ -398,16 +414,19 @@ mod tests {
 
     #[test]
     fn timedemo_reports_frames_seconds_and_rate() {
-        let mut t = TimeDemo::default();
-        assert_eq!(t.step(2000), 1);
-        for _ in 0..99 {
-            t.step(2500);
-        }
-        assert_eq!(
-            t.report(4000).as_deref(),
-            Some("100 frames, 2.0 seconds: 50.0 fps")
-        );
-        assert_eq!(t.report(2000), None);
+        on_sim(|sleep| {
+            let mut t = TimeDemo::default();
+            assert_eq!(t.step(), 1);
+            assert_eq!(t.report(), None);
+            for _ in 0..99 {
+                t.step();
+            }
+            sleep(2000);
+            assert_eq!(
+                t.report().as_deref(),
+                Some("100 frames, 2.0 seconds: 50.0 fps")
+            );
+        });
     }
 
     #[test]
@@ -546,11 +565,7 @@ mod tests {
         let span = net.snapshots().newest().unwrap().server_time - base;
         // The frame that finds the trailer is counted but not drawn.
         assert_eq!(frames + 1, span / 50);
-        assert!(
-            td.report(2000)
-                .unwrap()
-                .starts_with(&format!("{} frames", frames + 1))
-        );
+        assert_eq!(td.frames(), frames + 1);
     }
 
     #[test]

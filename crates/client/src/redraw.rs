@@ -61,7 +61,8 @@ impl App {
         if !self.session.level_pending() {
             self.cod2_script_menus();
         }
-        let now = frame_clock::tick(Instant::now(), self.avidemo());
+        let avi = self.avidemo();
+        let now = frame_clock::tick(Instant::now(), self.timedemo_step().or(avi));
         let dt = now
             .saturating_duration_since(self.last_frame)
             .as_secs_f32()
@@ -158,7 +159,7 @@ impl App {
         // A drop or a failed load ends the session, not the program:
         // retail falls back to its console and menus.
         if demo_over && fatal.is_none() {
-            self.demo_completed(event_loop, local_ms as i32);
+            self.demo_completed(event_loop);
             return;
         }
         if let Some(err) = fatal {
@@ -187,7 +188,7 @@ impl App {
             }
         }
         if frame_digest::on() {
-            frame_digest::view(&frame, vm.as_ref(), !self.session.live());
+            frame_digest::view(&frame, vm.as_ref());
         }
         if self.shot.is_some() {
             r.request_capture(screenshot::pre_gamma(self.fs.game(), overbright));

@@ -2010,7 +2010,7 @@ impl AudioSystem {
             // A start rides its last voice's end and the picks' draws, so the digest
             // takes `wanted` instead; the next snapshot retries a failed one.
             let (started, secondary) =
-                crate::frame_digest::clocked(|| self.play_pair(fs, cue, false, false));
+                crate::frame_digest::unfed(|| self.play_pair(fs, cue, false, false));
             let Some(id) = started else {
                 // Nothing would ever stop it: the next snapshot retries
                 // both.

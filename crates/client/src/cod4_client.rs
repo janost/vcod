@@ -536,7 +536,7 @@ impl Cod4Client {
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
         self.session
             .demo_over()
-            .then(|| self.session.timedemo_report(self.played_ms as i32))
+            .then(|| self.session.timedemo_report())
     }
 
     fn now_ms(&mut self, dt: f32) -> f64 {

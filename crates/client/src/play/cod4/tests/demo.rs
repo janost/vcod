@@ -107,7 +107,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
         t.step(f64::from(steps) * 3.0).unwrap();
         steps += 1;
     }
-    let report = t.timedemo_report(steps * 3).unwrap();
+    let report = t.timedemo_report().unwrap();
     let frames: usize = report.split(' ').next().unwrap().parse().unwrap();
     let snaps = t.client().total_snapshots();
     assert!(frames.abs_diff(snaps) <= 2, "{report}: {snaps} snapshots");
@@ -634,39 +634,41 @@ fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
         unreachable!()
     };
     assert!(d.csv.is_none());
-    let mut s = Cod4Session::play_demo(demo.0, true).unwrap();
-    s.write_timedemo_csv(dir.clone(), 2);
-    let Source::Demo(d) = &mut s.source else {
-        unreachable!()
-    };
-    let mut now = 0;
-    for step in [16, 17, 15, 30, 16, 16, 16, 16, 16, 16, 16] {
-        if d.ended {
-            break;
+    crate::play::demos::tests::on_sim(move |sleep| {
+        let mut s = Cod4Session::play_demo(demo.0, true).unwrap();
+        s.write_timedemo_csv(dir.clone(), 2);
+        let Source::Demo(d) = &mut s.source else {
+            unreachable!()
+        };
+        for step in [16, 17, 15, 30, 16, 16, 16, 16, 16, 16, 16] {
+            if d.ended {
+                break;
+            }
+            // The local time stands: `cl_avidemo` and `timedemo` step it, the csv does not see it.
+            d.frame(5);
+            sleep(step);
         }
-        d.frame(now);
-        now += step;
-    }
-    assert!(d.ended, "the demo never ended");
-    let counted = d.clock.timedemo.as_ref().unwrap().frames();
-    let text = std::fs::read_to_string(dir.join("timedemo_mp_crash_mode_2.csv")).unwrap();
-    // The first frame reads the opening record, the second seeds and
-    // counts frame 1 at 16 ms; each later frame writes its row first.
-    let want: String = [
-        (1, 17),
-        (2, 15),
-        (3, 30),
-        (4, 16),
-        (5, 16),
-        (6, 16),
-        (7, 16),
-    ]
-    .iter()
-    .take(counted as usize - 1)
-    .map(|(f, ms)| format!("{f},{ms}\n"))
-    .collect();
-    assert_eq!(text, want, "{counted} frames");
-    assert!(counted >= 4, "{counted}");
+        assert!(d.ended, "the demo never ended");
+        let counted = d.clock.timedemo.as_ref().unwrap().frames();
+        let text = std::fs::read_to_string(dir.join("timedemo_mp_crash_mode_2.csv")).unwrap();
+        // The first frame reads the opening record, the second seeds and
+        // counts frame 1 at 16 ms; each later frame writes its row first.
+        let want: String = [
+            (1, 17),
+            (2, 15),
+            (3, 30),
+            (4, 16),
+            (5, 16),
+            (6, 16),
+            (7, 16),
+        ]
+        .iter()
+        .take(counted as usize - 1)
+        .map(|(f, ms)| format!("{f},{ms}\n"))
+        .collect();
+        assert_eq!(text, want, "{counted} frames");
+        assert!(counted >= 4, "{counted}");
+    });
 }
 
 #[test]

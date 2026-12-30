@@ -487,6 +487,15 @@ impl Session {
         }
     }
 
+    /// A CoD2 or CoD4 `timedemo` plays.
+    pub(crate) fn timedemo(&self) -> bool {
+        match self {
+            Session::Cod4(c) => c.session.is_timedemo(),
+            Session::Cod2(c) => c.session.as_deref().is_some_and(|s| s.is_timedemo()),
+            Session::Cod1 | Session::Cod4Menu(_) => false,
+        }
+    }
+
     /// The quit, after CoD1's `disconnect`.
     pub(crate) fn shutdown(&mut self) {
         match self {
