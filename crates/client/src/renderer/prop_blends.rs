@@ -124,6 +124,7 @@ fn toujane_crate_labels_keep_the_model_colours() {
         vert_tangent: props.vert_tangent.clone(),
         indices: Vec::new(),
         batches: Vec::new(),
+        skins: Vec::new(),
         ranges: Vec::new(),
         bounds: props.bounds.clone(),
         lods: Vec::new(),

@@ -968,11 +968,12 @@ own missing images read 0. VERIFIED, 0x4ec310 (image create) sets
 `image+0x58` to the image count plus 0x400 and bumps the count (at most
 0x800), so the number is the image's load order. GeneratePermanentShader
 0x4fb850 calls it once per shader, after FinishShader, so the stages it
-reads are already collapsed. INFERRED (Q3 lineage, not traced in
-CoDMP.exe): the world's shaders register per (name, lightmap) as the
-surfaces load, in the shader lump's first-use order, after the lightmap
-images; so shaders of one sort order by their texture's first load, then
-by lightmap page.
+reads are already collapsed. The world's shaders register in the shader
+lump's order, and each one's lightmaps from none up: 0x4dae60 walks the lump,
+then the lightmap pages, and looks for surfaces of the pair. VERIFIED (the
+loops; `R_FindShader` 0x4fc5c0 once a pair with surfaces). The lightmap images
+load before them (INFERRED). So shaders of one sort order by their texture's
+first load, then by lightmap page.
 
 vcod's `sorted_places` replays this order at the map load. Three things are
 its own: the props and, at more than one sample, the script-less overlays
