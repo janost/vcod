@@ -699,6 +699,8 @@ impl Hud {
             self.center_print.build(&self.fonts, now_ms, &v, &mut out);
             self.game_messages
                 .build(&self.fonts, now_ms, &v.left(), &mut out);
+            // UO 0x3001afe2; 1.1 and 1.5 take the window's own place.
+            self.bold_messages.origin = f.protocol.is_uo().then_some((320.0, 150.0));
             self.bold_messages.build(&self.fonts, now_ms, &v, &mut out);
         }
         if let Some(field) = self.chat_field.as_ref().filter(|_| board_down) {
@@ -2351,6 +2353,26 @@ pub(crate) mod tests {
         assert!(hud.game_messages.is_empty());
         assert_eq!(rows(&mut hud), 0);
         assert!(!hud.chat.is_empty());
+    }
+
+    /// 1.1 0x30017940, 1.5 0x300189d0, UO 0x3001afd0.
+    #[test]
+    fn uos_bold_messages_stand_higher_than_1_1s_and_1_5s() {
+        let (loc, clients) = (Localized::default(), BTreeMap::new());
+        let baseline = |p: &'static Cod1Wire| {
+            let mut hud = bare_hud();
+            hud.fonts.normal = font::tests::named("bold window");
+            hud.bold_messages.push("a", 0);
+            let quads = hud.build(&HudFrame {
+                now: 1.0,
+                protocol: p,
+                ..frame(&PlayerState::null(p), None, &loc, &clients)
+            });
+            let letter = quads.iter().rfind(|q| *q.texture == *"bold window");
+            letter.unwrap().verts[2][1].round()
+        };
+        let ys = [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22].map(baseline);
+        assert_eq!(ys, [176.0, 176.0, 146.0]);
     }
 
     #[test]

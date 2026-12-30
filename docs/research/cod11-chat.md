@@ -207,6 +207,12 @@ VERIFIED, the cgame's draw calls:
 | game messages | 0x1a (CoDMP.exe 0x409e70) | x 6, y `345 - (cg_hudCompassSize - 1) * 160 + 12` (0x30069484, 0x30069480, 0x300693fc), alpha `cg_hudAlpha` | 2 (0x30017880) |
 | bold | 0x1b (0x409e90) | x 320 (0x140), y 180 (0xb4) | 3 (0x30017940) |
 
+VERIFIED (the instructions), 1.5 and UO against that:
+
+- Same: the two cvars' defaults `5` and `8` (1.5 0x409554, 0x409564; UO 0x409bb4, 0x409bc4; no stock UO cfg sets them, 1.5's `configure_mp.cfg` sets 5 and 8), the records, the game window's place (1.5 0x30018910, UO 0x3001af10), 1.5's bold window (0x300189d0).
+- UO's bold window stands higher: y 150 (0x43160000 at 0x3001afe2) for 180. VERIFIED too on pictures of a planted bomb. vcod: `Hud::build`.
+- The clock. 1.1 stamps and draws the lines on `cls.realtime` (0x1434a64), 1.5 and UO on `timeGetTime` less a base (1.5 0x409308, 0x40a206; UO 0x409968, 0x40a846). In play that is the same time. Under `cl_avidemo` `cls.realtime` runs with the pictures and `timeGetTime` does not, so on a film of 1.5 or UO retail's messages last as many pictures as the client drew in 5 s. VERIFIED (two films of one UO demo: a line gone after about 400 pictures in one and 120 in the other, 5 s by the files' times). vcod's windows run with the pictures in every game.
+
 INFERRED, off 0x408be0 and 0x409920:
 
 - A new line takes the current slot with end time `now + life` and the slot advances. Of the next three slots (the oldest), any ending more than 500 ms away is cut to end in 500 ms, so a window holds five steady lines.
