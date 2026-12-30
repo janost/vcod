@@ -8,6 +8,7 @@ use vcod_common::fguard::clamp;
 use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 use vcod_common::model::Model;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
@@ -67,8 +68,8 @@ struct Round {
 struct LevelState {
     /// [`Cod4Session::gamestate_count`] of the level.
     gamestate: u32,
-    /// `clientNum` and `stats[4]`: a change is `CG_Respawn`, which ends the quakes (0x4460b8).
-    spawn: Option<(u32, i32)>,
+    /// A change is `CG_Respawn`, which ends the quakes (0x4460b8).
+    spawn: Option<ViewOwner>,
     quakes: Quakes,
     shock: crate::play::cod4_shock::Cod4Shock,
     /// `CG_ScanForCrosshairEntity`'s target and its times.
@@ -681,7 +682,7 @@ impl Cod4Client {
         scene.view.weap_flags = scene.view.weap_flags & !0x18 | bits;
         scene.view.name_seen = self.level.crosshair.seen();
         let snap = self.session.client().snapshots.last();
-        let spawn = snap.map(|s| (scene.view.client_num, s.ps.stats[4]));
+        let spawn = snap.map(|s| ViewOwner::life(scene.view.client_num as i32, s.ps.stats[4]));
         if std::mem::replace(&mut self.level.spawn, spawn) != spawn {
             self.level.quakes.reset();
         }
@@ -3156,7 +3157,7 @@ mod new_map_tests {
                 2 => {
                     assert!(shakes(c), "within the level");
                     assert_eq!(c.level.crosshair.sighting().0, 3);
-                    c.level.spawn = Some((0, -1));
+                    c.level.spawn = Some(ViewOwner::life(0, -1));
                 }
                 3 => {
                     assert!(!shakes(c), "the last life's quake");

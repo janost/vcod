@@ -25,6 +25,7 @@ use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::download::DownloadBudget;
 use vcod_common::net::meter::NetMeter;
+use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
@@ -308,7 +309,7 @@ impl Level {
 #[derive(Default)]
 struct Life {
     /// The `cod2_input::spawn_key`.
-    of: Option<(i32, i32)>,
+    of: Option<ViewOwner>,
     /// The view kick and the gun spring.
     recoil: Cod2Recoil,
     /// The last landing and the last step.
@@ -321,7 +322,7 @@ struct Life {
 }
 
 impl Life {
-    fn check_respawn(&mut self, of: (i32, i32)) {
+    fn check_respawn(&mut self, of: ViewOwner) {
         if self.of != Some(of) {
             *self = Life {
                 of: Some(of),
@@ -2181,11 +2182,11 @@ pub(crate) mod tests {
     #[test]
     fn a_respawn_starts_without_the_last_lifes_recoil() {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
-        s.level.life.check_respawn((0, 1));
+        s.level.life.check_respawn(ViewOwner::life(0, 1));
         s.level.life.recoil = crate::play::cod2_recoil::kicked();
-        s.level.life.check_respawn((0, 1));
+        s.level.life.check_respawn(ViewOwner::life(0, 1));
         assert_ne!(s.level.life.recoil.view_kick(), [0.0; 3]);
-        s.level.life.check_respawn((0, 2));
+        s.level.life.check_respawn(ViewOwner::life(0, 2));
         assert_eq!(s.gun_kick(), [0.0; 2]);
         assert_eq!(s.level.life.recoil.view_kick(), [0.0; 3]);
     }

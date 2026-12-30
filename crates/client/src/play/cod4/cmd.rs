@@ -257,8 +257,7 @@ impl Cod4Session {
         let held = held_words(&ps);
         self.input.keys.time = self.level.cg_time.unwrap_or(0);
         self.input.sync(
-            own,
-            ps.stats[4],
+            ps.view_owner(),
             u("weapon") as u8,
             u("offHandIndex") as u8,
             held,

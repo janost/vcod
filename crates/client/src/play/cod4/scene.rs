@@ -508,9 +508,7 @@ impl Cod4Session {
             let def =
                 weapon_name(&weapons, weapon).and_then(|n| self.world.as_ref()?.kick(n).cloned());
             let other = u("otherFlags");
-            self.level
-                .kick
-                .check_respawn(u("clientNum"), new.ps.stats[4]);
+            self.level.kick.check_respawn(new.ps.view_owner());
             self.level.kick.step(render_time, def.as_ref(), frac, other);
             let heights = (
                 mirror.rules.fall_damage_min_height,

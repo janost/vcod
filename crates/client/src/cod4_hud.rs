@@ -31,6 +31,7 @@ use messages::draw_say;
 use text::draw_interrupted;
 pub(crate) use text::{glow_text, line_break, styled};
 use vcod_common::net::Msec;
+use vcod_common::net::snapshot::ViewOwner;
 use weapon_info::{DPAD_MENU, LOW_HEALTH_MENU, TALKERS_MENU};
 
 #[cfg(test)]
@@ -170,8 +171,7 @@ struct Line {
 /// The drawn player's last `CG_Respawn`, or the server's `a` since.
 #[derive(Clone, Copy, Debug)]
 struct Selected {
-    /// `clientNum` and `stats[4]`, whose change is `CG_Respawn`.
-    spawn: (u32, i32),
+    spawn: ViewOwner,
     /// `cg.weaponSelect` where the keys are not ours ([`Cod4Hud::selection`]).
     weapon: u8,
     /// `cg.weaponSelectTime`.
@@ -303,11 +303,10 @@ impl Cod4Hud {
         for text in std::mem::take(&mut self.notices) {
             self.push_message(0, &text, now, size);
         }
-        let spawn = |x: &Snapshot| (x.ps.word(vcod_cod4::ps_word!("clientNum")), x.ps.stats[4]);
         let snaps = &s.client().snapshots;
-        if let Some(key) = snaps.last().map(spawn) {
+        if let Some(key) = snaps.last().map(|x| x.ps.view_owner()) {
             let spawned = || {
-                let before = snaps.iter().rposition(|x| spawn(x) != key);
+                let before = snaps.iter().rposition(|x| x.ps.view_owner() != key);
                 let first = &snaps[before.map_or(0, |i| i + 1)];
                 Selected {
                     spawn: key,
