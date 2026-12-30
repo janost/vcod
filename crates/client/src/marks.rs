@@ -312,9 +312,9 @@ impl MarkWorld {
             primary: bsp.soup_lights.get(si).copied().unwrap_or(0),
         };
 
-        let of_soups = |soups: Range<usize>| {
+        let of_soups = |soups: &mut dyn Iterator<Item = usize>| {
             let mut out = Surfaces::default();
-            for (si, soup) in soups.clone().zip(bsp.soups.get(soups).unwrap_or_default()) {
+            for (si, soup) in soups.map(|si| (si, &bsp.soups[si])) {
                 let probe = bsp.soup_probes.get(si).copied();
                 // a CoD4 mark's set reads both (cod4-effects.md 21)
                 let unlit = probe == Some(0) || (probe.is_some() && soup.lightmap == NO_LIGHTMAP);
@@ -327,13 +327,23 @@ impl MarkWorld {
         };
         let mut models = (bsp.models.iter())
             .map(|m| m.first_soup as usize..(m.first_soup + m.num_soups) as usize);
-        let mut out = MarkWorld {
-            world: of_soups(models.next().unwrap_or(0..bsp.soups.len())),
-            ..MarkWorld::default()
-        };
-        if !bsp.mark_materials.is_empty() {
+        let mut world = models.next().unwrap_or(0..bsp.soups.len());
+        let mut out = MarkWorld::default();
+        if bsp.mark_materials.is_empty() {
+            out.world = of_soups(&mut world);
+        } else {
+            // 0x622a80 and 0x623303 read what the trees and cull groups list; the soups after it
+            // are the no-decal copies of the same surfaces
+            let mut listed = vec![false; bsp.soups.len()];
+            let nodes = bsp.aabb_nodes.iter().map(|n| (n.first_soup, n.soup_count));
+            let groups = bsp.cull_groups.iter().map(|g| (g.first_soup, g.soup_count));
+            for si in nodes.chain(groups).flat_map(|(first, n)| first..first + n) {
+                listed[si as usize] = true;
+            }
+            out.world = of_soups(&mut world.filter(|&si| listed[si]));
             out.brushes.push(Surfaces::default());
-            out.brushes.extend(models.map(of_soups));
+            out.brushes
+                .extend(models.map(|mut soups| of_soups(&mut soups)));
         }
 
         let mut mesh_of: HashMap<u32, usize> = HashMap::new();
@@ -701,6 +711,11 @@ impl Mark {
         out
     }
 
+    /// A CoD4 mark, which has no end.
+    pub fn stays(&self) -> bool {
+        self.life_ms.is_none()
+    }
+
     fn expired(&self, now_ms: i32) -> bool {
         self.life_ms
             .is_some_and(|life| self.time_ms.wrapping_add(life) < now_ms)
@@ -879,7 +894,7 @@ enum Carried {
     Brush(usize),
 }
 
-/// The live marks, oldest first.
+/// The live marks in the order they are drawn.
 #[derive(Default)]
 pub struct MarkPool {
     marks: VecDeque<Mark>,
@@ -973,19 +988,46 @@ impl MarkPool {
                 Some(_) => self.free_oldest(mark.pieces.len()),
                 None => self.free_unseen(mark.cost),
             }
-            self.marks.push_back(mark);
+            let at = self.place_of(&mark);
+            self.marks.insert(at, mark);
             self.generation += 1;
         }
+    }
+
+    /// Where a new mark is drawn. `CG_AddMarks` walks its list backwards, the newest first. CoD4's
+    /// (0x49ba20) comes before the first of its material and light on the same thing, but before
+    /// all of them if it overlaps one that lies ahead of that.
+    fn place_of(&self, new: &Mark) -> usize {
+        if !new.stays() {
+            return 0;
+        }
+        let same_thing = |m: &Mark| match (m.on, new.on) {
+            (On::Entity(a, _), On::Entity(b, _)) => a == b,
+            (a, b) => a == b,
+        };
+        let with = |m: &Mark| (m.on, m.pieces.first().map(|p| p.light));
+        let (mut first, mut after) = (None, self.marks.len());
+        for (i, m) in (self.marks.iter().enumerate()).filter(|(_, m)| same_thing(m)) {
+            let first = *first.get_or_insert(i);
+            if m.shader == new.shader && with(m) == with(new) {
+                return i;
+            }
+            if m.origin.distance_squared(new.origin) < (m.radius + new.radius).powi(2) {
+                return first;
+            }
+            after = i + 1;
+        }
+        after
     }
 
     /// CoD1's full pool frees the oldest marks, every one placed at the same time as the oldest
     /// (0x300234d0).
     fn free_oldest(&mut self, need: usize) {
         while self.len() + need > MAX_MARKS
-            && let Some(t) = self.marks.front().map(|m| m.time_ms)
+            && let Some(t) = self.marks.back().map(|m| m.time_ms)
         {
-            while self.marks.front().is_some_and(|m| m.time_ms == t) {
-                self.marks.pop_front();
+            while self.marks.back().is_some_and(|m| m.time_ms == t) {
+                self.marks.pop_back();
             }
         }
     }
@@ -997,8 +1039,8 @@ impl MarkPool {
             *left -= self.marks.iter().map(|m| m.cost[i]).sum::<usize>();
         }
         while left.iter().zip(need).any(|(left, need)| *left < need)
-            // the first of equals, so the oldest
-            && let Some(at) = (0..self.marks.len()).min_by_key(|&i| self.marks[i].drawn)
+            && let Some(at) =
+                (0..self.marks.len()).min_by_key(|&i| (self.marks[i].drawn, self.marks[i].time_ms))
             && let Some(gone) = self.marks.remove(at)
         {
             for (left, cost) in left.iter_mut().zip(gone.cost) {
@@ -1062,9 +1104,9 @@ impl MarkPool {
         self.generation
     }
 
-    /// The marks to draw, newest first: `CG_AddMarks` walks the list backwards.
-    pub fn newest_first(&self) -> impl Iterator<Item = &Mark> {
-        self.marks.iter().rev().filter(|m| !m.hidden)
+    /// The marks to draw, in that order.
+    pub fn draw_order(&self) -> impl Iterator<Item = &Mark> {
+        self.marks.iter().filter(|m| !m.hidden)
     }
 
     /// The fragments of its marks.
@@ -1246,8 +1288,8 @@ pub(crate) mod tests {
         assert_eq!(pool.len(), MAX_MARKS);
         pool.impact(&world, &req, t);
         assert_eq!(pool.len(), MAX_MARKS);
-        assert!(pool.newest_first().all(|m| m.time_ms != 0));
-        assert_eq!(pool.newest_first().next().unwrap().time_ms, t);
+        assert!(pool.draw_order().all(|m| m.time_ms != 0));
+        assert_eq!(pool.draw_order().next().unwrap().time_ms, t);
 
         // cod4-effects.md 21: the times of the first `n` marks left of `count` at `at(time)`,
         // a frame drawn after each from above the floor's half at y < 0
@@ -1264,6 +1306,7 @@ pub(crate) mod tests {
                 pool.draw(&Frustum::from_view_proj(view), |_| false, |_| false);
             }
             let mut left: Vec<i32> = pool.marks.iter().map(|m| m.time_ms).collect();
+            left.sort_unstable();
             left.truncate(n);
             left
         };
@@ -1292,6 +1335,29 @@ pub(crate) mod tests {
         assert!(place(&finer, &whole, 0).is_empty(), "too many triangles");
     }
 
+    /// 0x49ba20.
+    #[test]
+    fn a_cod4_mark_lies_under_the_ones_it_overlaps() {
+        let world = floor();
+        let mut pool = MarkPool::default();
+        // radius 4: x 0 and 6 overlap, 40 and 50 nothing
+        for (t, (shader, x)) in (1..).zip([
+            ("dirt", 0.0),
+            ("rock", 40.0),
+            ("rock", 6.0),
+            ("dirt", 0.0),
+            ("rock", 50.0),
+            ("wood", 50.0),
+        ]) {
+            let mut req = request(Vec3::X * x, 4.0);
+            (req.shader, req.life_ms) = (shader.into(), None);
+            pool.impact(&world, &req, t);
+        }
+        let order: Vec<i32> = pool.draw_order().map(|m| m.time_ms).collect();
+        // 3 under 1; 4 under 3; 5 before the first rock; 6 under 5
+        assert_eq!(order, [6, 4, 5, 3, 1, 2]);
+    }
+
     /// cod4-effects.md 21, over a map of a floor and two placements of one model.
     #[test]
     fn a_static_model_takes_a_mark_of_its_own() {
@@ -1315,11 +1381,16 @@ pub(crate) mod tests {
             surface_types: vec![0x10, 0x30, 0x30, 0x10, 0x20],
             mark_materials: vec![(3, Some(4))],
             indices: vec![0, 3, 2, 0, 2, 1],
+            aabb_nodes: vec![vcod_common::mapworld::AabbNode {
+                first_soup: 0,
+                soup_count: 1,
+                child_count: 0,
+            }],
             models: vec![vcod_common::mapworld::Model {
                 mins: [0.0; 3],
                 maxs: [0.0; 3],
                 first_soup: 0,
-                num_soups: 1,
+                num_soups: 2,
                 first_brush: 0,
                 num_brushes: 0,
                 partitions: (0, 0),
@@ -1353,6 +1424,8 @@ pub(crate) mod tests {
                 });
             };
         soup(0, 0.0, flat, 2.0, Vec3::ZERO, 1);
+        // the floor's no-decal copy, which no tree lists
+        soup(0, 0.0, flat, 2.0, Vec3::ZERO, 1);
         let placed = [(flat, 2.0, Vec3::X * 128.0), (turned, 0.5, Vec3::Z * 100.0)];
         for (light, (axis, scale, origin)) in (7..).zip(placed) {
             soup(1, 0.0, axis, scale, origin, light);
@@ -1368,7 +1441,7 @@ pub(crate) mod tests {
                     mesh: 5,
                     cull_dist: 1e6,
                     casts: true,
-                    lods: vec![(1e6, 1 + 2 * i, 2)],
+                    lods: vec![(1e6, 2 + 2 * i, 2)],
                 },
             )
             .collect();
@@ -1425,9 +1498,9 @@ pub(crate) mod tests {
         pool.impact(&world, &req, 0);
         let all = Frustum { planes: Vec::new() };
         for (gone, left) in [(true, 1), (true, 1), (false, 2), (false, 2)] {
-            let before = (pool.generation(), pool.newest_first().count());
+            let before = (pool.generation(), pool.draw_order().count());
             pool.draw(&all, |model| gone && model == 0, |_| false);
-            assert_eq!(pool.newest_first().count(), left);
+            assert_eq!(pool.draw_order().count(), left);
             assert_eq!(pool.generation() == before.0, before.1 == left);
         }
     }
@@ -1584,7 +1657,7 @@ pub(crate) mod tests {
         let mut req = request(Vec3::new(30.0, -20.0, 0.0), 2.0);
         req.rgba = [0.5, 0.25, 1.0, 0.75];
         pool.impact(&world, &req, 1000);
-        let m = pool.newest_first().next().unwrap().clone();
+        let m = pool.draw_order().next().unwrap().clone();
         assert_eq!(m.rgba_at(1000), [127, 63, 255, 191]);
         assert_eq!(m.rgba_at(5000), [127, 63, 255, 191]);
         // 2000 ms left of 8000: 2000 * 255 / 4000
@@ -1603,7 +1676,7 @@ pub(crate) mod tests {
         req.life_ms = None;
         pool.impact(&world, &req, 1000);
         pool.expire(3_600_000);
-        let m = pool.newest_first().next().expect("a CoD4 mark has no end");
+        let m = pool.draw_order().next().expect("a CoD4 mark has no end");
         assert_eq!(m.rgba_at(3_600_000), [127, 63, 255, 191]);
     }
 
@@ -1614,7 +1687,7 @@ pub(crate) mod tests {
         let mut req = request(Vec3::new(30.0, -20.0, 0.0), 2.0);
         req.life_ms = Some(-1);
         pool.impact(&world, &req, 0);
-        assert_eq!(pool.newest_first().next().unwrap().life_ms, Some(20000));
+        assert_eq!(pool.draw_order().next().unwrap().life_ms, Some(20000));
     }
 
     #[test]

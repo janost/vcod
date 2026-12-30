@@ -235,7 +235,7 @@ impl Cod4Hud {
         let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return false;
         };
-        held_ammo(l, s, snap).is_some_and(|w| w.low_clip())
+        counted_ammo(l, s, snap).is_some_and(|w| w.low_clip())
     }
 }
 
@@ -249,16 +249,16 @@ pub(super) const CLIP_MATERIALS: [&str; 5] = [
     "ammo_counter_beltbullet",
 ];
 
-/// Whose clip the graphic draws: the held weapon's for kinds 1..=5; for 6 its `altWeapon`'s,
-/// nothing when that is missing or 6 too (`iw3mp.exe` 0x422a40, 0x422430; cod4-hud.md 9).
-fn clip_source<'a, T>(
+/// Whose clip and reserve the HUD counts: the held weapon's; for kind 6 its `altWeapon`'s, nothing
+/// when that is missing or 6 too (`iw3mp.exe` 0x422a40, 0x422bb4, 0x422430; cod4-hud.md 9).
+fn counted<'a, T>(
     held: (&'a h::WeaponHud, T),
     alt: impl FnOnce(&str) -> Option<(&'a h::WeaponHud, T)>,
 ) -> Option<(&'a h::WeaponHud, T)> {
     match held.0.ammo_counter_clip {
-        1..=5 => Some(held),
-        6 => alt(&held.0.alt_weapon).filter(|(a, _)| (1..=5).contains(&a.ammo_counter_clip)),
-        _ => None,
+        0 => None,
+        6 => alt(&held.0.alt_weapon).filter(|(a, _)| a.ammo_counter_clip != 6),
+        _ => Some(held),
     }
 }
 
@@ -340,19 +340,22 @@ fn name_alpha(since_ms: i32) -> f32 {
 /// `CG_CheckPlayerForLowAmmoSpecific`: of the player's maximum.
 const LOW_RESERVE: f32 = 0.2;
 
-/// The held weapon's ammo, as the low-ammo checks read it.
+/// The [`counted`] weapon's ammo, as the counter and the low-ammo checks read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct HeldAmmo {
+struct CountedAmmo {
+    /// `ammoCounterClip`.
+    kind: i32,
     pub(super) clip: i32,
     clip_size: i32,
     clip_only: bool,
     threshold: f32,
+    /// 0x416b40: a clip-only weapon's clip.
     reserve: i32,
     /// `BG_GetAmmoPlayerMax`.
     pub(super) max: i32,
 }
 
-impl HeldAmmo {
+impl CountedAmmo {
     /// `CG_CheckPlayerForLowClipSpecific`: not a clip-only weapon, and a
     /// clip at or under `lowAmmoWarningThreshold` of its size.
     pub(super) fn low_clip(&self) -> bool {
@@ -392,14 +395,20 @@ impl Cod4Hud {
     }
 }
 
-/// [`selected_weapon`]'s; `None` for no weapon, a spectator or a dead player.
-fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
+/// Off [`selected_weapon`]; `None` for no counter, a spectator or a dead player.
+fn counted_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<CountedAmmo> {
     let ps = &snap.ps;
     if ps.word(ps_word!("pm_type")) >= PM_SPECTATOR {
         return None;
     }
     let list = crate::play::cod4::weapon_list(s.gamestate()?);
-    let (d, (ammo, clip)) = l.weapon_slots(&list, selected_weapon(s, ps))?;
+    let held = l.weapon_slots(&list, selected_weapon(s, ps))?;
+    let (d, (ammo, clip)) = counted(held, |n| {
+        let i = list
+            .iter()
+            .position(|w| !n.is_empty() && w.eq_ignore_ascii_case(n))?;
+        l.weapon_slots(&list, i as u32 + 1)
+    })?;
     let clip_n = ps.ammoclip.get(clip).copied().unwrap_or(0);
     // `BG_GetAmmoPlayerMax`: a shared cap, a clip-only weapon's clip, else
     // the sum over every held weapon on this ammo slot.
@@ -414,7 +423,8 @@ fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
             .map(|(d, _)| d.def.max_ammo)
             .sum()
     };
-    Some(HeldAmmo {
+    Some(CountedAmmo {
+        kind: d.ammo_counter_clip,
         clip: clip_n,
         clip_size: d.def.clip_size,
         clip_only: d.def.clip_only,
@@ -500,45 +510,37 @@ impl Cod4Hud {
             Some((it, [it.rect[0] + dx, it.rect[1] + dy]))
         };
         let weapon = selected_weapon(s, ps);
-        let low = held_ammo(l, s, snap);
-        if let Some((d, (ammo, cl))) = def(weapon) {
-            // the briefcases have no clip graphic, and no reserve (0x422bb4)
-            if let Some((it, at)) = item("ammoStock").filter(|_| d.ammo_counter_clip != 0) {
+        if let Some(w) = counted_ammo(l, s, snap) {
+            if let Some((it, at)) = item("ammoStock") {
                 // `CG_CheckPlayerForLowAmmoSpecific`: the reserve in red.
                 let mut rgba = it.fore_color;
-                if low.is_some_and(|w| w.low_reserve()) {
+                if w.low_reserve() {
                     rgba[..3].copy_from_slice(&LOW_AMMO_RGB);
                 }
                 out.push(OwnerDraw::Text {
                     item: it,
-                    text: format!("{:3}", stock(ammo)),
+                    text: format!("{:3}", w.reserve),
                     at,
                     rgba,
                 });
             }
-            let by_name = |n: &str| {
-                let i = list
-                    .iter()
-                    .position(|w| !n.is_empty() && w.eq_ignore_ascii_case(n))?;
-                def(i as u32 + 1)
-            };
-            if let Some((it, at)) = item("clipGraphic")
-                && let Some((c, (_, ccl))) = clip_source((d, (ammo, cl)), by_name)
-            {
-                let rgba = if low.is_some_and(|w| w.low_clip()) {
+            if let Some((it, at)) = item("clipGraphic") {
+                let rgba = if w.low_clip() {
                     low_clip_flash(it.fore_color, now - self.clip_flash_from)
                 } else {
                     it.fore_color
                 };
                 out.push(OwnerDraw::Clip {
-                    kind: c.ammo_counter_clip,
-                    size: c.def.clip_size,
-                    rounds: clip(ccl),
+                    kind: w.kind,
+                    size: w.clip_size,
+                    rounds: w.clip,
                     item: it,
                     at,
                     rgba,
                 });
             }
+        }
+        if let Some((d, _)) = def(weapon) {
             let alpha = self.selected.map_or(0.0, |x| name_alpha(now - x.at));
             if let Some((it, [x, y])) = item("weapname").filter(|_| alpha > 0.0) {
                 let mut name = self.message(&d.display_name);
@@ -733,7 +735,7 @@ mod tests {
             let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
-            let held = held_ammo(l, s, snap);
+            let held = counted_ammo(l, s, snap);
             let is_low = held.is_some_and(|w| w.low_clip());
             let reserve_low = held.is_some_and(|w| w.low_reserve());
             for d in hud.weapon_info(l, s, snap, &hud.env(s, now, &Shell::cod4()), now) {
@@ -808,6 +810,20 @@ mod tests {
                         OwnerDraw::Pic { material, .. } => ("pic", material.clone(), boxes),
                     }
                 };
+                // `gl_m16_mp` up, its one grenade fired: the counter stays the rifle's.
+                let counter = |snap: &Snapshot| -> Vec<OwnerDraw> {
+                    let draws = hud.weapon_info(l, s, snap, &hud.env(s, 0, &shell), 0);
+                    let of_ammo = |d: &OwnerDraw| match d {
+                        OwnerDraw::Text { item, .. } => item.owner_draw == 119,
+                        OwnerDraw::Clip { .. } => true,
+                        _ => false,
+                    };
+                    draws.into_iter().filter(of_ammo).collect()
+                };
+                let mut up = snap.clone();
+                up.ps.words[ps_word!("weapon")] = 28;
+                up.ps.ammoclip[28] = 0;
+                assert_eq!(counter(&up), counter(snap));
                 seen = draws.iter().map(piece).collect();
             }
         });
@@ -882,7 +898,7 @@ mod tests {
 
     /// cod4-hud.md 9: 1.7 refuses a missing alt and one set to 6 itself.
     #[test]
-    fn the_alt_weapons_clip_graphic_is_its_alts() {
+    fn the_launcher_counts_its_rifles_rounds() {
         let hud = |kind, alt: &str| h::WeaponHud {
             ammo_counter_clip: kind,
             alt_weapon: alt.into(),
@@ -899,12 +915,12 @@ mod tests {
             _ => None,
         };
         let kind = |r: Option<(&h::WeaponHud, i32)>| r.map(|(d, slot)| (d.ammo_counter_clip, slot));
-        assert_eq!(kind(clip_source((&gl, 28), lookup)), Some((1, 27)));
-        assert_eq!(kind(clip_source((&rifle, 27), lookup)), Some((1, 27)));
-        assert_eq!(kind(clip_source((&other_gl, 28), lookup)), None);
+        assert_eq!(kind(counted((&gl, 28), lookup)), Some((1, 27)));
+        assert_eq!(kind(counted((&rifle, 27), lookup)), Some((1, 27)));
+        assert_eq!(kind(counted((&other_gl, 28), lookup)), None);
         let (no_alt, no_kind) = (hud(6, ""), hud(0, "m16_gl_mp"));
-        assert_eq!(kind(clip_source((&no_alt, 3), lookup)), None);
-        assert_eq!(kind(clip_source((&no_kind, 3), lookup)), None);
+        assert_eq!(kind(counted((&no_alt, 3), lookup)), None);
+        assert_eq!(kind(counted((&no_kind, 3), lookup)), None);
     }
 
     /// A magazine's bullets are 4 by 8 pixels and touch.

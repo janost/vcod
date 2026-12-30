@@ -555,9 +555,10 @@ mod tests {
         assert_eq!(line[0], Piece::Text("^9shooter^7 ".into()));
         assert!(matches!(&line[1], Piece::Icon { .. }), "{line:?}");
         assert_eq!(line[2], Piece::Text(" ^8target".into()));
-        if hud.loaded.is_some() {
+        if let Some(l) = &hud.loaded {
             // `^8` is our own team's colour, `^9` the other's (0x45c740).
-            let codes = font::coloured("^8a^9b", [1.0; 4]);
+            let f = l.fonts.pick(0, 1.0, &ScreenPlacement::cod4(800.0, 600.0));
+            let codes = font::coloured(f, "^8a^9b", [1.0; 4]);
             let codes: Vec<_> = codes.map(|(_, c)| [c[0], c[1], c[2]]).collect();
             let mut teams = ["g_TeamColor_Axis", "g_TeamColor_Allies"].map(|n| hud.team_rgb(&s, n));
             assert_ne!(teams[0], teams[1]);
@@ -926,7 +927,9 @@ mod tests {
             let tops: Vec<f32> = strips.iter().map(|q| q.verts[0][1]).collect();
             assert_eq!(tops, [(204.0 - size) * k, (204.0 - 2.0 * size) * k]);
             assert_eq!(strips[0].verts[2][1], 204.0 * k);
-            assert_eq!(strips[0].rgba, [0.25, 0.0, 0.0, 0.6]);
+            // 1.7's `^1` is no pure red, on the strip and in the letters
+            assert_eq!(strips[0].rgba, [0.25, 0.09, 0.09, 0.6]);
+            assert!(q.iter().any(|q| q.rgba == [1.0, 0.36, 0.36, 1.0]));
             assert_eq!(strips[1].rgba, [0.25, 0.25, 0.25, 0.6]);
         }
     }

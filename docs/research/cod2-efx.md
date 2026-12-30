@@ -498,6 +498,11 @@ pixels).
 - `Flash` (`FX_AddFlash` 0x5aa6c): a `Light` subclass with a material. No
   stock file has one. VERIFIED. vcod parses the kind and draws nothing for
   it.
+- `Decal` (`CreateDecalEffect` 0x62172): `rotation`, colour, alpha and size, each at
+  fraction 0 with a drawn scale and, under its `useRandom*` flag, a drawn share of the
+  rand curve (`GetDecalSize` 0x61f0a, `GetDecalAlpha` 0x61cac). VERIFIED (the
+  decompilation). So a bullet hole in brick or concrete has a half side of 4.5 to 7.5.
+  vcod draws size and alpha so, and one colour.
 - Particle, OrientedParticle, Tail, Line, Decal, Light, Emitter and
   FxRunner map onto the CoD1 sim's behaviours of the same name
   (`fx::sim::classify`).

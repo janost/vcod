@@ -5,12 +5,16 @@
 use crate::cod4_crosshair::{CrosshairTarget, NameFades};
 use crate::cod4_waypoints::Eye;
 use crate::console::shell::{Shell, dvar_colour};
+use crate::fx::sim::FxSystem;
 use crate::hud::HudQuad;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{ET_PLAYER, client_team, ent_u32};
 use glam::Vec3;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_common::contents::cod4::MASK_CROSSHAIR;
+
+/// A way under this [`FxSystem::visibility`] is hidden (`iw3mp.exe` 0x70b3e8).
+pub(crate) const MIN_VISIBILITY: f32 = 0.2;
 
 /// The names' dvars (`iw3mp.exe` 0x43b1d8, 0x43d4e5..
 /// 0x43d959; cod4-hud.md 17.1).
@@ -116,8 +120,11 @@ pub(crate) struct Frame<'a> {
     /// A player entity's drawn origin.
     pub origin: &'a dyn Fn(u32) -> Vec3,
     /// The entity the way to a point meets under 0x2803001, passing the drawn playerstate's client:
-    /// 1022 for the world, 1023 for none. `None` without a world: nothing is seen.
-    pub trace: Option<&'a dyn Fn(Vec3, Vec3) -> u32>,
+    /// 1022 for the world, 1023 for none; and the way's end. `None` without a world: nothing is
+    /// seen.
+    pub trace: Option<&'a dyn Fn(Vec3, Vec3) -> (u32, Vec3)>,
+    /// [`FxSystem::visibility`] this frame.
+    pub visibility: &'a dyn Fn(Vec3, Vec3) -> f32,
 }
 
 /// A name to draw: its client, alpha and where its body stands.
@@ -217,8 +224,7 @@ impl OverheadNames {
         out
     }
 
-    /// `iw3mp.exe` 0x42de90. Retail also hides a name whose trace ends in smoke (0x4a2b20, a rating
-    /// under 0.2), which vcod does not run.
+    /// `iw3mp.exe` 0x42de90.
     fn visible(&self, f: &Frame, dv: &Dvars, number: u32, client: u32) -> bool {
         if dv.through_walls {
             return true;
@@ -229,15 +235,15 @@ impl OverheadNames {
             return false;
         }
         f.trace.is_some_and(|trace| {
-            let hit = trace(f.eye, at);
-            hit == client || hit == NONE
+            let (hit, end) = trace(f.eye, at);
+            (hit == client || hit == NONE) && (f.visibility)(f.eye, end) >= MIN_VISIBILITY
         })
     }
 }
 
 /// The drawn view a session's names read.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct View {
+#[derive(Clone, Copy)]
+pub(crate) struct View<'a> {
     /// `cg.time`, ms.
     pub now: i32,
     pub eye: Vec3,
@@ -245,6 +251,8 @@ pub(crate) struct View {
     pub third_person: bool,
     /// The drawn playerstate's `pm_type`.
     pub pm_type: u32,
+    /// The effects and their clock, s.
+    pub fx: (&'a FxSystem, f64),
 }
 
 /// Off a session's newest snapshot, as `CG_Draw2D` runs it (`iw3mp.exe` 0x42f656, 0x42f6c9): not at
@@ -273,9 +281,8 @@ pub(crate) fn session_frame(
                 clip: &w.clip,
                 solids: &s.level.shot_solids,
             };
-            world
-                .trace(a, b, Vec3::ZERO, Vec3::ZERO, pass, MASK_CROSSHAIR)
-                .entity_num
+            let t = world.trace(a, b, Vec3::ZERO, Vec3::ZERO, pass, MASK_CROSSHAIR);
+            (t.entity_num, a.lerp(b, t.fraction))
         }
     });
     let f = Frame {
@@ -288,7 +295,8 @@ pub(crate) fn session_frame(
         crosshair,
         head,
         origin,
-        trace: trace.as_ref().map(|t| t as &dyn Fn(Vec3, Vec3) -> u32),
+        trace: trace.as_ref().map(|t| t as _),
+        visibility: &|a, b| view.fx.0.visibility(a, b, view.fx.1),
     };
     names.frame(&f, dv)
 }

@@ -1239,9 +1239,10 @@ impl crate::bots::driver::BotWorld for Server {
     const PARTS_MATES_FLAT: bool = false;
     const PARTS_MATES_BOX: bool = false;
     const PMOVE_PROBES: bool = true;
-    /// Off, with the two below: CoD1 and UO have no mantle.
+    /// Off, with the three below: CoD1 and UO have no mantle.
     const LONG_MANTLES: bool = false;
     const MANTLE_AIMS: bool = false;
+    const MANTLE_RESTS: bool = false;
     const MANTLE_YIELDS: bool = false;
     /// Off: not measured here.
     const FOOT_SLACK: bool = false;

@@ -201,6 +201,9 @@ pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -
     if d.flags & flags::RUN_MASK >= flags::RUN_RELATIVE_TO_EFFECT {
         p.flags |= attr::RELATIVE;
     }
+    if d.flags & flags::BLOCKS_SIGHT != 0 {
+        p.flags |= attr::BLOCKS_SIGHT;
+    }
     if d.flags & flags::SPAWN_FRUSTUM_CULL != 0 {
         p.spawn_flags |= spawn::FRUSTUM_CULL;
         p.spawn_frustum_cull_radius = d.spawn_frustum_cull_radius;
@@ -539,7 +542,14 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
                 .saturating_add(d.life_span_msec.0.max(0))
                 .saturating_add(d.life_span_msec.1.max(0)),
         };
-        let emitters = vec![em];
+        // `Cod4Physics::run_loops` runs a physics element's loop, off one play with the one-shot
+        // elements; here its schedule only counts into the effect's looping life.
+        let emitters = if em.cod4_phys {
+            out.one_shot.emitters.push(em);
+            Vec::new()
+        } else {
+            vec![em]
+        };
         out.loops.push((Effect { emitters }, spec));
     }
     out
@@ -2344,7 +2354,7 @@ pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use vcod_common::fguard;
 
@@ -2561,7 +2571,7 @@ mod tests {
         Some((fx, a))
     }
 
-    fn common_effects() -> Option<(FxSystem, Cod4Effects, Arc<Assets>)> {
+    pub(crate) fn common_effects() -> Option<(FxSystem, Cod4Effects, Arc<Assets>)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let z = install.zone("english", "common_mp");
         let a = walk_file(&z, Keep::All).unwrap().assets;
@@ -2838,7 +2848,7 @@ mod tests {
         };
         let z = install.zone("english", "common_mp");
         let a = walk_file(&z, Keep::All).unwrap().assets;
-        let (mut tails, mut models) = (0, 0);
+        let (mut tails, mut models, mut decals) = (0, 0, 0);
         for fx in &a.fx {
             for (i, (role, e)) in roles(fx).enumerate() {
                 let d = ElemDef::of(e);
@@ -2859,11 +2869,51 @@ mod tests {
                         models += 1;
                         assert_eq!(key(Channel::Size), v.scale, "{}", fx.name);
                     }
+                    Some(ElemType::Decal) => {
+                        let em = crate::fx::cod2::to_emitter(*p, &|_| (1, 1));
+                        let (a, b) = (v.size[0], v.size[0] + d.vis[0].amplitude.size[0]);
+                        decals += usize::from(a != b);
+                        let want = crate::fx::efx::R1 { a, b };
+                        assert_eq!(em.size.start, want, "a decal's random size, {}", fx.name);
+                    }
                     _ => {}
                 }
             }
         }
-        assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
+        assert!(
+            tails > 10 && models > 10 && decals > 10,
+            "{tails} tails, {models} models, {decals} decals"
+        );
+    }
+
+    /// cod4-effects.md 9.1.1.4: a looping one's bodies are due off the one play too.
+    #[test]
+    fn an_effect_with_physics_models_plays_once_in_world_1() {
+        let Some((mut sim, mut e, a)) = common_effects() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let physics = vcod_cod4::fx_phys::effects(&[&a]);
+        assert!(physics.values().any(|p| p.elems.iter().any(|e| e.looping)));
+        for (name, effect) in &physics {
+            let play = Play {
+                key: key(name),
+                at: SpawnAt::Point { pos: Vec3::ZERO },
+                bolt: None,
+                struck: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            e.run_loops(&mut sim, &fs, 0.05);
+            let plays = sim.take_phys_plays();
+            let of: Vec<_> = (plays.iter())
+                .map(|p| p.path.strip_suffix("#oneshot").unwrap_or(&p.path))
+                .collect();
+            assert_eq!(of, [key(name)], "{name}");
+            let last = (e.loops.get(&key(name)).into_iter().flatten())
+                .map(|l| l.interval_ms * (l.count - 1))
+                .max();
+            assert_eq!(last.unwrap_or(0), effect.looping_life, "{name}");
+        }
     }
 
     /// The grenade's runner starts `explosions/grenade_flash`: 15 grains 5 ms apart from 100 ms on,
@@ -2964,6 +3014,21 @@ mod tests {
         }
     }
 
+    /// The entity of a smoke grenade that burns at `at` since `lit`.
+    pub(crate) fn smoke(at: Vec3, lit: i32) -> vcod_cod4::net::delta::EntityState {
+        let base = |k: usize| at[k].to_bits();
+        let fields = [
+            ("lerp.eFlags", EF_EXPLOSION_RUNS),
+            ("lerp.pos.trBase[0]", base(0)),
+            ("lerp.pos.trBase[1]", base(1)),
+            ("lerp.pos.trBase[2]", base(2)),
+            ("lerp.u.anonymous.data[0]", lit as u32),
+            ("time2", lit as u32 + 61_000),
+            ("eventSequence", 1),
+        ];
+        ent(0, 70, &fields)
+    }
+
     /// 0x43f570: a burning smoke grenade's cloud stands as far along as its entity says on the first
     /// snapshot and at both ends of the killcam. Other effects run on.
     #[test]
@@ -3023,19 +3088,10 @@ mod tests {
         ] {
             let mut ps = vcod_cod4::net::delta::PlayerState::default();
             ps.words[vcod_cod4::ps_word!("deltaTime")] = back;
-            let smoke = |lit: i32| {
-                let fields = [
-                    ("lerp.eFlags", EF_EXPLOSION_RUNS),
-                    ("lerp.u.anonymous.data[0]", lit as u32),
-                    ("time2", lit as u32 + 61_000),
-                    ("eventSequence", 1),
-                ];
-                ent(0, 70, &fields)
-            };
             let snap = Snapshot {
                 server_time: vcod_common::net::Msec::from_raw(ms),
                 ps,
-                entities: lit.map(smoke).into_iter().collect(),
+                entities: lit.map(|t| smoke(Vec3::ZERO, t)).into_iter().collect(),
                 ..crate::cod4_scoreboard::tests::snapshot(Vec::new())
             };
             if what == "its start" {
