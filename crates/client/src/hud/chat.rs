@@ -221,7 +221,7 @@ fn strip_rgb(line: &str) -> [f32; 3] {
     [r, g, b]
 }
 
-/// Draws a string at a window px point, glyph scale and colour.
+/// Draws a string with its baseline at a window px point, at a glyph scale and colour.
 type DrawText<'a> = dyn Fn(&str, [f32; 2], f32, [f32; 4], &mut Vec<HudQuad>) + 'a;
 
 /// What differs between CoD2's and CoD4's `CG_DrawChatMessages`.
@@ -264,7 +264,7 @@ impl Chat {
                 out.push(HudQuad::rect([x, y, w, h], rgba, bar));
             }
             let (x, _) = sp.axis(0, pos[0].trunc(), 0.0, 1);
-            let (y, _) = sp.axis(1, top + style.size - 1.0 - 48.0 * scale, 0.0, 1);
+            let (y, _) = sp.axis(1, top + style.size - 1.0, 0.0, 1);
             (style.text)(&line, [x, y], px, [1.0, 1.0, 1.0, alpha], out);
         }
     }

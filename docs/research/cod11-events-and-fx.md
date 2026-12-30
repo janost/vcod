@@ -161,8 +161,15 @@ draw).
   becomes `cg.snap`, so an explosion, a script effect, a footstep or a sound
   waits until the drawn time reaches its snapshot.
 - Both run before `FX_AdjustTime`, so what an event starts is stamped with the
-  last frame's time and is one frame old when it first draws. A flash starts
-  with its gun's draw, after the clock moved, and draws at age 0.
+  last frame's time and is one frame old when it first draws. A player's flash
+  starts with his gun's draw, after the clock moved, and draws at age 0.
+- A mounted gun's flash, and on UO a vehicle's, plays inside its event
+  (`CG_FireWeapon`'s `CG_MuzzleFlash`, 0x30038bfe, UO 0x30047ef6; 5b), so it is
+  one frame old too. VERIFIED (the instructions; and pictures, UO's own MG42 at
+  `cl_avidemo 60`): the 50 ms glow of `_global_hmg_v.efx` draws at 16, 32 and
+  48 ms, so three pictures a shot and none in the fourth where a shot has four.
+- An element lives through the clock its end falls on: the pool walk ends it at
+  `end < clock` (0x49f1e0, UO 0x4affe0). VERIFIED (the decompilation).
 - The predicted playerstate's ring plays as it is predicted, a followed or
   demo playerstate's at the transition.
 
@@ -171,7 +178,8 @@ first show in the same frames in both clients on 1.1's `street_scene` demo.
 
 vcod: `event_ids::plays_ahead` holds the first list, `play::events::SnapshotEvents`
 the two passes, and `live_frame` steps the effects after the events. An own
-predicted shot plays in the frame that predicts it, as before.
+predicted shot plays in the frame that predicts it, as before. `Resolved::Spawn`'s
+`with_draw` marks a player's flash.
 
 ### An entity that enters the snapshot
 

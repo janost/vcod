@@ -89,7 +89,7 @@ fn cod2_live_a_bad_link_keeps_up() {
             if let Some(him) = f.snap.entity(own.own_client_num as u32) {
                 run.drawn(f.time_ms, f.entity_place(him).0);
             }
-            let stats = s.predictor.stats;
+            let stats = s.level.predictor.stats;
             assert_eq!(stats.misses, 0, "the kept cmds reach every snapshot");
             run.frame(s.meter.ping, stats.missed, Vec3::from(f.snap.ps.origin));
             if ms >= SETTLE_MS + RUN_MS {

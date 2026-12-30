@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use vcod_common::fguard;
 
 use super::HudQuad;
+use super::cod2elem::ScreenPlacement;
 use super::font::{self, Font, Slot, TextStyle, UiFonts};
 use vcod_common::localize::Localized;
 use vcod_common::net::msg::{HudElem, hud_field as f};
@@ -19,6 +20,8 @@ use vcod_common::net::protocol::CsLayout;
 #[derive(Clone, Copy, Debug)]
 pub struct Virtual {
     pub scale: f32,
+    /// [`grid_yscale`], unless the window's width limits `scale`.
+    yscale: f32,
     pub x0: f32,
     pub y0: f32,
     /// The window's width in px, what a full-width element stretches over.
@@ -69,6 +72,12 @@ fn stretch(at: f32, len: f32, grid: f32, offset: f32, window: f32, scale: f32) -
     }
 }
 
+/// Window px to a grid unit down the window, as CoD1, UO and CoD2 build it: the height times the
+/// float 1/480 (CoD2MP_s.exe 0x44bbfe). At 600, 720 and 1440 lines that is an ulp over `h / 480`.
+pub fn grid_yscale(h: f32) -> f32 {
+    h * (1.0 / 480.0)
+}
+
 impl Virtual {
     /// The grid on a `w` x `h` window, edge anchoring on.
     pub fn new((w, h): (f32, f32)) -> Virtual {
@@ -76,11 +85,25 @@ impl Virtual {
         let x0 = (w - 640.0 * scale) / 2.0;
         Virtual {
             scale,
+            yscale: match scale < h / 480.0 {
+                true => scale,
+                false => grid_yscale(h),
+            },
             x0,
             y0: (h - 480.0 * scale) / 2.0,
             w,
             spread: x0.max(0.0),
             alpha: 1.0,
+        }
+    }
+
+    /// The grid where CoD2's `SUBLEFT` has it ([`ScreenPlacement::new`]).
+    pub fn cod2((w, h): (f32, f32)) -> Virtual {
+        let x0 = ScreenPlacement::new(w, h).axis(0, 0.0, 0.0, 0).0;
+        Virtual {
+            x0,
+            spread: x0.max(0.0),
+            ..Virtual::new((w, h))
         }
     }
 
@@ -140,7 +163,7 @@ impl Virtual {
     }
 
     pub fn point(&self, x: f32, y: f32) -> [f32; 2] {
-        [self.x0 + x * self.scale, self.y0 + y * self.scale]
+        [self.x0 + x * self.scale, self.y0 + y * self.yscale]
     }
 
     /// Window px back to the grid, clamped to it: the menu cursor's map.
@@ -808,6 +831,9 @@ pub(crate) mod tests {
         assert_eq!(follow(&fonts), 12, "CoD1");
         fonts.whole_hundredths = false;
         assert_eq!(follow(&fonts), 16, "CoD2");
+        // 0.25 of `ui_smallFont` and an ulp
+        let footer = fonts.pick(Slot::Default, 0.2, 600.0).size;
+        assert_eq!(footer, 16, "CoD2's board footer");
     }
 
     #[test]

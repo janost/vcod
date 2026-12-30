@@ -381,7 +381,7 @@ impl Cod2Session {
             s.send_due()?;
             clock_sleep(Duration::from_millis(2));
         }
-        s.level_gamestates = s.view.gamestates;
+        s.level.taken = true;
         s.loaded_map = s.map_name().unwrap_or_default().to_string();
         Ok(s)
     }

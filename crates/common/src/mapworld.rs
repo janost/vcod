@@ -466,6 +466,8 @@ pub struct MapWorld {
     pub clip: Option<Arc<ClipMap>>,
     /// CoD4 only: the sun the lit path draws with; `None` reads worldspawn.
     pub sun: Option<MapSun>,
+    /// CoD4 only: `GfxWorld`'s `sunflare_t`, what draws the sun (cod4-world.md 14).
+    pub sun_file: Option<crate::sun::MapSun>,
     /// CoD4 only: the static models' lighting volume, which their
     /// vertices' `lm_uv` index.
     pub model_lighting: Option<ModelLightVolume>,
