@@ -34,7 +34,7 @@ impl App {
     fn connect_cod2_with(&mut self, addr: String, got: Fetched) {
         if self.in_game() || self.session.busy() {
             self.leave_cod2();
-            self.shell.connection_ended();
+            self.connection_ended();
             self.unload_world();
             self.mode = Mode::Idle;
         }

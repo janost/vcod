@@ -111,7 +111,7 @@ fn linked(host: &mut GameHost, cx: &mut Cx, id: EntId, origin: Option<Vec3>, ang
     let atom = cx.intern_folded("angles");
     let v = Value::Vector((host.profile.link_snap)(angles).into());
     let _ = host.write_field(cx, id, atom, v);
-    crate::game::mover::verb_linked(host, cx, id);
+    crate::game::mover::relink(host, cx, id);
 }
 
 /// `self moveTo(destination, time [, accel, decel])`: an absolute point.
@@ -367,7 +367,7 @@ mod tests {
                 done.extend(crate::game::mover::run(&mut host, cx));
             }
             assert_eq!(done.len(), 1, "one movedone: {done:?}");
-            assert_eq!(done[0].event, crate::game::mover::MOVEDONE);
+            assert_eq!(done[0], crate::game::mover::MOVEDONE);
         });
     }
 

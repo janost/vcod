@@ -204,10 +204,14 @@ pub fn cues(
     let pick = |keys: &[&str]| first_key(weapons, w, keys);
     let alias = match e.event {
         ev::EV_FOLIAGE_SOUND => Some("movement_foliage".to_string()),
-        // The item index is the weapon's (`CG_RegisterWeapon`).
-        ev::EV_ITEM_PICKUP => {
-            Some(key(weapons, e.parm, "pickupSound").unwrap_or_else(|| "weap_pickup".into()))
-        }
+        // The item index is the weapon's (`CG_RegisterWeapon`), or a row past them.
+        ev::EV_ITEM_PICKUP => Some(
+            (crate::cod2_scene::ITEM_ROWS.iter())
+                .find(|(row, ..)| *row == e.parm)
+                .map(|(_, _, sound)| sound.to_string())
+                .or_else(|| key(weapons, e.parm, "pickupSound"))
+                .unwrap_or_else(|| "weap_pickup".into()),
+        ),
         ev::EV_AMMO_PICKUP => Some(
             key(weapons, e.parm, "ammoPickupSound").unwrap_or_else(|| "weap_ammo_pickup".into()),
         ),
@@ -1059,6 +1063,10 @@ mod tests {
         assert_eq!(
             heard(ev::EV_ITEM_PICKUP, bar, &third),
             one("weap_bar_pickup")
+        );
+        assert_eq!(
+            heard(ev::EV_ITEM_PICKUP, 129, &third),
+            one("health_pickup_small")
         );
         assert_eq!(
             heard(ev::EV_AMMO_PICKUP, bar, &third),

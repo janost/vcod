@@ -37,6 +37,8 @@ pub(crate) struct Cod4Front {
     start: Instant,
     /// The `fs_game` the zones loaded under, once loaded.
     loaded: Option<Option<String>>,
+    /// Whose stats the menus show: the last server's mod too, whose menus they never are.
+    stats_game: Option<String>,
     /// The zones' sounds, and whether the audio system and the search path hold them (a game
     /// replaces both).
     sounds: Option<Arc<vcod_cod4::sound::SoundSet>>,
@@ -60,6 +62,7 @@ impl Cod4Front {
             gs: Gamestate::default(),
             start: Instant::now(),
             loaded: None,
+            stats_game: None,
             sounds: None,
             sounds_installed: false,
             profile: None,
@@ -71,7 +74,7 @@ impl Cod4Front {
     /// comes back (cod4-front-end.md 4).
     pub(crate) fn reload_stats(&mut self) {
         self.save_stats(true);
-        let fs_game = self.loaded.clone().flatten().unwrap_or_default();
+        let fs_game = self.stats_game.clone().unwrap_or_default();
         let loaded = self
             .menus
             .front
@@ -300,13 +303,14 @@ impl App {
     /// `error` is why the last game ended, `notice` when the server ended it. False when the
     /// session is no CoD4 front end.
     pub(crate) fn enter_cod4_menu(&mut self, error: Option<(&str, bool)>) -> bool {
-        let fs_game = self.cod4_fs_game();
+        let (menus, stats_game) = (self.cod4_menu_mod(), self.cod4_fs_game());
         let Some(f) = self.session.cod4_front_mut() else {
             return false;
         };
-        if !f.load(fs_game.as_deref()) {
+        if !f.load(menus.as_deref()) {
             log::error!("cod4 front end: the zones' menus did not load");
         }
+        f.stats_game = stats_game;
         f.open_main(&self.shell, error);
         true
     }
@@ -315,6 +319,12 @@ impl App {
     /// and the profile's stats are written under it.
     pub(crate) fn cod4_fs_game(&self) -> Option<String> {
         cod4_mod_dir(self.shell.cvar("fs_game")?)
+    }
+
+    /// The mod whose menus and files the front end takes: one the player picked himself.
+    fn cod4_menu_mod(&self) -> Option<String> {
+        self.cod4_fs_game()
+            .filter(|_| !self.shell.is_servers("fs_game"))
     }
 
     /// The join and the map's load run behind the connect screen until `cod4_join_frame` hands the
@@ -466,7 +476,7 @@ impl App {
             front.sounds_installed = false;
         }
         self.session = Session::Cod4Menu(front);
-        let fs_game = self.cod4_fs_game();
+        let fs_game = self.cod4_menu_mod();
         match cod4_fly::open_fs(&self.home, fs_game.as_deref(), None) {
             Ok(fs) => cod4_fly::swap_fs(&mut self.fs, fs, self.renderer.as_mut()),
             Err(e) => self.tell_player(crate::unopened(&e)),
@@ -672,15 +682,43 @@ pub(crate) mod tests {
         }
     }
 
-    /// `fs_homepath/<fs_gamedir>` (cod4-demos.md 10) holds a mod's shots and its demos.
+    /// `fs_homepath/<fs_gamedir>` (cod4-demos.md 10) holds a mod's shots and its demos. The main
+    /// menu is the mod's only when the player picked it.
     #[test]
-    fn a_mods_screenshots_go_where_its_demos_do() {
-        let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
+    fn a_mods_screenshots_go_where_its_demos_do_and_a_servers_mod_has_no_main_menu() {
+        let root = tempfile::tempdir().unwrap();
+        let (install, own) = (&*root.path().join("i"), std::path::Path::new("/h"));
+        for (iwd, text) in [
+            ("main/iw_00.iwd", "own"),
+            ("mods/x/z.iwd", "x"),
+            ("mods/y/z.iwd", "y"),
+        ] {
+            let path = install.join(iwd);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let files = [("menu.txt", text.as_bytes())];
+            std::fs::write(path, vcod_common::testing::pk3_with(&files)).unwrap();
+        }
+        std::fs::create_dir(install.join("zone")).unwrap();
         let started = |flags: &[&str]| {
             let fs = vcod_common::pk3::Pk3Fs::empty_of(vcod_common::game::Game::Cod4);
             let mut app = crate::tests::bare_app_with(fs, flags);
             app.home = Home::new(install, Some(own));
+            app.show_cod4_front(false);
             app
+        };
+        // The mod of the zones and of the files, as they load after a game.
+        let menus = |app: &mut App| {
+            app.disconnect(Some("kicked".into()));
+            app.cod4_parked = None;
+            app.show_cod4_front(true);
+            app.enter_cod4_menu(None);
+            let text = app.fs.read("menu.txt").unwrap();
+            let loaded = app.session.cod4_front_mut().unwrap().loaded.clone();
+            (loaded.flatten(), String::from_utf8(text).unwrap())
+        };
+        let shows = |game: &str, text: &str| {
+            let game = Some(game.to_string()).filter(|g| !g.is_empty());
+            (game, text.to_string())
         };
         let dirs = |app: &App| (app.gamedir(), app.cod4_demo_dirs()[0].clone());
         let of = |g: &str| (own.join(g), own.join(g).join("demos"));
@@ -690,7 +728,16 @@ pub(crate) mod tests {
         assert_eq!(dirs(&app), of("main"));
         app.run_cod4_mod(Some("mods/x".into()));
         assert_eq!(dirs(&app), of("mods/x"), "the Mods menu's mod");
+        assert_eq!(menus(&mut app), shows("mods/x", "x"), "his pick");
+        app.shell.apply_systeminfo(r"\fs_game\mods/X");
+        assert_eq!(menus(&mut app).1, "x", "his pick on a server with it");
         app.shell.apply_systeminfo(r"\fs_game\mods/y");
+        assert_eq!(menus(&mut app), shows("", "own"), "the server's");
+        app.run_cod4_mod(Some("mods/y".into()));
+        assert_eq!(menus(&mut app), shows("mods/y", "y"), "picked after it");
+        app.run_cod4_mod(None);
+        app.shell.apply_systeminfo(r"\fs_game\mods/y");
+        assert_eq!(menus(&mut app), shows("", "own"), "a first join");
         assert_eq!(dirs(&app), of("mods/y"), "a server's mod");
         app.shell.apply_systeminfo(r"\fs_game\../y");
         assert_eq!(dirs(&app), of("main"), "a server's path out of the install");

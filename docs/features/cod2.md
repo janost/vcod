@@ -44,6 +44,8 @@ rects placed by their screen alignment
   returns to the menu with retail's message. Redirects and paks are
   checked as CoD1's, and the menus and configs of such an iwd count only on
   a server that uses it ([usage](../usage.md#paks-that-servers-sent)).
+- What a server writes over one of your saved settings lasts until you
+  leave or set it yourself, as on CoD1 ([cod1.md](cod1.md)).
 - Reads loose files beside the iwds, each directory's under its own iwds,
   as 1.3 does ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1). On a pure
   server (the default) it reads only the iwds the server lists and, loose,

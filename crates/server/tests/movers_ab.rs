@@ -220,7 +220,7 @@ fn the_completion_notifies_land_on_retails_frames() {
             for f in 0..=120 {
                 host.level_time_ms = call_ms + f * FRAME_MS;
                 for d in vcod_server::game::mover::run(&mut host, cx) {
-                    seen.get_or_insert((d.event, host.level_time_ms + FRAME_MS));
+                    seen.get_or_insert((d, host.level_time_ms + FRAME_MS));
                 }
             }
             assert_eq!(

@@ -505,8 +505,10 @@ then 48. A 1.1 restart that leaves the serverinfo as it was sends no `d 0`
 (5.5's table).
 
 The same flush ends with the cvar mirror: a test of bit 0x800 over the walk of
-3.2 (1.1d 0x808d0e0..0x808d0fd, 1.5b 0x8094681..0x80946ab). VERIFIED, the
-instructions. So a restart in place sends the mirror's changed slots behind its
+3.2 (1.1d 0x808d0e0..0x808d0fd, 1.5b 0x8094681..0x80946ab, UO
+0x80955ee..0x8095613). The bots, `SV_CalcPings` and the game frames follow it
+(1.1d 0x808d107..0x808d1bc), so what a script or the console writes goes out at
+the head of the next `SV_Frame`, once. VERIFIED, the instructions. So a restart in place sends the mirror's changed slots behind its
 `d 1`, ahead of what the script tells the client. VERIFIED live, one probe
 client on 1.1d, 1.5b (mp_harbor) and UO 1.51b (mp_cassino), a `dm` whose load
 and whose restart each write a cvar of `makeCvarServerInfo`, over two
@@ -583,11 +585,10 @@ message unread for every other state.
   the word; 8.2 reads the rule off all three captures. Leave the bit pinned
   and a retail client interpolates a respawning player from its old spot to
   its new spawn.
-- The flush of 4.3 follows the re-entries: `d 0` when the serverinfo is not
-  what the clients hold, `d 1`, then the mirror's changed slots. vcod flushes
-  at the end of a frame, so a cvar written in the frame that asks for the
-  restart goes out a frame earlier, ahead of the burst.
-  `a_restart_sends_the_slots_the_incoming_level_changed`.
+- The flush of 4.3 is `Server::flush_cvars` at the head of each frame. A restart
+  leaves its slots as the clients hold them, so the frame that ran it from the
+  console sends `d 0` when the serverinfo changed, `d 1`, then the mirror's
+  changed slots. `a_restart_sends_the_slots_the_incoming_level_changed`.
 - Not modelled: step 6's `sv.state`, `sv.restarting` and the
   `sv_serverRestarting` cvar (what `sv.restarting` gates on retail,
   `SV_SetConfigstring`'s broadcast, vcod does unconditionally), and step

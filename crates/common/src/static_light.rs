@@ -134,6 +134,19 @@ impl Light {
         i / denom
     }
 
+    /// Whether no model that reads grid point `point` picks this light, seen or not: it is under
+    /// `r_minEntLightIntensity` everywhere in the cells round the point.
+    fn too_dim(&self, point: Vec3) -> bool {
+        // a cell and the unit that `grid_axis` rounds by
+        const REACH: Vec3 = Vec3::new(33.0, 33.0, 65.0);
+        let near = point + (self.origin - point).clamp(-REACH, REACH);
+        !self.directional
+            // under 0 it sorts first at any distance (`StaticLighting::select`)
+            && self.intensity >= 0.0
+            && self.atten.iter().all(|&a| a >= 0.0)
+            && self.intensity_at(near) < MIN_ENT_LIGHT_INTENSITY
+    }
+
     /// A scene light as `RE_AddLightToScene` (0x4e9b00) records it: kind 2,
     /// `intensity^2 / 32` as its key intensity, no ambient, falloff
     /// `1 / (0.001 + d^2)`.
@@ -1082,6 +1095,9 @@ fn trace_sample(
     slot.state = 1;
     for (i, &id) in ids.iter().enumerate() {
         let l = &lights[id];
+        if l.too_dim(point) {
+            continue;
+        }
         let seen = if l.directional {
             gets_out(world, point + l.origin * 0.1, point + l.origin * 32768.0)
         } else {
@@ -1345,17 +1361,32 @@ mod tests {
                     {\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n}\n";
         let door = submodel_test_world(door, &[(lo, hi)]);
         let (high, on_it) = (slab(sky, 1000.0), slab(wall, 64.0));
-        let lamp = point_light(Vec3::Z * 900.0, 1.0);
-        for (what, world, rays, lit) in [
-            ("the open", world(&[high]), 9, true),
-            ("under a roof", world(&[high, slab(wall, 128.0)]), 0, false),
-            ("on a roof's face", world(&[high, on_it]), 9, false),
-            ("on it, no sky", world(&[on_it]), 0, false),
-            ("in the sky", world(&[slab(sky, 64.0)]), 9, false),
-            ("under a roof that is a brush model", door, 9, true),
+        // a model by the point stands up to 65 units nearer than its 836: 0.02 there is 11889
+        let (lamp, dim) = (13000.0, 11000.0);
+        for (what, world, power, rays, lit) in [
+            ("the open", world(&[high]), lamp, 9, true),
+            (
+                "no model near picks the lamp",
+                world(&[high]),
+                dim,
+                9,
+                false,
+            ),
+            (
+                "under a roof",
+                world(&[high, slab(wall, 128.0)]),
+                lamp,
+                0,
+                false,
+            ),
+            ("on a roof's face", world(&[high, on_it]), lamp, 9, false),
+            ("on it, no sky", world(&[on_it]), lamp, 0, false),
+            ("in the sky", world(&[slab(sky, 64.0)]), lamp, 9, false),
+            ("under a roof that is a brush model", door, lamp, 9, true),
         ] {
             let mut slot = VisSlot::default();
-            trace_sample(&world, Vec3::Z * 64.0, &[0], &[lamp], true, &mut slot);
+            let light = point_light(Vec3::Z * 900.0, power);
+            trace_sample(&world, Vec3::Z * 64.0, &[0], &[light], true, &mut slot);
             assert_eq!((slot.sun, slot.mask & 1 != 0), (2 * rays, lit), "{what}");
         }
     }

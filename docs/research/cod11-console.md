@@ -796,8 +796,15 @@ vcod (`Shell::execute_one`) differs on purpose:
   `exec`'d file's own lines count for neither.
 - A cvar keeps who wrote it. Text a server or a menu's own script wrote runs
   with a server's rights, whoever runs the `vstr`. So does an archived cvar of
-  the client's own, since the config does not say who wrote the value; an
-  archived cvar the player made keeps his value in the config.
+  the client's own, since a config of retail's or of an older vcod may hold a
+  server's text there and does not say who wrote it.
+- What a server writes over an archived cvar (a `v`, the configstring mirror,
+  a systeminfo, a script or a control of its menus) holds until the connection
+  ends or the player sets the cvar himself. Then his value is back, and the
+  config had it all along (`Shell::lent`). Retail saves the server's value.
+  The `cl_run` 1 of the cgame's map restart and respawn reset is no server's
+  and stays. In a demo the end of the demo is the end. A `vid_restart` that
+  ran meanwhile runs again after the game when a video cvar goes back.
 - `writeconfig` writes beside `vcod_mp.cfg`, only a `.cfg`, and over no file
   but one with vcod's first line. Only the player's own lines run it.
 - A server's or a menu's own script runs no `bindlist`, `cmdlist` or
