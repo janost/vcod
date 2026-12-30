@@ -500,9 +500,9 @@ impl BotWorld for Cod2Server {
         self.cod2_level().is_some_and(|l| cod2::climbing(l, slot))
     }
 
-    /// No vehicle parks on the level.
-    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
-        Default::default()
+    /// Under the guns teammates man.
+    fn blocked_nodes(&self, slot: usize, teams: &[i32]) -> std::sync::Arc<[u32]> {
+        self.cod2_bots().manned_nodes(slot, teams)
     }
 
     fn lob_probe(

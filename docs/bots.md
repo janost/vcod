@@ -536,8 +536,9 @@ Cannot:
   Frags go through the offhand key. Smoke
   is thrown to cover a plant, a defuse or a retreat. It blocks every bot's
   sight, but not a human's crosshair names.
-- It mans mounted guns in `dm` and `tdm`, and with every gun dry it takes
-  a loaded one lying near it.
+- It mans mounted guns in `dm` and `tdm`, and its teammates walk round a
+  manned gun, not past it. With every gun dry it takes a loaded one lying
+  near it.
 
 ### CoD4
 

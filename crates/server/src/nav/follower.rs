@@ -354,7 +354,7 @@ pub struct Follower {
     /// a point goal there maps from it ([`goal_floor`]). Set by the server
     /// each tick.
     pub post: Option<[f32; 3]>,
-    /// Nodes a parked vehicle stands over, sorted ([`NavGraph::blocked_near`]): a plan runs through
+    /// Nodes a parked vehicle, a manned gun or a still teammate shuts, sorted: a plan runs through
     /// none but its own ends, and a path with one ahead is planned again. Set by the server each
     /// tick.
     pub blocked: Arc<[u32]>,
