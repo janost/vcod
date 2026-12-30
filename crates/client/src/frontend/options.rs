@@ -24,7 +24,7 @@ use super::item_rules::{
 use super::paint::Painter;
 use super::script::{Trigger, key_field};
 use super::{Ui, UiEffect};
-use crate::console::shell::{Shell, bare, quotable};
+use crate::console::shell::{Origin, Shell, bare, quotable};
 use crate::hud::{BIND_COMMANDS_UO, HudQuad};
 
 /// The commands a bind item can change; any other shows as unbound. The
@@ -130,8 +130,10 @@ impl Ui {
         value: &str,
         out: &mut Vec<UiEffect>,
     ) {
-        if key_field(name).is_none() || !self.server_menu(menu) {
+        if !self.server_menu(menu) {
             self.set_cvar(name, value, out);
+        } else if key_field(name).is_none() {
+            self.set_console_cvar(name, value, Origin::Server, out);
         }
     }
 
@@ -142,8 +144,18 @@ impl Ui {
             self.key_fields[i] = quotable(value);
             return;
         }
+        self.set_console_cvar(name, value, Origin::Menu, out);
+    }
+
+    fn set_console_cvar(
+        &mut self,
+        name: &str,
+        value: &str,
+        origin: Origin,
+        out: &mut Vec<UiEffect>,
+    ) {
         let (name, value) = (bare(name), quotable(value));
-        out.push(UiEffect::Command(format!("set {name} \"{value}\"")));
+        out.push(UiEffect::console(format!("set {name} \"{value}\""), origin));
         self.options.pending.push((name, value));
     }
 

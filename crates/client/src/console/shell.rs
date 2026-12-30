@@ -290,8 +290,8 @@ impl Cvar {
         self.flags & flags != 0
     }
 
-    /// The rights its value has as a command that `origin` runs. The config keeps what a
-    /// server wrote into an archived cvar of the client's and not who wrote it.
+    /// The rights its value has as a command that `origin` runs. The game's own config and an
+    /// older vcod's hold what a server wrote into the client's cvars and not who wrote it.
     fn runs_as(&self, origin: Origin) -> Origin {
         let unknown = self.is(ARCHIVE) && self.default_by == Author::Client;
         match self.value_by == Author::Server || unknown {
@@ -1060,12 +1060,18 @@ const RECOMMENDED: &[&str] = &[
     "sc_enable",
 ];
 
-/// The options of CoD4's menus that take effect at a `vid_restart`, lowercased.
-const AT_RESTART: &[&str] = &[
+/// The video mode's cvars, lowercased.
+const VIDEO_MODE: [&str; 5] = [
     "r_mode",
+    "r_fullscreen",
+    "r_customwidth",
+    "r_customheight",
+    "r_customaspect",
+];
+
+/// What else takes effect at a `vid_restart` without the [`LATCH`] flag, on CoD2 and CoD4.
+const AT_RESTART: [&str; 4] = [
     "r_displayrefresh",
-    "r_aspectratio",
-    "r_aasamples",
     "r_picmip",
     "r_picmip_bump",
     "r_picmip_spec",
@@ -1081,9 +1087,11 @@ pub struct Shell {
     /// Cvars set for this run only ([`Shell::set_for_run`]), keyed like
     /// `cvars`, with the value the config keeps for them.
     run_only: BTreeMap<String, String>,
-    /// The player's own state of the cvars a CoD4 server's menu holds ([`Shell::lend`]), keyed
-    /// like `cvars`.
+    /// The player's own state of the saved cvars a server wrote, keyed like `cvars`, until the
+    /// connection ends or he sets them himself.
     lent: BTreeMap<String, Cvar>,
+    /// A `vid_restart` ran while something was lent.
+    restarted: bool,
     /// The names in `cvars` a server made, keyed like it
     /// ([`Shell::connection_ended`]).
     server_made: BTreeSet<String>,
@@ -1155,6 +1163,7 @@ impl Shell {
             binds: Counted::default(),
             run_only: BTreeMap::new(),
             lent: BTreeMap::new(),
+            restarted: false,
             server_made: BTreeSet::new(),
             refused: Default::default(),
             execs_left: MAX_EXECS,
@@ -1237,14 +1246,18 @@ impl Shell {
         let Some(value) = self.in_domain(&key, value, out) else {
             return;
         };
-        self.config_keeps(&key, by);
+        self.config_keeps(&key, by, by == Author::Server);
+        let lent = self.lent.contains_key(&key);
         let c = self
             .cvars
             .edit()
             .entry(key)
             .or_insert_with(|| Cvar::new(name, &value, 0, by));
         c.latched = None;
-        c.value_by = by;
+        // The mod the player picked stays his when the server names it too.
+        if by != Author::Server || !c.value.eq_ignore_ascii_case(&value) {
+            c.value_by = by;
+        }
         if c.value == value {
             return;
         }
@@ -1252,7 +1265,7 @@ impl Shell {
         if c.is(USERINFO) {
             out.push(Effect::Userinfo);
         }
-        if c.is(ARCHIVE) {
+        if c.is(ARCHIVE) && !lent {
             out.push(Effect::SaveConfig);
         }
     }
@@ -1272,16 +1285,18 @@ impl Shell {
         None
     }
 
-    /// Before a set by `by`. The config keeps the player's own text of a cvar he archived when
-    /// a server writes over it: read back, the server's would run as his.
-    fn config_keeps(&mut self, key: &str, by: Author) {
+    /// Before a set by `by`, `servers` when a server asks for it: a saved cvar is then lent, and
+    /// one the player made is with any text of a server's, which read back would run as his.
+    fn config_keeps(&mut self, key: &str, by: Author, servers: bool) {
         match self.cvars.get(key) {
-            Some(_) if by == Author::Server && self.lent.contains_key(key) => {}
-            Some(c) if by == Author::Server && c.is(ARCHIVE) && c.default_by != Author::Client => {
-                self.run_only
-                    .entry(key.to_string())
-                    .or_insert_with(|| c.value.clone());
+            Some(c)
+                if by == Author::Server
+                    && c.is(ARCHIVE)
+                    && (servers || c.default_by != Author::Client) =>
+            {
+                self.keep_own(key);
             }
+            Some(_) if by == Author::Server && self.lent.contains_key(key) => {}
             // An explicit set makes a run-only value the user's own.
             _ => {
                 self.run_only.remove(key);
@@ -1343,10 +1358,12 @@ impl Shell {
     /// cvars the server made, but for one the player or the client set since.
     /// What was lent takes the player's value again; true when that needs a `vid_restart`.
     pub fn connection_ended(&mut self) -> bool {
+        let restarted = std::mem::take(&mut self.restarted);
         let mut restart = false;
         for (key, own) in std::mem::take(&mut self.lent) {
             if let Some(c) = self.cvars.edit().get_mut(&key) {
-                restart |= AT_RESTART.contains(&&*key) && c.value != own.value;
+                let waits = c.is(LATCH) || VIDEO_MODE.iter().chain(&AT_RESTART).any(|n| *n == key);
+                restart |= restarted && waits && c.value != own.value;
                 (c.value, c.latched, c.value_by) = (own.value, own.latched, own.value_by);
             }
         }
@@ -1390,6 +1407,12 @@ impl Shell {
 
     pub fn cvar(&self, name: &str) -> Option<&str> {
         with_ascii_lowercase(name, |n| self.cvars.get(n)).map(|c| c.value.as_str())
+    }
+
+    /// Whether a server wrote the value of `name`.
+    pub fn is_servers(&self, name: &str) -> bool {
+        with_ascii_lowercase(name, |n| self.cvars.get(n))
+            .is_some_and(|c| c.value_by == Author::Server)
     }
 
     /// Sets a cvar for this run without touching what the config file keeps
@@ -1539,13 +1562,7 @@ impl Shell {
     /// (`0x21`, CoDMP.exe 0x4b3716..0x4b3786): a set waits for
     /// `vid_restart` (cod11-front-end.md 21). CoD2's and CoD4's stay live.
     pub fn latch_video_mode(&mut self) {
-        for name in [
-            "r_mode",
-            "r_fullscreen",
-            "r_customwidth",
-            "r_customheight",
-            "r_customaspect",
-        ] {
+        for name in VIDEO_MODE {
             if let Some(c) = self.cvars.edit().get_mut(name) {
                 c.flags |= LATCH;
             }
@@ -1591,6 +1608,7 @@ impl Shell {
     /// picks the levels. vcod takes every machine for 1.7's top tier, whose
     /// levels are all 0.
     pub fn cod4_set_picmip(&mut self) {
+        self.restarted |= !self.lent.is_empty();
         if self
             .cvar("r_picmip_manual")
             .is_none_or(|m| atoi_msvc(m) != 0)
@@ -1991,6 +2009,11 @@ impl Shell {
                         Some(c) => (c.value.clone(), c.runs_as(origin)),
                         None => (String::new(), origin),
                     };
+                    // A line of his own with a server's text lends nothing.
+                    let by = match by {
+                        Origin::Server if origin != Origin::Server => Origin::Event,
+                        by => by,
+                    };
                     self.set(dest, &value, false, by, out);
                 }
                 _ => print(out, "usage: setfromcvar <variable> <variablein>".into()),
@@ -2251,7 +2274,8 @@ impl Shell {
         if by == Author::Player && self.lent.contains_key(&key) {
             out.push(Effect::SaveConfig);
         }
-        self.config_keeps(&key, by);
+        self.config_keeps(&key, by, origin == Origin::Server);
+        let lent = self.lent.contains_key(&key);
         if origin != Origin::Server {
             self.server_made.remove(&key);
         }
@@ -2286,7 +2310,7 @@ impl Shell {
             if by == Author::Server {
                 c.value_by = by;
             }
-            if c.is(ARCHIVE) {
+            if c.is(ARCHIVE) && !lent {
                 out.push(Effect::SaveConfig);
             }
             return;
@@ -2301,7 +2325,7 @@ impl Shell {
         if changed && c.is(USERINFO) {
             out.push(Effect::Userinfo);
         }
-        if (changed || newly_archived) && c.is(ARCHIVE) {
+        if (changed || newly_archived) && c.is(ARCHIVE) && !lent {
             out.push(Effect::SaveConfig);
         }
     }
@@ -2357,6 +2381,7 @@ impl Shell {
     /// `vid_restart`'s latched cvars: all but the sound system's, which
     /// only `snd_restart` re-registers (CoDMP.exe 0x44fe60).
     pub fn apply_latched_video(&mut self) -> bool {
+        self.restarted |= !self.lent.is_empty();
         self.apply_latched_where(|n| !n.starts_with("mss_"))
     }
 
@@ -2836,16 +2861,21 @@ mod tests {
             assert_eq!(ran(&mut s, "wait 0; vstr mine"), (false, 1.0), "{how}");
         }
 
-        // The config does not say who wrote a value: it keeps the player's.
+        // The config does not say who wrote a value: it keeps the player's. An older vcod's
+        // has a server's text in the client's own cvars.
         let mut s = Shell::new();
         s.execute("seta mine \"say hi\"");
         s.server_set("mine", EVIL);
         s.server_set("name", EVIL);
         assert_eq!(s.cvar("mine"), Some(EVIL));
+        s.execute("seta copy x; setfromcvar copy mine");
+        assert_eq!(s.cvar("copy"), Some(EVIL));
         let mut t = Shell::new();
         t.exec_config(&s.config_text(), &mut |_| None);
         assert_eq!(t.cvar("mine"), Some("say hi"));
-        assert_eq!(t.cvar("name"), Some(EVIL), "the client's own is saved");
+        assert_eq!(t.cvar("copy"), Some("x"), "his own copy of it");
+        assert_eq!(t.cvar("name"), Some("Unknown Soldier"));
+        t.exec_config(&format!("seta name \"{EVIL}\""), &mut |_| None);
         assert_eq!(ran(&mut t, "vstr name"), (false, 1.0));
 
         // His rcon password would go out as a command.
@@ -3394,7 +3424,7 @@ mod tests {
     fn a_forced_value_cannot_add_config_lines() {
         let mut s = Shell::new();
         s.execute("unbindall; bind f1 \"say a; say b\"");
-        s.apply_systeminfo("\\rate\\25000\"\nbind MOUSE1 \"quit;\r\nseta name x");
+        s.force("rate", "25000\"\nbind MOUSE1 \"quit;\r\nseta name x");
         let text = s.config_text();
         let mut t = Shell::new();
         t.exec_config(&text, &mut |_| None);
@@ -3583,7 +3613,7 @@ mod tests {
         let out = s.apply_systeminfo(
             r"\cl_allowDownload\0\rate\5000\vc_vanilla\1\cg_fov\90\r_picmip\2\fs_game\mymod\sv_serverid\16",
         );
-        assert_eq!(out, [Effect::SaveConfig, Effect::Userinfo]);
+        assert_eq!(out, [Effect::Userinfo], "the config stays the player's");
         assert_eq!(s.cvar("cl_allowDownload"), Some("0"));
         assert_eq!(s.cvar("rate"), Some("5000"));
         assert_eq!(s.cvar("vc_vanilla"), Some("1"));

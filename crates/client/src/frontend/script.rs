@@ -203,6 +203,18 @@ impl Ui {
                 "uiscript" if arg(1).eq_ignore_ascii_case("verifyCDKey") => {
                     self.verify_cdkey(shell, out);
                 }
+                // `update ui_mousePitch` (0x4000a377): m_pitch 0.022, negated
+                // when the toggle is on.
+                "uiscript"
+                    if arg(1).eq_ignore_ascii_case("update")
+                        && arg(2).eq_ignore_ascii_case("ui_mousePitch") =>
+                {
+                    if let Some(v) = self.options.pending("ui_mousePitch") {
+                        let on = vcod_common::text::cvar_float(v) != 0.0;
+                        let pitch = if on { "-0.022" } else { "0.022" };
+                        self.set_cvar_in(menu, "m_pitch", pitch, out);
+                    }
+                }
                 "uiscript" => self.ui_script(&cmd[1..], out),
                 "scriptmenuresponse" => out.push(UiEffect::ScriptMenuResponse {
                     menu: self.menus[menu].name.clone(),
@@ -411,19 +423,6 @@ impl Ui {
             // vcod reads binds straight from the console, so there is
             // nothing to load; one language is all vcod reads.
             "loadcontrols" | "getlanguage" | "verifylanguage" => {}
-            // `update ui_mousePitch` (0x4000a377): m_pitch 0.022, negated
-            // when the toggle is on.
-            "update"
-                if args
-                    .get(1)
-                    .is_some_and(|a| a.eq_ignore_ascii_case("ui_mousePitch")) =>
-            {
-                if let Some(v) = self.options.pending("ui_mousePitch") {
-                    let on = vcod_common::text::cvar_float(v) != 0.0;
-                    let pitch = if on { "-0.022" } else { "0.022" };
-                    self.set_cvar("m_pitch", pitch, out);
-                }
-            }
             // The rate picker's refresh has nothing to update.
             "update" => {}
             other => log::debug!("ui: no UI script {other}"),
@@ -881,7 +880,8 @@ mod tests {
     #[test]
     fn a_servers_menu_sets_and_tests_no_local_cvar() {
         let (mut ui, mut shell, _) = opened(
-            r#"setcvar cl_avidemo 60; exec "set cl_forceavidemo 1"; setcvar ui_mine 1;
+            r#"setcvar sensitivity 99; setcvar ui_mousePitch 1; uiScript update ui_mousePitch;
+            setcvar cl_avidemo 60; exec "set cl_forceavidemo 1"; setcvar ui_mine 1;
             uiScript openMenuOnDvar rconPassword 1234 main;
             execOnCvarIntValue rconPassword 1234 "set ui_knows 1""#,
         );
@@ -894,6 +894,11 @@ mod tests {
         run_all(&mut shell, &out);
         assert_eq!(top_name(&ui), "x");
         assert_eq!(shell.cvar("ui_knows"), None);
+        for (name, live, own) in [("sensitivity", "99", "5"), ("m_pitch", "-0.022", "0.022")] {
+            assert_eq!(shell.cvar(name), Some(live));
+            let saved = format!("seta {name} \"{own}\"\n");
+            assert!(shell.config_text().contains(&saved), "{name} is his");
+        }
     }
 
     #[test]

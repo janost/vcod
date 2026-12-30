@@ -113,8 +113,13 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
 - A menu out of a mod or a custom map changes these options only until you
   leave the server, also where it takes the place of one of the game's, and
   `vcod_mp.cfg` keeps your own values. What you change in the game's own
-  pages stays. Such a menu may disconnect you but not quit vcod. In the
-  main menu a mod's menus have the rights of the game's (12.3).
+  pages stays. Such a menu may disconnect you but not quit vcod (12.3).
+  The same goes for what the server itself writes over a saved setting
+  (`setClientDvar`, a systeminfo).
+- After a server with a mod the main menu is the game's own. A mod you
+  picked in Mods or with `--fs-game` shows its main menu, with the rights of
+  the game's, also after a server that runs the same mod. Stats, demos and
+  screenshots stay in the server's mod folder until you pick another.
 - Call Vote sends retail's `callvote` (restart, next map, a map, a game
   type and map, a temp ban). Mute Players mutes a player's chat and voice.
 - `--team` and `--class` (e.g. `assault_mp,0`) answer the menus on their

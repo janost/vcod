@@ -4155,10 +4155,7 @@ impl App {
         }
         self.leave_cod2();
         self.config.flush(&self.shell);
-        if self.shell.connection_ended() {
-            let restart = frontend::UiEffect::Command("vid_restart".into());
-            self.ui_pending.push(restart);
-        }
+        self.connection_ended();
         let mut reason = reason.map(|r| self.localized.message(&r));
         // A server Start New Server launched that died says why in its log.
         if let (Some(r), Some(server)) = (&mut reason, &mut self.server_process)
@@ -4185,6 +4182,14 @@ impl App {
         self.set_grab(false);
         self.set_title(version_tag());
         self.enter_menu(reason.as_deref().map(|r| (r, notice)));
+    }
+
+    /// What a server set goes with it ([`console::shell::Shell::connection_ended`]).
+    pub(crate) fn connection_ended(&mut self) {
+        if self.shell.connection_ended() {
+            let restart = frontend::UiEffect::Command("vid_restart".into());
+            self.ui_pending.push(restart);
+        }
     }
 
     /// Off a server's pak lists. `CL_Disconnect` leaves the `fs_game` cvar, so a server's mod stays
