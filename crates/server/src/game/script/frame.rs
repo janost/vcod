@@ -253,25 +253,24 @@ impl ScriptRuntime {
         }
         // A parent that has not had its turn is where script left it.
         let fresh = crate::game::link::fresh(host, ran, id);
-        let (done, step, think) = self.vm.with_cx(|cx| {
+        let (step, think) = self.vm.with_cx(|cx| {
             if crate::game::link::run_linked(host, cx, id, fresh) {
-                return (Vec::new(), None, true);
+                return (None, true);
             }
             if crate::game::teams::idle_slave(host, cx, id) {
-                return (Vec::new(), None, false);
+                return (None, false);
             }
             if crate::game::mover::is_mover(host, id) {
                 use crate::game::mover::Turn;
-                let (done, turn) = crate::game::mover::run_turn(host, cx, id);
-                let stop = match turn {
+                let stop = match crate::game::mover::run_turn(host, cx, id) {
                     Turn::Done => None,
                     Turn::Push(step) => Some(PassStop::Push(step)),
                     Turn::Team(step) => Some(PassStop::Team(id, step)),
                 };
-                return (done, stop, true);
+                return (stop, true);
             }
             crate::game::item::run_item(host, cx, id, now_ms);
-            (Vec::new(), None, true)
+            (None, true)
         });
         // `G_RunThink`, which every arm past the missile's ends on.
         if think && host.run_entity_think(id, now_ms).is_some() {
@@ -279,10 +278,6 @@ impl ScriptRuntime {
                 .with_cx(|cx| crate::game::item::misc_spawner_think(host, cx, id));
         }
         host.run_turret_think(id);
-        // Raised inside the pass, run by the next frame's threads.
-        for d in done {
-            host.engine_notifies.push((d.ent, d.event, Vec::new()));
-        }
         step
     }
 
