@@ -1,4 +1,5 @@
-//! CoD1's `r_zfar`, a linear fog's end, `r_flares` 2 and the sun's flare on the live draw path.
+//! CoD1's `r_zfar`, a linear fog's end, `r_flares` 2, the sun's flare and spots of retail's
+//! pictures on the live draw path.
 
 use glam::Vec3;
 use vcod_common::game::Game;
@@ -33,9 +34,9 @@ fn cod1_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
 }
 
 /// A stock map's renderer and its first spawn's eye and yaw in radians.
-fn stock_map(name: &str) -> Option<(Renderer, Vec3, f32)> {
+fn stock_map(name: &str, samples: u32, size: (u32, u32)) -> Option<(Renderer, Vec3, f32)> {
     let fs = vcod_common::testing::game_fs()?;
-    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, SIZE) else {
+    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, samples, size) else {
         eprintln!("no adapter with BC textures; skipped");
         return None;
     };
@@ -49,7 +50,7 @@ fn stock_map(name: &str) -> Option<(Renderer, Vec3, f32)> {
 }
 
 fn carentan() -> Option<(Renderer, Vec3, f32)> {
-    stock_map("mp_carentan")
+    stock_map("mp_carentan", 1, SIZE)
 }
 
 #[test]
@@ -82,7 +83,7 @@ fn cod1_linear_fog_end_culls_the_world_walk() {
     let Some(_slot) = cod1_slot() else {
         return;
     };
-    let Some((mut r, _, _)) = stock_map("mp_pavlov") else {
+    let Some((mut r, _, _)) = stock_map("mp_pavlov", 1, SIZE) else {
         return;
     };
     let (eye, yaw) = (Vec3::new(-7024.0, 10201.0, 1448.0), std::f32::consts::PI);
@@ -265,4 +266,49 @@ fn cod1_sun_flare_stands_behind_the_gun_and_fogs() {
         (fogged - want).abs() < 2.0,
         "{fogged} for {want} of {clear}"
     );
+}
+
+/// Patches of retail 1.1's 800 x 600 pictures: corner, side and mean colour.
+#[test]
+fn cod1_spots_show_retails_colours() {
+    let Some(_slot) = cod1_slot() else {
+        return;
+    };
+    type Patch = ((usize, usize, usize), [f32; 3]);
+    let shot = |map: &str, samples, eye: [f32; 3], (pitch, yaw): (f32, f32)| {
+        let (mut r, ..) = stock_map(map, samples, (800, 600))?;
+        let view = (yaw.to_radians(), -pitch.to_radians());
+        r.render(Frame::new(eye.into(), view, 80.0, r.aspect(), 1.0), None);
+        Some(r.read_offscreen().expect("offscreen target").2)
+    };
+    let spots: [(&str, _, _, _, [Patch; 2]); 1] = [
+        (
+            "two lit windows in one plane",
+            "mp_powcamp",
+            [1072.0, -272.0, 89.0],
+            (3.0, 315.0),
+            [
+                ((595, 175, 30), [214.2, 184.5, 163.1]),
+                ((735, 220, 30), [166.1, 146.7, 130.2]),
+            ],
+        ),
+    ];
+    for (what, map, eye, view, patches) in spots {
+        let Some(bgra) = shot(map, 1, eye, view) else {
+            return;
+        };
+        for ((x0, y0, side), want) in patches {
+            let mut got = [0.0; 3];
+            for y in y0..y0 + side {
+                for [b, g, r, _] in bgra[(y * 800 + x0) * 4..][..side * 4].as_chunks().0 {
+                    for (sum, &c) in got.iter_mut().zip([r, g, b]) {
+                        *sum += f32::from(c) / (side * side) as f32;
+                    }
+                }
+            }
+            let off = got.iter().zip(want).map(|(g, w)| (g - w).abs());
+            let off = off.fold(0.0, f32::max);
+            assert!(off < 6.0, "{what}: {got:?}, retail {want:?}");
+        }
+    }
 }

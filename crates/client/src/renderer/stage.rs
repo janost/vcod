@@ -144,7 +144,8 @@ pub struct StageParams {
     /// as no flag bit is left.
     pub(crate) falloff: [[f32; 4]; 2],
     /// A `cod4_worldfx` draw's `featherParms.x`, then its `distortionScale`,
-    /// zero otherwise; 1 for a CoD1 stage's third bundle, the lightmap.
+    /// zero otherwise; 1 for a CoD1 stage of two images and the lightmap, 2 where
+    /// the second is a [`TexEnv::AddLit`].
     pub(crate) fx: [f32; 4],
     /// Each record's clock: wave, flap and normal their rate, as an entity's shaderTime
     /// moves the phase (0x197ff98), move its wave `[base, amp, phase + t * rate, rate]`;
@@ -166,6 +167,15 @@ pub(super) fn env_axes(shader: &Material) -> [[f32; 4]; 2] {
 
 pub(super) const UV_AFFINE_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
+/// The bundle a stage's group 2 binds. Of three one is the lightmap, which the shader multiplies in
+/// on its own (`StageParams::fx`).
+fn second_image(st: &Stage) -> Option<&Bundle> {
+    match st.bundles.as_slice() {
+        [_, lightmap, image] if lightmap.image == ImageRef::Lightmap => Some(image),
+        bundles => bundles.get(1),
+    }
+}
+
 /// One stage's draw parameters at time `t`; `None` when `idx` is out of range
 /// or the stage has no bundles.
 pub(crate) fn stage_params(
@@ -176,7 +186,7 @@ pub(crate) fn stage_params(
     let t = t.into();
     let st = shader.stages.get(idx)?;
     let b0 = st.bundles.first()?;
-    let b1 = st.bundles.get(1);
+    let b1 = second_image(st);
 
     let mut flags = match &st.alpha_func {
         None => 0,
@@ -198,7 +208,7 @@ pub(crate) fn stage_params(
         flags |= clamp_bits(b1.clamp, STAGE_FLAG_CLAMP1_S, STAGE_FLAG_CLAMP1_T);
     }
     match b1.map(|b| b.env) {
-        Some(TexEnv::Add) => flags |= STAGE_FLAG_ENV1_ADD,
+        Some(TexEnv::Add | TexEnv::AddLit) => flags |= STAGE_FLAG_ENV1_ADD,
         Some(TexEnv::Decal) => flags |= STAGE_FLAG_ENV1_DECAL,
         _ => {}
     }
@@ -289,8 +299,12 @@ pub(crate) fn stage_params(
         fx: {
             let feather = shader.feather.filter(|_| shader.feather_view_depth);
             let d = shader.distortion.unwrap_or([0.0; 2]);
-            let lightmap = st.bundles.get(2).is_some();
-            [feather.unwrap_or(0.0), d[0], d[1], f32::from(lightmap)]
+            let lightmap = match (st.bundles.get(2), b1.map(|b| b.env)) {
+                (None, _) => 0.0,
+                (Some(_), Some(TexEnv::AddLit)) => 2.0,
+                (Some(_), _) => 1.0,
+            };
+            [feather.unwrap_or(0.0), d[0], d[1], lightmap]
         },
     };
     match &b0.tc_gen {
@@ -984,7 +998,7 @@ pub(super) fn stage_bind_groups(
     st: &Stage,
 ) -> (AnimFrames, AnimFrames) {
     let b0 = &st.bundles[0];
-    let b1 = st.bundles.get(1);
+    let b1 = second_image(st);
     let mat_group = |b0_view: &wgpu::TextureView| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stage material bind group"),
@@ -1059,7 +1073,7 @@ pub(super) fn claim_stage_images(
     rule: ImageRule,
     st: &Stage,
 ) {
-    for b in st.bundles.iter().take(2) {
+    for b in st.bundles.first().into_iter().chain(second_image(st)) {
         match (&b.anim, &b.image) {
             (Some(anim), _) => {
                 for p in &anim.paths {

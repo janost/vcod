@@ -558,6 +558,28 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   then the lightmap) fold to three on any card of today. Every pair it folds
   in the stock scripts ends in the lightmap. VERIFIED (the decompile; a
   census of the 1.1, 1.5 and UO paks).
+- VERIFIED (the decompile), FinishShader 0x4fba30 calls 0x4fb530 in a loop
+  until it folds nothing more. Both stages need the same alphaFunc, depthFunc
+  and polygon offset bits (`(state0 ^ state1) & 0xfffffe00`), `GL_ADD` needs
+  `rgbGen identity` on both, and a stage of pair 0x65 or 0x25 without an
+  alphaFunc got `GT0` before, so the `blend` row takes no plain base.
+- VERIFIED (census of every block of the 1.1, 1.5 and UO paks): past that
+  first pair one shape folds, the lit window's: glass times lightmap, then a
+  glow under `multiplyImage identityLighting`, `add` and `rgbGen identity`, on
+  the third unit. The blocks are `barrackswindow2`, `barrackswindow3`,
+  `litbarrackswindowext`, `litwindow1aext`, `snowywindow1` and UO's
+  `backlit_window`. On MP maps: mp_powcamp, mp_chateau, mp_uo_powcamp and
+  mp_uo_stanjel.
+- Trap: a glow drawn in a pass of its own adds up where two such surfaces lie in
+  one plane, as retail's single pass does not. mp_powcamp has two sheds whose outer
+  windows are double (soups 136 and 528, 137 and 534, at y -440), mp_uo_powcamp
+  the same two (148 and 573, 149 and 572); no other stock map has one (census).
+  VERIFIED (pictures, 800x600): the upper left pane reads 214 185 163 in retail and
+  in one pass, 255 255 254 in two. Soup 534's texture is 2 texels
+  beside 137's, and retail shows 137 where vcod shows 534: its quicksort
+  (section 5) leaves equal keys in no order of the map's.
+  vcod: `collapse_glow` (`shader.rs`); the stage's second image is the glow, and
+  the lightmap goes by `StageParams::fx`.
 - A stage that blends otherwise draws at its own pair
   (`StageVariant::Filter`, `BlendUnder`), never as an alpha blend: at alpha 1
   that replaces what is behind. On the stock maps those are UO's
@@ -978,8 +1000,8 @@ vcod's `sorted_places` replays this order at the map load. Three things are
 its own: the props and, at more than one sample, the script-less overlays
 (`decal@`, `*_masked@`) keep sort 5 and sort after every other opaque;
 images loaded before the map (the UI's, the console's) are not numbered, so a
-world shader that reuses one sorts later than in retail; and `collapse` covers only the (none, `filter`) row of
-CollapseMultitexture's table.
+world shader that reuses one sorts later than in retail; and of CollapseMultitexture's table vcod folds the
+(none, `filter`) row and a lit window's (none, `add`).
 
 Entity surfaces (CoD1, `ShaderList`, `EntSkin::order` and `anchor`): the
 world's list stays past the load, and each entity or viewmodel skin
