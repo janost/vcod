@@ -1764,6 +1764,10 @@ stock weapon with a sight has an empty `reticleCenter` and
 `adsCrosshairInFrac` 1, so all take the cvar's, 2 pixels wide as the sight
 starts up and 4 at its top (32 for the rockets). vcod has the default as a
 constant, not the cvar (`hud::player::NO_GUN_CENTER`).
+VERIFIED (film, 1.1, an M1A1 at full sight): with `cg_crosshairNoGun white`
+the quad is 4 by 4 pixels on the screen's centre in both clients. With the
+default nothing is seen in either: twelve of the image's texels are not
+clear, and at an eighth of its size the samples miss them.
 
 VERIFIED, the same function in all three: at `serverCursorHint` 9
 (`HINT_FRIENDLY`; UO 10) the crosshair's red and blue are 0.25, and it draws
