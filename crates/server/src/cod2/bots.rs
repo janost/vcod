@@ -425,16 +425,17 @@ impl BotWorld for Cod2Server {
         cod2::hit_on(self.cod2_level()?, slot)
     }
 
-    /// None: only CoD1's bots hold their fire for a teammate; not measured
-    /// here.
     fn friend_in_line(
         &self,
-        _: usize,
-        _: [f32; 3],
-        _: &[i32],
-        _: Option<([f32; 3], i32)>,
+        slot: usize,
+        target: [f32; 3],
+        teams: &[i32],
+        held: Option<([f32; 3], i32)>,
     ) -> (bool, Option<[f32; 3]>) {
-        (false, None)
+        let Some(level) = self.cod2_level() else {
+            return (false, None);
+        };
+        (self.cod2_bots()).friend_in_line(level, slot, target, teams, held)
     }
 
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {

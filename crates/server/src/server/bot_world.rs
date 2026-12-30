@@ -1198,32 +1198,16 @@ impl Server {
             },
             0.0,
         );
-        let eye = crate::game::combat::muzzle_point(&me.ps);
-        let target = glam::Vec3::from(target);
-        if !crate::bots::friend_in_line(eye, target, &friends) {
-            return (false, None);
-        }
-        if !step {
-            return (true, None);
-        }
-        let (Some(g), Some(w)) = (
-            self.game.module.driver.nav.as_ref(),
-            self.game.world.as_ref(),
-        ) else {
-            return (true, None);
-        };
-        let lift = eye - me.ps.origin;
-        let clear = |n: glam::Vec3| {
-            let eye = n + lift;
-            !crate::bots::friend_in_line(eye, target, &friends)
-                && w.collision.sight_clear(eye, target)
-        };
-        if let Some(p) = crate::bots::held_sidestep(held, self.core.sv_time_ms, me.ps.origin, clear)
-        {
-            return (true, Some(p));
-        }
-        let step = g.sidestep(me.ps.origin, target - me.ps.origin, clear);
-        (true, step.map(Into::into))
+        let world = self.game.world.as_ref().map(|w| &w.collision);
+        crate::bots::past_friends(
+            (me.ps.origin, crate::game::combat::muzzle_point(&me.ps)),
+            target.into(),
+            &friends,
+            (self.game.module.driver.nav.as_deref()).filter(|_| step),
+            held,
+            self.core.sv_time_ms,
+            |eye, to| world.is_some_and(|w| w.sight_clear(eye, to)),
+        )
     }
 }
 

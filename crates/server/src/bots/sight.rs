@@ -618,7 +618,7 @@ const SIDESTEP_REACHED: f32 = 16.0;
 /// The sidestep a bot at `at` keeps walking to: `held`, the spot and the sv_time it was picked,
 /// while not reached, not [`SIDESTEP_HOLD_MS`] old and `clear` still passes it. Picked afresh every
 /// tick, the bot jitters between spots.
-pub(crate) fn held_sidestep(
+fn held_sidestep(
     held: Option<([f32; 3], i32)>,
     now_ms: i32,
     at: glam::Vec3,
@@ -648,6 +648,35 @@ pub(crate) fn friend_in_line(
     friends
         .iter()
         .any(|(lo, hi)| crate::game::combat::ray_box(eye, target, *lo - m, *hi + m).is_some())
+}
+
+/// [`BotView::friend_in_line`] for a round from `muzzle` at `target` past the teammates' boxes
+/// `friends`, and [`BotView::sidestep`]: a node of `graph` whose eye clears the line and `sees` the
+/// target, `held`, where the bot already walks, first.
+pub(crate) fn past_friends(
+    (feet, muzzle): (glam::Vec3, glam::Vec3),
+    target: glam::Vec3,
+    friends: &[(glam::Vec3, glam::Vec3)],
+    graph: Option<&crate::nav::NavGraph>,
+    held: Option<([f32; 3], i32)>,
+    now_ms: i32,
+    sees: impl Fn(glam::Vec3, glam::Vec3) -> bool,
+) -> (bool, Option<[f32; 3]>) {
+    if !friend_in_line(muzzle, target, friends) {
+        return (false, None);
+    }
+    let Some(graph) = graph else {
+        return (true, None);
+    };
+    let clear = |n: glam::Vec3| {
+        let eye = n + (muzzle - feet);
+        !friend_in_line(eye, target, friends) && sees(eye, target)
+    };
+    let step = held_sidestep(held, now_ms, feet, clear).or_else(|| {
+        let node = graph.sidestep(feet, target - feet, clear)?;
+        Some(node.into())
+    });
+    (true, step)
 }
 
 /// Whether any of `friends` (origins) stands within `radius` of a shell's path from `from` to `to`:
