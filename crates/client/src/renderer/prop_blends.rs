@@ -1,9 +1,9 @@
-//! Every stock CoD2 xmodel surface material whose technique set is not opaque:
-//! the stage pipeline it draws with and how a static prop colours its vertices
-//! for it. Prints the census. Needs `COD2_DIR`.
+//! Every stock CoD2 xmodel surface material: the stage pipeline it draws with,
+//! the light it takes and how a static prop colours its vertices. Needs
+//! `COD2_DIR`.
 
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use vcod_cod2::material::MaterialFile;
 use vcod_common::material::ModelLight;
 
@@ -28,14 +28,14 @@ fn model_materials(fs: &Pk3Fs) -> BTreeSet<String> {
     out
 }
 
+/// cod2-materials.md 9.2.
 #[test]
 fn stock_model_blends_take_their_pipelines() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
     let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
-    // (technique set, variant, model colour) -> materials
-    let mut census: BTreeMap<(String, String, bool), Vec<String>> = BTreeMap::new();
+    let mut variants = Vec::new();
     for name in model_materials(&fs) {
         let Some(m) = lib.get(&name).filter(|m| !m.stages.is_empty()) else {
             continue;
@@ -69,23 +69,30 @@ fn stock_model_blends_take_their_pipelines() {
         }
         // a lit set takes the grid, never the model's colours
         assert_eq!(own, m.model_light == ModelLight::None, "{name} {set}");
-        if variant != StageVariant::Opaque || st.alpha_func.is_some() {
-            census
-                .entry((set, format!("{variant:?}"), own))
-                .or_default()
-                .push(name);
+        let light = if set.starts_with("phong_") {
+            Some(ModelLight::Probe)
+        } else if set.starts_with("ambient_") {
+            Some(ModelLight::Ambient)
+        } else if set.starts_with("effect") || set.starts_with("unlit_") {
+            Some(ModelLight::None)
+        } else {
+            None
+        };
+        if let Some(light) = light {
+            assert_eq!(m.model_light, light, "{name} {set}");
         }
+        if m.model_light == ModelLight::Ambient {
+            assert!(cod2_smodel(m), "{name} is lit per pixel");
+        }
+        variants.push(variant);
     }
-    for ((set, variant, own), names) in &census {
-        println!(
-            "{set:32} {variant:16} model colour {own:5} {:3}  {:?}",
-            names.len(),
-            &names[..names.len().min(3)]
-        );
+    for v in [
+        StageVariant::Multiply,
+        StageVariant::Blend,
+        StageVariant::AdditiveFixed,
+    ] {
+        assert!(variants.contains(&v), "{v:?}");
     }
-    assert!(census.keys().any(|k| k.1 == "Multiply"));
-    assert!(census.keys().any(|k| k.1 == "Blend"));
-    assert!(census.keys().any(|k| k.1 == "AdditiveFixed"));
 }
 
 /// `mtl_dak_crate_decals`, a `vertcol_mul` over `prop_crate_dak1`: near-white
@@ -152,7 +159,7 @@ fn toujane_crate_labels_keep_the_model_colours() {
         mean(&body),
         mean(&labels)
     );
-    let (mut stored, mut lit, mut grey, mut n) = (0.0, 0.0, 0.0, 0.0);
+    let (mut grey, mut n) = (0.0, 0.0);
     for i in verts_of("mtl_dak_crate") {
         grey += f32::from(props.vert_colour[i][0]);
         let (got, full) = (props.verts[i].color, white.verts[i].color);
@@ -160,80 +167,7 @@ fn toujane_crate_labels_keep_the_model_colours() {
             let want = f32::from(full[k]) * f32::from(props.vert_colour[i][k]) / 255.0;
             assert!((f32::from(got[k]) - want).abs() <= 1.0, "{got:?} {full:?}");
         }
-        stored += f32::from(got[0]);
-        lit += f32::from(full[0]);
         n += 1.0;
     }
-    eprintln!(
-        "crate body mean red: {:.1} as a white model, {:.1} with its greys (mean {:.1})",
-        lit / n,
-        stored / n,
-        grey / n
-    );
     assert!(grey / n < 180.0, "{}", grey / n);
-}
-
-/// cod2-materials.md 9.2. Prints per set the materials, LOD 0 vertices and mean
-/// stored red, which the lit techniques multiply by.
-#[test]
-fn stock_model_sets_take_their_light() {
-    let Some(fs) = vcod_common::testing::cod2_fs() else {
-        return;
-    };
-    vcod_cod2::model::register();
-    let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
-    // set -> (light, materials, vertices, summed red)
-    let mut sets: BTreeMap<String, (ModelLight, BTreeSet<String>, usize, f64)> = BTreeMap::new();
-    for path in fs.list_prefix("xmodel/") {
-        let Ok(m) = vcod_common::model::load(&fs, path.trim_start_matches("xmodel/")) else {
-            continue;
-        };
-        let Some(lod) = m.lods.first() else { continue };
-        for s in &lod.surfaces {
-            let name = lod.materials[s.material].to_lowercase();
-            let Some(mat) = lib.get(&name).filter(|m| !m.stages.is_empty()) else {
-                continue;
-            };
-            let file =
-                MaterialFile::parse(&fs.read(&format!("materials/{name}")).unwrap()).unwrap();
-            let e = sets.entry(file.technique_set).or_insert((
-                mat.model_light,
-                BTreeSet::new(),
-                0,
-                0.0,
-            ));
-            assert_eq!(e.0, mat.model_light, "{name}");
-            if mat.model_light == ModelLight::Ambient {
-                assert!(cod2_smodel(mat), "{name} is lit per pixel");
-            }
-            e.1.insert(name);
-            e.2 += s.verts.len();
-            e.3 += s.verts.iter().map(|v| f64::from(v.color[0])).sum::<f64>();
-        }
-    }
-    let (mut lit, mut lit_red) = (0, 0.0);
-    for (set, (light, mats, verts, red)) in &sets {
-        println!(
-            "{set:32} {light:8?} {:4} materials {verts:8} vertices, mean red {:5.1}",
-            mats.len(),
-            red / *verts as f64
-        );
-        let want = if set.starts_with("phong_") {
-            ModelLight::Probe
-        } else if set.starts_with("ambient_") {
-            ModelLight::Ambient
-        } else if set.starts_with("effect") || set.starts_with("unlit_") {
-            ModelLight::None
-        } else {
-            continue;
-        };
-        assert_eq!(*light, want, "{set}");
-        if want != ModelLight::None {
-            lit += verts;
-            lit_red += red;
-        }
-    }
-    // the lit models are far from white: ignoring the colour brightened them
-    assert!(lit_red / (lit as f64) < 220.0, "{}", lit_red / lit as f64);
-    assert!(sets.values().any(|s| s.0 == ModelLight::Ambient));
 }

@@ -176,6 +176,7 @@ example runs them by name: `cargo run -p vcod --features testing
 | `cod4_load_profile` | `COD4_DIR`, `VCOD_PROFILE_MAPS` | a CoD4 map change's zone load, each map loaded twice, with the heap and resident set between loads (Performance, below) | `tools/cod4_load.rs` |
 | `cod2_map_census` | `COD2_DIR`, a Vulkan adapter | every stock CoD2 map (CoD2 map census, below) | `tools/cod2_census.rs` |
 | `cod2_load_profile` | `COD2_DIR`, `VCOD_PROFILE_MAPS`, a Vulkan adapter (lavapipe will do) | the CoD2 map load's stages (Performance, below) | `renderer/cod2_profile.rs` |
+| `material_keys <out>` | `COD_DIR` (1.1) | what the renderer derives from every stock block and `.stype` template, as text to diff before and after a change | `renderer/material_keys.rs` |
 
 The rig a tool shares with the live gates (`play/rig.rs`, the clock and loop in
 `harness.rs`) stays in the crate under `cfg(any(test, feature = "testing"))`.
