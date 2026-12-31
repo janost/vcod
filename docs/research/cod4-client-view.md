@@ -797,8 +797,10 @@ call graph, the string reference and the stores at 0x79e818 and
 The sound (0x44cbc0) sets both priorities with the record's full levels and the
 fade-in's rest as the fade, then with fade 0 on each frame, and ends both over
 the rest of `soundFadeOutTime` once that much or less is left. VERIFIED (the
-instructions; cod2-sound.md 7.13 has the priorities). The 33 channel volumes
-land on vcod's eleven channels by name.
+instructions; cod2-sound.md 7.13 has the priorities). The record holds a
+volume a row of `channels.def` (0x4094a0 loops over the parsed rows, count
+0xcc9443c, and formats `bg_shock_volume_%s` with each name). VERIFIED (the
+instructions).
 
 ### 8.1 `cg_shellshock`
 
