@@ -16,7 +16,7 @@ pub mod spatial;
 mod stream;
 pub mod voices;
 
-pub use loops::{LoopSounds, loop_origin, missile_sounds};
+pub use loops::{LoopSounds, loop_origin, loop_sounds, missile_sounds};
 
 use ambient::Ambient;
 use loops::Loops;
@@ -223,9 +223,6 @@ pub(crate) struct AudioProfile {
     /// cod4-sound.md 4). Off, CoD2's: one secondary, refused when it names its
     /// own.
     pub(crate) chain_secondaries: bool,
-    /// CoD2 and CoD4: an entity's voice keeps its start's offset (cod2-sound.md 5.2,
-    /// cod4-sound.md 4), so a brush model sounds at its bounds' middle.
-    pub(crate) entity_offsets: bool,
     /// CoD2: the environment effects set the room.
     pub(crate) environment: bool,
     pub(crate) ambient: AmbientRule,
@@ -240,7 +237,6 @@ impl AudioProfile {
         volume_scale: VOLUME_SCALE,
         slave_lerp: false,
         chain_secondaries: false,
-        entity_offsets: false,
         environment: false,
         ambient: AmbientRule::Cut,
         uo: false,
@@ -257,7 +253,6 @@ impl AudioProfile {
         aliases: AliasSource::Cod2Csv,
         volume_scale: COD2_VOLUME_SCALE,
         slave_lerp: true,
-        entity_offsets: true,
         environment: true,
         ambient: AmbientRule::Crossfade,
         ..AudioProfile::COD1
@@ -270,7 +265,6 @@ impl AudioProfile {
         volume_scale: COD4_VOLUME_SCALE,
         slave_lerp: true,
         chain_secondaries: true,
-        entity_offsets: true,
         ambient: AmbientRule::CrossfadeBoth,
         ..AudioProfile::COD1
     };
@@ -1613,6 +1607,35 @@ mod tests {
         let ids: Vec<_> = (20..40).map(|n| a.loops.entity[&n].id).collect();
         assert!(ids.is_sorted(), "{ids:?}");
 
+        // Off a snapshot, on each wire: a drawn mover, an undrawn one, and brush models.
+        let models = [
+            (Vec3::splat(-9.0), Vec3::splat(5.0)),
+            (Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 64.0, 32.0)),
+        ];
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+        for p in [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22] {
+            let ent = |(num, solid, index): (u32, i32, i32)| {
+                let mut e = vcod_common::net::msg::EntityState::null(p);
+                e.number = num;
+                e.set(p, EsField::LoopSound, 3);
+                e.set(p, EsField::Solid, solid);
+                e.set(p, EsField::Index, index);
+                e.set_f32(p, EsField::POS_TR_BASE[0], 100.0);
+                (num, e)
+            };
+            let rows = [(1, 0, 1), (2, 0, 1), (3, 0xff_ffff, 1), (4, 0xff_ffff, 0)];
+            let snap = Snapshot {
+                entities: rows.map(ent).into_iter().collect(),
+                ..Snapshot::default()
+            };
+            let drawn = [1, 3, 4].map(|n| (n, Vec3::Z)).into();
+            let got = loop_sounds(p, &snap, &drawn, &models);
+            let middle = Vec3::new(0.0, 32.0, 17.0);
+            let want = [Vec3::Z, Vec3::X * 100.0, middle, Vec3::Z];
+            let want = (1..).zip(want.map(|at| (3, at))).collect();
+            assert_eq!(got, want, "protocol {}", p.transport.version);
+        }
+
         // The entity leaves the snapshot; live stops arrive this way
         // (research doc, section 9).
         a.set_loop_sounds(&fs, &cs, &BTreeMap::new());
@@ -1904,7 +1927,6 @@ mod tests {
             shot,,a.wav,1,,1,,10,5000,,,auto,,,\n";
         let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loops.csv");
-        a.profile.entity_offsets = true;
         a.on_gamestate("mp_crash");
         let on = |num: u32| Cue::on("shot", num, Vec3::X * 100.0);
         // A brush model's loop 32 above its origin at 0.
@@ -2775,13 +2797,17 @@ mod tests {
                 AliasTable::parse_csv(&format!("{header}{row}"), "generic_mp_sound.csv");
             a.set_protocol(p);
             a.on_gamestate("mp_cassino");
+            a.mock_mixer();
             let (mut flying, mut voice) = (0, None);
-            for f in &frames {
-                let missiles = missile_sounds(p, &f.snapshot);
+            for (i, f) in frames.iter().enumerate() {
+                // The frame draws it on its way, not at its launch.
+                let drawn = HashMap::from([(158, Vec3::X * 40.0 * i as f32)]);
+                let missiles = missile_sounds(p, &f.snapshot, &drawn);
                 // On the round, inside the row's 500 `dist_max`.
                 let eye = missiles.get(&158).map_or(Vec3::ZERO, |&(_, pos)| pos);
                 a.set_listener(eye, Vec3::X, Vec3::NEG_Y, Vec3::Z, 0);
                 a.set_projectile_sounds(&fs, &weapons, &missiles);
+                a.step(&drawn, &HashMap::new());
                 assert!(missiles.keys().all(|&n| n == 158));
                 if missiles.is_empty() || !heard {
                     assert!(a.loops.projectiles.is_empty());
@@ -2791,10 +2817,8 @@ mod tests {
                 flying += 1;
                 let id = a.loops.projectiles[&158].id;
                 assert_eq!(*voice.get_or_insert(id), id, "one voice for the flight");
-                assert!(matches!(
-                    a.table.source(id),
-                    Some(Source::Entity { num: 158, .. })
-                ));
+                let at = a.table.source(id).map(|s| s.pos());
+                assert_eq!(at, drawn.get(&158).copied(), "off its rocket");
             }
             assert_eq!(flying, if heard { 8 } else { 0 });
             assert_eq!(a.stats.misses, 0);

@@ -50,6 +50,7 @@ impl App {
             predicted_events,
             clock,
             last_loop_snap,
+            model_bounds,
             looped_fx,
             missile_trails,
             vehicle_trails,
@@ -328,7 +329,7 @@ impl App {
             &built.muzzles,
             &built.entity_pos,
             &built.entity_angles,
-            newest,
+            model_bounds,
         );
 
         let fdc = cx.flame(
@@ -1697,7 +1698,7 @@ impl LiveCx<'_> {
         muzzles: &HashMap<u32, fx::sim::TagPose>,
         entity_pos: &HashMap<u32, Vec3>,
         entity_angles: &HashMap<u32, Vec3>,
-        newest: Option<&net::snapshot::Snapshot>,
+        model_bounds: &[(Vec3, Vec3)],
     ) {
         let Tick { dt, time, .. } = *tick;
         let Viewer { drawn, p, .. } = viewer;
@@ -1725,24 +1726,18 @@ impl LiveCx<'_> {
         }
 
         prof.next(frame_prof::Stage::Sound);
-        // Reconciled once a snapshot; an entity that left it is absent, which stops its loop
-        // (cod11-sound-system.md, sections 8 and 9).
-        if let Some(newest) = newest
-            && *last_loop_snap != Some(newest.message_num)
+        // Reconciled once a snapshot, the one being drawn: a voice keeps its first gap to its
+        // entity. One that left is absent, which stops its loop (cod11-sound-system.md 8, 9).
+        if let Some(Drawn { b, .. }) = drawn
+            && *last_loop_snap != Some(b.message_num)
         {
-            *last_loop_snap = Some(newest.message_num);
-            let loops: BTreeMap<u32, (i32, Vec3)> = newest
-                .entities
-                .iter()
-                .filter_map(|(&num, e)| {
-                    let idx = e.get(p, EsField::LoopSound);
-                    (idx != 0).then(|| (num, (idx, Vec3::from(e.origin(p)))))
-                })
-                .collect();
+            *last_loop_snap = Some(b.message_num);
+            let loops = audio::loop_sounds(p, b, entity_pos, model_bounds);
             self.audio
                 .set_loop_sounds(self.fs, net.configstrings(), &loops);
+            let missiles = audio::missile_sounds(p, b, entity_pos);
             self.audio
-                .set_projectile_sounds(self.fs, weapons, &audio::missile_sounds(p, newest));
+                .set_projectile_sounds(self.fs, weapons, &missiles);
         }
 
         // UO's sound blend entities, every frame

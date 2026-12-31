@@ -874,6 +874,19 @@ Announcer timer: the cgame registers `mp_announce_{g,a}_{twominutes,thirtysecond
 and plays them off the round clock, with no server message (trigger times
 unread, open item 8).
 
+### The loop of a brush model
+
+An entity whose `solid` is 0xffffff plays its `loopSound` at its lerp origin
+plus the middle of inline model `index`, not turned with it. VERIFIED (1.1's and
+1.5's decompiled functions, UO's instructions). The table holds 12 bytes a
+model: 1.1's at 0x301d39c0 (read in 0x3001af20), 1.5's at 0x301d7548
+(0x3001c0c0), UO's at 0x304495e8 (0x3001e819..0x3001e850). VERIFIED. All three
+fill it from model 1 on, half way between the bounds, so an `index` of 0 adds
+nothing. VERIFIED (the decompiled loops under ` - inline models`). The voice then
+keeps that offset (section 3). On UO a vehicle with a collmap has this `solid`
+too, so its loops sound at the collmap's middle. INFERRED (coduo-vehicles.md
+10.3). vcod: `audio::loop_sounds`.
+
 ### playSound makes the entity broadcast
 
 VERIFIED, `game.mp.i386.so` 0x5d957..0x5d961: before `G_PlaySoundAlias`
