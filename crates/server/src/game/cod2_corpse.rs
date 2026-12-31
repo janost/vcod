@@ -8,7 +8,7 @@ use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
-use vcod_common::rootdelta;
+use vcod_common::rootdelta::{Build, Frame, rel_delta};
 
 use super::bodies::Body;
 use super::corpse::{CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
@@ -117,7 +117,7 @@ impl super::cod2::Cod2Level {
                 let old = a.time;
                 let f = vcod_cod2::rootdelta::frequency(&x);
                 a.time = vcod_cod2::rootdelta::step_time(old, dtime, 1.0, f, x.looping);
-                delta = rootdelta::rel_delta(&x, old, a.time, rootdelta::Build::Cod2).travel;
+                delta = rel_delta(&x, old, a.time, Frame::New, Build::Cod2).travel;
             }
             let Some(body) = self.rt.host.bodies.body_mut(n) else {
                 continue;

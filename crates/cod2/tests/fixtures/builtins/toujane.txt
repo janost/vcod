@@ -1,0 +1,89 @@
+# retail cod2_lnxded 1.3 on mp_toujane, the stock iwds
+# made by: PROBE_UNTIL='PROBE done' tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/builtins/probe_builtins.gsc
+PROBE pb_walk_forward length 1+0.0666667
+PROBE pb_walk_forward move 53+0.522102,0+0.256806,0+-0.0001
+PROBE pb_walk_forward move.25 40+0.141468,0+0.21347,0+-7.5e-05
+PROBE pb_walk_forward move.25-.7 24+0.0848827,0+0.128082,0+-4.5e-05
+PROBE pb_walk_forward move.8-.3 26+0.760801,0+0.172916,0+-5e-05
+PROBE pb_walk_forward yaw 0+0
+PROBE pb_walk_forward yaw.25 0+0.0297823
+PROBE pb_walk_forward yaw.25-.7 0+-0.0536081
+PROBE pb_walk_forward yaw.8-.3 0+0.0595646
+PROBE pb_walk_forward end 1 End 0 none 0
+PROBE pb_prone_crawl_left length 1+0
+PROBE pb_prone_crawl_left move 6+0.0534954,34+0.506325,0+0
+PROBE pb_prone_crawl_left move.25 6+0.332833,25+0.391392,0+0
+PROBE pb_prone_crawl_left move.25-.7 4+0.660519,18+0.686275,0+0
+PROBE pb_prone_crawl_left move.8-.3 2+0.686703,13+0.925714,0+0
+PROBE pb_prone_crawl_left yaw 0+0
+PROBE pb_prone_crawl_left yaw.25 -4+-0.0541201
+PROBE pb_prone_crawl_left yaw.25-.7 -2+-0.189564
+PROBE pb_prone_crawl_left yaw.8-.3 3+0.21455
+PROBE pb_prone_crawl_left end 1 End 0 none 0
+PROBE pb_stand_death_lowertorso length 3+0.166667
+PROBE pb_stand_death_lowertorso move -47+-0.492699,23+0.7645,0+0
+PROBE pb_stand_death_lowertorso move.25 -15+-0.805731,44+0.862453,0+0
+PROBE pb_stand_death_lowertorso move.25-.7 0+0,0+0,0+0
+PROBE pb_stand_death_lowertorso move.8-.3 -20+-0.193024,-20+-0.167454,0+0
+PROBE pb_stand_death_lowertorso yaw 132+0.499344
+PROBE pb_stand_death_lowertorso yaw.25 80+0.845261
+PROBE pb_stand_death_lowertorso yaw.25-.7 39+0.844498
+PROBE pb_stand_death_lowertorso yaw.8-.3 -54+-0.0110321
+PROBE pb_stand_death_lowertorso end 1 End 0 none 0
+PROBE pl_crouchturn_90right length 0+0.625
+PROBE pl_crouchturn_90right move 0+0.0505063,0+-0.01558,0+0
+PROBE pl_crouchturn_90right move.25 0+0.0305177,0+-0.0252998,0+0
+PROBE pl_crouchturn_90right move.25-.7 0+0.0183106,0+-0.0151799,0+0
+PROBE pl_crouchturn_90right move.8-.3 0+0.0178862,0+-0.0194548,0+0
+PROBE pl_crouchturn_90right yaw 0+0
+PROBE pl_crouchturn_90right yaw.25 -22+-0.515594
+PROBE pl_crouchturn_90right yaw.25-.7 21+0.307163
+PROBE pl_crouchturn_90right yaw.8-.3 -3+-0.200995
+PROBE pl_crouchturn_90right end 1 End 0 none 0
+PROBE pl_crouchturn_90left length 0+0.625
+PROBE pl_crouchturn_90left move 0+-0.0503643,0+0.0160396,0+0
+PROBE pl_crouchturn_90left move.25 0+0.0238276,0+0.684812,0+0
+PROBE pl_crouchturn_90left move.25-.7 0+-0.163738,0+0.442953,0+0
+PROBE pl_crouchturn_90left move.8-.3 0+-0.0123476,0+-0.593306,0+0
+PROBE pl_crouchturn_90left yaw 0+0
+PROBE pl_crouchturn_90left yaw.25 0+0.130207
+PROBE pl_crouchturn_90left yaw.25-.7 0+-0.234371
+PROBE pl_crouchturn_90left yaw.8-.3 0+0.260412
+PROBE pl_crouchturn_90left end 1 End 0 none 0
+PROBE pb_prone_aim_grenade length 4+0.166667
+PROBE pb_prone_aim_grenade move 0+0,0+0,0+0
+PROBE pb_prone_aim_grenade move.25 0+0,0+0,0+0
+PROBE pb_prone_aim_grenade move.25-.7 0+0,0+0,0+0
+PROBE pb_prone_aim_grenade move.8-.3 0+0,0+0,0+0
+PROBE pb_prone_aim_grenade yaw 0+0
+PROBE pb_prone_aim_grenade yaw.25 0+0.0218573
+PROBE pb_prone_aim_grenade yaw.25-.7 0+0.60049
+PROBE pb_prone_aim_grenade yaw.8-.3 0+-0.970359
+PROBE pb_prone_aim_grenade end 1 End 0 none 0
+PROBE pt_stand_shoot length 0+0.1
+PROBE pt_stand_shoot move 0+0,0+0,0+0
+PROBE pt_stand_shoot move.25 0+0,0+0,0+0
+PROBE pt_stand_shoot move.25-.7 0+0,0+0,0+0
+PROBE pt_stand_shoot move.8-.3 0+0,0+0,0+0
+PROBE pt_stand_shoot yaw 0+0
+PROBE pt_stand_shoot yaw.25 0+0
+PROBE pt_stand_shoot yaw.25-.7 0+0
+PROBE pt_stand_shoot yaw.8-.3 0+0
+PROBE pt_stand_shoot end 1 End 0 none 0
+PROBE branch 0+0,0+0,0+0 0
+PROBE north 0+0
+PROBE parts xmodel/vehicle_opel_blitz_desert 37 tag_origin root_jnt tag_body tag_wheel_back_left tag_wheel_back_right tag_wheel_front_left tag_wheel_front_right tag_animate tag_left_wheel_01 tag_left_wheel_02 tag_right_wheel_01 tag_right_wheel_02 tag_player
+PROBE parts xmodel/weapon_mp40 3 tag_weapon tag_brass tag_flash tag_flash
+PROBE parts xmodel/nosuch 1
+PROBE parts XMODEL/Weapon_MP40 3 tag_weapon tag_brass tag_flash tag_flash
+PROBE gametypes 1 1 0 0 0 0
+PROBE sounds MP_bomb_plant=1 mp_bomb_plant=1 nosuch=0 weap_mp40_fire=1 weap_mp40_fire_npc=0 ambient_mp_carentan_ext=0 ambient_france=0 ambient_africa=1 weap_bren_fire=1 =0 
+PROBE bmodels 18
+PROBE center 1882+0.602905,1975+0.625,85+0.5 at (0, 0, 0)
+PROBE center 1046+0.0361328,2753+0.18335,71+0.0285492 at (0, 0, 0)
+PROBE center 1046+0.0811768,2764+0.777588,106+0.165764 at (0, 0, 0)
+PROBE center 1053+0.090332,2736+0.605225,126+0.263138 at (0, 0, 0)
+PROBE origin 10+0.3,20+0.700001,30+0.1
+PROBE model0 10+0.3,20+0.700001,30+0.1
+PROBE model 10+0.3,20+0.700001,30+0.1
+PROBE done 1

@@ -27,8 +27,15 @@ impl Build {
     }
 }
 
+/// Whose yaw turns the move back: the root's at the old time or at the new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    Old,
+    New,
+}
+
 pub struct RelDelta {
-    /// The move in the clip's frame at the new time.
+    /// The move in the clip's frame at the time a [`Frame`] names.
     pub travel: Vec3,
     /// The turn's half quaternion, `z` and `w`.
     pub turn: [f32; 2],
@@ -123,10 +130,10 @@ fn unturn(build: Build, v: [f64; 3], [z, w]: [f32; 2]) -> Vec3 {
     )
 }
 
-/// The root's move and turn from node time `old` to `new`, in the clip's frame at `new`. A looping
+/// The root's move and turn from node time `old` to `new`, in the clip's frame at `frame`. A looping
 /// clip that wrapped adds its last key, from which only CoD2 takes the first. Nothing without a root
 /// track.
-pub fn rel_delta(anim: &XAnim, old: f32, new: f32, build: Build) -> RelDelta {
+pub fn rel_delta(anim: &XAnim, old: f32, new: f32, frame: Frame, build: Build) -> RelDelta {
     let Some(root) = &anim.root else {
         return RelDelta::NONE;
     };
@@ -152,7 +159,7 @@ pub fn rel_delta(anim: &XAnim, old: f32, new: f32, build: Build) -> RelDelta {
     ];
     let moved = [0, 1, 2].map(|i| build.held(f64::from(t1[i]) - f64::from(t0[i])));
     RelDelta {
-        travel: unturn(build, moved, q1),
+        travel: unturn(build, moved, if frame == Frame::Old { q0 } else { q1 }),
         turn: if turn == [0.0; 2] { [0.0, 1.0] } else { turn },
     }
 }
@@ -189,7 +196,7 @@ mod tests {
             vec![],
             11,
         );
-        let d = rel_delta(&a, 0.0, 0.5, Build::Cod2).travel;
+        let d = rel_delta(&a, 0.0, 0.5, Frame::New, Build::Cod2).travel;
         assert!((d - Vec3::new(5.0, 0.0, 0.0)).length() < 1e-5, "{d}");
     }
 
@@ -201,7 +208,7 @@ mod tests {
             vec![(0, 23170)],
             11,
         );
-        let d = rel_delta(&a, 0.0, 1.0, Build::Cod2).travel;
+        let d = rel_delta(&a, 0.0, 1.0, Frame::New, Build::Cod2).travel;
         assert!((d - Vec3::new(10.0, 0.0, 0.0)).length() < 1e-3, "{d}");
     }
 
@@ -223,7 +230,7 @@ mod tests {
             for &t0 in &times {
                 for &t1 in &times {
                     out.extend(
-                        rel_delta(&a, t0, t1, Build::Cod2)
+                        rel_delta(&a, t0, t1, Frame::New, Build::Cod2)
                             .travel
                             .to_array()
                             .map(f32::to_bits),

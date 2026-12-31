@@ -323,11 +323,20 @@ impl CollisionWorld {
 
     /// What a trace adds to a world pass that stopped at `limit`: the nearest
     /// submodel, world copy or model instance before it, on a world whose model 0
-    /// is its [`WorldClip`](super::WorldClip).
-    pub fn entity_trace(&self, start: Vec3, end: Vec3, mask: u32, limit: f32) -> Option<Trace> {
+    /// is its [`WorldClip`](super::WorldClip), passing brush entity `past`.
+    pub fn entity_trace(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mask: u32,
+        limit: f32,
+        past: Option<u32>,
+    ) -> Option<Trace> {
+        let (skip, copy) = Pusher::split(past.map(|e| self.pusher_of(e)));
         self.clip_before(start, end, mask, limit, |sw, trace| {
-            self.walk_tree(*sw, trace);
-            self.trace_moved(sw, None, trace);
+            let sw = TraceInput { skip, ..*sw };
+            self.walk_tree(sw, trace);
+            self.trace_moved(&sw, copy, trace);
         })
     }
 
@@ -449,10 +458,15 @@ impl CollisionWorld {
 
     /// [`Self::missile_trace`] as it runs while brush entity `entity`'s contents read 0.
     pub fn missile_trace_past(&self, start: Vec3, end: Vec3, entity: u32) -> Trace {
+        let skip = self.pusher_of(entity);
+        self.point_trace_except(start, end, MASK_MISSILE_MOVE, true, Some(skip))
+    }
+
+    /// The clip of brush entity `entity`: its own submodel, else its world copy.
+    fn pusher_of(&self, entity: u32) -> Pusher {
         let mut models = self.model_entity.iter();
         let model = models.position(|m| m.load(std::sync::atomic::Ordering::Relaxed) == entity);
-        let skip = model.map_or(Pusher::Copy(entity), Pusher::Model);
-        self.point_trace_except(start, end, MASK_MISSILE_MOVE, true, Some(skip))
+        model.map_or(Pusher::Copy(entity), Pusher::Model)
     }
 
     /// `G_RunItem`'s and `G_BounceItem`'s sweep: the item's box as a capsule (`eFlags` 0x10 picks
@@ -525,11 +539,7 @@ impl CollisionWorld {
         skip: Option<Pusher>,
         boxed: bool,
     ) -> Trace {
-        let (skip_model, skip_copy) = match skip {
-            Some(Pusher::Model(m)) => (Some(m), None),
-            Some(Pusher::Copy(e)) => (None, Some(e)),
-            None => (None, None),
-        };
+        let (skip_model, skip_copy) = Pusher::split(skip);
         let mut trace = Trace::clear(end);
 
         let capsule = if boxed {

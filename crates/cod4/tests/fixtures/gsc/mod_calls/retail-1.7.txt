@@ -1,0 +1,66 @@
+# retail cod4_lnxded 1.7 on mp_crash, the stock zones
+# made by: DEVELOPER=0 PROBE_UNTIL='PROBE done' tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/mod_calls/maps/mp/gametypes/war.gsc
+PROBE pb_prone_crawl_left length 2+0.466667
+PROBE pb_prone_crawl_left move -1+-0.501724,54+0.752151,0+0
+PROBE pb_prone_crawl_left move.25 0+-0.996049,39+0.797981,0+0
+PROBE pb_prone_crawl_left move.25-.7 0+-0.554288,25+0.352884,0+0
+PROBE pb_prone_crawl_left move.8-.3 0+-0.900596,27+0.567938,0+0
+PROBE pb_prone_crawl_left yaw 0+0
+PROBE pb_prone_crawl_left yaw.25 0+0
+PROBE pb_prone_crawl_left yaw.25-.7 0+0
+PROBE pb_prone_crawl_left yaw.8-.3 0+0
+PROBE pb_stand_death_frontspin length 1+0.766667
+PROBE pb_stand_death_frontspin move -2+-0.261722,-20+-0.440758,0+0
+PROBE pb_stand_death_frontspin move.25 1+0.994268,8+0.451492,0+0
+PROBE pb_stand_death_frontspin move.25-.7 1+0.994268,8+0.451492,0+0
+PROBE pb_stand_death_frontspin move.8-.3 -2+-0.240446,-4+-0.247923,0+0
+PROBE pb_stand_death_frontspin yaw -130+-0.381577
+PROBE pb_stand_death_frontspin yaw.25 36+0.635983
+PROBE pb_stand_death_frontspin yaw.25-.7 36+0.635983
+PROBE pb_stand_death_frontspin yaw.8-.3 -18+-0.707041
+PROBE pl_crouchturn_90right length 0+0.625
+PROBE pl_crouchturn_90right move 0+0.0546046,0+-0.0115095,0+0
+PROBE pl_crouchturn_90right move.25 0+0.0345262,0+-0.0236567,0+0
+PROBE pl_crouchturn_90right move.25-.7 0+0.0207157,0+-0.014194,0+0
+PROBE pl_crouchturn_90right move.8-.3 0+0.0206818,0+-0.0187296,0+0
+PROBE pl_crouchturn_90right yaw 0+0
+PROBE pl_crouchturn_90right yaw.25 -22+-0.515593
+PROBE pl_crouchturn_90right yaw.25-.7 21+0.307163
+PROBE pl_crouchturn_90right yaw.8-.3 -3+-0.200992
+PROBE pb_climbup length 0+0.833333
+PROBE pb_climbup move 0+0,0+0,48+0.0964012
+PROBE pb_climbup move.25 0+0,0+0,36+0.0680809
+PROBE pb_climbup move.25-.7 0+0,0+0,23+0.953526
+PROBE pb_climbup move.8-.3 0+0,0+0,20+0.587036
+PROBE pb_climbup yaw 0+0
+PROBE pb_climbup yaw.25 0+0
+PROBE pb_climbup yaw.25-.7 0+0
+PROBE pb_climbup yaw.8-.3 0+0
+PROBE pt_stand_shoot length 0+0.6
+PROBE pt_stand_shoot move 0+0,0+0,0+0
+PROBE pt_stand_shoot move.25 0+0,0+0,0+0
+PROBE pt_stand_shoot move.25-.7 0+0,0+0,0+0
+PROBE pt_stand_shoot move.8-.3 0+0,0+0,0+0
+PROBE pt_stand_shoot yaw 0+0
+PROBE pt_stand_shoot yaw.25 0+0
+PROBE pt_stand_shoot yaw.25-.7 0+0
+PROBE pt_stand_shoot yaw.8-.3 0+0
+PROBE branch 0+0,0+0,0+0 0
+PROBE gametypes 1 1 0 0 0 0
+PROBE maps 0 0 0 0 0
+PROBE timed m16_mp=0 claymore_mp=0 frag_grenade_mp=1 c4_mp=0 rpg_mp=0 none=0 
+PROBE bmodels 14
+PROBE center 1226+0.815674,-1043+-0.477539,92+0.356659 at (1227, -1043, 92)
+PROBE center -307+-0.357239,1644+0.545166,260+0.10202 at (-307, 1645, 260)
+PROBE center 1560+0.581787,598+0.489197,336+0.00143433 at (1561, 598, 336)
+PROBE center 1363+0.299927,-1621+-0.900024,242+0 at (1363, -1622, 242)
+PROBE trigger 621+0.920776,504+0.0977783,152+0.600006 at (622, 504, 139)
+PROBE trigger -211+-0.799973,1966+0.199951,283+0.600006 at (-212, 1966, 270)
+PROBE trigger -660+0,2056+0,444+0 at (-660, 2056, 444)
+PROBE trigger 524+0,1288+0,332+0 at (524, 1288, 332)
+PROBE trigger_hurt 352+0,448+0,16+0 at (352, 448, 16)
+PROBE origin 10+0.3,20+0.700001,30+0.1
+PROBE model0 10+0.3,20+0.700001,30+0.1
+PROBE model 10+0.3,20+0.700001,30+0.1
+PROBE clan 0||
+PROBE done 1

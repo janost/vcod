@@ -715,7 +715,7 @@ fn bullet_entities(
     let mut _p = crate::tick_profile::phase("bullet/models");
     let limit = hit.map_or(1.0, |h| h.0);
     let mask = vcod_common::contents::cod1::MASK_SHOT;
-    if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore, limit) {
+    if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore.as_slice(), limit) {
         point = crate::game::combat::trace_point(start, end, e.0, arith);
         hit = Some(e);
     }
@@ -782,13 +782,13 @@ pub(crate) fn script_model_hit(
     cx: &mut Cx,
     (start, end): (Vec3, Vec3),
     mask: u32,
-    ignore: Option<EntId>,
+    ignore: &[EntId],
     best: f32,
 ) -> Option<(f32, Vec3, Option<EntId>, u32)> {
     let mut hit = None;
     let mut best = best;
     for m in host.shot_models(cx) {
-        if Some(m.id) == ignore || ignore.is_some_and(|i| m.owner == Some(i.0)) {
+        if ignore.iter().any(|i| m.id == *i || m.owner == Some(i.0)) {
             continue;
         }
         if let Some((f, n, flags)) = m.clip(start, end, mask, best) {
@@ -1713,7 +1713,7 @@ mod tests {
 
             let mut met = |mask| {
                 let (from, to) = (Vec3::new(100.0, 0.0, 50.0), Vec3::new(100.0, 200.0, 50.0));
-                crate::game::cod2_combat::entity_hit(&mut host, cx, from, to, mask, 1.0, None)
+                crate::game::cod2_combat::entity_hit(&mut host, cx, (from, to), mask, 1.0, &[])
                     .map(|h| h.2)
             };
             let (solid, missile_clip) = (1, 0x80);

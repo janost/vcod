@@ -148,6 +148,8 @@ pub struct Cod2HostState {
     /// the level loaded (1 without one): the `radiusDamage` builtin's
     /// multiplier.
     pub hitloc_none: f32,
+    /// The level's sound aliases in lower case, read at the first `soundExists`.
+    pub sound_aliases: Option<std::collections::HashSet<String>>,
     /// The world's clip map, for the scripts' passed traces and the blasts'
     /// (`game::cod2_blast::passed`).
     pub clip: Option<std::sync::Arc<vcod_cod2::collision::ClipMap>>,
@@ -216,6 +218,7 @@ impl Default for Cod2HostState {
             tag_drops: Vec::new(),
             weapon_files: WeaponFiles::default(),
             hitloc_none: 1.0,
+            sound_aliases: None,
             clip: None,
         }
     }

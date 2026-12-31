@@ -632,21 +632,8 @@ Ranked by how much a player notices.
 - The moving texture of the single-player `scroll` sets (tank treads, a
   ship's wake) on a custom map: vcod lights them and the texture stands still
   ([cod4-world.md](../research/cod4-world.md) 4).
-- Script functions a mod may call and vcod lacks: `createprintchannel`,
-  `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
-  `getclanname`, `getfractionstartammo`, `getmovedelta`, `isvalidgametype`,
-  `isweapondetonationtimed`, `mapexists`, `matchend`,
-  `playrumblelooponentity`, `playrumblelooponposition`, `quitlobby`,
-  `quitparty`, `resetspreadoverride`, `searchforonlinegames`,
-  `sendleaderboards`, `setchannelvolumes`, `setentertime`, `setleftarc`,
-  `setreverb`, `setrightarc`, `setspreadoverride`, `setvehicleteam`,
-  `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
-  `setvotetime`, `setvoteyescount`, `setwinningplayer`, `setwinningteam`,
-  `startparty`, `startprivatematch`, `stopallrumbles`
-  ([cod4-gsc.md](../research/cod4-gsc.md) 2).
-  The server's log warns about each one a map's scripts call; a script
-  thread that reaches one stops there.
+- `setReverb` and `setChannelVolumes` of a mod's script: the client drops both
+  commands ([cod4-gsc.md](../research/cod4-gsc.md) 9.5.3).
 
 Pending human checks: pixel and by-ear comparisons with retail.
 

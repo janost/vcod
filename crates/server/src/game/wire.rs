@@ -30,6 +30,8 @@ const COD4_EF_TRIGGER: i32 = 0x21;
 /// (docs/research/cod11-items.md section 9).
 const ITEM_EFLAGS: i32 = 16;
 const ITEM_CLIENTNUM: i32 = 254;
+/// CoD2's and CoD4's `enableAimAssist`.
+const EF_AIM_ASSIST: i32 = 0x800;
 /// A turret's `apos.trType` in both maps' traces.
 const TURRET_APOS_TRTYPE: i32 = 3;
 
@@ -466,26 +468,26 @@ fn build(
         Kind::ScriptMover(model) => {
             seti(&mut e, EsField::EType, n.et_scriptmover);
             seti(&mut e, EsField::Index, model);
-            seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
+            seti(&mut e, EsField::EFlags, eflags_script(host, id));
         }
         Kind::Mover(model) => {
             seti(&mut e, EsField::EType, n.et_mover);
             seti(&mut e, EsField::Index, model);
             seti(&mut e, EsField::Solid, SOLID_BMODEL);
-            seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
+            seti(&mut e, EsField::EFlags, eflags_script(host, id));
         }
         Kind::BrushModel(model) => {
             seti(&mut e, EsField::EType, n.et_scriptmover);
             seti(&mut e, EsField::Index, model);
             seti(&mut e, EsField::Solid, SOLID_BMODEL);
-            seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
+            seti(&mut e, EsField::EFlags, eflags_script(host, id));
         }
         // `SP_script_origin` (0x61055) links with contents 0, so it has no clusters and rides no
         // snapshot until a `playSound` makes it broadcast.
         Kind::ScriptOrigin => seti(&mut e, EsField::EType, n.et_scriptmover),
         // `SP_light` sets no `eFlags` (0x80b88da); the level writes its
         // type, light and seed.
-        Kind::PrimaryLight => seti(&mut e, EsField::EFlags, eflags_hidden(host, id)),
+        Kind::PrimaryLight => seti(&mut e, EsField::EFlags, eflags_script(host, id)),
         // `InitTrigger` (0x65784) sets `eFlags` 2, but not on a `trigger_use` (0x5742c; map-cycle
         // doc 3.3).
         Kind::Trigger(t) => {
@@ -678,12 +680,16 @@ fn kind_of(host: &mut GameHost, cx: &mut Cx, id: EntId, classname: &str) -> Opti
     None
 }
 
-fn eflags_hidden(host: &GameHost, id: EntId) -> i32 {
-    if host.ents.get(id).is_some_and(|e| e.hidden()) {
+/// The `eFlags` a script's methods set.
+fn eflags_script(host: &GameHost, id: EntId) -> i32 {
+    let e = host.ents.get(id);
+    let hidden = e.is_some_and(|e| e.hidden());
+    let aim_assist = e.is_some_and(|e| e.aim_assist);
+    (if hidden {
         host.profile.entities.ef_nodraw
     } else {
         0
-    }
+    }) | (if aim_assist { EF_AIM_ASSIST } else { 0 })
 }
 
 /// The `N` of a brush model's `*N`, sent as its `index` (movers doc 14); 0 for a script-spawned one

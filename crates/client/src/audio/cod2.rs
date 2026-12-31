@@ -9,11 +9,12 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
 use vcod_common::text::latin1;
 
-use vcod_common::text::atoi;
+use vcod_cod2::soundalias::loadspec_admits;
+use vcod_common::text::{atoi, split_csv};
 
 use crate::audio::alias::{
     AliasRow, AliasTable, Channel, DEFAULT_DIST_MIN, DIST_MAX_FACTOR, MAX_PROBABILITY, MasterSlave,
-    Rules, split_csv,
+    Rules,
 };
 
 /// `probability` is a float weight; the table keeps it as an integer
@@ -464,33 +465,6 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
         order: 0,
         subtitle,
     })
-}
-
-/// Case 16 of `Com_LoadSoundAliasField` (on the client `all_mp`, Mac 0x17ae88).
-/// A `!` cell starts out excluding, any other including; `map` as a whole word
-/// keeps that, else it flips, unless the rest of the cell is `all_mp`.
-pub fn loadspec_admits(cell: &str, map: &str) -> bool {
-    if cell.is_empty() {
-        return map != "menu";
-    }
-    // An empty name would match at every byte and walk off the cell.
-    let map = if map.is_empty() { "menu" } else { map };
-    let (b, m) = (cell.as_bytes(), map.as_bytes());
-    let mut admit = !cell.starts_with('!') || map == "menu";
-    let mut pos = 0;
-    // On bytes: `i + 1` can lie inside a character.
-    while let Some(off) = b[pos..].windows(m.len()).position(|w| w == m) {
-        let i = pos + off;
-        let end = i + m.len();
-        if (i == 0 || b[i - 1] < b'"') && (end == b.len() || b[end] < b'!') {
-            return admit;
-        }
-        pos = i + 1;
-    }
-    if map == "menu" || b[pos..] != *b"all_mp" {
-        admit = !admit;
-    }
-    admit
 }
 
 /// [`loadspec_admits`], then `Com_SortTempSoundAliases_r` (Mac 0xb6924). Two

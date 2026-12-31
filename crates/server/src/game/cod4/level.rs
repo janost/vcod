@@ -20,9 +20,9 @@ use vcod_cod4::net::stats::Stats;
 use vcod_cod4::pmove::wire::{body_height, player_entity};
 use vcod_common::pmove::cmd::EventRing;
 
-use super::Cod4Zones;
 use super::archive::ArchivedPs;
 use super::clip::{Body4, Brush4, Cod4Clip};
+use super::{Cod4Zones, SpreadOverride};
 use crate::follow::SessionState;
 use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
 use crate::game::combat::Attacker;
@@ -1509,6 +1509,7 @@ impl Cod4Level {
         let c = &mut c4.clients[slot];
         c.buttons_since = 0;
         let (dof, loc) = (c.dof.take(), c.location_selection.take());
+        let (viewmodel_dof, spread) = (c.viewmodel_dof.take(), c.spread_override.take());
         let Some(p) = self.players[slot].as_mut() else {
             return;
         };
@@ -1526,6 +1527,21 @@ impl Cod4Level {
             {
                 p.ps.setf(name, v);
             }
+        }
+        if let Some([start, end]) = viewmodel_dof {
+            p.ps.setf(ps!("dofViewmodelStart"), start);
+            p.ps.setf(ps!("dofViewmodelEnd"), end);
+        }
+        match spread {
+            Some(SpreadOverride::Set(spread)) => {
+                p.ps.set(ps!("spreadOverride"), spread);
+                p.ps.set(ps!("spreadOverrideState"), 2);
+            }
+            Some(SpreadOverride::Reset) => {
+                p.ps.set(ps!("spreadOverrideState"), 1);
+                p.ps.setf(ps!("aimSpreadScale"), 255.0);
+            }
+            None => {}
         }
         if let Some(l) = loc {
             p.ps.set(ps!("locationSelectionInfo"), l);

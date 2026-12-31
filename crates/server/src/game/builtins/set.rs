@@ -77,15 +77,13 @@ impl BuiltinSet {
                 .chain(super::cod2_fx::NAMES)
                 .chain(super::cod2_trigger::NAMES)
                 .chain(super::file::NAMES)
+                .chain(super::script_mods::NAMES)
             {
                 let e = set
                     .names
                     .get_mut(n)
                     .expect("a CoD2 handler for a name CoD2 lists");
                 e.imp = Some(imp);
-            }
-            for n in super::cod2::LACKS {
-                set.names.get_mut(n).expect("a name CoD2 lists").imp = None;
             }
             set
         })
@@ -119,6 +117,7 @@ impl BuiltinSet {
                 .chain(super::cod4_script::NAMES)
                 .chain(super::cod4_vehicle::NAMES)
                 .chain(super::cod4_trace::NAMES)
+                .chain(super::script_mods::NAMES)
             {
                 let e = set
                     .names
@@ -260,6 +259,7 @@ pub fn implementations() -> impl Iterator<Item = (&'static str, Builtin)> {
         cvar::NAMES,
         precache::NAMES,
         score::NAMES,
+        script_mods::SHARED,
         objective::NAMES,
         uo::NAMES,
         vehicle::NAMES,
@@ -1119,13 +1119,12 @@ mod tests {
             v15.concat(),
             bullet("uo", "Script functions UO adds that vcod lacks:"),
         ];
-        let own = |page| bullet(page, "Script functions a mod may call and vcod lacks:");
         for (set, listed) in [
             (BuiltinSet::v11(), v11),
             (BuiltinSet::v15(), v15.concat()),
             (BuiltinSet::uo(), uo.concat()),
-            (BuiltinSet::cod2(), own("cod2")),
-            (BuiltinSet::cod4(), own("cod4")),
+            (BuiltinSet::cod2(), Vec::new()),
+            (BuiltinSet::cod4(), Vec::new()),
         ] {
             let mut missing: Vec<&str> = (set.names.iter())
                 .filter_map(|(&n, e)| e.imp.is_none().then_some(n))
