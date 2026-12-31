@@ -105,7 +105,7 @@ pub struct AimBody {
 }
 
 /// The client's melee charge pick (`iw3mp.exe` 0x402b60, docs/research/cod4-pmove.md 19): the body
-/// whose box is nearest the crosshair, the nearer one on a tie. Past `player_meleeRange` the cmd
+/// whose box is nearest the crosshair, the nearer one on a tie. Past `melee_range` the cmd
 /// carries the flat yaw to its aim point and the distance, truncated; else `(0, 0)`.
 pub fn client_pick(
     buttons: u32,
@@ -113,6 +113,7 @@ pub fn client_pick(
     own: Vec3,
     eye: &AimEye,
     bodies: &[AimBody],
+    melee_range: f32,
 ) -> (f32, u8) {
     const NONE: (f32, u8) = (0.0, 0);
     if buttons & super::button::MELEE == 0 || pm_flags & pmf::PRONE != 0 {
@@ -138,7 +139,7 @@ pub fn client_pick(
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     match best {
-        Some((_, dist_sq, body)) if dist_sq >= MELEE_RANGE * MELEE_RANGE => {
+        Some((_, dist_sq, body)) if dist_sq >= melee_range * melee_range => {
             let to_aim = body.aim - eye.origin;
             let yaw = super::fpu::vectoyaw(Vec3::new(to_aim.x, to_aim.y, 0.0));
             // `fistp` under a truncating control word.
@@ -238,8 +239,17 @@ mod tests {
 
     #[test]
     fn the_pick_lunges_between_melee_range_and_automelee_range() {
-        let pick =
-            |x: f32, y: f32| client_pick(button::MELEE, 0, Vec3::ZERO, &eye(), &[body(x, y)]);
+        let reach = |x: f32, y: f32, range: f32| {
+            let bodies = [body(x, y)];
+            client_pick(button::MELEE, 0, Vec3::ZERO, &eye(), &bodies, range)
+        };
+        let pick = |x: f32, y: f32| reach(x, y, MELEE_RANGE);
+        assert_eq!(
+            reach(96.5, 0.0, 100.0),
+            (0.0, 0),
+            "a longer player_meleeRange"
+        );
+        assert_eq!(reach(50.0, 0.0, 40.0), (0.0, 50), "a shorter one");
         assert_eq!(pick(50.0, 0.0), (0.0, 0), "inside player_meleeRange");
         assert_eq!(pick(96.5, 0.0), (0.0, 96));
         assert_eq!(pick(140.0, 0.0), (0.0, 0), "past aim_automelee_range");
@@ -251,7 +261,7 @@ mod tests {
         let a = 60f32.to_radians();
         assert_eq!(pick(100.0 * a.cos(), 100.0 * a.sin()).1, 0);
         // Prone, or no melee key: nothing.
-        let none = client_pick(0, 0, Vec3::ZERO, &eye(), &[body(96.0, 0.0)]);
+        let none = client_pick(0, 0, Vec3::ZERO, &eye(), &[body(96.0, 0.0)], MELEE_RANGE);
         assert_eq!(none, (0.0, 0));
         let prone = client_pick(
             button::MELEE,
@@ -259,6 +269,7 @@ mod tests {
             Vec3::ZERO,
             &eye(),
             &[body(96.0, 0.0)],
+            MELEE_RANGE,
         );
         assert_eq!(prone, (0.0, 0));
     }
@@ -299,14 +310,14 @@ mod tests {
                             aim: own + p + Vec3::new(0.0, 0.0, 48.0),
                             top: if i % 2 == 0 { 70.0 } else { 30.0 },
                         };
-                        eat(client_pick(button::MELEE, 0, own, &e, &[b]));
+                        eat(client_pick(button::MELEE, 0, own, &e, &[b], MELEE_RANGE));
                         let other = spots[(i * 7 + 3) % spots.len()];
                         let c = AimBody {
                             origin: own + other,
                             aim: own + other + Vec3::new(0.0, 0.0, 40.0),
                             ..b
                         };
-                        eat(client_pick(button::MELEE, 0, own, &e, &[b, c]));
+                        eat(client_pick(button::MELEE, 0, own, &e, &[b, c], MELEE_RANGE));
                     }
                 }
             }
@@ -319,7 +330,14 @@ mod tests {
     fn the_pick_takes_the_body_nearest_the_crosshair() {
         let near_edge = body(70.0, 30.0);
         let centred = body(110.0, 0.0);
-        let (yaw, dist) = client_pick(button::MELEE, 0, Vec3::ZERO, &eye(), &[near_edge, centred]);
+        let (yaw, dist) = client_pick(
+            button::MELEE,
+            0,
+            Vec3::ZERO,
+            &eye(),
+            &[near_edge, centred],
+            MELEE_RANGE,
+        );
         assert_eq!((yaw, dist), (0.0, 110));
     }
 }

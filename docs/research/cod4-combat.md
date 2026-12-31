@@ -251,6 +251,23 @@ arm rests on the instructions alone, and that the cmd's angle ints run
 0..65535, not signed shorts, is INFERRED (the wire's 16 bits read unsigned).
 No capture holds the override arm.
 
+### 2.4 Dvars each side reads for itself
+
+`perk_weapSpreadMultiplier` (0.65, 0 to 1), `perk_weapRateMultiplier` (0.75, 0 to 1) and
+`player_meleeRange` (64, 0 to 1000) are cheats (flags 0x80) in both binaries and in no
+configstring, so neither side sees the other's value. VERIFIED (`iw3mp.exe` 0x40dd48,
+0x40de00, 0x40b806; `tools/re/cod4_dvars.py` on `cod4_lnxded`).
+
+| Dvar | The server | The client |
+|---|---|---|
+| `perk_weapSpreadMultiplier` | the spread of the round that hits | the crosshair's gap (0x430e40), the own shot's tracer and impact (0x4566bb) |
+| `perk_weapRateMultiplier` | the fire clock (2.1) | its predicted clock, the bolt's anim (0x453a40) |
+| `player_meleeRange` | the knife's trace | the lunge's pick (0x402b60, cod4-pmove.md 19), what a swing breaks (0x48e439) |
+
+So a script that means both calls `setDvar` and `setClientDvar`. A `setClientDvar` alone
+moves the prediction and the picture, and the hit stays the server's. vcod: the server's
+`Rules` and `player_meleeRange`, the client's `cod4_predict::OwnRules`.
+
 ## 3. The shot
 
 INFERRED: `ClientEvents` after each cmd reads its events; a fire event

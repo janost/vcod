@@ -997,6 +997,20 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ("bg_viewKickScale", "0.2", CHEAT, Domain::Float(0.0, 1.0)),
         ("bg_viewKickMin", "5", CHEAT, Domain::Float(0.0, 90.0)),
         ("bg_viewKickMax", "90", CHEAT, Domain::Float(0.0, 90.0)),
+        // cod4-combat.md 2.4
+        (
+            "perk_weapSpreadMultiplier",
+            "0.65",
+            CHEAT,
+            Domain::Float(0.0, 1.0),
+        ),
+        (
+            "perk_weapRateMultiplier",
+            "0.75",
+            CHEAT,
+            Domain::Float(0.0, 1.0),
+        ),
+        ("player_meleeRange", "64", CHEAT, RANGE),
         ("cg_draw2D", "1", CHEAT, Domain::Bool),
         ("fx_enable", "1", CHEAT, Domain::Bool),
         (

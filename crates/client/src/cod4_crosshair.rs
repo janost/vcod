@@ -20,6 +20,8 @@ pub(crate) struct Dvars {
     pub enemy_colour: bool,
     /// `cg_drawTurretCrosshair` (1, archived: `iw3mp.exe` 0x43b194).
     pub draw_turret: bool,
+    /// The client's own `perk_weapSpreadMultiplier`.
+    pub steady_aim: f32,
     pub fades: NameFades,
 }
 
@@ -95,6 +97,7 @@ impl Dvars {
             draw_gun: shell.cvar_bool("cg_drawGun"),
             enemy_colour: shell.cvar_bool("cg_crosshairEnemyColor"),
             draw_turret: shell.cvar_bool("cg_drawTurretCrosshair"),
+            steady_aim: shell.cvar_f32("perk_weapSpreadMultiplier"),
             fades: NameFades::read(shell),
         }
     }
@@ -251,7 +254,7 @@ fn allowed(ps: &ViewPs, dv: &Dvars) -> bool {
 
 /// `CG_CalcReticleSpread` (0x430e40), grid units: the hip spread at `aimSpreadScale` projected at
 /// the drawn fov, at least `reticleMinOfs`, less `hipReticleSidePos` of a piece.
-fn side_gap(v: &View, side: f32, scale: f32) -> f32 {
+fn side_gap(v: &View, steady_aim: f32, side: f32, scale: f32) -> f32 {
     let ps = v.ps;
     let r = &v.def.reticle;
     let (lo, hi) = vcod_cod4::bullet::hip_spread(
@@ -260,6 +263,7 @@ fn side_gap(v: &View, side: f32, scale: f32) -> f32 {
         ps.perks,
         ps.spread_override_state,
         ps.spread_override,
+        steady_aim,
     );
     let degrees = ((hi - lo) * (ps.aim_spread_scale / 255.0) + lo) * scale;
     let projected = degrees.to_radians().tan() * HALF_GRID_H / v.tan_half_fov_y;
@@ -382,7 +386,7 @@ impl Canvas<'_> {
         }
         let rgba = [rgba[0], rgba[1], rgba[2], alpha];
         let side = r.side_size as f32 * scale;
-        let gap = side_gap(v, side, scale);
+        let gap = side_gap(v, dv.steady_aim, side, scale);
         let nudge = side / 8.0;
         let half = side * 0.5;
         // Top, right, bottom and left, each turned a quarter further.
@@ -634,18 +638,24 @@ mod tests {
         let mut def = rifle();
         let mut p = ps();
         // 3 degrees at rest, 10 at the full spread; the alpha's floor is 0.5.
-        for (aim, min_ofs, reach, alpha) in [
-            (0.0, 10, 3f32.to_radians().tan() * 320.0, 1.0),
-            (255.0, 10, 10f32.to_radians().tan() * 320.0, 0.5),
-            (0.0, 40, 40.0, 1.0),
+        // Steady Aim leaves the client's own share of it.
+        let mut shell = Shell::cod4();
+        shell.server_set("perk_weapSpreadMultiplier", "0.8");
+        let steady = Dvars::read(&shell);
+        for (perks, aim, min_ofs, reach, alpha) in [
+            (0, 0.0, 10, 3f32.to_radians().tan() * 320.0, 1.0),
+            (2, 0.0, 10, 2.4f32.to_radians().tan() * 320.0, 1.0),
+            (0, 255.0, 10, 10f32.to_radians().tan() * 320.0, 0.5),
+            (0, 0.0, 40, 40.0, 1.0),
         ] {
+            p.perks = perks;
             p.aim_spread_scale = aim;
             def.reticle.min_ofs = min_ofs;
             // Less a quarter piece, to a 16 wide piece's middle.
             let r = reach - 4.0 + 8.0;
             let side = |x, y| ("reticle_side", [x, y, 16.0, alpha]);
             check(
-                &draw(&view(&p, &def), &Dvars::default()),
+                &draw(&view(&p, &def), &steady),
                 &[
                     ("reticle_center", [0.0, 0.0, 4.0, 1.0]),
                     side(0.0, -r - 2.0),

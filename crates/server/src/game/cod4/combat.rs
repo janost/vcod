@@ -861,7 +861,7 @@ impl Cod4Level {
         let scale = self.combat.bodies[slot].life.aim_spread;
         let spread = spread_amount(
             &d,
-            spread_for_weapon(&ps, &d),
+            spread_for_weapon(&ps, &d, self.rules.perk_weap_spread_multiplier),
             scale,
             ps.weapon_pos_frac == 1.0,
         );

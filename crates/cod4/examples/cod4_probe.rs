@@ -622,7 +622,14 @@ fn charge_at(ps: &PlayerState, ents: &[EntityState], c: &UserCmd) -> (u16, u8) {
             }
         })
         .collect();
-    let (yaw, dist) = client_pick(c.buttons, ps_u32(ps, "pm_flags"), own, &eye, &bodies);
+    let (yaw, dist) = client_pick(
+        c.buttons,
+        ps_u32(ps, "pm_flags"),
+        own,
+        &eye,
+        &bodies,
+        vcod_cod4::pmove::charge::MELEE_RANGE,
+    );
     eprintln!("lunge pick yaw {yaw} dist {dist}");
     (angle2short(yaw), dist)
 }

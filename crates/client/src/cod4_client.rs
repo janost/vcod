@@ -671,6 +671,7 @@ impl Cod4Client {
         self.session.night_vision_off = cx.shell.cvar_bool("nightVisionDisableEffects");
         self.share_body_pool();
         self.session.damage_kick = self.hud.damage_kick();
+        self.session.own_rules = crate::play::cod4_predict::OwnRules::read(cx.shell);
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
@@ -1194,6 +1195,7 @@ impl Cod4Client {
             .map(weapon_list)
             .unwrap_or_default();
         self.view_weapon.fov = crate::cod4_viewmodel::FovDvars::read(cx.shell);
+        self.view_weapon.own_rules = self.session.own_rules;
         let out = self.view_weapon.frame(
             &scene.view,
             &list,
@@ -1570,6 +1572,7 @@ impl Cod4Client {
                 &weapons,
                 &rounds,
                 own.as_ref(),
+                self.session.own_rules.melee_range,
                 self.render_time,
             );
         }
