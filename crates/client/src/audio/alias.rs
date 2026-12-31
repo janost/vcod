@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use vcod_common::fguard;
 
 use vcod_common::asset_source::{Asset, AssetSource, Cached};
-use vcod_common::text::float_prefix;
+use vcod_common::text::{float_prefix, split_csv};
 
 /// Blank `dist_min`; `FUN_00432ad0` @ `CoDMP.exe 0x432ad0` (research doc,
 /// section 1c).
@@ -215,24 +215,6 @@ fn loadspec_admits(cell: &str, map: &str) -> bool {
     }
     // Not found as a whole word; only the literal cell `all_mp` still admits.
     cell == "all_mp"
-}
-
-/// Splits on commas outside double quotes; quotes are stripped, so `""` is an
-/// empty cell. An unterminated quote swallows the rest of the line. A csv
-/// line as `Com_Parse` reads it under `Com_SetCSV(1)`, CoD1's and CoD2's.
-pub(super) fn split_csv(line: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    for c in line.chars() {
-        match c {
-            '"' => quoted = !quoted,
-            ',' if !quoted => out.push(std::mem::take(&mut cur)),
-            _ => cur.push(c),
-        }
-    }
-    out.push(cur);
-    out
 }
 
 /// `Q_stricmpn` with no limit: ASCII case folded, the sign only.

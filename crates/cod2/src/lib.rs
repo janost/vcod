@@ -19,6 +19,7 @@ pub mod outdoor;
 pub mod player;
 pub mod pmove;
 pub mod rootdelta;
+pub mod soundalias;
 pub mod trajectory;
 pub mod weapon;
 pub mod world;

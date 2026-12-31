@@ -1041,6 +1041,7 @@ VERIFIED live where a row says so.
 
 | builtin | handler | behaviour |
 |---|---|---|
+| `soundExists(alias)` | 0x8111cfa | `Com_FindSoundAlias` (0x80acc42): the rows the level's `loadspec` admits (cod2-sound.md 6), in any case. VERIFIED live. vcod reads them at the first call (`vcod_cod2::soundalias`) |
 | `disableGrenadeBounce()`, `enableGrenadeBounce()` | 0x81126e8, 0x81126ba | `ent->flags` 0x8000 on and off. `G_RunMissile` traces a grenade's move again with the struck one's contents 0 when it is set (0x810e35b..0x810e39d), the ground snap after it not |
 
 ### 5.3 The stock gametypes

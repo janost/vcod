@@ -419,7 +419,7 @@ Ranked by how much a player notices, worst first.
   `getpartname`, `isvalidgametype`, `setbottomarc`, `setchannelvolumes`,
   `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`,
   `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
-  `setwinningplayer`, `setwinningteam`, `soundexists`
+  `setwinningplayer`, `setwinningteam`
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

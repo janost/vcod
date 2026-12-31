@@ -85,6 +85,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("map", load_map),
     ("allclientsprint", all_clients_print),
     ("clientprint", client_print),
+    ("soundexists", sound_exists),
     ("enablegrenadebounce", super::entity::enable_grenade_bounce),
 ];
 
@@ -153,6 +154,20 @@ pub(super) fn all_clients_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args:
     let cmd = print_command(cx, args.first())?;
     host.client_commands.push(Recipient::All, cmd);
     Ok(Value::Undefined)
+}
+
+/// `soundExists(alias)` (0x8111cfa): a name of the level's alias table, in any case.
+fn sound_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::args::string(cx, args.first(), "soundExists takes an alias")?;
+    let name = name.to_ascii_lowercase();
+    if host.cod2().sound_aliases.is_none() {
+        let map = host.cvars.get("mapname").to_string();
+        let names = (host.fs.as_deref()).map(|fs| vcod_cod2::soundalias::names(fs, &map));
+        host.cod2_mut().sound_aliases = Some(names.unwrap_or_default());
+    }
+    let names = host.cod2().sound_aliases.as_ref();
+    let known = names.is_some_and(|n| n.contains(&name));
+    Ok(Value::Int(i32::from(known)))
 }
 
 /// `isSplitScreen()` (`Scr_IsSplitscreen` 0x8117918).
