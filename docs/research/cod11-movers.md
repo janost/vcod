@@ -2200,6 +2200,27 @@ at that moment, and a later change of his does not reach it.
 INFERRED: 1.1's clear is a slip, as it can only restart the living client's
 clip. vcod leaves it out. vcod: `entities::reset_corpse`.
 
+On its first picture a cloned tree stands still if the corpse's entity number
+has no DObj yet, and else it goes on by the frame. VERIFIED (the
+instructions): the frame's one step pass asks for the DObj of each entity of
+the next snapshot and passes over one without, at 0x3001bd46 on 1.1, 0x3001cfc6
+on 1.5, 0x3001f856 on UO and 0x4cfbef in `CoD2MP_s.exe`. The corpse's draw (1.1
+0x30028400, CoD2's `CG_Corpse`, Mac 0x1e78ea) makes the DObj, behind that pass.
+
+INFERRED: a corpse's DObj then stays until the cgame shuts down, where 1.1's
+0x300134e0 and CoD2's `CG_FreeEntityDObjInfo` (Mac 0x1e42a6) free them. So only
+the first corpse at each of the eight numbers of the body queue stands still.
+VERIFIED (gdb, the retail clients at 20
+pictures a second on demos of bot matches): the legs clip's node time across the
+step pass, for each fresh corpse on its first picture. With no DObj it stood on
+1.1 (8 corpses), UO (8 and 2) and CoD2 (2); the 1.5 demo had none such. With one
+each clip not at its end went on: 13 on 1.1, 17 on 1.5, 78 on UO, 22 on CoD2.
+CoD4 does the same (`cod4-player-anims.md` 9).
+
+A number the server gives to another death while its last corpse is still in the
+snapshot takes the clone too, off the teleport bit. VERIFIED (gdb, CoD2: 16 such
+deaths, each with the client's clip and node time).
+
 ### 15.9 A bone asked for before the anim update
 
 VERIFIED, `game.mp.i386.so`: `G_DObjCalcBone` (0x6737c) calls
