@@ -1585,18 +1585,10 @@ mod tests {
         let weapons = vcod_common::weapon_table::from_configstring(&fs, "kar98k_mp thompson_mp");
         let ev = GameEvent {
             event: crate::fx::registry::EV_FIRE_WEAPON,
-            parm: 0,
             entity_num: 5,
             client_num: 5,
             weapon: 2,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         };
         a.on_game_event(&fs, &ev, (&[], &weapons), &HashMap::new(), &HashMap::new());
         assert!(a.last_pick.contains_key("weap_thompson_fire"));
@@ -2706,18 +2698,11 @@ mod tests {
         ];
         let shot = GameEvent {
             event: crate::fx::registry::EV_FIRE_WEAPON,
-            parm: 0,
             entity_num: 3,
             client_num: 3,
             weapon: 4,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
             e_type: vcod_common::net::flags::ET_PLAYER,
-            eflags: 0,
+            ..GameEvent::default()
         };
         let none = HashMap::new();
         a.start_fire_loop(&shot, &weapons);

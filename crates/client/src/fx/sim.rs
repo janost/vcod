@@ -116,6 +116,16 @@ impl TagPose {
     }
 }
 
+/// On the tag's own axes.
+impl From<TagPose> for SpawnAt {
+    fn from(p: TagPose) -> SpawnAt {
+        SpawnAt::Oriented {
+            pos: p.origin,
+            axis: p.axis,
+        }
+    }
+}
+
 /// What a played effect is bolted to (the bolt record of R10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Bolt {

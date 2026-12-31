@@ -671,7 +671,7 @@ one-shot elements at once (0x4a3220 at 0x4a1471, into `FX_SpawnElem` at
 0x4a3288 and 0x4a1ff0 at 0x4a2849). VERIFIED (the calls). So a chained
 effect's bodies are made in the update that started it. vcod's FX step
 raises chains after the client's frame has handed its plays to world 1,
-so `Cod4Client::play_chained_fx_bodies` hands those the step started
+so `Cod4Client::play_fx_bodies` hands those the step started
 right after `FxSystem::spawn_chained`, in the same frame. No stock
 physics effect is any other's death, impact, emitted or runner effect
 (9.1.1.4).

@@ -21,6 +21,7 @@ use crate::fx::sim::{
     FxLight, FxSound, FxSystem, FxWorld, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose, due,
     offset_frame,
 };
+use crate::fx::tags::axis_of;
 use crate::play::cod4::{ET_EVENTS, ET_FX, ET_GENERAL, ET_LOOP_FX, Fired, ent_f32, origin_of};
 use crate::play::cod4_players::WeaponTags;
 use vcod_common::asset_source::AssetSource;
@@ -77,28 +78,27 @@ fn degrees(r: Range) -> (f32, f32) {
     (a.to_degrees(), b.to_degrees())
 }
 
-/// A channel and its rand curve, keys `(i / n, v)`.
+/// The channel of the values at `i / (len - 1)`.
+fn channel(vals: &[f32]) -> ChannelDef {
+    let n = (vals.len() - 1) as f32;
+    let keys = match vals {
+        [v] => vec![0.0, *v, 1.0, *v],
+        _ => vals
+            .iter()
+            .enumerate()
+            .flat_map(|(i, v)| [i as f32 / n, *v])
+            .collect(),
+    };
+    ChannelDef {
+        curve: Curve::new(1, &keys),
+        scale: (1.0, 1.0),
+    }
+}
+
+/// A channel and its rand curve.
 fn put(p: &mut Primitive, c: Channel, base: &[f32], rand: &[f32]) {
-    let curve = |vals: &[f32]| {
-        let n = (vals.len().max(2) - 1) as f32;
-        let keys: Vec<f32> = if vals.len() == 1 {
-            vec![0.0, vals[0], 1.0, vals[0]]
-        } else {
-            vals.iter()
-                .enumerate()
-                .flat_map(|(i, v)| [i as f32 / n, *v])
-                .collect()
-        };
-        Curve::new(1, &keys)
-    };
-    p.channels[c as usize] = ChannelDef {
-        curve: curve(base),
-        scale: (1.0, 1.0),
-    };
-    p.channels[c as usize + 1] = ChannelDef {
-        curve: curve(rand),
-        scale: (1.0, 1.0),
-    };
+    p.channels[c as usize] = channel(base);
+    p.channels[c as usize + 1] = channel(rand);
 }
 
 /// The colour channel pair from the visual samples' bytes.
@@ -301,14 +301,8 @@ pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -
                     .map(|s| (r(s).base + r(s).amplitude) * n)
                     .collect();
                 let c = first as usize + k;
-                p.channels[c] = ChannelDef {
-                    curve: Curve::new(1, &interleave(&base)),
-                    scale: (1.0, 1.0),
-                };
-                p.channels[c + 3] = ChannelDef {
-                    curve: Curve::new(1, &interleave(&rand)),
-                    scale: (1.0, 1.0),
-                };
+                p.channels[c] = channel(&base);
+                p.channels[c + 3] = channel(&rand);
             }
         }
     }
@@ -359,19 +353,6 @@ pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -
         p.flags |= attr::EMIT_FX;
     }
     Converted::Primitive(Box::new(p), grid)
-}
-
-/// Values at `i / (len - 1)` as curve keys.
-fn interleave(vals: &[f32]) -> Vec<f32> {
-    if vals.len() < 2 {
-        let v = vals.first().copied().unwrap_or(0.0);
-        return vec![0.0, v, 1.0, v];
-    }
-    let n = (vals.len() - 1) as f32;
-    vals.iter()
-        .enumerate()
-        .flat_map(|(i, v)| [i as f32 / n, *v])
-        .collect()
 }
 
 /// One spawn every `interval_ms` from the effect's start, `count` in all (`i32::MAX` for ever;
@@ -774,7 +755,7 @@ impl Cod4Effects {
         self.effects.take()
     }
 
-    /// `f`'s effects, counted into [`Self::spawned`] and [`Self::missing`].
+    /// `f`'s effects.
     pub(crate) fn plays(
         &mut self,
         f: &Fired,
@@ -794,28 +775,16 @@ impl Cod4Effects {
             view,
         );
         for (name, at, bolt) in fx {
-            match self.resolve(&name) {
-                Some(key) => {
-                    self.spawned += 1;
-                    self.named.insert(name);
-                    let at = self.rolled(at);
-                    out.push(Play {
-                        key,
-                        at,
-                        bolt,
-                        struck: None,
-                    });
-                }
-                None => {
-                    self.missing.insert(name);
-                }
+            if let Some(mut play) = self.play_named(&name, at, bolt) {
+                play.at = self.rolled(at);
+                out.push(play);
             }
         }
         out
     }
 
-    /// The cgame's own effects (a helicopter's smoke and wash) and `EV_PLAY_FX_ON_TAG`'s, counted
-    /// as [`Self::plays`]' are.
+    /// Counted into [`Self::spawned`] when a zone holds effect `name`, else into
+    /// [`Self::missing`].
     pub(crate) fn play_named(
         &mut self,
         name: &str,
@@ -1192,11 +1161,7 @@ fn angles_of(e: &vcod_cod4::net::delta::EntityState) -> [f32; 3] {
 
 /// An effect on `AnglesToAxis(angles)` at `pos`.
 fn on_axes(pos: Vec3, angles: [f32; 3]) -> SpawnAt {
-    let q = vcod_common::turretpose::angles_quat(angles);
-    SpawnAt::Oriented {
-        pos,
-        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
-    }
+    on_tag((pos, vcod_common::turretpose::angles_quat(angles)))
 }
 
 /// Each drawn body's weapon tags and the view weapon's.
@@ -1206,7 +1171,7 @@ fn tag_poses(
 ) -> HashMap<TagBolt, TagPose> {
     let pose = |(origin, q): (Vec3, glam::Quat)| TagPose {
         origin,
-        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
+        axis: axis_of(q),
     };
     let mut out = HashMap::new();
     let mut put = |entity: u32, t: &WeaponTags, (flash, brass): (i32, i32)| {
@@ -1338,7 +1303,7 @@ const FLASH_HEIGHT: f32 = 56.0;
 fn on_tag((pos, q): (Vec3, glam::Quat)) -> SpawnAt {
     SpawnAt::Oriented {
         pos,
-        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
+        axis: axis_of(q),
     }
 }
 
@@ -1495,6 +1460,25 @@ pub struct BulletHit {
     /// The legs the map's dynamic entities see: the first when it met something (0x455bbe), then
     /// each penetration leg to an entry it plays, a player's included (0x456183).
     pub dyn_legs: [Option<(Vec3, Vec3)>; DYN_LEGS],
+}
+
+impl BulletHit {
+    /// Another's round on something at `point`, and nothing past it.
+    pub fn at(point: Vec3, normal: Vec3, surf: u32) -> BulletHit {
+        BulletHit {
+            start: point,
+            muzzle: point,
+            end: point,
+            normal,
+            surf,
+            hit: true,
+            own: false,
+            body: None,
+            pierced: [None; PIERCE_MAX],
+            entity: None,
+            dyn_legs: [None; DYN_LEGS],
+        }
+    }
 }
 
 /// The first leg and five penetrations.
@@ -2036,7 +2020,7 @@ pub fn client_bullets(
             let Some((pos, q)) = f.entity.and_then(|n| tags.get(&n)?.flash) else {
                 return Vec::new();
             };
-            (pos, [q * Vec3::X, q * Vec3::Y, q * Vec3::Z], pos)
+            (pos, axis_of(q), pos)
         }
         None => {
             let Some(e) = f.state.as_ref() else {
@@ -2206,15 +2190,9 @@ pub fn server_round_entity(world: ShotWorld, r: &ServerRound) -> Option<(u32, Bu
     let hit = BulletHit {
         start,
         muzzle: start,
-        end: l.pos,
-        normal: l.normal,
-        surf: surface_type(l.flags),
         hit: l.hit,
-        own: false,
-        body: None,
-        pierced: [None; PIERCE_MAX],
         entity: l.entity,
-        dyn_legs: [None; DYN_LEGS],
+        ..BulletHit::at(l.pos, l.normal, surface_type(l.flags))
     };
     Some((l.entity?, hit))
 }
@@ -2242,8 +2220,7 @@ const BULLET_RANGE: f32 = 8192.0;
 
 impl Cod4Effects {
     /// Own shot: one roll for all its rounds (0x4567f2..0x456816). Another's: one per contact
-    /// (0x458720), none for a miss or a body (cod4-effects.md 12.2). Each is back-dated half a draw
-    /// of the frame's ms (0x458110). Returns the number spawned.
+    /// (0x458720), none for a miss or a body (cod4-effects.md 12.2). Returns the number spawned.
     pub(crate) fn tracers(
         &mut self,
         fx: &mut FxSystem,
@@ -2270,21 +2247,15 @@ impl Cod4Effects {
                 if !own && self.roll() >= TRACER_CHANCE {
                     continue;
                 }
-                let back = if frame_ms > 0 {
-                    (self.next_rand() % frame_ms as u32) as i32 / 2
-                } else {
-                    0
-                };
-                fx.spawn_local_tracer(crate::fx::cod2_tracer::COD4, hit.muzzle, end, now, back);
+                self.spawn_tracer(fx, (hit.muzzle, end), now, frame_ms);
                 spawned += 1;
             }
         }
-        self.tracers += spawned;
         spawned
     }
 
     /// 0x458720: none for the drawn view's own client (0x45873b..0x458747) or the gun we man
-    /// (0x458749..0x458758), else `cg_tracerchance`'s roll, back-dated as [`Self::tracers`]' are.
+    /// (0x458749..0x458758), else `cg_tracerchance`'s roll.
     pub(crate) fn server_tracer(
         &mut self,
         fx: &mut FxSystem,
@@ -2296,17 +2267,24 @@ impl Cod4Effects {
         if own || self.roll() >= TRACER_CHANCE {
             return;
         }
+        self.spawn_tracer(fx, (r.muzzle, r.end), now, frame_ms);
+    }
+
+    /// Back-dated half a draw of the frame's ms (0x458110).
+    fn spawn_tracer(
+        &mut self,
+        fx: &mut FxSystem,
+        (from, to): (Vec3, Vec3),
+        now: f64,
+        frame_ms: i32,
+    ) {
         let back = if frame_ms > 0 {
-            (self.next_rand() % frame_ms as u32) as i32 / 2
+            (self.rand.next() % frame_ms as u32) as i32 / 2
         } else {
             0
         };
-        fx.spawn_local_tracer(crate::fx::cod2_tracer::COD4, r.muzzle, r.end, now, back);
+        fx.spawn_local_tracer(crate::fx::cod2_tracer::COD4, from, to, now, back);
         self.tracers += 1;
-    }
-
-    fn next_rand(&mut self) -> u32 {
-        self.rand.next()
     }
 
     /// `rand() / 32768`.
@@ -2355,20 +2333,13 @@ impl Cod4Effects {
             let Some(name) = impact_effect(&self.impacts, impact_type, surf, flags) else {
                 continue;
             };
-            match self.resolve(&name) {
-                Some(key) => {
-                    self.spawned += 1;
-                    let at = self.rolled(directed(at, normal));
-                    out.push(Play {
-                        key,
-                        at,
-                        bolt: None,
-                        struck,
-                    });
-                }
-                None => {
-                    self.missing.insert(name);
-                }
+            let at = directed(at, normal);
+            if let Some(play) = self.play_named(&name, at, None) {
+                out.push(Play {
+                    at: self.rolled(at),
+                    struck,
+                    ..play
+                });
             }
         }
         out
@@ -2551,15 +2522,8 @@ pub(crate) mod tests {
         let round = BulletHit {
             start: Vec3::ZERO,
             muzzle: Vec3::ZERO,
-            end: Vec3::X * 100.0,
-            normal: -Vec3::X,
-            surf: 1,
-            hit: true,
             own: true,
-            body: None,
-            pierced: [None; PIERCE_MAX],
-            entity: None,
-            dyn_legs: [None; DYN_LEGS],
+            ..BulletHit::at(Vec3::X * 100.0, -Vec3::X, 1)
         };
         let pellets = [round; 8];
         let drawn: Vec<usize> = (0..20)

@@ -23,15 +23,8 @@ const ENTITYNUM_WORLD: u32 = 1022;
 /// index the alias names from here (cod4-sound.md 4).
 pub const CS_SOUND_ALIASES: u16 = 1342;
 
-/// A swing on a dynamic entity plays `melee_knife_hit_other` (0x84db74, registered at 0x43e5dd) at
-/// the point on the world (`DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9).
-pub fn swing_cue(pos: Vec3) -> Cue {
-    Cue::on("melee_knife_hit_other", ENTITYNUM_WORLD, pos)
-}
-
-/// 0x5c8db0 queues the contacts' mean point, and 0x5c6020 plays each on the world entity there
-/// (0x3fe pushed into 0x5c38a0; cod4-gsc.md 3.6.7).
-pub fn impact_cue(alias: &str, pos: Vec3) -> Cue {
+/// On the world entity at `pos`.
+pub(crate) fn at_point(alias: impl Into<String>, pos: Vec3) -> Cue {
     Cue::on(alias, ENTITYNUM_WORLD, pos)
 }
 
@@ -304,7 +297,7 @@ impl Cod4Sounds {
         self.table.take()
     }
 
-    /// [`bullet_cues`], counted as [`Self::cues`] counts.
+    /// [`bullet_cues`] through [`Self::keep_known`].
     pub(crate) fn bullet_cues(
         &mut self,
         f: &Fired,
@@ -312,24 +305,28 @@ impl Cod4Sounds {
         hit: &crate::cod4_fx::BulletHit,
         eye: Option<Vec3>,
     ) -> Vec<Cue> {
-        let mut out = Vec::new();
-        for c in bullet_cues(f, weapons, &self.weapons, hit, eye) {
-            if self.has(&c.alias) {
-                self.started += 1;
-                out.push(c);
-            } else {
-                self.missing.insert(c.alias);
+        let cues = bullet_cues(f, weapons, &self.weapons, hit, eye);
+        self.keep_known(cues)
+    }
+
+    /// Those the table has, counted into [`Self::started`]; the others go to [`Self::missing`].
+    fn keep_known(&mut self, mut cues: Vec<Cue>) -> Vec<Cue> {
+        cues.retain(|c| {
+            let known = self.has(&c.alias);
+            if !known {
+                self.missing.insert(c.alias.clone());
             }
-        }
-        out
+            known
+        });
+        self.started += cues.len();
+        cues
     }
 
     pub(crate) fn has(&self, alias: &str) -> bool {
         self.names.contains(&alias.to_ascii_lowercase())
     }
 
-    /// Counted into [`Self::started`] and [`Self::missing`]; `weapons` is the gamestate's weapon
-    /// list.
+    /// [`event_cues`] through [`Self::keep_known`]; `weapons` is the gamestate's weapon list.
     pub(crate) fn cues(
         &mut self,
         f: &Fired,
@@ -337,16 +334,7 @@ impl Cod4Sounds {
         configstring: &dyn Fn(u16) -> String,
     ) -> Vec<Cue> {
         let cues = event_cues(f, weapons, &self.weapons, configstring);
-        let mut out = Vec::new();
-        for c in cues {
-            if self.has(&c.alias) {
-                self.started += 1;
-                out.push(c);
-            } else {
-                self.missing.insert(c.alias);
-            }
-        }
-        out
+        self.keep_known(cues)
     }
 }
 
@@ -465,7 +453,6 @@ pub fn bullet_cues(
     hit: &crate::cod4_fx::BulletHit,
     eye: Option<Vec3>,
 ) -> Vec<Cue> {
-    let at_point = |alias: String, pos: Vec3| Cue::on(alias, ENTITYNUM_WORLD, pos);
     let mut out = Vec::new();
     let weapon = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w));
     // A player's box plays nothing here: the server's `EV_BULLET_HIT`
@@ -486,22 +473,15 @@ pub fn bullet_cues(
             out.push(at_point(a, p.at));
         }
     }
-    if let Some(at) = eye.and_then(|eye| whizby_at(hit.muzzle, hit.end, eye)) {
-        out.push(at_point("whizby".into(), at));
-    }
+    out.extend(eye.and_then(|eye| whizby_cue(hit.muzzle, hit.end, eye)));
     out
-}
-
-/// On the world.
-pub fn whizby_cue(muzzle: Vec3, end: Vec3, eye: Vec3) -> Option<Cue> {
-    whizby_at(muzzle, end, eye).map(|pos| Cue::on("whizby", ENTITYNUM_WORLD, pos))
 }
 
 /// `iw3mp.exe` 0x457f40 (cod4-effects.md 12): `eye` at least 64 units clear of both ends
 /// (0x457fe4..0x458011) and within 140 of the line (0x70bbe8); the sound plays 16 units back up the
 /// line from the nearest point.
-fn whizby_at(muzzle: Vec3, end: Vec3, eye: Vec3) -> Option<Vec3> {
-    cues::whizby(muzzle, end, eye, 64.0, 140.0, 16.0)
+pub fn whizby_cue(muzzle: Vec3, end: Vec3, eye: Vec3) -> Option<Cue> {
+    cues::whizby(muzzle, end, eye, 64.0, 140.0, 16.0).map(|pos| at_point("whizby", pos))
 }
 
 /// `specialty_quieter`'s bit in `perks` (Dead Silence; `bg_perkNames`'
@@ -528,7 +508,6 @@ pub fn event_cues(
     let plr = f.entity.is_none();
     let num = f.entity.unwrap_or(0);
     let on_ent = |alias: String| Cue::on(alias, num, f.origin);
-    let at_point = |alias: String, pos: Vec3| Cue::on(alias, ENTITYNUM_WORLD, pos);
     let weapon = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w));
     // The player's view plays the `Player` field alone: an empty one is silent (`iw3mp.exe`
     // 0x43625b, 0x43633b).
@@ -807,13 +786,16 @@ mod tests {
     #[test]
     fn a_round_whizzes_past_only_mid_flight() {
         let (m, e) = (Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0));
-        let at = whizby_at(m, e, Vec3::new(500.0, 100.0, 0.0)).unwrap();
+        let cue = whizby_cue(m, e, Vec3::new(500.0, 100.0, 0.0)).unwrap();
+        let Source::Entity { pos: at, .. } = cue.source else {
+            panic!("{cue:?}");
+        };
         assert!(at.abs_diff_eq(Vec3::new(484.0, 0.0, 0.0), 1e-3), "{at}");
-        assert!(whizby_at(m, e, Vec3::new(500.0, 141.0, 0.0)).is_none());
-        assert!(whizby_at(m, e, Vec3::new(63.0, 10.0, 0.0)).is_none());
-        assert!(whizby_at(m, e, Vec3::new(936.0, 10.0, 0.0)).is_some());
-        assert!(whizby_at(m, e, Vec3::new(937.0, 10.0, 0.0)).is_none());
-        assert!(whizby_at(m, e, Vec3::new(1030.0, 10.0, 0.0)).is_none());
+        assert!(whizby_cue(m, e, Vec3::new(500.0, 141.0, 0.0)).is_none());
+        assert!(whizby_cue(m, e, Vec3::new(63.0, 10.0, 0.0)).is_none());
+        assert!(whizby_cue(m, e, Vec3::new(936.0, 10.0, 0.0)).is_some());
+        assert!(whizby_cue(m, e, Vec3::new(937.0, 10.0, 0.0)).is_none());
+        assert!(whizby_cue(m, e, Vec3::new(1030.0, 10.0, 0.0)).is_none());
     }
 
     /// cod4-sound.md 2; no map is the default.
