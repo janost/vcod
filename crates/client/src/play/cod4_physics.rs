@@ -17,8 +17,9 @@ use vcod_cod4::ode::world::BodyId;
 use vcod_common::rng::MsvcRand;
 use vcod_common::turretpose::quat_angles;
 
-use super::cod4::{ent_f32, ent_u32};
+use super::cod4::{ET_GENERAL, ent_f32};
 use super::cod4_predict::Cod4World;
+use vcod_cod4::es_word;
 
 /// `TR_PHYSICS`.
 pub const TR_PHYSICS: u32 = 8;
@@ -86,16 +87,16 @@ impl Default for Cod4Physics {
     }
 }
 
-fn vec3(e: &EntityState, name: &str) -> Vec3 {
-    Vec3::from_array(std::array::from_fn(|k| ent_f32(e, &format!("{name}[{k}]"))))
+fn vec3(e: &EntityState, words: [usize; 3]) -> Vec3 {
+    Vec3::from(words.map(|w| ent_f32(e, w)))
 }
 
 /// Its position `TR_PHYSICS`, drawn (`eFlags` 0x20 clear, 0x434e60), and not a brush model
 /// (0x434e6d).
 pub fn launched(e: &EntityState) -> bool {
-    ent_u32(e, "lerp.pos.trType") == TR_PHYSICS
-        && ent_u32(e, "lerp.eFlags") & EF_NODRAW == 0
-        && ent_u32(e, "solid") != 0xff_ffff
+    e.0[es_word!(ET_GENERAL, "lerp.pos.trType")] == TR_PHYSICS
+        && e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & EF_NODRAW == 0
+        && e.0[es_word!(ET_GENERAL, "solid")] != 0xff_ffff
 }
 
 impl Cod4Physics {
@@ -267,7 +268,7 @@ impl Cod4Physics {
         world: &Cod4World,
         time: i32,
     ) -> Option<(Vec3, Vec3)> {
-        let launched = ent_u32(e, "lerp.pos.trTime") as i32;
+        let launched = e.0[es_word!(ET_GENERAL, "lerp.pos.trTime")] as i32;
         let n = e.number();
         let fresh = self
             .parts
@@ -300,14 +301,18 @@ impl Cod4Physics {
     /// launch's push at world 1's `msecStep` (0x5a5a20 at 0x434dda).
     fn make(&mut self, e: &EntityState, m: &PhysModel, time: i32) -> Option<BodyId> {
         self.start(time);
-        let axes =
-            vcod_common::x87::angles_to_axis_msvc(vec3(e, "lerp.apos.trBase")).map(|v| v.into());
-        let pos = vec3(e, "lerp.pos.trBase").into();
+        let axes = vcod_common::x87::angles_to_axis_msvc(vec3(
+            e,
+            es_word!(ET_GENERAL, 3 "lerp.apos.trBase"),
+        ))
+        .map(|v| v.into());
+        let pos = vec3(e, es_word!(ET_GENERAL, 3 "lerp.pos.trBase")).into();
         let id = self.pw.create_from(m, pos, &axes, false)?;
-        let (dir, speed) = math::normalize(vec3(e, "lerp.apos.trDelta").into());
+        let (dir, speed) =
+            math::normalize(vec3(e, es_word!(ET_GENERAL, 3 "lerp.apos.trDelta")).into());
         let msec = self.pw.clock.msec_step;
         let b = self.pw.world.body_mut(id);
-        let at = vec3(e, "lerp.pos.trDelta").into();
+        let at = vec3(e, es_word!(ET_GENERAL, 3 "lerp.pos.trDelta")).into();
         phys::obj_bullet_impact(
             b,
             msec,

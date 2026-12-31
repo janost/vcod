@@ -8,8 +8,9 @@ use crate::console::shell::{Shell, dvar_colour};
 use crate::fx::sim::FxSystem;
 use crate::hud::HudQuad;
 use crate::hud::font::{self, Font};
-use crate::play::cod4::{ET_PLAYER, client_team, ent_u32};
+use crate::play::cod4::{ET_PLAYER, client_team};
 use glam::Vec3;
+use vcod_cod4::es_word;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_common::contents::cod4::MASK_CROSSHAIR;
 
@@ -174,7 +175,7 @@ impl OverheadNames {
             && !f.third_person
             && target <= 64
             && let (Some(mine), Some(theirs)) = (team(own), team(target))
-            && let Some(e) = players().find(|e| ent_u32(e, "clientNum") == target)
+            && let Some(e) = players().find(|e| e.0[es_word!(ET_PLAYER, "clientNum")] == target)
         {
             let friendly = mine == 3 || (mine != 0 && mine == theirs);
             let (fade_in, fade_out) = match friendly {
@@ -197,7 +198,7 @@ impl OverheadNames {
             if following && e.number() == own && !f.third_person {
                 continue;
             }
-            let client = ent_u32(e, "clientNum");
+            let client = e.0[es_word!(ET_PLAYER, "clientNum")];
             if mine != 3 && team(client).unwrap_or(0) != mine {
                 continue;
             }

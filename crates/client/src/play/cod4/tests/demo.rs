@@ -993,7 +993,7 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
         if let Some(sc) = d.scene() {
             eyes.push((sc.eye, sc.angles[1]));
             let ps = &d.client().snapshots.last().unwrap();
-            let cmd = ps.ps.word(vcod_cod4::ps_word!("commandTime")) as i32;
+            let cmd = ps.ps.word(ps_word!("commandTime")) as i32;
             let at = sc.render_time - (ps.server_time.raw() - cmd);
             if let (Some((_, now)), Some((_, then))) = (
                 rows.range(..=sc.render_time).next_back(),

@@ -9,12 +9,13 @@ use vcod_cod4::net::delta::PlayerState;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self as pm, Cmd};
+use vcod_cod4::{es_word, ps_word};
 use vcod_common::fguard;
 
 use super::events::{origin_of, source_client};
 use super::scene::weapon_name;
 use super::{
-    Cod4Session, Dry, ET_PLAYER, INVENTORY_ALT_MODE, Source, client_team, ent_f32, ent_u32, ps_f32,
+    Cod4Session, Dry, ET_GENERAL, ET_PLAYER, INVENTORY_ALT_MODE, Source, client_team, ent_f32,
     weapon_list,
 };
 use crate::console::shell::Effect;
@@ -64,7 +65,9 @@ impl Cod4Session {
     /// A frozen player's view takes neither the turn keys (`iw3mp.exe` 0x463002) nor the mouse
     /// (0x463577).
     fn view_frozen(&self) -> bool {
-        let flags = self.level_snapshot().and_then(|s| s.ps.get("pm_flags"));
+        let flags = self
+            .level_snapshot()
+            .map(|s| s.ps.word(ps_word!("pm_flags")));
         self.is_live() && flags.is_some_and(|f| f & pm::pmf::FROZEN != 0)
     }
 
@@ -233,14 +236,14 @@ impl Cod4Session {
         let Some(ps) = self.level_snapshot().map(|s| s.ps.clone()) else {
             return;
         };
-        let u = |n: &str| ps.get(n).unwrap_or(0);
-        if u("clientNum") != own || u("otherFlags") & 2 != 0 {
+        let u = |w: usize| ps.word(w);
+        if u(ps_word!("clientNum")) != own || u(ps_word!("otherFlags")) & 2 != 0 {
             self.level.own_delta = None;
             return;
         }
         let delta = [
-            ps_f32(&ps, "delta_angles[0]"),
-            ps_f32(&ps, "delta_angles[1]"),
+            ps.word_f32(ps_word!("delta_angles[0]")),
+            ps.word_f32(ps_word!("delta_angles[1]")),
         ];
         if self.level.own_delta != Some(delta) {
             // The view moves by the delta's change, a plain wrap (the short grid would drift); only
@@ -249,7 +252,10 @@ impl Cod4Session {
                 Some(old) => std::array::from_fn(|i| {
                     (self.level.view[i] + delta[i] - old[i] + 180.0).rem_euclid(360.0) - 180.0
                 }),
-                None => [ps_f32(&ps, "viewangles[0]"), ps_f32(&ps, "viewangles[1]")],
+                None => [
+                    ps.word_f32(ps_word!("viewangles[0]")),
+                    ps.word_f32(ps_word!("viewangles[1]")),
+                ],
             };
             self.level.own_delta = Some(delta);
             self.level.view_jump = true;
@@ -258,8 +264,8 @@ impl Cod4Session {
         self.input.keys.time = self.level.cg_time.unwrap_or(0);
         self.input.sync(
             ps.view_owner(),
-            u("weapon") as u8,
-            u("offHandIndex") as u8,
+            u(ps_word!("weapon")) as u8,
+            u(ps_word!("offHandIndex")) as u8,
             held,
         );
     }
@@ -268,17 +274,20 @@ impl Cod4Session {
     pub fn spawn(&self) -> Option<String> {
         let gs = self.gamestate()?;
         let ps = &self.level_snapshot()?.ps;
-        let u = |n: &str| ps.get(n).unwrap_or(0);
-        if u("clientNum") != gs.client_num as u32 || u("otherFlags") & 2 != 0 || u("pm_type") != 0 {
+        let u = |w: usize| ps.word(w);
+        if u(ps_word!("clientNum")) != gs.client_num as u32
+            || u(ps_word!("otherFlags")) & 2 != 0
+            || u(ps_word!("pm_type")) != 0
+        {
             return None;
         }
-        let w = u("weapon");
+        let w = u(ps_word!("weapon"));
         Some(format!(
             "client {} at ({:.0} {:.0} {:.0}) weapon {w} {}",
             gs.client_num,
-            ps_f32(ps, "origin[0]"),
-            ps_f32(ps, "origin[1]"),
-            ps_f32(ps, "origin[2]"),
+            ps.word_f32(ps_word!("origin[0]")),
+            ps.word_f32(ps_word!("origin[1]")),
+            ps.word_f32(ps_word!("origin[2]")),
             weapon_name(&weapon_list(gs), w).unwrap_or("?")
         ))
     }
@@ -339,18 +348,18 @@ impl Cod4Session {
             return false;
         };
         let ps = &snap.ps;
-        let u = |name: &str| ps.get(name).unwrap_or(0);
+        let u = |w: usize| ps.word(w);
         let k = n.saturating_sub(1).min(3);
         let s = crate::play::cod4_input::SlotState {
-            kind: ps.word(vcod_cod4::ps_word!(4 "actionSlotType")[k]),
-            param: ps.word(vcod_cod4::ps_word!(4 "actionSlotParam")[k]),
-            weapon_state: u("weaponstate") as i32,
-            pm_flags: u("pm_flags"),
-            weap_flags: u("weapFlags"),
-            e_flags: u("eFlags"),
-            other_flags: u("otherFlags"),
+            kind: ps.word(ps_word!(4 "actionSlotType")[k]),
+            param: ps.word(ps_word!(4 "actionSlotParam")[k]),
+            weapon_state: u(ps_word!("weaponstate")) as i32,
+            pm_flags: u(ps_word!("pm_flags")),
+            weap_flags: u(ps_word!("weapFlags")),
+            e_flags: u(ps_word!("eFlags")),
+            other_flags: u(ps_word!("otherFlags")),
             held: held_words(ps),
-            weapon: u("weapon") as u8,
+            weapon: u(ps_word!("weapon")) as u8,
         };
         let now = snap.server_time;
         let primaries = self.held_primaries();
@@ -382,9 +391,12 @@ impl Cod4Session {
         let Some(ps) = self.level_snapshot().map(|s| &s.ps) else {
             return false;
         };
-        let u = |n: &str| ps.get(n).unwrap_or(0);
-        weapon_keys_live(u("pm_flags"), u("weapFlags"), u("otherFlags"))
-            && (u("pm_type") as i32) < pm::pm_type::DEAD
+        let u = |w: usize| ps.word(w);
+        weapon_keys_live(
+            u(ps_word!("pm_flags")),
+            u(ps_word!("weapFlags")),
+            u(ps_word!("otherFlags")),
+        ) && (u(ps_word!("pm_type")) as i32) < pm::pm_type::DEAD
             && self.input.keys.may_cycle(delay_ms)
     }
 
@@ -434,9 +446,7 @@ pub(super) fn out_of_ammo_pick(
 
 /// `locationSelectionInfo` of the level's newest snapshot, 0 without one.
 fn location_selection(level: Option<&Snapshot>) -> u32 {
-    level.map_or(0, |s| {
-        s.ps.word(vcod_cod4::ps_word!("locationSelectionInfo"))
-    })
+    level.map_or(0, |s| s.ps.word(ps_word!("locationSelectionInfo")))
 }
 
 /// `CL_CreateCmd`'s location selector arm (not measured): while `loc` is set the cmd carries only
@@ -509,7 +519,7 @@ fn melee_charge(
         .filter(|e| own == 0 || team(e.number()) != own)
         .filter_map(|e| {
             let origin = origin_of(e);
-            let flags = ent_u32(e, "lerp.eFlags");
+            let flags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
             let (head, top) = AIM_HEIGHTS[if flags & pm::ef::PRONE != 0 {
                 2
             } else if flags & pm::ef::CROUCH != 0 {
@@ -528,7 +538,7 @@ fn melee_charge(
             }
             Some(AimBody {
                 origin,
-                yaw: ent_f32(e, "lerp.apos.trBase[1]"),
+                yaw: ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]")),
                 aim: origin,
                 top,
             })
@@ -549,10 +559,10 @@ fn own_cmd(
 ) -> UserCmd {
     let none = PlayerState::default();
     let ps = ps.unwrap_or(&none);
-    let delta: [f32; 3] = std::array::from_fn(|i| ps_f32(ps, &format!("delta_angles[{i}]")));
+    let delta: [f32; 3] = ps_word!(3 "delta_angles").map(|w| ps.word_f32(w));
     let [forwardmove, rightmove] = input.moves(talking);
     let (weapon, offhand) = input.weapons();
-    let pm_type = ps.word(vcod_cod4::ps_word!("pm_type")) as i32;
+    let pm_type = ps.word(ps_word!("pm_type")) as i32;
     UserCmd {
         server_time,
         buttons: input.buttons(pm_type, talking),

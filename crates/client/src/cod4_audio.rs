@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::weapon::Weapon;
+use vcod_cod4::es_word;
 use vcod_cod4::map::stub_name;
 use vcod_cod4::sound::{Alias, ChannelDef, SURFACES, SoundSet};
 use vcod_cod4::weapon_file::TextWeapon;
@@ -14,7 +15,7 @@ use vcod_cod4::weapon_file::TextWeapon;
 use crate::audio::alias::{AliasRow, AliasTable, Channel, MAX_PROBABILITY, MasterSlave};
 use crate::audio::cod2::{PROBABILITY_SCALE, VfCurve};
 use crate::audio::cues::{self, Cue, Source};
-use crate::play::cod4::{Fired, ent_u32};
+use crate::play::cod4::{ET_EVENTS, ET_GENERAL, Fired};
 
 /// `ENTITYNUM_WORLD`, which retail plays positional one-shots on.
 const ENTITYNUM_WORLD: u32 = 1022;
@@ -428,7 +429,7 @@ pub fn loop_sounds(
 ) -> crate::audio::LoopSounds {
     let mut out = BTreeMap::new();
     for e in ents {
-        let n = ent_u32(e, "loopSound");
+        let n = e.0[es_word!(ET_GENERAL, "loopSound")];
         if n == 0 || e.etype() >= crate::play::cod4::ET_EVENTS {
             continue;
         }
@@ -450,8 +451,8 @@ pub fn loop_origin(
     o: Vec3,
     bounds: &dyn Fn(usize) -> Option<(Vec3, Vec3)>,
 ) -> Vec3 {
-    let model = bounds(ent_u32(e, "index") as usize);
-    crate::audio::loop_origin(o, ent_u32(e, "solid") as i32, model)
+    let model = bounds(e.0[es_word!(ET_GENERAL, "index")] as usize);
+    crate::audio::loop_origin(o, e.0[es_word!(ET_GENERAL, "solid")] as i32, model)
 }
 
 /// The impact sound at the world hit (`CG_BulletHitEvent`, cod4-sound.md 4), and `whizby` when the
@@ -542,7 +543,7 @@ pub fn event_cues(
         // `step_run` / `step_run_plr`, `land` / `land_plr`.
         format!("{q}{s}{plr_tag}")
     };
-    let state_u32 = |name: &str| f.state.as_ref().map_or(0, |e| ent_u32(e, name));
+    let state_u32 = |w: usize| f.state.as_ref().map_or(0, |e| e.0[w]);
     let mut out = Vec::new();
     match f.id {
         // EV_LANDING_DEFAULT..EV_LANDING_PAINTEDMETAL, then the pain ones.
@@ -643,7 +644,7 @@ pub fn event_cues(
                 (false, None, true) => "melee_hit",
                 (false, None, false) => "melee_hit_other",
             };
-            let other = state_u32("otherEntityNum");
+            let other = state_u32(es_word!(ET_EVENTS, "otherEntityNum"));
             out.push(Cue::on(
                 alias,
                 if hit { other } else { ENTITYNUM_WORLD },
@@ -682,22 +683,22 @@ pub fn event_cues(
             }
         }
         "EV_BULLET_HIT" => {
-            let surf = state_u32("surfType");
-            let flags = state_u32("un1");
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType"));
+            let flags = state_u32(es_word!(ET_EVENTS, "un1"));
             if let Some(a) = weapon.and_then(|w| impact_sound(w, surf, flags)) {
                 out.push(at_point(a, f.origin));
             }
         }
         "EV_BULLET_HIT_CLIENT_SMALL" => out.push(at_point(
-            surface("bullet_small", state_u32("surfType")),
+            surface("bullet_small", state_u32(es_word!(ET_EVENTS, "surfType"))),
             f.origin,
         )),
         "EV_BULLET_HIT_CLIENT_LARGE" => out.push(at_point(
-            surface("bullet_large", state_u32("surfType")),
+            surface("bullet_large", state_u32(es_word!(ET_EVENTS, "surfType"))),
             f.origin,
         )),
         "EV_GRENADE_BOUNCE" => {
-            let surf = state_u32("surfType") as usize;
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(a)) = weapon.and_then(|w| w.bounce.get(surf)) {
                 out.push(at_point(a.clone(), f.origin));
             }
@@ -707,7 +708,7 @@ pub fn event_cues(
         | "EV_ROCKET_EXPLODE_NOMARKS"
         | "EV_CUSTOM_EXPLODE"
         | "EV_CUSTOM_EXPLODE_NOMARKS" => {
-            let surf = state_u32("surfType");
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType"));
             if let Some(a) = weapon.and_then(|w| impact_sound(w, surf, 0)) {
                 out.push(at_point(a, f.origin));
             }
@@ -1543,13 +1544,13 @@ mod tests {
                 let gs = c.session.gamestate().unwrap();
                 let ents = &c.session.client().snapshots.last().unwrap().entities;
                 let hind = |e: &&vcod_cod4::net::delta::EntityState| {
-                    let n = ent_u32(e, "loopSound");
+                    let n = e.0[es_word!(ET_GENERAL, "loopSound")];
                     n > 0 && gs.text(CS_SOUND_ALIASES + n as u16) == "mp_hind_helicopter"
                 };
                 let e = ents.iter().find(hind).expect("the hind loop left");
                 let n = e.number();
                 let drew = c.drawn_names.borrow().iter().any(|d| d.2 == n);
-                let hidden = ent_u32(e, "lerp.eFlags") & 0x20 != 0;
+                let hidden = e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & 0x20 != 0;
                 let height = c.entity_positions()[&n].z;
                 models.push(LoopingModel {
                     hidden,

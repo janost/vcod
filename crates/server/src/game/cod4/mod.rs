@@ -707,24 +707,22 @@ pub struct Fx4 {
 
 impl Fx4 {
     pub fn entity(&self, n: u32) -> vcod_cod4::net::delta::EntityState {
+        use missile::ET_GENERAL;
+        use vcod_cod4::es_word;
         use vcod_cod4::net::delta::EntityState;
         let mut e = EntityState::default();
         e.0[0] = n;
         e.0[1] = self.etype;
-        let table = EntityState::table(self.etype);
-        let mut set = |name: &str, v: u32| {
-            if let Some(f) = table.iter().find(|f| f.name == name) {
-                e.0[f.word()] = v;
-            }
-        };
-        set("un1", self.fx as u32);
-        set("time2", self.time2 as u32);
+        e.0[es_word!(ET_GENERAL, "un1")] = self.fx as u32;
+        e.0[es_word!(ET_GENERAL, "time2")] = self.time2 as u32;
         for k in 0..3 {
-            set(&format!("lerp.pos.trBase[{k}]"), self.origin[k].to_bits());
-            set(&format!("lerp.apos.trBase[{k}]"), self.angles[k].to_bits());
+            e.0[es_word!(ET_GENERAL, 3 "lerp.pos.trBase")[k]] = self.origin[k].to_bits();
+            e.0[es_word!(ET_GENERAL, 3 "lerp.apos.trBase")[k]] = self.angles[k].to_bits();
         }
-        set("lerp.u.loopFx.cullDist", self.cull.to_bits());
-        set("lerp.u.loopFx.period", self.period_ms as u32);
+        if self.etype == ET_LOOP_FX {
+            e.0[es_word!(ET_LOOP_FX, "lerp.u.loopFx.cullDist")] = self.cull.to_bits();
+            e.0[es_word!(ET_LOOP_FX, "lerp.u.loopFx.period")] = self.period_ms as u32;
+        }
         e
     }
 }

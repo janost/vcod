@@ -42,6 +42,18 @@ impl Field {
 /// `name`'s word in `table`. Meant for a `const` block, where a name the
 /// table lacks fails the build.
 pub const fn word_named(table: &[Field], name: &str) -> usize {
+    match find_word(table, name) {
+        Some(w) => w,
+        None => panic!("no such field"),
+    }
+}
+
+/// A [`ClientState`] word by field name; call it in a `const` block.
+pub const fn cs_word(name: &str) -> usize {
+    word_named(&fields::CLIENT_STATE, name)
+}
+
+const fn find_word(table: &[Field], name: &str) -> Option<usize> {
     let mut i = 0;
     while i < table.len() {
         let (a, b) = (table[i].name.as_bytes(), name.as_bytes());
@@ -51,12 +63,12 @@ pub const fn word_named(table: &[Field], name: &str) -> usize {
                 k += 1;
             }
             if k == a.len() {
-                return table[i].word();
+                return Some(table[i].word());
             }
         }
         i += 1;
     }
-    panic!("no such field")
+    None
 }
 
 /// `base[k]`'s word in `table` (`k` under 10), as [`word_named`].
@@ -743,6 +755,23 @@ const _: () = {
     }
 };
 
+/// A name of table 0 keeps its word in every table that has it: `es_word!(0, ..)` serves an entity
+/// whose eType is known only at run time.
+const _: () = {
+    let (rows, tables) = (fields::ENTITY_BY_TYPE[0], fields::ENTITY_BY_TYPE);
+    let mut i = 0;
+    while i < rows.len() {
+        let mut t = 1;
+        while t < tables.len() {
+            if let Some(w) = find_word(tables[t], rows[i].name) {
+                assert!(w == rows[i].word());
+            }
+            t += 1;
+        }
+        i += 1;
+    }
+};
+
 /// `clientState_t` as words: 0 the client index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientState(pub [u32; CLIENT_WORDS]);
@@ -771,7 +800,7 @@ impl ClientState {
         let mut bytes = vcod_common::text::latin1_bytes(name);
         bytes.truncate(15);
         bytes.resize(16, 0);
-        let at = const { word_named(&super::fields::CLIENT_STATE, "name[0]") };
+        let at = const { cs_word("name[0]") };
         for (d, s) in self.0[at..at + 4].iter_mut().zip(bytes.as_chunks().0) {
             *d = u32::from_le_bytes(*s);
         }

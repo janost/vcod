@@ -250,7 +250,7 @@ fn shot_client(f: &Fired) -> Option<usize> {
     let e = f.state.as_ref()?;
     (matches!(f.name, "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT")
         && e.etype() == crate::play::cod4::ET_PLAYER)
-        .then(|| crate::play::cod4::ent_u32(e, "clientNum") as usize)
+        .then(|| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_PLAYER, "clientNum")] as usize)
 }
 
 /// `vidConfig`'s aspect on a `w` x `h` window, the window's own with `window_aspect`.
@@ -1345,7 +1345,7 @@ impl Cod4Client {
             let other = f
                 .state
                 .as_ref()
-                .map(|e| crate::play::cod4::ent_u32(e, "otherEntityNum"));
+                .map(|e| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_EVENTS, "otherEntityNum")]);
             [f.entity, other].into_iter().flatten()
         }));
         if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
@@ -1833,7 +1833,7 @@ impl Cod4Client {
             .entities
             .iter()
             .find(|e| e.number() == gun)
-            .map(|e| crate::play::cod4::ent_u32(e, "weapon"));
+            .map(|e| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_GENERAL, "weapon")]);
         let list = self
             .session
             .gamestate()
@@ -2062,7 +2062,7 @@ impl Cod4Client {
                     .iter()
                     .filter(|e| e.etype() == crate::play::cod4::ET_MG42)
                     .filter_map(|e| {
-                        let w = crate::play::cod4::ent_u32(e, "weapon");
+                        let w = e.0[vcod_cod4::es_word!(crate::play::cod4::ET_GENERAL, "weapon")];
                         let name = crate::play::cod4::weapon_name(&list, w)?;
                         Some((e.number(), name.to_string()))
                     })
@@ -2895,7 +2895,10 @@ mod saw_tests {
                 .last()
                 .and_then(|f| f.entities.iter().find(|e| e.number() == GUN))
                 .and_then(|e| {
-                    crate::play::cod4::weapon_name(&list, crate::play::cod4::ent_u32(e, "weapon"))
+                    crate::play::cod4::weapon_name(
+                        &list,
+                        e.0[vcod_cod4::es_word!(crate::play::cod4::ET_GENERAL, "weapon")],
+                    )
                 })
                 .and_then(|n| weapons.get(n));
             let Some(clips) = weapon.and_then(|w| w.gun_anims.as_ref()) else {

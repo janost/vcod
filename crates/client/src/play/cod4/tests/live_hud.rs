@@ -42,7 +42,15 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             }
             // The first yaw with open, level floor for 240 units; the view turns a quarter right of
             // it, so the blast comes from the left.
-            let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
+            let f = |n: &str| {
+                s.client()
+                    .snapshots
+                    .last()
+                    .unwrap()
+                    .ps
+                    .get_f32(n)
+                    .unwrap_or(0.0)
+            };
             let feet = Vec3::new(f("origin[0]"), f("origin[1]"), f("origin[2]"));
             let clip = &s.world().unwrap().clip;
             let z = Vec3::ZERO;
@@ -437,8 +445,9 @@ fn cod4_live_compass_flashes_a_pinged_friend_and_keeps_him_when_he_falls() {
             let body = snap
                 .entities
                 .iter()
-                .find(|e| e.etype() == ET_PLAYER && ent_u32(e, "clientNum") == 1);
-            let flagged = body.is_some_and(|e| ent_u32(e, "lerp.eFlags") & 0x40_0000 != 0);
+                .find(|e| e.etype() == ET_PLAYER && e.0[es_word!(ET_PLAYER, "clientNum")] == 1);
+            let flagged =
+                body.is_some_and(|e| e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & 0x40_0000 != 0);
             let has = |tex: &str| f.quads.iter().any(|q| *q.texture == *tex);
             if seen.pinged.is_none() {
                 seen.pinged = Some(t);
@@ -543,7 +552,7 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             }
             let Some((k, at)) = died else {
                 let ps = &f.e.client().snapshots.last()?.ps;
-                died = Some((t, vec3(|k| ps_f32(ps, &format!("origin[{k}]")))));
+                died = Some((t, Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w)))));
                 f.tx.send((1, "maps/mp/mp_crash_fx", "die", "")).ok();
                 return None;
             };

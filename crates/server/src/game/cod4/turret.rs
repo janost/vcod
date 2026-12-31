@@ -21,6 +21,7 @@ use vcod_common::x87::F80;
 const FRAME_MS: i32 = 50;
 /// `ET_MG42`.
 pub const ET_MG42: u32 = 11;
+const ET_PLAYER: u32 = 1;
 /// `EV_FIRE_WEAPON_MG42` in 1.7's numbering (`net::events`; the capture's
 /// gun rings 38 a round).
 const EV_FIRE_WEAPON_MG42: u32 = 38;
@@ -148,26 +149,14 @@ fn barrel_for(rec: &TurretRecord, view: [f32; 3], gun: [f32; 3]) -> [f32; 3] {
 /// where it is not the playerstate's.
 fn body_entity(slot: usize, ps: &PlayerState4, box_flags: Option<u32>) -> EntityState {
     let mut e = vcod_cod4::pmove::wire::player_entity(slot, ps);
-    set_field(&mut e, "lerp.pos.trType", 1);
+    e.0[es_word!(ET_PLAYER, "lerp.pos.trType")] = 1;
     if let Some(flags) = box_flags {
         let mut boxed = ps.clone();
         boxed.set(ps!("pm_flags"), flags);
-        let solid = super::level::ent_u32(
-            &vcod_cod4::pmove::wire::player_entity(slot, &boxed),
-            "solid",
-        );
-        set_field(&mut e, "solid", solid);
+        let solid = es_word!(ET_PLAYER, "solid");
+        e.0[solid] = vcod_cod4::pmove::wire::player_entity(slot, &boxed).0[solid];
     }
     e
-}
-
-fn set_field(e: &mut EntityState, name: &str, v: u32) {
-    if let Some(f) = EntityState::table(e.etype())
-        .iter()
-        .find(|f| f.name == name)
-    {
-        e.0[f.word()] = v;
-    }
 }
 
 /// A playerstate vector field `name[0..3]` as floats.
@@ -599,7 +588,7 @@ impl Cod4Level {
         // The body rebuilt still on the gun (0x80b7815), its box the last
         // link's, then its `otherEntityNum` cleared (0x80b794e).
         let mut e = body_entity(slot, &p.ps, Some(linked_box));
-        set_field(&mut e, "otherEntityNum", 0);
+        e.0[es_word!(ET_PLAYER, "otherEntityNum")] = 0;
         p.turret_entity = Some(e);
         p.ps.set(ps!("eFlags"), flags & !ef::TURRET);
         lock_view(&mut p.ps, 0, ENTITYNUM_NONE);
@@ -617,21 +606,24 @@ impl Cod4Level {
             };
             let weapon = self.gun_weapon(id).map_or(0, |(w, _)| w);
             let rec = &self.rt.host.turrets[&id];
-            let index = super::level::ent_u32(e, "index");
-            let pos = [0, 1, 2].map(|k| super::level::ent_u32(e, &format!("lerp.pos.trBase[{k}]")));
-            let apos =
-                [0, 1, 2].map(|k| super::level::ent_u32(e, &format!("lerp.apos.trBase[{k}]")));
-            let apos_type = super::level::ent_u32(e, "lerp.apos.trType");
             let mut t = EntityState::default();
             t.0[0] = id.0;
             t.0[1] = ET_MG42;
             for k in 0..3 {
-                t.0[es_word!(ET_MG42, 3 "lerp.pos.trBase")[k]] = pos[k];
-                t.0[es_word!(ET_MG42, 3 "lerp.apos.trBase")[k]] = apos[k];
+                for w in [
+                    es_word!(ET_MG42, 3 "lerp.pos.trBase")[k],
+                    es_word!(ET_MG42, 3 "lerp.apos.trBase")[k],
+                ] {
+                    t.0[w] = e.0[w];
+                }
                 t.0[es_word!(ET_MG42, 3 "lerp.u.anonymous.data")[k]] = rec.angles2[k].to_bits();
             }
-            t.0[es_word!(ET_MG42, "lerp.apos.trType")] = apos_type;
-            t.0[es_word!(ET_MG42, "index")] = index;
+            for w in [
+                es_word!(ET_MG42, "lerp.apos.trType"),
+                es_word!(ET_MG42, "index"),
+            ] {
+                t.0[w] = e.0[w];
+            }
             t.0[es_word!(ET_MG42, "weapon")] = weapon;
             if let Some(owner) = rec.owner {
                 t.0[es_word!(ET_MG42, "otherEntityNum")] = owner as u32;

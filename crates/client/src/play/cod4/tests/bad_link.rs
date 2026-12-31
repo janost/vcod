@@ -41,8 +41,8 @@ fn cod4_live_a_bad_link_keeps_up() {
         assert!(!s.interrupted(), "the server stopped running our cmds");
         // An entity stands where its player's last cmd took him, at the snapshot's time.
         let own = e.level_snapshot().unwrap();
-        let origin = |k: usize| ps_f32(&own.ps, ["origin[0]", "origin[1]", "origin[2]"][k]);
-        run.was(own.server_time.raw(), vec3(origin));
+        let origin = ps_word!(3 "origin").map(|w| own.ps.word_f32(w));
+        run.was(own.server_time.raw(), Vec3::from(origin));
         let him = e.gamestate().unwrap().client_num as u32;
         if let Some(d) = f.entities.iter().find(|d| d.number == him) {
             run.drawn(f.render_time, d.origin);

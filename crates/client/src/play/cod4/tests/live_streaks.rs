@@ -39,7 +39,8 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
             let clip = &crash_world()?.clip;
             // The server's eye: the scene's may still be the spawn's
             // camera move.
-            let eye = vec3(|k| ps_f32(&snap.ps, &format!("origin[{k}]"))) + Vec3::Z * 60.0;
+            let eye =
+                Vec3::from(ps_word!(3 "origin").map(|w| snap.ps.word_f32(w))) + Vec3::Z * 60.0;
             let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
                 let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
                 let (e, end) = (Vec3::splat(4.0), eye + d * 600.0);
@@ -100,16 +101,24 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
         seen.read = total;
         for snap in &snaps[snaps.len() - new..] {
             for e in snap.entities.iter().filter(|e| e.etype() == 4) {
-                let v = |n: &str| vec3(|k| ent_f32(e, &format!("lerp.pos.{n}[{k}]")));
-                let events = std::array::from_fn(|k| ent_u32(e, &format!("events[{k}]")));
-                let tr = ent_u32(e, "lerp.pos.trType");
-                seen.states
-                    .push((snap.server_time.raw(), tr, v("trBase"), events));
+                let v = |words: [usize; 3]| Vec3::from(words.map(|w| ent_f32(e, w)));
+                let events = es_word!(ET_GENERAL, 4 "events").map(|w| e.0[w]);
+                let tr = e.0[es_word!(ET_GENERAL, "lerp.pos.trType")];
+                seen.states.push((
+                    snap.server_time.raw(),
+                    tr,
+                    v(es_word!(ET_MISSILE, 3 "lerp.pos.trBase")),
+                    events,
+                ));
                 if seen.launch.is_none() {
-                    seen.launch = Some((tr, v("trBase"), v("trDelta")));
+                    seen.launch = Some((
+                        tr,
+                        v(es_word!(ET_MISSILE, 3 "lerp.pos.trBase")),
+                        v(es_word!(ET_MISSILE, 3 "lerp.pos.trDelta")),
+                    ));
                 }
                 if events.contains(&45) {
-                    seen.burst = Some(v("trBase"));
+                    seen.burst = Some(v(es_word!(ET_MISSILE, 3 "lerp.pos.trBase")));
                     return Some(std::mem::take(&mut seen));
                 }
             }
@@ -590,7 +599,8 @@ fn airstrike_twice() -> Option<(Vec<Earn>, std::collections::BTreeSet<String>, V
                 }
                 // Aim at his chest and fire the burst over and over.
                 let ps = &f.e.client().snapshots.last()?.ps;
-                let target = vec3(|k| ps_f32(ps, &format!("origin[{k}]"))) + Vec3::Z * 40.0;
+                let target =
+                    Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w))) + Vec3::Z * 40.0;
                 let d = target - f.eye;
                 let yaw = d.y.atan2(d.x).to_degrees();
                 let pitch = -d.z.atan2(d.truncate().length()).to_degrees();

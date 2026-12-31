@@ -708,7 +708,7 @@ mod tests {
                     .iter()
                     .flat_map(|s| s.entities.iter())
                     .find(|e| e.number() == n)
-                    .map(|e| crate::play::cod4::ent_u32(e, "un1.helicopterStage"));
+                    .map(|e| e.0[vcod_cod4::es_word!(ET_HELICOPTER, "un1.helicopterStage")]);
                 if let Some(st) = stage
                     && seen.stages.last() != Some(&st)
                 {
