@@ -1,7 +1,8 @@
 //! The binary `materials/<name>` file: the in-memory `MaterialObj` with file
 //! offsets where pointers go (docs/research/cod2-materials.md 2).
 
-use anyhow::{Context, Result};
+use super::short;
+use anyhow::{Context, Result, ensure};
 use vcod_common::bytes::{Reader, f32_at, u16_at, u32_at};
 
 /// `MaterialObj`'s size; stock's texture table starts here.
@@ -9,6 +10,9 @@ pub const HEADER_LEN: usize = 0x44;
 const TEXTURE_LEN: usize = 12;
 const CONSTANT_LEN: usize = 20;
 const WATER_LEN: usize = 32;
+/// The names all shaders and materials may use between them (`Material_RegisterString`, Mac
+/// 0x000d310a): each texture and each constant takes one.
+const MAX_RECORDS: usize = 63;
 
 /// `MaterialTextureDef::semantic` values seen in stock (2.1).
 pub mod semantic {
@@ -144,11 +148,15 @@ fn string(data: &[u8], at: u32, what: &str) -> Result<String> {
 
 impl MaterialFile {
     /// Parses a material file. The game only turns its offsets into pointers,
-    /// so this fails on nothing but a read past the end.
+    /// so this fails on nothing but a read past the end and what fills the memory.
     pub fn parse(data: &[u8]) -> Result<Self> {
         let h = bytes(data, 0, HEADER_LEN, "header")?;
         let texture_count = u16_at(h, 0x34) as usize;
         let constant_count = u16_at(h, 0x36) as usize;
+        ensure!(
+            texture_count.max(constant_count) <= MAX_RECORDS,
+            "{texture_count} textures and {constant_count} constants, over {MAX_RECORDS}"
+        );
         let textures_at = u32_at(h, 0x3c) as usize;
         let constants_at = u32_at(h, 0x40) as usize;
         let mut m = Self {
@@ -170,7 +178,7 @@ impl MaterialFile {
             surface_flags: u32_at(h, 0x24),
             contents: u32_at(h, 0x28),
             state_bits: [u32_at(h, 0x2c), u32_at(h, 0x30)],
-            technique_set: string(data, u32_at(h, 0x38), "techniqueSet")?,
+            technique_set: short(&string(data, u32_at(h, 0x38), "techniqueSet")?)?,
             textures: Vec::with_capacity(texture_count),
             constants: Vec::with_capacity(constant_count),
         };
@@ -191,14 +199,14 @@ impl MaterialFile {
                     wind_direction: [f32_at(w, 20), f32_at(w, 24)],
                     map: match map_at {
                         0 => None,
-                        at => Some(string(data, at, "water map")?),
+                        at => Some(short(&string(data, at, "water map")?)?),
                     },
                 })
             } else {
-                TextureImage::Image(string(data, u, "image name")?)
+                TextureImage::Image(short(&string(data, u, "image name")?)?)
             };
             m.textures.push(TextureDef {
-                name: string(data, name_at, "texture name")?,
+                name: short(&string(data, name_at, "texture name")?)?,
                 sampler,
                 semantic,
                 unused,
@@ -214,7 +222,7 @@ impl MaterialFile {
             )?;
             let literal = [f32_at(r, 4), f32_at(r, 8), f32_at(r, 12), f32_at(r, 16)];
             m.constants.push(ConstantDef {
-                name: string(data, u32_at(r, 0), "constant name")?,
+                name: short(&string(data, u32_at(r, 0), "constant name")?)?,
                 literal,
             });
         }
@@ -372,5 +380,27 @@ pub(crate) mod tests {
         let mut far = sample();
         far[0x38..0x3c].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
         assert!(MaterialFile::parse(&far).is_err());
+
+        // `count` textures at the end of the file, their names and images one string.
+        let shared = |count: u16, len: usize| {
+            let mut f = sample();
+            let table = f.len() as u32;
+            let text = table + u32::from(count) * TEXTURE_LEN as u32;
+            f[0x34..0x36].copy_from_slice(&count.to_le_bytes());
+            f[0x3c..0x40].copy_from_slice(&table.to_le_bytes());
+            for _ in 0..count {
+                f.extend(
+                    [text, u32::from(semantic::COLOR) << 8, text]
+                        .map(u32::to_le_bytes)
+                        .as_flattened(),
+                );
+            }
+            f.extend(vec![b'a'; len]);
+            f.push(0);
+            MaterialFile::parse(&f)
+        };
+        assert_eq!(shared(63, 63).unwrap().textures.len(), 63, "at the limits");
+        assert!(shared(63, 64).is_err(), "a long name the records share");
+        assert!(shared(64, 1).is_err(), "more textures than names");
     }
 }
