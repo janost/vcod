@@ -3,14 +3,12 @@
 //! [`Cod4Session::scene`] is what to draw.
 
 use anyhow::{Context, Result};
-use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use vcod_cod4::net::capture::{self, Item, Line};
 use vcod_cod4::net::clmsg::{ClOp, UserCmd};
 use vcod_cod4::net::conn::{Conn, Received, apply_configstrings};
-use vcod_cod4::net::delta::{ClientState, EntityState, PlayerState};
-use vcod_cod4::net::fields::CLIENT_STATE;
+use vcod_cod4::net::delta::{ClientState, EntityState, cs_word};
 use vcod_cod4::net::parse::{Client, Gamestate, Op, Snapshot};
 use vcod_common::fguard;
 use vcod_common::net::{JoinError, SilentFrames};
@@ -87,52 +85,33 @@ const EF_TELEPORT: u32 = 2;
 /// (cod4-gsc.md 9.2).
 const EF_FIRING: u32 = 0x40;
 
-/// An entity field by its table name (every table keeps a name's offset).
-pub fn ent_u32(e: &EntityState, name: &str) -> u32 {
-    EntityState::table(e.etype())
-        .iter()
-        .find(|f| f.name == name)
-        .map_or(0, |f| e.0[f.word()])
-}
-
-pub fn ent_f32(e: &EntityState, name: &str) -> f32 {
-    f32::from_bits(ent_u32(e, name))
-}
-
-pub(crate) fn client_u32(c: &ClientState, name: &str) -> u32 {
-    CLIENT_STATE
-        .iter()
-        .find(|f| f.name == name)
-        .map_or(0, |f| c.0[f.word()])
+/// Word `w`, an [`es_word!`], as the float it holds.
+pub fn ent_f32(e: &EntityState, w: usize) -> f32 {
+    f32::from_bits(e.0[w])
 }
 
 /// `cgs.clientinfo[client].perks`. A client number outside 0..63 reads client 0's, as
 /// `CG_EntityEvent`'s clamp does (`iw3mp.exe` 0x435dc7..0x435dce).
 pub fn client_perks(s: &Snapshot, client: u32) -> u32 {
     let client = if client < 64 { client } else { 0 };
-    s.client(client).map_or(0, |c| client_u32(c, "perks"))
+    s.client(client)
+        .map_or(0, |c| c.0[const { cs_word("perks") }])
 }
 
 /// `team_t`: 0 free, 1 axis, 2 allies, 3 spectator.
 pub fn client_team(c: &ClientState) -> i32 {
-    client_u32(c, "team") as i32
+    c.0[const { cs_word("team") }] as i32
 }
 
 /// A client's name: `name[0..16]`, NUL-ended.
 pub fn client_name(c: &ClientState) -> String {
-    let bytes: Vec<u8> = (0..4)
-        .flat_map(|k| client_u32(c, &format!("name[{}]", 4 * k)).to_le_bytes())
+    let at = const { cs_word("name[0]") };
+    let bytes: Vec<u8> = c.0[at..at + 4]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
         .take_while(|&b| b != 0)
         .collect();
     vcod_common::text::latin1(&bytes)
-}
-
-pub(crate) fn ps_f32(ps: &PlayerState, name: &str) -> f32 {
-    ps.get_f32(name).unwrap_or(0.0)
-}
-
-pub(crate) fn vec3(f: impl Fn(usize) -> f32) -> Vec3 {
-    Vec3::new(f(0), f(1), f(2))
 }
 
 /// Unlike common's `info_value_for_key` the key matches case-blind and the bytes read lossy.
@@ -207,7 +186,7 @@ pub struct Cod4Session {
     /// keep, as its [`Self::dynents`], [`Self::physics`] and [`Self::legs_movetypes`].
     world: Option<Arc<Cod4World>>,
     /// The server's mirrored dvars as the last [`Self::scene`] read them.
-    mirror: Option<MirrorDvars>,
+    pub(crate) mirror: Option<MirrorDvars>,
     /// This step's session ms.
     now_ms: f64,
     /// A capture's cmd clock: the session ms its newest snapshot came in, and its offset off them.

@@ -306,10 +306,11 @@ The weapon byte is the client's own pick
 sounds through each alias's falloff curve and, on 2D rows, its speaker
 map's stereo level: footsteps (Dead Silence's quiet ones), landings,
 shots at the shooter's `tag_flash`, reloads, hits, bounces, explodes, the
-knife, night vision, the map's ambient, entity loop sounds (a brush
-model's at its middle), `playSound` and `playSoundAsMaster`, a script's
-`setReverb` (its wet level) and `setChannelVolumes`. `EV_STOPSOUNDS` stops an
-entity's voices. A voice started off its entity turns round it.
+knife, night vision, a scope's held breath (which dulls the rest), the map's
+ambient, entity loop sounds (a brush model's at its middle), `playSound` and
+`playSoundAsMaster`, a script's `setReverb` (its wet level) and
+`setChannelVolumes`. `EV_STOPSOUNDS` stops an entity's voices. A voice started
+off its entity turns round it.
 
 **Effects** ([cod4-effects.md](../research/cod4-effects.md)), on the
 CoD2 effect path:

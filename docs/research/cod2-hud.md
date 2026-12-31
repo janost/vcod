@@ -895,7 +895,8 @@ force, so a shellshock's 3 wins over it (cod2-sound.md 7.13).
 `weap_sniper_heartbeat` is a looping alias (`iw_06.iwd` `iw_sound2.csv`)
 asked for every frame; vcod holds it while asked and stops it after
 (`AudioSystem::hold`). INFERRED. `CG_HoldBreathInit` (0x1d7ddc) sets the
-hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
+hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`,
+CoD4's too (cod4-sound.md 4).
 
 ## 17. The view
 

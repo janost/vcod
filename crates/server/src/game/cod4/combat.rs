@@ -11,6 +11,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
 use vcod_cod4::anim::BodySource;
+use vcod_cod4::es_word;
 use vcod_cod4::net::delta::{EntityState, PlayerState};
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef, ev as wev};
 use vcod_cod4::skel::worlds_of;
@@ -39,6 +40,8 @@ pub use crate::game::combat::HITLOC_NAMES;
 /// `weapType` 2 and `weapClass` 5: the grenade launcher's pair.
 pub const WEAPTYPE_PROJECTILE: i32 = 2;
 pub const WEAPCLASS_GRENADE: i32 = 5;
+const ET_ITEM: u32 = 3;
+const ET_EVENTS: u32 = 17;
 /// Where the melee's rays end, in `player_meleeWidth` right and `..Height` up: the centre, then the
 /// corners, upper right first (0x82173e0).
 const MELEE_OFFSETS: [[f32; 2]; 5] = [
@@ -1973,23 +1976,17 @@ impl Cod4Level {
             .map(|i| {
                 let mut e = EntityState::default();
                 e.0[0] = i.id.0;
-                e.0[1] = 3;
-                let table = EntityState::table(3);
-                let mut set = |name: &str, v: u32| {
-                    if let Some(f) = table.iter().find(|f| f.name == name) {
-                        e.0[f.word()] = v;
-                    }
-                };
-                set("index", i.weapon + 128 * u32::from(i.model));
-                set("clientNum", i.owner);
-                set("groundEntityNum", i.ground);
-                set("lerp.pos.trType", i.tr_type);
-                set("lerp.pos.trTime", i.start_ms as u32);
-                set("lerp.pos.trDuration", i.duration_ms as u32);
+                e.0[1] = ET_ITEM;
+                e.0[es_word!(ET_ITEM, "index")] = i.weapon + 128 * u32::from(i.model);
+                e.0[es_word!(ET_ITEM, "clientNum")] = i.owner;
+                e.0[es_word!(ET_ITEM, "groundEntityNum")] = i.ground;
+                e.0[es_word!(ET_ITEM, "lerp.pos.trType")] = i.tr_type;
+                e.0[es_word!(ET_ITEM, "lerp.pos.trTime")] = i.start_ms as u32;
+                e.0[es_word!(ET_ITEM, "lerp.pos.trDuration")] = i.duration_ms as u32;
                 for k in 0..3 {
-                    set(&format!("lerp.pos.trBase[{k}]"), i.base[k].to_bits());
-                    set(&format!("lerp.pos.trDelta[{k}]"), i.delta[k].to_bits());
-                    set(&format!("lerp.apos.trBase[{k}]"), i.angles[k].to_bits());
+                    e.0[es_word!(ET_ITEM, 3 "lerp.pos.trBase")[k]] = i.base[k].to_bits();
+                    e.0[es_word!(ET_ITEM, 3 "lerp.pos.trDelta")[k]] = i.delta[k].to_bits();
+                    e.0[es_word!(ET_ITEM, 3 "lerp.apos.trBase")[k]] = i.angles[k].to_bits();
                 }
                 e
             })
@@ -2008,47 +2005,41 @@ impl Cod4Level {
                     vcod_common::net::event_ids::EV_EARTHQUAKE => 61,
                     e => e as u32,
                 };
-                let etype = 17 + event;
+                let etype = ET_EVENTS + event;
                 let mut e = EntityState::default();
                 e.0[0] = n;
                 e.0[1] = etype;
-                let table = EntityState::table(etype);
-                let mut set = |name: &str, v: u32| {
-                    if let Some(f) = table.iter().find(|f| f.name == name) {
-                        e.0[f.word()] = v;
-                    }
-                };
-                set("eventParm", te.parm as u32);
-                set("surfType", te.surf_type as u32);
-                set("otherEntityNum", te.other);
-                set("attackerEntityNum", te.attacker as u32);
-                set("weapon", te.weapon as u32);
-                set("clientNum", te.client_num as u32);
+                e.0[es_word!(ET_EVENTS, "eventParm")] = te.parm as u32;
+                e.0[es_word!(ET_EVENTS, "surfType")] = te.surf_type as u32;
+                e.0[es_word!(ET_EVENTS, "otherEntityNum")] = te.other;
+                e.0[es_word!(ET_EVENTS, "attackerEntityNum")] = te.attacker as u32;
+                e.0[es_word!(ET_EVENTS, "weapon")] = te.weapon as u32;
+                e.0[es_word!(ET_EVENTS, "clientNum")] = te.client_num as u32;
                 // `un1`, the event tables' name for the byte at +212.
-                set("un1", te.scale as u32);
+                e.0[es_word!(ET_EVENTS, "un1")] = te.scale as u32;
+                let data = es_word!(ET_EVENTS, 6 "lerp.u.anonymous.data");
                 if let Some(q) = te.quake {
-                    set("lerp.u.anonymous.data[0]", q.scale.to_bits());
-                    set("lerp.u.anonymous.data[1]", q.radius.to_bits());
-                    set("lerp.u.anonymous.data[2]", q.duration_ms as u32);
+                    e.0[data[0]] = q.scale.to_bits();
+                    e.0[data[1]] = q.radius.to_bits();
+                    e.0[data[2]] = q.duration_ms as u32;
                 }
                 // `lerp.u`'s words of the physics events (cod4-world.md 13.3), else `playFx`'s
                 // angles.
                 if (57..=60).contains(&event) {
                     let inner = te.quake.filter(|_| event == 59).map(|q| q.radius);
                     let words = inner.into_iter().chain(te.origin2.into_iter().flatten());
-                    for (k, v) in words.enumerate() {
-                        set(&format!("lerp.u.anonymous.data[{k}]"), v.to_bits());
+                    for (w, v) in data.into_iter().zip(words) {
+                        e.0[w] = v.to_bits();
                     }
                 } else {
-                    for (k, v) in te.origin2.iter().flatten().enumerate() {
-                        set(&format!("lerp.apos.trBase[{k}]"), v.to_bits());
+                    let turn = es_word!(ET_EVENTS, 3 "lerp.apos.trBase");
+                    for (w, v) in turn.into_iter().zip(te.origin2.into_iter().flatten()) {
+                        e.0[w] = v.to_bits();
                     }
                 }
-                for (k, v) in te.origin.iter().enumerate() {
-                    set(
-                        &format!("lerp.pos.trBase[{k}]"),
-                        (v.trunc() + 0.0).to_bits(),
-                    );
+                let at = es_word!(ET_EVENTS, 3 "lerp.pos.trBase");
+                for (w, v) in at.into_iter().zip(te.origin) {
+                    e.0[w] = (v.trunc() + 0.0).to_bits();
                 }
                 (e, te.scope)
             })

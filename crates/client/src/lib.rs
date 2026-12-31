@@ -2199,9 +2199,7 @@ fn reopen_fs(
     quick_chat: &mut quick_chat::QuickChat,
 ) -> Result<()> {
     use vcod_common::game::Game;
-    // CoD4's lists hold another checksum (`Install::open_iwds`).
-    let lists = (fs.game() != Game::Cod4).then_some(lists);
-    let new = Pk3Fs::open_dirs(fs.game(), dirs, lists, fs.vanilla())?;
+    let new = Pk3Fs::open_dirs(fs.game(), dirs, Some(lists), fs.vanilla())?;
     new.keep_fake_checksum(fs);
     *fs = new;
     *localized = load_strings(fs, shell);
@@ -4267,10 +4265,7 @@ impl App {
             log::error!("{reason}");
         }
         self.unload_world();
-        // CoD4's search path is its own (`cod4_front::leave_cod4`).
-        if self.fs.game() != vcod_common::game::Game::Cod4 {
-            self.leave_fs_game();
-        }
+        self.leave_fs_game();
         self.mode = Mode::Idle;
         self.set_grab(false);
         self.set_title(version_tag());
@@ -4385,8 +4380,11 @@ impl App {
     }
 
     /// Reopens the search path over `game` under `lists` and rebuilds the front end off it. Nothing
-    /// happens when that is the search path already.
+    /// happens when that is the search path already, nor on CoD4, whose loads open their own.
     fn switch_fs_game(&mut self, game: Option<String>, lists: ServerPaks) {
+        if self.fs.game() == vcod_common::game::Game::Cod4 {
+            return;
+        }
         if self.fs_game == game && self.fs.reads_same_under(&lists) {
             self.fs_lists = lists;
             return;
@@ -6434,6 +6432,24 @@ mod tests {
             [fx::registry::Resolved::Spawn { path, .. }] => assert_eq!(path, "fx/mod/hit.efx"),
             other => panic!("impact table from the new pak: {other:?}"),
         }
+    }
+
+    /// Under a picked mod, whose load put its zones' files over the iwds.
+    #[test]
+    fn a_vid_restart_keeps_a_cod4_levels_files() {
+        let root = tempfile::tempdir().unwrap();
+        let main = root.path().join("main");
+        std::fs::create_dir(&main).unwrap();
+        let iwd = vcod_common::testing::pk3_with(&[("a.txt", b"")]);
+        std::fs::write(main.join("iw_00.iwd"), iwd).unwrap();
+        let home = Home::from(root.path());
+        let mut fs = cod4_fly::open_fs(&home, None, None).unwrap();
+        fs.overlay("fx/zone.efx", Vec::new());
+        let mut app = bare_app_on(fs);
+        app.home = home;
+        app.shell.force("fs_game", "mods/picked");
+        app.switch_fs_game(app.fs_game_cvar(), app.fs_lists.clone());
+        assert!(app.fs.contains("fx/zone.efx"));
     }
 
     /// The engine's collision map and clock stay; before the game is live nothing happens.

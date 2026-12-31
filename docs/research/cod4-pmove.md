@@ -863,6 +863,7 @@ reads the mirror. The bots' graph keeps the stock values.
 | `player_breath_hold_time` | 4.5 | 0..30 | `player_breath_gasp_time` | 1 | 0..30 |
 | `player_breath_gasp_scale` | 4.5 | 0..50 | `player_breath_hold_lerp` | 1 | 0..50 |
 | `player_breath_gasp_lerp` | 6 | 0..50 | `player_burstFireCooldown` | 0.2 | 0..60 |
+| `player_breath_snd_lerp` | 2 | 0..100 | `player_breath_snd_delay` | 1 | 0..2 |
 | `bg_aimSpreadMoveSpeedThreshold` | 11 | 0..300 | `perk_weapReloadMultiplier` | 0.5 | 0..1 |
 | `player_scopeExitOnDamage` | 0 | | `player_sustainAmmo` | 0 | |
 | `perk_weapRateMultiplier` | 0.75 | 0..1 | `perk_extraBreath` | 5 | 0.. |

@@ -8,12 +8,13 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
+use vcod_cod4::es_word;
 use vcod_cod4::pmove::{self, Cmd, Rules, pm_type};
 
 use vcod_cod4::install::Install;
 use vcod_cod4::net::clmsg::UserCmd;
 use vcod_cod4::net::delta::{
-    ClientState, ENTITYNUM_NONE, EntityState, MAX_HUDELEMS, PlayerState, ZERO_PS,
+    ClientState, ENTITYNUM_NONE, EntityState, MAX_HUDELEMS, PlayerState, ZERO_PS, cs_word,
 };
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::stats::Stats;
@@ -22,6 +23,7 @@ use vcod_common::pmove::cmd::EventRing;
 
 use super::archive::ArchivedPs;
 use super::clip::{Body4, Brush4, Cod4Clip};
+use super::missile::ET_GENERAL;
 use super::{Cod4Zones, SpreadOverride};
 use crate::follow::SessionState;
 use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
@@ -79,11 +81,6 @@ pub(super) fn ps_word(name: &str) -> usize {
         .word()
 }
 
-/// A client state word by field name; call it in a `const` block.
-const fn cs_word(name: &str) -> usize {
-    vcod_cod4::net::delta::word_named(&CLIENT_STATE, name)
-}
-
 /// `attachModelIndex[k]` and `attachTagIndex[k]`'s client state words.
 const CS_ATTACH: [[usize; 2]; 6] = {
     let mut words = [[0; 2]; 6];
@@ -124,18 +121,6 @@ pub(super) fn write_ring(
         e.0[events[k]] = ring.events[k] as u32;
         e.0[parms[k]] = ring.parms[k] as u32;
     }
-}
-
-fn ent_word(etype: u32, name: &str) -> Option<usize> {
-    EntityState::table(etype)
-        .iter()
-        .find(|f| f.name == name)
-        .map(|f| f.word())
-}
-
-/// An entity's word by field name in its type's table, 0 for none.
-pub(super) fn ent_u32(e: &EntityState, name: &str) -> u32 {
-    ent_word(e.etype(), name).map_or(0, |w| e.0[w])
 }
 
 /// A spectator's refusals (`setSpectatePermissions`, client +0x3004):
@@ -1433,21 +1418,14 @@ impl Cod4Level {
     /// The brush entities pmove clips: every entity linked with an inline
     /// model, solid (`es.solid` `SOLID_BMODEL` and no `EF_NONSOLID_BMODEL`).
     pub(super) fn brush_entities(&mut self) -> Vec<Brush4> {
-        const NAMES: [&str; 3] = ["solid", "lerp.eFlags", "index"];
-        // Each type's words for `NAMES`, looked up once.
-        static WORDS: std::sync::OnceLock<Vec<[Option<usize>; 3]>> = std::sync::OnceLock::new();
-        let words = WORDS.get_or_init(|| {
-            (0..vcod_cod4::net::fields::ENTITY_BY_TYPE.len() as u32)
-                .map(|t| NAMES.map(|n| ent_word(t, n)))
-                .collect()
-        });
-        let word = |e: &EntityState, k: usize| {
-            words[(e.etype() as usize).min(words.len() - 1)][k].map_or(0, |w| e.0[w])
-        };
         let brushes = self.rt.brush_packet_entities(&super::COD4_HOST_PROTO);
         let solid = (brushes.values())
             .filter_map(super::wire::ent4)
-            .filter(|e| word(e, 0) == 0xff_ffff && word(e, 1) & 1 == 0 && word(e, 2) != 0);
+            .filter(|e| {
+                e.0[es_word!(ET_GENERAL, "solid")] == 0xff_ffff
+                    && e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & 1 == 0
+                    && e.0[es_word!(ET_GENERAL, "index")] != 0
+            });
         self.rt.with_host(|host, cx| {
             let fields = ["origin", "angles"].map(|f| cx.intern_folded(f));
             solid
@@ -1456,7 +1434,7 @@ impl Cod4Level {
                     let [origin, angles] = fields.map(|f| host.vec_field_at(cx, id, f));
                     Some(Brush4 {
                         entity: e.number(),
-                        model: word(&e, 2) as usize,
+                        model: e.0[es_word!(ET_GENERAL, "index")] as usize,
                         origin,
                         angles,
                     })
@@ -2231,10 +2209,8 @@ impl Cod4Level {
         if let Some((id, bits)) = host.cod4().part_bits.get(&e.number())
             && host.ents.get(*id).is_some()
         {
-            for (k, b) in bits.iter().enumerate() {
-                if let Some(w) = ent_word(e.etype(), &format!("partBits[{k}]")) {
-                    e.0[w] = *b;
-                }
+            for (w, b) in es_word!(ET_GENERAL, 4 "partBits").into_iter().zip(bits) {
+                e.0[w] = *b;
             }
         }
         e

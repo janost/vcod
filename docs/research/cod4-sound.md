@@ -318,6 +318,21 @@ replay gate resolves each it meets).
   VERIFIED (the instructions). vcod: `AudioSystem::crossfade_ambient`, CoD2's
   too.
 
+- The held breath is CoD2's (cod2-hud.md 16.2), rule for rule: 0x455700, which
+  the view weapon runs each frame, drawn or not (0x456ed8). It reads `weapFlags`
+  4 off the predicted playerstate (0x794484), so a followed player, a killcam's
+  and a demo's sound off their snapshots, and it raises no event. The sounds are
+  `weap_sniper_heartbeat`, `_breathin`, `_breathout` and `_breathgasp`, looked up
+  at 0x43e64b..0x43e6c0 into 0x84db84..0x84db90; mp_crash's rows are loaded, on
+  the `shellshock` channel, the heartbeat alone looping. The lengths are the
+  mirrored dvars `player_breath_hold_time` (0x455809), `player_breath_snd_lerp`
+  (0x45572d) and `player_breath_snd_delay` (0x455798). `perk_extraBreath` is not
+  read: under Iron Lungs a breath let go past 4.5 s ends with the gasp. The mix
+  (0x455620) is `hold_breath.shock`'s (0x43ef7b) at priority 1. `CG_Respawn`
+  (0x445fa0) starts it over (0x44613f..0x446168): a new spawn count, another
+  `clientNum` or a map restart. VERIFIED (the instructions, the rows by the
+  gate `cod4_live_a_held_breath_sounds_and_dulls_the_rest`). vcod:
+  `play::cod2_shock::HoldBreath`, both games'.
 - The master volume is vcod's `mss_volume`: a CoD4 shell registers no
   `snd_volume`, and the frame once picked the cvar by the search path,
   which reads as CoD2's for `.iwd` files, so the master read 0 and every

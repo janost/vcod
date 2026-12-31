@@ -25,6 +25,7 @@ use vcod_cod4::pmove::weapon::{WeaponDef, WeaponDefs};
 use vcod_cod4::pmove::{
     self, Bob, CONTENTS_BODY, Cmd, PlayerState, PmWorld, Pmove, Rules, Tr, WeaponMove,
 };
+use vcod_cod4::ps_word;
 use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::playerpose::LeanDvars;
 
@@ -279,8 +280,8 @@ impl Ring {
     pub fn of_wire(ps: &delta::PlayerState) -> Ring {
         Ring {
             owner: ps.view_owner(),
-            sequence: (ps.word(vcod_cod4::ps_word!("eventSequence")) & 0xff) as i32,
-            events: vcod_cod4::ps_word!(4 "events").map(|w| ps.word(w)),
+            sequence: (ps.word(ps_word!("eventSequence")) & 0xff) as i32,
+            events: ps_word!(4 "events").map(|w| ps.word(w)),
         }
     }
 }
@@ -789,22 +790,21 @@ impl Cod4Predictor {
         {
             self.frame_ms = server_time.wrapping_sub(last);
         }
-        let event = snap.get("damageEvent").unwrap_or(0);
+        let event = snap.word(ps_word!("damageEvent"));
         let last = self.damage_event.replace(event);
         if last.is_none_or(|e| e == event) {
             return;
         }
-        let byte = |n: &str| snap.get(n).unwrap_or(0);
-        let from = match (byte("damagePitch"), byte("damageYaw")) {
+        let byte = |w: usize| snap.word(w);
+        let from = match (byte(ps_word!("damagePitch")), byte(ps_word!("damageYaw"))) {
             (255, 255) => None,
             (p, y) => {
                 let a = |b: u32| b as f32 * (360.0 / 256.0);
                 Some(vcod_common::x87::angle_vectors(Vec3::new(a(p), a(y), 0.0))[0])
             }
         };
-        let view =
-            std::array::from_fn(|k| snap.get_f32(&format!("viewangles[{k}]")).unwrap_or(0.0));
-        let count = byte("damageCount") as i32;
+        let view = ps_word!(3 "viewangles").map(|w| snap.word_f32(w));
+        let count = byte(ps_word!("damageCount")) as i32;
         self.aim.kick = vcod_cod4::pmove::aim::DamageKick::feedback(count, from, view, server_time);
     }
 

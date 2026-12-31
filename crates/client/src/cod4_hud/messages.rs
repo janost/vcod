@@ -1,6 +1,7 @@
 //! The game messages: kill lines, chat, message windows, centre print, say line, vote and the
 //! killcam's text.
 
+use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::scriptmenu::LayoutItem;
@@ -19,7 +20,7 @@ use crate::hud::HudQuad;
 use crate::hud::chat::StripStyle;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
-use crate::play::cod4::{Cod4Session, client_name, ent_u32};
+use crate::play::cod4::{Cod4Session, ET_EVENTS, client_name, client_team};
 
 /// The hints' letters and their step, grid units.
 const HINT_HEIGHT: f32 = 10.0;
@@ -39,12 +40,12 @@ impl Cod4Hud {
     /// and a centre print for the drawn player's kill or death; nothing in the killcam
     /// (`ps.deltaTime` set).
     pub(super) fn obituary(&mut self, snap: &Snapshot, e: &EntityState, own: u32, now: i32) {
-        let victim = ent_u32(e, "otherEntityNum");
-        let attacker = ent_u32(e, "attackerEntityNum");
-        let parm = ent_u32(e, "eventParm");
+        let victim = e.0[es_word!(ET_EVENTS, "otherEntityNum")];
+        let attacker = e.0[es_word!(ET_EVENTS, "attackerEntityNum")];
+        let parm = e.0[es_word!(ET_EVENTS, "eventParm")];
         let in_killcam = in_killcam(snap);
         let Some(v) = snap.client(victim) else { return };
-        let team = |c| crate::play::cod4::client_u32(c, "team");
+        let team = |c| client_team(c) as u32;
         let me = snap.client(own).map_or(0, team);
         let colour = |t: u32| match (t, me) {
             (1 | 2, 1 | 2) if t == me => '8',

@@ -64,6 +64,8 @@ pub(crate) struct Cod2Client {
     /// What the menus of that gamestate draw.
     menu_images: std::collections::BTreeSet<String>,
     pub(crate) models_for: u32,
+    /// [`Self::models_for`] of the effects.
+    effects_for: u32,
     /// Held from [`Self::effects`] until [`Self::view`] has placed the gun.
     view_plays: Vec<FxPlay>,
     /// vcod's own lines for the chat window (`App::tell_player`).
@@ -101,6 +103,7 @@ impl Cod2Client {
             menus_for: 0,
             menu_images: Default::default(),
             models_for: 0,
+            effects_for: 0,
             view_plays: Vec::new(),
             view_flash: false,
             draw_gun: true,
@@ -430,7 +433,9 @@ impl Cod2Client {
         cx.fx.set_view(cam_pos);
         // With the gamestate, not in an effect's or a surface's first frame (cod2-client-perf.md,
         // "The soak").
-        if let Some(paths) = s.take_level_effects(cx.fs) {
+        if self.effects_for != s.gamestates() {
+            self.effects_for = s.gamestates();
+            let paths = s.level_effects(cx.fs);
             let t0 = std::time::Instant::now();
             let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
             cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
@@ -538,27 +543,7 @@ impl Cod2Client {
             [out.shock.mouse.max_pitch, out.shock.mouse.max_yaw],
         );
         let breath = out.breath.as_ref();
-        if let Some(b) = breath {
-            audio.breath_volumes(b.volumes);
-        }
-        for alias in breath.iter().flat_map(|b| &b.cues) {
-            let v = audio.play_local(cx.fs, alias);
-            if *alias == "weap_sniper_breathin" {
-                let ms = v.and_then(|v| audio.voice_ms(v));
-                self.view_fx.breath_in_ms(ms.unwrap_or(0));
-            }
-        }
-        if breath.is_some_and(|b| b.heartbeat) {
-            let pos = cam.pos;
-            audio.hold(
-                cx.fs,
-                crate::audio::BREATH_ENTITY,
-                "weap_sniper_heartbeat",
-                pos,
-            );
-        } else {
-            audio.release(crate::audio::BREATH_ENTITY);
-        }
+        self.view_fx.breath.play(audio, cx.fs, breath, cam.pos);
         let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
         cx.r.set_screen_blend(out.shock.blend_ms.map(trail));
         self.draw_gun = cx.shell.cvar_bool("cg_drawGun");
@@ -853,7 +838,7 @@ impl Cod2Client {
     pub(crate) fn reset_render(&mut self) {
         self.draw = cod2_scene::Cod2Draw::new();
         self.view = cod2_viewmodel::Cod2View::default();
-        self.models_for = 0;
+        (self.models_for, self.effects_for) = (0, 0);
     }
 
     /// What was parsed came off the old search path, misses included.

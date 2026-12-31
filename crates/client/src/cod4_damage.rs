@@ -5,6 +5,7 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use glam::Vec3;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::ps_word;
 use vcod_common::fguard;
 use vcod_common::net::Msec;
 use vcod_common::net::snapshot::ViewOwner;
@@ -192,11 +193,11 @@ impl Cod4Damage {
     /// `damageCount` (`CG_DamageFeedback`, 0x445d00).
     fn take(&mut self, snap: &Snapshot, now: i32) {
         let ps = &snap.ps;
-        let word = |n: &str| ps.get(n).unwrap_or(0);
+        let word = |w: usize| ps.word(w);
         let seen = Seen {
             server_time: snap.server_time.raw(),
             spawn: ps.view_owner(),
-            damage_event: word("damageEvent"),
+            damage_event: word(ps_word!("damageEvent")),
         };
         let Some(last) = self.seen.replace(seen) else {
             return self.respawn();
@@ -204,11 +205,11 @@ impl Cod4Damage {
         if last.spawn != seen.spawn {
             return self.respawn();
         }
-        let count = word("damageCount");
+        let count = word(ps_word!("damageCount"));
         if last.damage_event == seen.damage_event || count == 0 {
             return;
         }
-        let (yaw, pitch) = (word("damageYaw"), word("damagePitch"));
+        let (yaw, pitch) = (word(ps_word!("damageYaw")), word(ps_word!("damagePitch")));
         // `cg.snap`, still the snapshot before (cod4-client-view.md 14.2).
         let time = last.server_time;
         self.kick = crate::play::cod4_kick::damage_kick(count, yaw, pitch, self.view, time);
@@ -337,7 +338,7 @@ fn turn_on_grid(
 fn health_frac(snap: &Snapshot) -> f32 {
     let ps = &snap.ps;
     let (hp, max) = (ps.stats[0], ps.stats[2]);
-    if hp == 0 || max == 0 || ps.word(vcod_cod4::ps_word!("pm_type")) == PM_DEAD {
+    if hp == 0 || max == 0 || ps.word(ps_word!("pm_type")) == PM_DEAD {
         return 0.0;
     }
     fguard::clamp(hp as f32 / max as f32, 0.0, 1.0)

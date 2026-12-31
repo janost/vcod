@@ -313,11 +313,12 @@ impl CloudPass {
             Outdoor::None | Outdoor::Zone { .. } => false,
         };
         if !current {
-            let src = self
-                .source
-                .as_ref()
-                .filter(|s| s.map == map)
-                .map(|s| (s.clip.clone(), s.mins, s.maxs));
+            let src = self.source.as_ref();
+            // a map change's gamestate is drawn once before its load
+            if src.is_some_and(|s| s.map != map) {
+                return false;
+            }
+            let src = src.map(|s| (s.clip.clone(), s.mins, s.maxs));
             let name = map.to_string();
             let job = std::thread::spawn(move || {
                 vcod_common::contain::job();
@@ -604,8 +605,8 @@ mod tests {
         let Some((first, _errors)) = Renderer::headless(&fs, false, 1) else {
             return;
         };
-        let roofed = |r: &mut Renderer| {
-            while !r.fx.clouds.outdoor_ready(&r.queue, Some(MAP)) {
+        let roofed = |r: &mut Renderer, map| {
+            while !r.fx.clouds.outdoor_ready(&r.queue, Some(map)) {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
             r.fx.clouds.has_outdoor()
@@ -619,11 +620,21 @@ mod tests {
             drawn: true,
         });
         app.cod2_level().unwrap();
-        assert!(roofed(app.renderer.as_mut().unwrap()), "the join's");
+        let r = app.renderer.as_mut().unwrap();
+        assert!(roofed(r, MAP), "the join's");
+        const NEXT: &str = "mp_leningrad";
+        r.fx.clouds.outdoor_ready(&r.queue, Some(NEXT));
+        let mut next = r.fx.clouds.source.clone().unwrap();
+        next.map = NEXT.into();
+        r.set_outdoor_source(Some(next));
+        assert!(
+            roofed(r, NEXT),
+            "the next map's, drawn a frame before its load"
+        );
         app.renderer = None;
         let (mut second, _errors) = Renderer::headless(&app.fs, false, 1).unwrap();
         app.give_level(&mut second).unwrap();
-        assert!(roofed(&mut second), "the rebuilt one's");
+        assert!(roofed(&mut second, MAP), "the rebuilt one's");
     }
 
     const N: u32 = 128;
