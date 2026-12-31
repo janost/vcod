@@ -259,6 +259,7 @@ pub struct Emitter {
     pub velocity: R3,
     pub accel: R3,
     pub gravity: R1,        // units/sec^2, on z
+    pub wind: R1,           // percent of the level's, under `affectedByWind`
     pub rotation: R1,       // degrees
     pub rotation_delta: R1, // deg/sec
     pub cullrange: f32,     // 0 = never culled
@@ -384,6 +385,7 @@ impl Default for Emitter {
             velocity: zero3,
             accel: zero3,
             gravity: zero1,
+            wind: zero1,
             rotation: zero1,
             rotation_delta: zero1,
             cullrange: 0.0,
@@ -573,8 +575,7 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "density" => r1(&mut em.density, text),
         "variance" => r1(&mut em.variance, text),
         "nonuniformscale" => em.non_uniform_scale = atoi_msvc(text) != 0,
-        // A census key without a field, kept out of unknown_keys.
-        "wind" => {}
+        "wind" => r1(&mut em.wind, text),
         "shaders" | "shader" => (em.shaders).extend(entries(value).map(|e| e.as_str().into())),
         "sounds" | "sound" => em.sounds.extend(entries(value).cloned()),
         "models" | "model" => em.models.extend(entries(value).cloned()),
