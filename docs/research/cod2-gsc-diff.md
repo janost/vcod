@@ -1033,6 +1033,16 @@ poses the linked players ahead of the entity pass
 (`Cod2Level::pose_linked_tags`), so a link made without offsets takes its place
 on the tag there, and takes the bind pose where retail finds no DObj.
 
+### 5.2.3 What only a mod's script calls
+
+Read off the handlers in `cod2_lnxded`; the wire and the numbers live on
+mp_toujane, the `spectate` example as the client. VERIFIED (the instructions),
+VERIFIED live where a row says so.
+
+| builtin | handler | behaviour |
+|---|---|---|
+| `disableGrenadeBounce()`, `enableGrenadeBounce()` | 0x81126e8, 0x81126ba | `ent->flags` 0x8000 on and off. `G_RunMissile` traces a grenade's move again with the struck one's contents 0 when it is set (0x810e35b..0x810e39d), the ground snap after it not |
+
 ### 5.3 The stock gametypes
 
 The iwds carry five gametypes, `dm`, `tdm`, `sd`, `ctf` and `hq`

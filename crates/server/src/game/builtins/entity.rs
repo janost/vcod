@@ -969,11 +969,25 @@ pub fn disable_grenade_touch_damage(
     set_grenade_touch(host, recv, false)
 }
 
-/// `ent disableGrenadeBounce()` (1.1d 0x5df8c, UO 0x69ccb): a thrown grenade flies through him or
-/// it (cod11-combat.md 12.1).
+/// `ent disableGrenadeBounce()` (1.1d 0x5df8c, UO 0x69ccb, CoD2 0x81126e8): a thrown grenade flies
+/// through him or it (cod11-combat.md 12.1).
 fn disable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    set_grenades_pass(host, recv, true)
+}
+
+/// `ent enableGrenadeBounce()` (CoD2 0x81126ba).
+pub(super) fn enable_grenade_bounce(
+    host: &mut GameHost,
+    _: &mut Cx,
+    recv: Recv,
+    _: &[Value],
+) -> Ret {
+    set_grenades_pass(host, recv, false)
+}
+
+fn set_grenades_pass(host: &mut GameHost, recv: Recv, pass: bool) -> Ret {
     let e = host.ents.get_mut(entity_receiver(recv)?);
-    e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = true;
+    e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = pass;
     Ok(Value::Undefined)
 }
 

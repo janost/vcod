@@ -203,6 +203,17 @@ pub enum Pusher {
     Copy(u32),
 }
 
+impl Pusher {
+    /// The submodel and the world copy a trace passes through.
+    fn split(skip: Option<Pusher>) -> (Option<usize>, Option<u32>) {
+        match skip {
+            Some(Pusher::Model(m)) => (Some(m), None),
+            Some(Pusher::Copy(e)) => (None, Some(e)),
+            None => (None, None),
+        }
+    }
+}
+
 /// Where `CM_BoxTrace` (0x8056310, 0x80563d1-0x8056420, 0x8056887-0x80568c4) ends a world trace
 /// (cod11-player-clip.md 8.9): the box's centre shifts both points, so a clear trace can miss `end`
 /// by a bit. 1.5b (0x805aba1) stores the shifted end (0x805acdd), Windows keeps it (0x4264d6).

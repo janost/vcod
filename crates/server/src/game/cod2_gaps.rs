@@ -296,6 +296,54 @@ fn a_deleted_grenade_never_goes_off() {
     assert_no_script_errors(&mut f);
 }
 
+/// `G_RunMissile` (0x810e35b..0x810e39d) traces the move again without what is marked. A frag thrown
+/// at the other player, a tank between.
+#[test]
+fn a_cod2_grenade_flies_through_what_a_script_marked() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    f.level.rt.install_for_test(
+        "tank() { precacheModel(\"xmodel/vehicle_american_sherman\"); \
+         level.tank = spawn(\"script_model\", level.probe_at); \
+         level.tank setModel(\"xmodel/vehicle_american_sherman\"); }\n\
+         none() { level.tank enableGrenadeBounce(); self enableGrenadeBounce(); }\n\
+         tank_only() { level.tank disableGrenadeBounce(); self enableGrenadeBounce(); }\n\
+         both() { level.tank disableGrenadeBounce(); self disableGrenadeBounce(); }\n",
+    );
+    let weapon = frag(&mut f);
+    let ent = f.level.rt.client_entity(1).unwrap();
+    let [from, at] = [0, 1].map(|s| f.level.players[s].as_ref().unwrap().ps.origin);
+    let (way, far) = ((at - from).normalize(), at.distance(from));
+    let middle = Value::Vector((from + way * far * 0.6).to_array());
+    f.level.rt.set_level_field_for_test("probe_at", middle);
+    f.level.rt.host.initializing = true;
+    f.level.rt.start_thread_for_test(ent, "tank");
+    f.level.rt.host.initializing = false;
+    // The most of the way to the player a frag gets, per cent.
+    let mut reach = |marked: &str| {
+        f.level.rt.start_thread_for_test(ent, marked);
+        f.frame();
+        let throw = way * 1600.0 + Vec3::Z * far * 0.25;
+        let start = from + way * 20.0 + Vec3::Z * 45.0;
+        f.level.fire_grenade(None, weapon, start, throw, 4000);
+        let mut most = 0.0f32;
+        for _ in 0..(far / 80.0) as usize + 3 {
+            f.frame();
+            let m = f.level.combat.missiles.last().unwrap();
+            most = most.max((m.origin - from).dot(way) / far * 100.0);
+        }
+        f.level.combat.missiles.clear();
+        most as i32
+    };
+    let (none, tank, both) = (reach("none"), reach("tank_only"), reach("both"));
+    assert!(none < 60, "{none}% on a tank that bounces it");
+    assert!(tank > 90, "{tank}% past the tank");
+    assert!(both > tank + 5, "{both}% past the player, {tank}% to him");
+    assert_no_script_errors(&mut f);
+}
+
 /// `hit-rocket-cover`'s spots (cod2-combat.md 9.7): the target behind mp_toujane's static panzer.
 #[test]
 fn radius_damage_stops_on_a_static_model() {

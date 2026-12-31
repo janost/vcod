@@ -85,10 +85,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("map", load_map),
     ("allclientsprint", all_clients_print),
     ("clientprint", client_print),
+    ("enablegrenadebounce", super::entity::enable_grenade_bounce),
 ];
-
-/// Names a shared CoD1 handler answers and CoD2's own level code does not read yet.
-pub const LACKS: &[&str] = &["disablegrenadebounce"];
 
 /// `self playerADS()` (0x80fac4a, CoD4 0x80ab916): `ps.fWeaponPosFrac`, 0 at the hip and 1 down
 /// the sight.
