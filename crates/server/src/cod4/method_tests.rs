@@ -2,6 +2,7 @@
 //! on `war` at mp_crash (`game::player_methods`). Needs `COD4_DIR`; without
 //! it every test passes.
 
+use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::pmove::{button, pm_type, pmf, weapon::wf};
 use vcod_cod4::ps_word as ps;
 
@@ -219,7 +220,7 @@ fn rounds(t: &mut Two) -> (i32, i32) {
 }
 
 fn roster(t: &mut Two, name: &str) -> i32 {
-    let at = vcod_cod4::net::delta::word_named(&CLIENT_STATE, name);
+    let at = cs_word(name);
     t.level.client_state(0).0[at] as i32
 }
 

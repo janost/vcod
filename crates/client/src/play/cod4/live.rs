@@ -2,10 +2,12 @@
 //! war, on [`crate::harness`]'s clock.
 
 use super::*;
+use glam::Vec3;
 use std::sync::Arc;
 
 use crate::harness::{clk_now, clk_sleep, live_slot, serve, sim, since};
 use crate::play::cod4_menus::Join as MenuJoin;
+use vcod_cod4::ps_word;
 
 /// mp_crash's prediction world, loaded once.
 pub(crate) fn crash_world() -> Option<Arc<Cod4World>> {
@@ -348,9 +350,14 @@ pub(crate) fn live_join_with<T: Send + 'static>(
 /// `otherFlags`, `clientNum`, `pm_type` and the origin of the newest playerstate.
 pub(crate) fn spec_ps(s: &Cod4Session) -> Option<(u32, u32, u32, [f32; 3])> {
     let ps = &s.client().snapshots.last()?.ps;
-    let u = |n: &str| ps.get(n).unwrap_or(0);
-    let o = [0, 1, 2].map(|i| ps_f32(ps, &format!("origin[{i}]")));
-    Some((u("otherFlags"), u("clientNum"), u("pm_type"), o))
+    let u = |w: usize| ps.word(w);
+    let o = ps_word!(3 "origin").map(|w| ps.word_f32(w));
+    Some((
+        u(ps_word!("otherFlags")),
+        u(ps_word!("clientNum")),
+        u(ps_word!("pm_type")),
+        o,
+    ))
 }
 
 /// vcod-server's `gametype` on mp_crash with one bot, which we join through the team menu's

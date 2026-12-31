@@ -10,11 +10,12 @@ use vcod_cod4::net::events::event_name;
 use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
 use vcod_cod4::net::parse::{Client, Snapshot};
 use vcod_cod4::pmove as pm;
+use vcod_cod4::{es_word, ps_word};
 
-use super::scene::{predicts, trajectory, weapon_name};
+use super::scene::{APOS, POS, predicts, trajectory, weapon_name};
 use super::{
     Cod4Session, ET_EVENTS, ET_GENERAL, ET_MG42, ET_MISSILE, ET_PLAYER, EV_OBITUARY, Source,
-    client_name, client_perks, ent_f32, ent_u32, ps_f32, vec3, weapon_list,
+    client_name, client_perks, weapon_list,
 };
 use crate::cod4_fx::Aim;
 use crate::play::cod4_input::Cod4Input;
@@ -129,10 +130,13 @@ impl Cod4Session {
         ) else {
             return fired;
         };
-        let seed = self.level.last_frame.as_ref().map_or(
-            now.ps.word(vcod_cod4::ps_word!("commandTime")) as i32,
-            |l| l.ps.command_time,
-        );
+        let seed = self
+            .level
+            .last_frame
+            .as_ref()
+            .map_or(now.ps.word(ps_word!("commandTime")) as i32, |l| {
+                l.ps.command_time
+            });
         let dt = now.server_time - prev.server_time;
         for f in fired
             .iter_mut()
@@ -152,22 +156,22 @@ impl Cod4Session {
             if e.etype() != ET_PLAYER {
                 continue;
             }
-            let base = |e: &EntityState| vec3(|k| ent_f32(e, &format!("lerp.pos.trBase[{k}]")));
             let mut v = prev
                 .entities
                 .iter()
                 .find(|p| p.number() == n)
-                .map_or(Vec3::ZERO, |p| base(e) - base(p));
+                .map_or(Vec3::ZERO, |p| origin_of(e) - origin_of(p));
             if dt > 0 {
                 v *= 1000.0 / dt as f32;
             }
             let legs = match &self.legs_movetypes {
                 Some(t) => {
-                    let wire = ent_u32(e, "legsAnim") & !vcod_cod4::pmove::anim::ANIM_TOGGLEBIT;
+                    let wire = e.0[es_word!(ET_PLAYER, "legsAnim")]
+                        & !vcod_cod4::pmove::anim::ANIM_TOGGLEBIT;
                     LegsPose::of(t.get(wire as usize).copied().unwrap_or(0))
                 }
                 None => {
-                    let flags = ent_u32(e, "lerp.eFlags");
+                    let flags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
                     LegsPose {
                         prone: flags & 8 != 0,
                         crouched: flags & 4 != 0,
@@ -236,21 +240,21 @@ fn walk_snapshot(
             server_time: t,
             parm,
             origin: ent.map_or_else(
-                || vec3(|k| ps_f32(&s.ps, &format!("origin[{k}]"))),
+                || Vec3::from(ps_word!(3 "origin").map(|w| s.ps.word_f32(w))),
                 origin_of,
             ),
             state: ent.copied(),
-            weapon: ent.map_or(s.ps.word(vcod_cod4::ps_word!("weapon")), |e| {
-                ent_u32(e, "weapon")
+            weapon: ent.map_or(s.ps.word(ps_word!("weapon")), |e| {
+                e.0[es_word!(ET_GENERAL, "weapon")]
             }),
             perks: client_perks(
                 s,
-                ent.map_or(s.ps.word(vcod_cod4::ps_word!("clientNum")), |e| {
-                    ent_u32(e, "clientNum")
+                ent.map_or(s.ps.word(ps_word!("clientNum")), |e| {
+                    e.0[es_word!(ET_GENERAL, "clientNum")]
                 }),
             ),
             aim: None,
-            ps_eflags: s.ps.word(vcod_cod4::ps_word!("eFlags")),
+            ps_eflags: s.ps.word(ps_word!("eFlags")),
         })
     };
     let ring = Ring::of_wire(&s.ps);
@@ -258,7 +262,7 @@ fn walk_snapshot(
     // A predicted view with no ring of this life yet starts from the snapshot's, so the first
     // predicted frame fires what its cmds raised past it.
     if !predicted || ps_ring.is_none_or(|old| old.owner != ring.owner) {
-        let parms = vcod_cod4::ps_word!(4 "eventParms");
+        let parms = ps_word!(4 "eventParms");
         let new = ps_ring.map_or_else(Vec::new, |old| new_events(&ring, &old));
         fired.extend(
             new.into_iter()
@@ -282,13 +286,13 @@ fn walk_snapshot(
                     name,
                     entity: Some(n),
                     server_time: t,
-                    parm: ent_u32(e, "eventParm"),
+                    parm: e.0[es_word!(ET_EVENTS, "eventParm")],
                     origin: origin_of(e),
                     state: Some(*e),
-                    weapon: ent_u32(e, "weapon"),
-                    perks: client_perks(s, ent_u32(e, "clientNum")),
+                    weapon: e.0[es_word!(ET_GENERAL, "weapon")],
+                    perks: client_perks(s, e.0[es_word!(ET_EVENTS, "clientNum")]),
                     aim: None,
-                    ps_eflags: s.ps.word(vcod_cod4::ps_word!("eFlags")),
+                    ps_eflags: s.ps.word(ps_word!("eFlags")),
                 });
             }
             if id == EV_OBITUARY {
@@ -297,9 +301,10 @@ fn walk_snapshot(
                         .map_or_else(|| format!("entity {k}"), client_name)
                 };
                 let weapons = c.gamestate.as_ref().map(weapon_list).unwrap_or_default();
-                let victim = ent_u32(e, "otherEntityNum");
-                let attacker = ent_u32(e, "attackerEntityNum");
-                let weapon = weapon_name(&weapons, ent_u32(e, "eventParm")).unwrap_or_default();
+                let victim = e.0[es_word!(ET_EVENTS, "otherEntityNum")];
+                let attacker = e.0[es_word!(ET_EVENTS, "attackerEntityNum")];
+                let weapon = weapon_name(&weapons, e.0[es_word!(ET_EVENTS, "eventParm")])
+                    .unwrap_or_default();
                 lines.push(if attacker == victim || attacker >= 64 {
                     format!("{} died ({weapon})", who(victim))
                 } else {
@@ -308,14 +313,14 @@ fn walk_snapshot(
             }
             continue;
         }
-        let seq = ent_u32(e, "eventSequence") & 0xff;
+        let seq = e.0[es_word!(ET_GENERAL, "eventSequence")] & 0xff;
         new_rings.insert(n, seq);
         // These replay their ring from 0, unless a smoke grenade went off over 200 ms ago; the
         // frag's explode rides such an entity (cod4-effects.md 8, not measured).
         let entering = match e.etype() {
             ET_GENERAL | ET_MISSILE => {
-                let launched = ent_u32(e, "lerp.u.anonymous.data[0]") as i32;
-                let runs = ent_u32(e, "lerp.eFlags") & EF_EXPLOSION_RUNS != 0;
+                let launched = e.0[es_word!(ET_GENERAL, "lerp.u.anonymous.data[0]")] as i32;
+                let runs = e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & EF_EXPLOSION_RUNS != 0;
                 let old = runs && t - launched > 200;
                 (!old).then_some(0)
             }
@@ -326,8 +331,8 @@ fn walk_snapshot(
             // At most the ring's four.
             for k in (prev.max(to.saturating_sub(4))..to).map(|q| q & 3) {
                 let ev = (
-                    ent_u32(e, &format!("events[{k}]")),
-                    ent_u32(e, &format!("eventParms[{k}]")),
+                    e.0[es_word!(ET_GENERAL, 4 "events")[k as usize]],
+                    e.0[es_word!(ET_GENERAL, 4 "eventParms")[k as usize]],
                 );
                 fired.extend(slot(ev, Some(e)));
             }
@@ -338,12 +343,12 @@ fn walk_snapshot(
 
 /// An entity's `lerp.pos.trBase`.
 pub fn origin_of(e: &EntityState) -> Vec3 {
-    vec3(|k| ent_f32(e, &format!("lerp.pos.trBase[{k}]")))
+    Vec3::from(e.origin())
 }
 
 /// Where `e`'s trajectory puts it at `time` (`BG_EvaluateTrajectory`).
 pub fn position_at(e: &EntityState, time: i32) -> Vec3 {
-    trajectory(e, "pos").evaluate_f32(time)
+    trajectory(e, &POS).evaluate_f32(time)
 }
 
 pub fn yaw_at(e: &EntityState, time: i32) -> f32 {
@@ -351,7 +356,7 @@ pub fn yaw_at(e: &EntityState, time: i32) -> f32 {
 }
 
 pub fn angles_at(e: &EntityState, time: i32) -> Vec3 {
-    trajectory(e, "apos").evaluate_f32(time)
+    trajectory(e, &APOS).evaluate_f32(time)
 }
 
 #[cfg(test)]
@@ -366,9 +371,9 @@ mod tests {
             .unwrap();
         let snap = |client: u32, spawn: i32, seq: u32| {
             let mut ps = vcod_cod4::net::delta::PlayerState::default();
-            ps.words[vcod_cod4::ps_word!("clientNum")] = client;
-            ps.words[vcod_cod4::ps_word!("eventSequence")] = seq;
-            for w in vcod_cod4::ps_word!(4 "events") {
+            ps.words[ps_word!("clientNum")] = client;
+            ps.words[ps_word!("eventSequence")] = seq;
+            for w in ps_word!(4 "events") {
                 ps.words[w] = fire;
             }
             ps.stats[4] = spawn;

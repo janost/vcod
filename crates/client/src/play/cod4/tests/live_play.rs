@@ -187,7 +187,7 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
             s.level.view = [0.0, 0.0];
             step(s, 1500);
             let hint = (ps(s, "cursorHint"), ps(s, "cursorHintEntIndex"));
-            let weapon = gun(s).map(|e| ent_u32(&e, "weapon"));
+            let weapon = gun(s).map(|e| e.0[es_word!(ET_GENERAL, "weapon")]);
             s.input.key(Action::Use, true);
             step(s, 200);
             s.input.key(Action::Use, false);
@@ -214,28 +214,31 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
                 |s: &Cod4Session| [0, 1, 2].map(|k| f32::from_bits(ps(s, &format!("origin[{k}]"))));
             let barrel = |s: &Cod4Session| {
                 gun(s).map_or(f32::NAN, |e| {
-                    f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]"))
+                    f32::from_bits(e.0[es_word!(ET_EVENTS, "lerp.u.anonymous.data[1]")])
                 })
             };
             let mut placed = vec![(barrel(s), origin(s))];
-            let seq0 = gun(s).map_or(0, |e| ent_u32(&e, "eventSequence"));
+            let seq0 = gun(s).map_or(0, |e| e.0[es_word!(ET_GENERAL, "eventSequence")]);
             s.input.key(Action::Attack, true);
             let mut jitter = false;
             let mut firing = false;
             for _ in 0..20 {
                 step(s, 50);
                 jitter |= ps(s, "viewlocked") == 2;
-                firing |= gun(s).is_some_and(|e| ent_u32(&e, "lerp.eFlags") & 0x40 != 0);
+                firing |=
+                    gun(s).is_some_and(|e| e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & 0x40 != 0);
             }
             s.input.key(Action::Attack, false);
             let fired = gun(s).map(|e| {
-                let seq = ent_u32(&e, "eventSequence");
-                let last = ent_u32(&e, &format!("events[{}]", (seq.wrapping_sub(1)) & 3));
+                let seq = e.0[es_word!(ET_GENERAL, "eventSequence")];
+                let last =
+                    e.0[es_word!(ET_GENERAL, 4 "events")[(seq.wrapping_sub(1) & 3) as usize]];
                 (seq.wrapping_sub(seq0) & 0xff, last)
             });
             s.level.view = [0.0, 80.0];
             step(s, 800);
-            let yaw = gun(s).map(|e| f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]")));
+            let yaw = gun(s)
+                .map(|e| f32::from_bits(e.0[es_word!(ET_EVENTS, "lerp.u.anonymous.data[1]")]));
             placed.push((barrel(s), origin(s)));
             s.level.view = [0.0, -80.0];
             step(s, 800);
@@ -329,10 +332,10 @@ fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
                     let Some(e) = snap.entities.iter().find(|e| e.number() == d.number) else {
                         continue;
                     };
-                    let seen = (ent_u32(e, "weapon"), b.weapon.clone());
+                    let seen = (e.0[es_word!(ET_GENERAL, "weapon")], b.weapon.clone());
                     if b.gun.as_ref().is_some_and(|g| g.0 == GUN) {
                         on = Some(seen);
-                    } else if ent_u32(e, "lerp.eFlags") & 0x300 == 0 && seen.0 != 0 {
+                    } else if e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & 0x300 == 0 && seen.0 != 0 {
                         off = Some(seen);
                     }
                 }
@@ -377,7 +380,15 @@ fn cod4_live_frag_at_the_feet_is_thrown_back() {
             };
             // Past the prematch freeze.
             step(s, 3000);
-            let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
+            let f = |n: &str| {
+                s.client()
+                    .snapshots
+                    .last()
+                    .unwrap()
+                    .ps
+                    .get_f32(n)
+                    .unwrap_or(0.0)
+            };
             let at = [f("origin[0]") + 24.0, f("origin[1]"), f("origin[2]") + 2.0];
             let frags = |s: &Cod4Session| {
                 s.client()
@@ -476,7 +487,15 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
         while since(t0) < end {
             frame(&mut hud, s);
         }
-        let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
+        let f = |n: &str| {
+            s.client()
+                .snapshots
+                .last()
+                .unwrap()
+                .ps
+                .get_f32(n)
+                .unwrap_or(0.0)
+        };
         let at = [f("origin[0]") + 24.0, f("origin[1]"), f("origin[2]") + 2.0];
         s.level.view = [60.0, 0.0];
         tx.send(Ctl::DropFrag(at, 2000)).unwrap();
@@ -630,7 +649,7 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
                 tx.send(Ctl::Probe(ptx.clone())).unwrap();
                 let ps = &s.client().snapshots.last().unwrap().ps;
                 let delta: [u16; 3] =
-                    std::array::from_fn(|k| angle2short(ps_f32(ps, &format!("delta_angles[{k}]"))));
+                    ps_word!(3 "delta_angles").map(|w| angle2short(ps.word_f32(w)));
                 while let Ok((t, va)) = prx.try_recv() {
                     server = server.max(off(va));
                     server_roll = server_roll.max(va[2].abs());
@@ -819,8 +838,7 @@ fn cod4_live_a_mover_carries_us_as_our_replay_does() {
                 s.take_fired();
                 let snap = s.level_snapshot().unwrap();
                 let at = snap.server_time.raw() - begin;
-                let o =
-                    [0, 1, 2].map(|k| ps_f32(&snap.ps, ["origin[0]", "origin[1]", "origin[2]"][k]));
+                let o = ps_word!(3 "origin").map(|w| snap.ps.word_f32(w));
                 rows.push((at, Vec3::from(o), s.level.predictor.stats));
                 if at > 10_050 {
                     return rows;

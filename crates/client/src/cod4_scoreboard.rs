@@ -3,10 +3,12 @@
 
 use vcod_cod4::hud::scoreboard::{self as sb, Column};
 use vcod_cod4::hud::{CS_STATUS_ICONS, Scores};
+use vcod_cod4::net::delta::cs_word;
 use vcod_cod4::net::parse::Snapshot;
 
 use crate::console::shell::{Shell, dvar_colour};
 use crate::hud::font::{self, Font};
+use crate::play::cod4::client_team;
 
 /// Text whose baseline is `y`, or a picture by its material.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,13 +67,6 @@ fn width(f: &Font, t: &str, scale: f32) -> f32 {
 /// `UI_TextHeight`: the font's 48 units at `scale`, truncated.
 fn height(scale: f32) -> f32 {
     (48.0 * scale) as i32 as f32
-}
-
-fn client_field(c: &vcod_cod4::net::delta::ClientState, name: &str) -> u32 {
-    vcod_cod4::net::fields::CLIENT_STATE
-        .iter()
-        .find(|f| f.name == name)
-        .map_or(0, |f| c.0[f.word()])
 }
 
 /// A colour dvar's `r g b a`.
@@ -142,7 +137,7 @@ pub(crate) fn entries<'a>(i: &Inputs<'a>) -> Vec<Entry<'a>> {
             Some(Entry {
                 row,
                 client,
-                team: client_field(client, "team"),
+                team: client_team(client) as u32,
             })
         })
         .collect()
@@ -158,7 +153,7 @@ fn head_count(entries: &[Entry]) -> [usize; 4] {
 
 /// Our own team off the snapshot's client states, 0 when absent.
 fn own_team(i: &Inputs) -> u32 {
-    i.snap.client(i.own).map_or(0, |c| client_field(c, "team"))
+    i.snap.client(i.own).map_or(0, |c| client_team(c) as u32)
 }
 
 /// On the grid (cod4-hud.md 7, 7.1): the backdrop is centred, the list runs 9 in from each side.
@@ -553,8 +548,8 @@ fn rank(
     rgba: [f32; 4],
 ) {
     let i = c.i;
-    let level = client_field(client, "rank") as i32;
-    let prestige = client_field(client, "prestige") as i32;
+    let level = client.0[const { cs_word("rank") }] as i32;
+    let prestige = client.0[const { cs_word("prestige") }] as i32;
     let Some(icon) = (i.rank_icon)(level, prestige) else {
         return;
     };

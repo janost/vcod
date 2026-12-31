@@ -1,6 +1,7 @@
 //! The compass and radar: the minimap, the sweep, the ticker, objective
 //! marks and the players' and vehicles' icons.
 
+use vcod_cod4::es_word;
 use vcod_cod4::hud as h;
 use vcod_cod4::net::delta;
 use vcod_cod4::net::parse::Snapshot;
@@ -9,13 +10,12 @@ use vcod_cod4::scriptmenu::LayoutItem;
 
 use super::assets::Loaded;
 use super::{
-    Cod4Hud, EF_COMPASS_PING, EF_PING, EF_TURRET_ACTIVE, ET_HELICOPTER, ET_PLANE, client_u32,
-    image_of, quad,
+    Cod4Hud, EF_COMPASS_PING, EF_PING, EF_TURRET_ACTIVE, ET_HELICOPTER, ET_PLANE, image_of, quad,
 };
 use crate::cod4_radar::{COMPASS_RANGE, MapAxes, SWEEP_HALF};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::{ScreenPlacement, placed};
-use crate::play::cod4::{Cod4Session, Fired, ent_u32};
+use crate::play::cod4::{Cod4Session, ET_GENERAL, ET_PLAYER, Fired, client_team};
 
 /// `r` placed as `item` is, in window pixels.
 pub(super) fn to_screen(sp: &ScreenPlacement, item: &LayoutItem, r: [f32; 4]) -> [f32; 4] {
@@ -48,7 +48,7 @@ impl Cod4Hud {
             .filter(|e| matches!(e.etype(), ET_HELICOPTER | ET_PLANE))
         {
             let o = crate::play::cod4::position_at(e, now);
-            let tao = ent_u32(e, "lerp.u.vehicle.teamAndOwnerIndex");
+            let tao = e.0[es_word!(ET_HELICOPTER, "lerp.u.vehicle.teamAndOwnerIndex")];
             self.vehicles.seen(
                 now,
                 Vehicle {
@@ -68,8 +68,8 @@ impl Cod4Hud {
             if let Some(i) = infos.get_mut(c.0[0] as usize) {
                 *i = Info {
                     valid: true,
-                    team: client_u32(c, "team"),
-                    perks: client_u32(c, "perks"),
+                    team: client_team(c) as u32,
+                    perks: c.0[const { delta::cs_word("perks") }],
                 };
             }
         }
@@ -79,13 +79,13 @@ impl Cod4Hud {
             .filter(|e| e.etype() == crate::play::cod4::ET_PLAYER)
             .map(|e| {
                 let o = crate::play::cod4::origin_of(e);
-                let client = ent_u32(e, "clientNum");
-                let eflags = ent_u32(e, "lerp.eFlags");
+                let client = e.0[es_word!(ET_PLAYER, "clientNum")];
+                let eflags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
                 Body {
                     client: client as usize,
                     pos: [o.x, o.y],
                     turret: eflags & EF_TURRET_ACTIVE != 0,
-                    yaw: crate::play::cod4::ent_f32(e, "lerp.apos.trBase[1]"),
+                    yaw: crate::play::cod4::ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]")),
                     pinged: eflags & EF_PING != 0,
                     talking: s.is_talking(client),
                 }
@@ -116,7 +116,6 @@ impl Cod4Hud {
     /// event's parm. A player's shot holds 0 ms here; the audio then hands the fire sound's length
     /// to [`Self::hold_shot`].
     fn shots(&self, snap: &Snapshot, fired: &[Fired]) -> Vec<crate::cod4_radar::Shot> {
-        use crate::play::cod4::ET_PLAYER;
         let mut out = Vec::new();
         let Some(l) = &self.loaded else {
             return out;
@@ -134,7 +133,7 @@ impl Cod4Hud {
                     let Some(e) = f.state.as_ref().filter(|e| e.etype() == ET_PLAYER) else {
                         continue;
                     };
-                    let client = ent_u32(e, "clientNum");
+                    let client = e.0[es_word!(ET_PLAYER, "clientNum")];
                     let def = l.weapon(&self.weapons, f.weapon);
                     if client == me || def.is_none_or(|d| d.silenced || d.def.weap_type == 1) {
                         continue;
@@ -153,7 +152,7 @@ impl Cod4Hud {
                         continue;
                     }
                     out.push(crate::cod4_radar::Shot {
-                        client: ent_u32(gunner, "clientNum") as usize,
+                        client: gunner.0[es_word!(ET_PLAYER, "clientNum")] as usize,
                         pos: [f.origin.x, f.origin.y],
                         hold_ms: 50,
                     });
@@ -211,10 +210,10 @@ impl Cod4Hud {
                 let at = match entity {
                     Some(e) => crate::play::cod4::origin_of(e),
                     // on the player himself, whose entity no snapshot carries
-                    None if ent == snap.ps.word(vcod_cod4::ps_word!("clientNum")) => [
-                        vcod_cod4::ps_word!("origin[0]"),
-                        vcod_cod4::ps_word!("origin[1]"),
-                        vcod_cod4::ps_word!("origin[2]"),
+                    None if ent == snap.ps.word(ps_word!("clientNum")) => [
+                        ps_word!("origin[0]"),
+                        ps_word!("origin[1]"),
+                        ps_word!("origin[2]"),
                     ]
                     .map(|k| f32::from_bits(snap.ps.word(k)))
                     .into(),
@@ -336,7 +335,7 @@ impl Cod4Hud {
                 alpha,
             };
         let me = snap.ps.word(ps_word!("clientNum"));
-        let team_of = |n: u32| snap.client(n).map_or(0, |c| client_u32(c, "team"));
+        let team_of = |n: u32| snap.client(n).map_or(0, |c| client_team(c) as u32);
         let my_team = team_of(me);
         for mark in self.objective_marks(s, snap) {
             out.push(CompassIcon {
@@ -616,7 +615,7 @@ mod tests {
         assert_eq!(others, 0);
         // a carried bomb's mark sits on its carrier, whom his own snapshot does not hold
         let mut snap = s.client().snapshots.last().unwrap().clone();
-        let us = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        let us = snap.ps.word(ps_word!("clientNum"));
         let word = |n: &str| {
             let f = vcod_cod4::net::fields::OBJECTIVE.iter();
             f.clone().find(|f| f.name == n).unwrap().word()

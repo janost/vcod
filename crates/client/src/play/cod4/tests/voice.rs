@@ -303,7 +303,7 @@ fn talk_inside(addr: std::net::SocketAddr) {
             .last()
             .and_then(|s| s.entities.iter().find(|e| e.number() == talker))
         {
-            let flags = crate::play::cod4::ent_u32(e, "lerp.eFlags");
+            let flags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
             if heard.is_empty() {
                 quiet_flags.insert(flags);
             } else if on {

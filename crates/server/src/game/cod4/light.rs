@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use vcod_cod4::es_word;
 use vcod_cod4::light_entity::{ET_PRIMARY_LIGHT, KEY, LightState};
 use vcod_cod4::net::delta::EntityState;
 use vcod_common::bsp::spawn_string;
@@ -56,20 +57,15 @@ impl Cod4Level {
         for id in dead {
             host.cod4_mut().light_ents.remove(&id);
         }
-        let table = EntityState::table(ET_PRIMARY_LIGHT);
-        let word = |name: &str| table.iter().find(|f| f.name == name).map(|f| f.word());
         for (id, (index, st)) in &self.rt.host.cod4().light_ents {
             let Some(e) = out.get_mut(&id.0) else {
                 continue;
             };
             e.0[1] = ET_PRIMARY_LIGHT;
-            if let Some(w) = word("index") {
-                e.0[w] = u32::from(*index);
-            }
-            for (k, v) in st.words().into_iter().enumerate() {
-                if let Some(w) = word(&format!("lerp.u.anonymous.data[{k}]")) {
-                    e.0[w] = v;
-                }
+            e.0[es_word!(ET_PRIMARY_LIGHT, "index")] = u32::from(*index);
+            let seed = es_word!(ET_PRIMARY_LIGHT, 5 "lerp.u.anonymous.data");
+            for (w, v) in seed.into_iter().zip(st.words()) {
+                e.0[w] = v;
             }
         }
     }
