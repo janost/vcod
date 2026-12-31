@@ -530,7 +530,7 @@ impl App {
                             // The next snapshot runs the respawn reset (0x30028a70) whatever its
                             // spawn count.
                             view.map_restart();
-                            input.map_restart();
+                            input.new_gamestate();
                             self.fx.clear();
                             r.clear_marks();
                             self.audio.stop_all();

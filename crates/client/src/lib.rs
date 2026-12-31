@@ -2774,7 +2774,7 @@ impl App {
             }
             Mode::Online { join, .. } if join.stray_catcher() => {}
             Mode::Online { input, .. } => {
-                let (mlook, strafe) = input.mlook_strafe();
+                let (mlook, strafe) = input.keys.mlook_strafe();
                 input.mouse_move(look.moves(dx, dy, zoom, mounted, mlook, strafe));
             }
         }
