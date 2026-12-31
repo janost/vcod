@@ -1867,7 +1867,7 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
         d.min(360.0 - d)
     };
     let route = |sv: &vcod_server::Server, x: Vec3, y: Vec3| sv.test_nav_route(x.into(), y.into());
-    // Up to four pairs of starts 900 to 1400 path units out past `way`,
+    // The pairs of up to eight starts 900 to 1400 path units out past `way`,
     // nearer it than `other`, on its floor, nearest it first.
     let starts = |sv: &vcod_server::Server, way: Vec3, other: Vec3| {
         let mut near: Vec<Vec3> = (nodes.iter().copied())
@@ -1886,7 +1886,10 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
                 }
             }
         }
-        found.as_chunks::<2>().0.to_vec()
+        (0..found.len())
+            .flat_map(|i| (i + 1..found.len()).map(move |j| (i, j)))
+            .map(|(i, j)| [found[i], found[j]])
+            .collect::<Vec<_>>()
     };
     // The pair of ways 60 degrees or more apart, widest first, whose
     // starts the retake would split two and two with a gather on each.
@@ -1924,19 +1927,28 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
                 if !(two && split && plan.inside.is_empty()) {
                     return None;
                 }
-                // Walks to the gathers within 2.4 s of each other, so the
-                // gather's 3 s cap does not end it before both ways arrive.
+                // Units at a run. Two retakers turn to their gathers up to 16 ticks apart.
+                let run = |s: f32| s * 190.0;
+                let turn = run(0.8);
                 let walks: Vec<f32> = (plan.retakers.iter())
                     .map(|&(s, w)| route(&sv, feet[s], Vec3::from(plan.gathers[w].unwrap())))
                     .collect::<Option<_>>()?;
                 let spread = walks.iter().copied().fold(f32::MIN, f32::max)
                     - walks.iter().copied().fold(f32::MAX, f32::min);
+                // All four in before the gather's 3 s cap ends it.
+                let in_time = spread < run(3.0) - turn;
+                // Of a way's two one leads: level, they wedge each other at a corner on the way.
+                let one_leads = (0..2).all(|w| {
+                    let way = plan.retakers.iter().zip(&walks).filter(|x| x.0.1 == w);
+                    let l: Vec<f32> = way.map(|x| *x.1).collect();
+                    (l[0] - l[1]).abs() >= turn
+                });
                 // The defuser on way 1, the nearer the bomb from its gather,
                 // where the way's other retaker goes ahead of it.
                 let d = plan.retakers.iter().find(|r| Some(r.0) == plan.defuser)?.1;
                 let in_from = |w: usize| route(&sv, Vec3::from(plan.gathers[w].unwrap()), bomb);
                 let first_way = d == 0 && in_from(0)? <= in_from(1)?;
-                (spread < 450.0 && first_way).then_some((at, plan))
+                (in_time && one_leads && first_way).then_some((at, plan))
             })
         })
         .expect("starts the retake takes by two gathered ways");
