@@ -6,7 +6,7 @@
 //! [`load`].
 
 use crate::game::Game;
-use crate::pk3::Pk3Fs;
+use crate::pk3::{FoundFile, Pk3Fs};
 use anyhow::{Result, bail};
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
@@ -26,6 +26,11 @@ pub trait AssetSource: Send + Sync {
     /// [`Self::read`] of a file the engine itself never reads there: marks no pak referenced.
     fn read_unflagged(&self, path: &str) -> Option<Vec<u8>> {
         self.read(path)
+    }
+
+    /// [`Self::read`] in two steps: found here, its bytes read on another thread.
+    fn found(&self, path: &str) -> Option<FoundFile> {
+        Some(FoundFile::of_bytes(path, self.read(path)?))
     }
 
     /// Whether [`Self::read`] would find `path`, without reading it.
@@ -221,6 +226,10 @@ impl AssetSource for Pk3Fs {
 
     fn read_unflagged(&self, path: &str) -> Option<Vec<u8>> {
         Pk3Fs::read_unflagged(self, path)
+    }
+
+    fn found(&self, path: &str) -> Option<FoundFile> {
+        Pk3Fs::found(self, path)
     }
 
     fn exists(&self, path: &str) -> bool {

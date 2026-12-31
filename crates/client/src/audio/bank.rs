@@ -1,8 +1,13 @@
-//! Lazy decoded-sound cache; a failure caches as `None`. Streamed aliases
-//! open through [`SoundBank::open_stream`], which keeps only the failures.
+//! Lazy decoded-sound cache: the first ask for a file decodes it on a thread of its own, and a
+//! failure stays. Streamed aliases open through [`SoundBank::open_stream`], which keeps only the
+//! failures.
 
 use std::collections::{HashMap, HashSet};
+use std::task::Poll;
+use std::thread::JoinHandle;
+use std::time::Duration;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::pk3::Pk3Fs;
 
 use kira::sound::FromFileError;
 use kira::sound::static_sound::StaticSoundData;
@@ -12,7 +17,9 @@ use crate::audio::stream::{self, FileDecoder, Resampled, Resampler};
 
 #[derive(Default)]
 pub struct SoundBank {
-    cache: HashMap<String, Option<StaticSoundData>>,
+    cache: HashMap<String, Loaded>,
+    /// What [`Self::measure`] read.
+    lengths: HashMap<String, Duration>,
     /// Streamed files that did not open, lower-cased: the ambient and the
     /// loops ask again every frame.
     bad_streams: HashSet<String>,
@@ -21,6 +28,16 @@ pub struct SoundBank {
     /// The mixer rate `mss_khz` picked ([`mixer_rate`]); a file above it
     /// is resampled down to it once, at decode. 0 keeps every file as is.
     pub rate: u32,
+}
+
+/// A loaded (not streamed) file from its first ask on; one with neither job nor data is missing
+/// or broken.
+pub struct Loaded {
+    /// As the file's head says until the decode is done; `None` when it does not.
+    pub length: Option<Duration>,
+    /// The decode, until [`SoundBank::finish`] takes what it made.
+    job: Option<JoinHandle<Option<StaticSoundData>>>,
+    data: Option<StaticSoundData>,
 }
 
 /// `mss_khz` as the Miles start-up reads it (CoDMP.exe 0x44ba30); any other
@@ -42,6 +59,18 @@ pub fn mixer_rate(khz: i32) -> u32 {
 /// vcod's cap on a loaded (not streamed) sound, about six minutes at
 /// 44.1 kHz, 128 MiB decoded: a pak's file decodes whole before it plays.
 const MAX_STATIC_FRAMES: u64 = 1 << 24;
+
+/// The bytes that hold a sound's header: every stock WAV's lies in its first 1024.
+const HEAD_LEN: usize = 4096;
+
+/// How long the file that starts with `head` plays at `rate`; `None` when its head does not say.
+fn head_length(head: Vec<u8>, rate: u32) -> Option<Duration> {
+    let d = stream::open(head, rate).ok()?;
+    let frames = Some(d.num_frames()).filter(|&n| n > 0)?;
+    Some(Duration::from_secs_f64(
+        frames as f64 / f64::from(d.sample_rate()),
+    ))
+}
 
 /// The whole file, taken down to `rate` (0 keeps it); `Err` past `max` frames of the file's own.
 /// Retail mixes at the output rate, so a file above it loses what that rate cannot carry; kira
@@ -90,26 +119,100 @@ impl SoundBank {
         }
     }
 
-    /// `None` (cached) when the file is missing or fails to decode.
-    pub fn get(&mut self, fs: &dyn AssetSource, file: &str) -> Option<&StaticSoundData> {
+    /// Reads the lengths of `files` on every core, ahead of their first [`Self::load`]. Marks no
+    /// pak referenced: nothing says that they will play.
+    pub fn measure<'a>(&mut self, fs: &Pk3Fs, files: impl Iterator<Item = &'a str>) {
+        let files: HashSet<String> = files
+            .map(str::to_ascii_lowercase)
+            .filter(|key| !self.lengths.contains_key(key) && !self.cache.contains_key(key))
+            .collect();
+        let files = Vec::from_iter(files);
+        let lengths = vcod_common::laps::par_map(&files, |file| {
+            head_length(fs.read_head(&sound_path(file), HEAD_LEN)?, self.rate)
+        });
+        let known = files.into_iter().zip(lengths);
+        self.lengths
+            .extend(known.filter_map(|(f, l)| Some((f, l?))));
+    }
+
+    /// `file`, its decode started by the first ask; `None` once it is known to be missing or
+    /// broken.
+    pub fn load(&mut self, fs: &dyn AssetSource, file: &str) -> Option<&Loaded> {
         let key = file.to_ascii_lowercase();
         if !self.cache.contains_key(&key) {
             let path = sound_path(file);
-            let decoded = match fs.read(&path) {
-                Some(bytes) => decode(bytes, self.rate, MAX_STATIC_FRAMES)
-                    .inspect_err(|e| log::warn!("sound {path}: {e}"))
-                    .ok(),
-                None => {
-                    log::warn!("sound {path}: not found in pk3s");
-                    None
-                }
-            };
-            if decoded.is_none() {
+            let rate = self.rate;
+            let mut found = fs.found(&path);
+            if found.is_none() {
+                log::warn!("sound {path}: not found in pk3s");
                 self.failures += 1;
             }
-            self.cache.insert(key.clone(), decoded);
+            let length = self.lengths.get(&key).copied().or_else(|| {
+                let head = found.as_mut()?.head(HEAD_LEN)?;
+                head_length(head, rate)
+            });
+            let job = found.map(|f| {
+                std::thread::spawn(move || {
+                    let bytes = f.read().ok_or_else(|| "does not read".to_string());
+                    bytes
+                        .and_then(|b| decode(b, rate, MAX_STATIC_FRAMES))
+                        .inspect_err(|e| log::warn!("sound {path}: {e}"))
+                        .ok()
+                })
+            });
+            let loaded = Loaded {
+                length,
+                job,
+                data: None,
+            };
+            self.cache.insert(key.clone(), loaded);
         }
-        self.cache.get(&key).and_then(Option::as_ref)
+        let loaded = self.cache.get(&key)?;
+        (loaded.job.is_some() || loaded.data.is_some()).then_some(loaded)
+    }
+
+    /// The samples of a `file` that [`Self::load`] took: pending while it decodes, `None` when
+    /// it is broken.
+    pub fn decoded(&mut self, file: &str) -> Poll<Option<&StaticSoundData>> {
+        let loaded = self.cache.get(&file.to_ascii_lowercase());
+        let job = loaded.and_then(|l| l.job.as_ref());
+        if job.is_some_and(|j| !j.is_finished()) {
+            return Poll::Pending;
+        }
+        Poll::Ready(self.finish(file))
+    }
+
+    /// [`Self::decoded`], waiting for a decode that still runs.
+    fn finish(&mut self, file: &str) -> Option<&StaticSoundData> {
+        let loaded = self.cache.get_mut(&file.to_ascii_lowercase())?;
+        if let Some(job) = loaded.job.take() {
+            loaded.data = job.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
+            match &loaded.data {
+                Some(d) => loaded.length = Some(d.duration()),
+                None => self.failures += 1,
+            }
+        }
+        loaded.data.as_ref()
+    }
+
+    /// `file` decoded before this returns.
+    #[cfg(test)]
+    pub fn get(&mut self, fs: &dyn AssetSource, file: &str) -> Option<&StaticSoundData> {
+        self.load(fs, file)?;
+        self.finish(file)
+    }
+
+    /// `file` as one that decodes until the sender gives its samples.
+    #[cfg(test)]
+    pub fn hold(&mut self, file: &str) -> std::sync::mpsc::Sender<Option<StaticSoundData>> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let loaded = Loaded {
+            length: None,
+            job: Some(std::thread::spawn(move || rx.recv().ok().flatten())),
+            data: None,
+        };
+        self.cache.insert(file.to_ascii_lowercase(), loaded);
+        tx
     }
 
     /// A streamed alias's file opened at the bank's rate; `None` when it is
@@ -207,6 +310,11 @@ pub(crate) mod tests {
     /// `frames` of silence at 8 kHz.
     pub(crate) fn wav(frames: u32) -> Vec<u8> {
         pcm8(8000, &vec![0x80; frames as usize])
+    }
+
+    /// [`wav`], decoded.
+    pub(crate) fn silence(frames: u32) -> StaticSoundData {
+        decode(wav(frames), 0, frames.into()).unwrap()
     }
 
     #[test]
