@@ -645,25 +645,28 @@ mod tests {
         assert!(pinged > frames / 2, "{pinged} of {frames}");
         assert_eq!(others, 0);
         // a carried bomb's mark sits on its carrier, whom his own snapshot does not hold
-        let mut snap = s.client().snapshots.last().unwrap().clone();
-        let us = snap.ps.word(ps_word!("clientNum"));
+        let us = (s.client().snapshots.last().unwrap().ps).word(ps_word!("clientNum"));
         let word = |n: &str| {
             let f = vcod_cod4::net::fields::OBJECTIVE.iter();
             f.clone().find(|f| f.name == n).unwrap().word()
         };
         for (k, ent) in [us, ENTITYNUM_NONE].into_iter().enumerate() {
-            let o = &mut snap.ps.objectives[k];
-            o.state = OBJST_ACTIVE;
+            let mut o = vcod_cod4::net::delta::Objective {
+                state: OBJST_ACTIVE,
+                ..Default::default()
+            };
             o.words[word("entNum")] = ent;
             o.words[word("origin[0]")] = 5000f32.to_bits();
+            s.objective_for_test(k, o);
         }
+        let snap = s.client().snapshots.last().unwrap().clone();
         let x: Vec<f32> = (hud.objective_marks(&s, &snap).iter())
             .map(|m| m.at.x)
             .collect();
         assert_eq!(x, [snap.ps.get_f32("origin[0]").unwrap(), 5000.0]);
         assert!(tex, "the ping's image draws");
         // owner draw 145: the icon in the item's colour, its distance a glyph and a shadow each
-        s.set_configstring_for_test(h::CS_MATERIALS, "hint_mantle");
+        s.set_configstring_for_test(h::CS_MATERIALS, "stance_prone");
         let tape = |marks: &[ObjectiveMark]| {
             let item = &LayoutItem {
                 fore_color: [1.0, 0.5, 1.0, 0.5],
@@ -706,6 +709,7 @@ mod tests {
                 for it in menu.items.iter_mut().filter(|_| own) {
                     match it.owner_draw {
                         20 => it.rect = [-2.0, -93.0, 48.0, 48.0],
+                        od::TICKER => it.owner_draw = od::TICKER_OBJECTIVES,
                         od::MAP | 117 => it.dynamic_flags = 0,
                         119 => {
                             (it.kind, it.owner_draw, it.style) = (0, 0, 3);
@@ -724,7 +728,9 @@ mod tests {
                 shell.server_set("hud_fade_stance", "0");
             }
             let q = hud.build(&s, (1280.0, 960.0), 0, at, &shell);
-            [
+            let has = |n: &str| q.iter().filter(|q| q.texture.contains(n)).count();
+            let marks = has("stance_prone");
+            let drawn = [
                 "compass_map_",
                 "ammo_counter_bullet",
                 "tickertape_256",
@@ -732,12 +738,21 @@ mod tests {
                 "hint_mantle",
                 "stance_stand",
             ]
-            .map(|n| q.iter().any(|q| q.texture.contains(n)))
+            .map(|n| has(n) > 0);
+            (drawn, marks)
         };
         let stock = [true, true, true, true, false, false];
-        assert_eq!(images(false), stock, "the stock menus");
+        assert_eq!(
+            images(false),
+            (stock, 2),
+            "the stock menus, marks on the map"
+        );
         let own = [false, false, true, true, true, true];
-        assert_eq!(images(true), own, "a mod's items, its map and clip hidden");
+        assert_eq!(
+            images(true),
+            (own, 4),
+            "a mod's: no map, no clip, marks on the tape"
+        );
         for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
             s.set_configstring_for_test(h::CS_NORTH_YAW, cs);
             assert_eq!(hud.north_yaw(&s), yaw, "a north yaw of {cs}");
