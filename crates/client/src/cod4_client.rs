@@ -30,6 +30,7 @@ use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
     weapon_list,
 };
+use crate::play::cod4_menus::MenuPointer;
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::cod4_predict::MirrorDvars;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
@@ -545,18 +546,12 @@ impl Cod4Client {
                 .is_some_and(|o| o.layout.is_some())
     }
 
-    /// Raw counts `d` or a window position `at`, or with neither MOUSE1. False when no drawn menu
-    /// holds the mouse.
-    pub(crate) fn menu_mouse(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-    ) -> bool {
+    /// False when no drawn menu holds the mouse.
+    pub(crate) fn menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) -> bool {
         if !self.menu_has_mouse() {
             return false;
         }
-        self.session.menu_mouse(d, at, size);
+        self.session.menu_mouse(p, size);
         true
     }
 
@@ -656,7 +651,8 @@ impl Cod4Client {
             let m = &mut self.session.menus;
             (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
             if self.menu_has_mouse() {
-                self.session.menu_mouse(None, None, cx.r.screen_size());
+                self.session
+                    .menu_mouse(MenuPointer::Rests, cx.r.screen_size());
             }
         }
         let (team, map) = (self.session.own_team(), self.session.map_name());

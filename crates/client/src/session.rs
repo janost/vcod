@@ -21,6 +21,7 @@ use crate::console::shell::{Effect, Shell};
 use crate::frontend::{Ui, UiEffect};
 use crate::fx::sim::FxSystem;
 use crate::play::cod2_events::Event2;
+use crate::play::cod4_menus::MenuPointer;
 use crate::play::input::{AngleSpeeds, MouseMove};
 use crate::renderer::{self, Renderer};
 use crate::{ViewTail, cod2_viewmodel, console, frame_prof, hud, play};
@@ -642,22 +643,13 @@ impl Session {
         }
     }
 
-    /// The mouse over a CoD4 session's drawn script menu: raw counts `d`,
-    /// a window position `at`, or with neither a MOUSE1 press. False when
-    /// no such menu holds the mouse (nothing happened).
-    pub(crate) fn cod4_menu_mouse(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-    ) -> bool {
+    /// The mouse over a CoD4 session's drawn script menu. False when no
+    /// such menu holds the mouse (nothing happened).
+    pub(crate) fn cod4_menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) -> bool {
         match self {
-            Session::Cod4(c) => c.menu_mouse(d, at, size),
+            Session::Cod4(c) => c.menu_mouse(p, size),
             Session::Cod4Menu(f) if f.active() => {
-                match (d, at) {
-                    (None, None) => f.button("MOUSE1", size),
-                    _ => f.mouse(d, at, size),
-                }
+                f.mouse(p, size);
                 true
             }
             Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => false,

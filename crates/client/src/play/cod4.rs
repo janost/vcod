@@ -17,7 +17,7 @@ use crate::cod4_fly::EntityAssets;
 use crate::play::clock::{self, ServerClock, SnapTimes};
 use crate::play::cod4_input::Cod4Input;
 use crate::play::cod4_kick;
-use crate::play::cod4_menus::ScriptMenus;
+use crate::play::cod4_menus::{MenuPointer, ScriptMenus};
 use crate::play::cod4_predict::{self, Cod4Predictor, Cod4World, MirrorDvars, Ring, Solid};
 use crate::play::cod4_profile;
 use crate::play::cod4_third_person;
@@ -988,8 +988,8 @@ impl Cod4Session {
     }
 
     /// [`ScriptMenus::mouse_move`]; sends the menu's answers.
-    pub fn menu_mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
-        self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(d, at, size, gs)));
+    pub fn menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) {
+        self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(p, size, gs)));
     }
 
     /// [`ScriptMenus::button`]; sends the menu's answers.

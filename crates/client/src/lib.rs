@@ -5286,9 +5286,10 @@ impl App {
                 return;
             }
             if let Some(r) = &self.renderer
-                && self
-                    .session
-                    .cod4_menu_mouse(Some([dx, dy]), None, r.screen_size())
+                && self.session.cod4_menu_mouse(
+                    play::cod4_menus::MenuPointer::Moved([dx, dy]),
+                    r.screen_size(),
+                )
             {
                 return;
             }
