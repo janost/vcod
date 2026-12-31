@@ -320,7 +320,7 @@ plays, by event (CoD2 numbering, `vcod_cod2::net::events`):
 | 144 / 145 `ITEM_PICKUP` / `AMMO_PICKUP` | the weapon's `pickupSound` (else `weap_pickup`) / `ammoPickupSound` (else `weap_ammo_pickup`), the item index being the weapon's | on the entity |
 | 146 `NOAMMO` | `player_out_of_ammo` unless the weapon is clip-only | on the entity |
 | 150-153 `RELOAD*` | `reloadSound`, `reloadEmptySound` (each falling back to the other), `reloadStartSound`, `reloadEndSound` | on the entity |
-| 154 / 155 / 156 / 157 | `raiseSound` (else `weap_raise`), `putawaySound` (else `weap_putaway`), `altSwitchSound`, `pullbackSound` | on the entity |
+| 154 / 155 / 156 / 157 | `raiseSound` (else `weap_raise`), `putawaySound` (else `weap_putaway`), `altSwitchSound`, `pullbackSound`; nothing for weapon 0, which `CG_RegisterWeapon` (0x1d85cc) returns on before it writes the fallbacks | on the entity |
 | 158-160, 175 `FIRE_WEAPON*` | `CG_FireWeapon` (0x1d823c): `fireSound`; the last shot `lastShotSound`, else `fireSound` | at the world `tag_flash`, else the entity |
 | 176 / 177 `FIRE_QUADBARREL_*` | `CG_FireWeapon` twice | as above |
 | 161 `RECHAMBER_WEAPON` | `rechamberSound` | on the entity |

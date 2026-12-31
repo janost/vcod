@@ -190,10 +190,13 @@ pub fn cues(
         ev::EV_RELOAD_START => pick(&["reloadStartSound"]),
         ev::EV_RELOAD_END if plr => pick(&["reloadEndSoundPlayer", "reloadEndSound"]),
         ev::EV_RELOAD_END => pick(&["reloadEndSound"]),
-        ev::EV_RAISE_WEAPON => Some(pick(&["raiseSound"]).unwrap_or_else(|| "weap_raise".into())),
-        ev::EV_PUTAWAY_WEAPON => {
-            Some(pick(&["putawaySound"]).unwrap_or_else(|| "weap_putaway".into()))
-        }
+        // `CG_RegisterWeapon` writes the fallbacks, never into weapon 0's slots (Mac 0x1d85cc).
+        ev::EV_RAISE_WEAPON => weapons
+            .get(w)
+            .map(|_| pick(&["raiseSound"]).unwrap_or_else(|| "weap_raise".into())),
+        ev::EV_PUTAWAY_WEAPON => weapons
+            .get(w)
+            .map(|_| pick(&["putawaySound"]).unwrap_or_else(|| "weap_putaway".into())),
         ev::EV_WEAPON_ALT => pick(&["altSwitchSound"]),
         ev::EV_PULLBACK_WEAPON => pick(&["pullbackSound"]),
         ev::EV_RECHAMBER_WEAPON if plr => pick(&["rechamberSoundPlayer", "rechamberSound"]),
@@ -767,13 +770,9 @@ mod tests {
                 &["player_out_of_ammo"],
                 &["player_out_of_ammo"],
             ),
-            (ev::EV_RAISE_WEAPON, 0, &["weap_raise"], &["weap_raise"]),
-            (
-                ev::EV_PUTAWAY_WEAPON,
-                0,
-                &["weap_putaway"],
-                &["weap_putaway"],
-            ),
+            // Weapon 0 is never registered, so its slots hold no fallback.
+            (ev::EV_RAISE_WEAPON, 0, &[], &[]),
+            (ev::EV_PUTAWAY_WEAPON, 0, &[], &[]),
         ];
         for &(ev_num, surf, third_names, first_names) in cases {
             let name = ev::event_name(ev_num);
