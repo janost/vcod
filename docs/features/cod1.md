@@ -544,10 +544,6 @@ Server:
 - Asphalt footsteps play. Retail's engine asks for `asphalt` and the sound
   table spells it `asphault`, so retail's are silent. vcod uses the
   table's spelling, typo and all.
-- Wall occlusion on sounds: in play, a sound with world geometry between
-  it and the listener plays at a quarter of its gain (about -12 dB).
-  Always on, with no cvar yet; retail has none
-  ([cod11-sound-system.md](../research/cod11-sound-system.md) 11).
 - Visibility draws a little more than retail on purpose. Retail assumes
   nobody looks over a cell's walls, and the mp_ship decks disagree.
 - A brush model that turned and turned back keeps a sliver of yaw on

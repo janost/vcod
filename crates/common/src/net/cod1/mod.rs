@@ -262,6 +262,8 @@ pub const CS_ALLIES_SCORE: usize = 6;
 /// `northyaw`, the compass's north in world yaw degrees, copied verbatim by
 /// `SP_worldspawn` (0x61cec).
 pub const CS_NORTHYAW: usize = 11;
+/// United Offensive's `setWind`: pitch, yaw, roll and strength (coduo-diff.md 13.1).
+pub const CS_WIND_V22: usize = 12;
 /// The mirrored server cvars: names here, values in the next block at the
 /// same offset; the client `Cvar_Set`s the pairs.
 pub const CS_CVAR_NAMES_V1: std::ops::RangeInclusive<usize> = 140..=203;
@@ -324,7 +326,7 @@ pub const CS_LAYOUT_V22: CsLayout = CsLayout {
     cvar_values: 277,
     hint_strings: 1365,        // trigger_use, i + 0x555
     match_timeout: Some(1909), // Cmd_MatchTimeout_f 0x775
-    // UO put `setWind` at 12 and moved 12..20 up one; `G_InitGame` writes the winner at 21
+    // UO put [`CS_WIND_V22`] at 12 and moved 12..20 up one; `G_InitGame` writes the winner at 21
     // (coduo-diff.md 7).
     vote: 16,
     fog: 13,

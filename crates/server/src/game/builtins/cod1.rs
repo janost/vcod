@@ -2,6 +2,7 @@
 //! 23.10, coduo-diff.md 13.1), past what every game's mods share (`script_mods`). Bound only to
 //! CoD1's sets (`BuiltinSet::build`): CoD2 and CoD4 list some of the names with rules of their own.
 
+use vcod_common::net::cod1::CS_WIND_V22;
 use vcod_gsc::{Cx, ErrorKind, Host, Value};
 
 use super::args::{float, int, string, vector};
@@ -171,13 +172,12 @@ fn play_fx_on_player(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) 
 
 fn set_wind(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: SetWind <vector angles> <strength>";
-    const CS_WIND: usize = 12;
     if !(1..=2).contains(&args.len()) {
         return Err(ErrorKind::BadType(USAGE));
     }
     let v = vector(args.first(), USAGE)?;
     let strength = float(cx, args.get(1), USAGE)?;
     let text = format!("{:.2} {:.2} {:.2} {strength:.2}", v.x, v.y, v.z);
-    host.configstrings.set(CS_WIND, text);
+    host.configstrings.set(CS_WIND_V22, text);
     Ok(Value::Undefined)
 }

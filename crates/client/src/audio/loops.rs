@@ -438,12 +438,7 @@ impl AudioSystem {
                 }
                 continue;
             }
-            let source = if self.profile.entity_offsets {
-                Source::Tag { num: ent, pos }
-            } else {
-                Source::Entity { num: ent, pos }
-            };
-            let cue = Cue::new(alias.clone(), source);
+            let cue = Cue::new(alias.clone(), Source::Tag { num: ent, pos });
             // A start rides its last voice's end and the picks' draws, so the digest
             // takes `wanted` instead; the next snapshot retries a failed one.
             let (started, secondary) =
@@ -500,7 +495,8 @@ impl AudioSystem {
 }
 
 /// Where the loop of an entity at `o` plays: there, and for a brush model (`solid` 0xffffff) that
-/// plus the middle of its inline model's `bounds`, unturned (cod2-sound.md 7.6, cod4-sound.md 4).
+/// plus the middle of its inline model's `bounds`, unturned (cod11-sound-system.md 9,
+/// cod2-sound.md 7.6, cod4-sound.md 4).
 pub fn loop_origin(o: Vec3, solid: i32, bounds: Option<(Vec3, Vec3)>) -> Vec3 {
     match bounds {
         Some((mins, maxs)) if solid == vcod_common::net::flags::SOLID_BMODEL => {
@@ -510,15 +506,53 @@ pub fn loop_origin(o: Vec3, solid: i32, bounds: Option<(Vec3, Vec3)>) -> Vec3 {
     }
 }
 
+/// Every `loopSound` of `snap`, as `(CS_SOUNDS index, origin)`. `drawn` is the frame's entity
+/// positions, `models` the inline models' bounds.
+pub fn loop_sounds(
+    p: &Cod1Wire,
+    snap: &Snapshot,
+    drawn: &HashMap<u32, Vec3>,
+    models: &[(Vec3, Vec3)],
+) -> BTreeMap<u32, (i32, Vec3)> {
+    let loops = snap.entities.iter().filter_map(|(&num, e)| {
+        let idx = e.get(p, EsField::LoopSound);
+        let model = usize::try_from(e.get(p, EsField::Index)).ok();
+        let bounds = model.filter(|&m| m != 0).and_then(|m| models.get(m));
+        let at = drawn_at(p, (num, e), drawn);
+        let at = loop_origin(at, e.get(p, EsField::Solid), bounds.copied());
+        (idx != 0).then_some((num, (idx, at)))
+    });
+    loops.collect()
+}
+
+/// Where the frame draws `e`; one it does not draw stands at its base.
+fn drawn_at(
+    p: &Cod1Wire,
+    (num, e): (u32, &vcod_common::net::msg::EntityState),
+    drawn: &HashMap<u32, Vec3>,
+) -> Vec3 {
+    let base = || e.origin(p).into();
+    drawn.get(&num).copied().unwrap_or_else(base)
+}
+
 /// Every missile `snap` draws, as `(CS7 weapon index, origin)` (1.1 cgame
 /// 0x3001b3f0, 1.5's 0x3001c670, UO's 0x3001edb0). The explode rides the
 /// missile's own entity as `eType` 0, so the frame it blows stops the sound.
-pub fn missile_sounds(p: &Cod1Wire, snap: &Snapshot) -> BTreeMap<u32, (i32, Vec3)> {
+pub fn missile_sounds(
+    p: &Cod1Wire,
+    snap: &Snapshot,
+    drawn: &HashMap<u32, Vec3>,
+) -> BTreeMap<u32, (i32, Vec3)> {
     snap.entities
         .iter()
         .filter(|(_, e)| {
             e.get(p, EsField::EType) == ET_MISSILE && e.get(p, EsField::EFlags) & EF_NODRAW == 0
         })
-        .map(|(&num, e)| (num, (e.get(p, EsField::Weapon), Vec3::from(e.origin(p)))))
+        .map(|(&num, e)| {
+            (
+                num,
+                (e.get(p, EsField::Weapon), drawn_at(p, (num, e), drawn)),
+            )
+        })
         .collect()
 }

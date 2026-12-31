@@ -443,6 +443,8 @@ struct LivePhase {
     /// `cl.serverTime`: entities, the HUD and the cmds run on it.
     clock: play::clock::ServerClock,
     last_loop_snap: Option<u32>,
+    /// [`MapWorld::model_bounds`] of the map.
+    model_bounds: Vec<(Vec3, Vec3)>,
     /// `ET_FX` replay timers (`fx::looped`).
     looped_fx: fx::looped::LoopedFx,
     missile_trails: fx::missile_trails::MissileTrails,
@@ -472,10 +474,11 @@ fn live_phase(
     placed: &props::Placed,
     weapons_cs: &str,
 ) -> Result<Phase> {
-    Ok(Phase::Live(Box::new(LivePhase::new(
-        client_world(fs, bsp, placed)?,
-        live_weapons(fs, weapons_cs),
-    ))))
+    let world = client_world(fs, bsp, placed)?;
+    Ok(Phase::Live(Box::new(LivePhase {
+        model_bounds: bsp.model_bounds(),
+        ..LivePhase::new(world, live_weapons(fs, weapons_cs))
+    })))
 }
 
 /// What `CM_LoadMap` (CoDMP.exe 0x419c90) loads for the cgame. `placed` is decoded once for it and
@@ -513,6 +516,7 @@ impl LivePhase {
             predicted_events: play::events::PredictedEvents::default(),
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,
+            model_bounds: Vec::new(),
             looped_fx: fx::looped::LoopedFx::default(),
             missile_trails: fx::missile_trails::MissileTrails::default(),
             vehicle_trails: fx::vehicle_trails::VehicleTrails::default(),
@@ -533,6 +537,7 @@ impl LivePhase {
     fn restart_cgame(self, weapons: Vec<Option<weapon::WeaponDef>>) -> LivePhase {
         LivePhase {
             clock: self.clock,
+            model_bounds: self.model_bounds,
             ..LivePhase::new(self.world, weapons)
         }
     }
@@ -646,7 +651,7 @@ impl ViewTail<'_> {
             }
         }
         prof.next(frame_prof::Stage::Sound);
-        audio.step(&session.entity_positions(), &session.entity_angles(), None);
+        audio.step(&session.entity_positions(), &session.entity_angles());
         prof.next(frame_prof::Stage::FxDraw);
         let view_proj =
             if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
@@ -2286,7 +2291,9 @@ fn restart_live_cgame(
     };
     let weapons = live_weapons(fs, configstrings.get(7).map_or("", String::as_str));
     *phase = Phase::Live(Box::new(live.restart_cgame(weapons)));
-    fresh_cgame(view, input, predictor, hud, fx, flame, quick_chat);
+    fresh_cgame(view, input, predictor, hud, flame, quick_chat);
+    // A load does this as the gamestate comes: a wind set since then stands.
+    fx.restart_cgame();
     true
 }
 
@@ -2298,7 +2305,6 @@ fn fresh_cgame(
     input: &mut play::input::PlayInput,
     predictor: &mut play::predict::Predictor,
     hud: Option<&mut hud::Hud>,
-    fx: &mut fx::sim::FxSystem,
     flame: &mut fx::flame::FlameSystem,
     quick_chat: &mut quick_chat::QuickChat,
 ) {
@@ -2309,7 +2315,6 @@ fn fresh_cgame(
     if let Some(hud) = hud {
         hud.restart_cgame();
     }
-    fx.restart_cgame();
     *flame = fx::flame::FlameSystem::default();
     quick_chat.clear();
 }
@@ -6519,7 +6524,6 @@ mod tests {
             &mut play::input::PlayInput::default(),
             &mut play::predict::Predictor::default(),
             Some(&mut hud),
-            &mut fx::sim::FxSystem::new(),
             &mut flame,
             &mut quick_chat,
         );

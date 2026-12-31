@@ -2059,7 +2059,7 @@ impl Cod2Session {
 pub struct LevelWorld {
     /// What the prediction runs over.
     pub clip: CollisionWorld,
-    /// The inline models' bounds, each about its entity's origin.
+    /// `MapWorld::model_bounds`.
     pub models: Vec<(Vec3, Vec3)>,
 }
 
@@ -2068,10 +2068,9 @@ impl LevelWorld {
         w: &vcod_common::mapworld::MapWorld,
         clip: Arc<vcod_cod2::collision::ClipMap>,
     ) -> LevelWorld {
-        let bounds = |m: &vcod_common::mapworld::Model| (m.mins.into(), m.maxs.into());
         LevelWorld {
             clip: vcod_cod2::collision::collision_world(w, clip, &StaticModels::default()),
-            models: w.models.iter().map(bounds).collect(),
+            models: w.model_bounds(),
         }
     }
 }
