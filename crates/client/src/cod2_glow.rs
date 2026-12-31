@@ -382,12 +382,8 @@ impl Cod2Glow {
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
         let sampler = gpu_util::linear_clamp_sampler(device, Some("cod2 glow sampler"));
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cod2 glow params"),
-            size: SLOTS as u64 * SLOT_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params =
+            gpu_util::uniform_buffer(device, "cod2 glow params", SLOTS as u64 * SLOT_BYTES);
         let no_sky = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("cod2 glow no sky"),

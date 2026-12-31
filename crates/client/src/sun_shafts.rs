@@ -97,12 +97,11 @@ impl SunShafts {
             ],
         });
         let sampler = gpu_util::linear_clamp_sampler(device, Some("sun shafts sampler"));
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("sun shafts params"),
-            size: std::mem::size_of::<Params>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = gpu_util::uniform_buffer(
+            device,
+            "sun shafts params",
+            std::mem::size_of::<Params>() as u64,
+        );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sun_shafts.wgsl"),
             source: wgpu::ShaderSource::Wgsl(crate::renderer::depth_wgsl(

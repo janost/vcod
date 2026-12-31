@@ -85,12 +85,7 @@ impl PostPass {
                 gpu_util::filtering_sampler(3),
             ],
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("post params"),
-            size: 80,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = gpu_util::uniform_buffer(device, "post params", 80);
         let glow_sampler = gpu_util::linear_clamp_sampler(device, Some("post glow sampler"));
         let shader = device.create_shader_module(wgpu::include_wgsl!("post.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

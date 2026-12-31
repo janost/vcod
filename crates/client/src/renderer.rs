@@ -766,13 +766,8 @@ impl Renderer {
         });
         let kit = StageKit::new(&device, &queue);
 
-        let camera_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("camera uniform"),
-            // Camera in cod2_world.wgsl; the other modules read a prefix
-            size: CAMERA_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        // Camera in cod2_world.wgsl; the other modules read a prefix
+        let camera_buf = gpu_util::uniform_buffer(&device, "camera uniform", CAMERA_BYTES);
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, &textures.filter);
         tables.set_samplers(&tex_samplers);

@@ -385,14 +385,7 @@ impl Cookies {
         let uniform = gpu_util::uniform_sized;
         let tex = gpu_util::texture_2d;
         let samp = gpu_util::filtering_sampler;
-        let buffer = |label, size| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
+        let buffer = |label, size| gpu_util::uniform_buffer(device, label, size);
 
         let caster_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod2 cookie caster layout"),
@@ -745,12 +738,8 @@ impl Cookies {
         }
         if self.view_buf.as_ref().is_none_or(|v| v.2 < views.len()) {
             let n = views.len().next_power_of_two().max(8);
-            let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("cod2 cookie receiver views"),
-                size: SLOT * n as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buf =
+                gpu_util::uniform_buffer(device, "cod2 cookie receiver views", SLOT * n as u64);
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cod2 cookie receiver views"),
                 layout: &self.view_layout,

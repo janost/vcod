@@ -327,12 +327,7 @@ impl DofPass {
             pipeline("fs_small_blur", QUARTER_FORMAT),
             pipeline("fs_composite", format),
         ];
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cod4 dof params"),
-            size: 96,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = gpu_util::uniform_buffer(device, "cod4 dof params", 96);
         let sampler = gpu_util::linear_clamp_sampler(device, Some("cod4 dof sampler"));
         DofPass {
             layout,

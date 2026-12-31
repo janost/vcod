@@ -613,12 +613,11 @@ impl SunShadowPass {
         });
         // a partition's or spot tile's uniform and its group
         let part_uniform = |label, group_label| {
-            let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: std::mem::size_of::<PartitionUniform>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buf = gpu_util::uniform_buffer(
+                device,
+                label,
+                std::mem::size_of::<PartitionUniform>() as u64,
+            );
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(group_label),
                 layout: &part_layout,

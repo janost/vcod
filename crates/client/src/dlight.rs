@@ -221,12 +221,8 @@ impl DlightPass {
         let align = u64::from(device.limits().min_uniform_buffer_offset_alignment);
         let stride = UNIFORM_SIZE.div_ceil(align) * align;
         // each light twice: on the tangent frame, then on the world axes
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("dlight uniform"),
-            size: stride * 2 * MAX_DLIGHTS as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let buf =
+            gpu_util::uniform_buffer(device, "dlight uniform", stride * 2 * MAX_DLIGHTS as u64);
         let blob = upload_image(device, queue, DLIGHT_IMAGE, &assets::dlight_blob());
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dlight bind group"),

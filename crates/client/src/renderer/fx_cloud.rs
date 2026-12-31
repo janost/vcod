@@ -160,12 +160,11 @@ impl CloudPass {
             wgpu::TextureFormat::R8Unorm,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
-        let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("outdoor params"),
-            size: std::mem::size_of::<OutdoorParams>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params_buf = gpu_util::uniform_buffer(
+            device,
+            "outdoor params",
+            std::mem::size_of::<OutdoorParams>() as u64,
+        );
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("outdoor layout"),
             entries: &[

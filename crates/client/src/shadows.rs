@@ -977,12 +977,8 @@ impl ShadowPass {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let slots_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shadow light slots"),
-            size: MAX_SLOTS as u64 * SLOT_STRIDE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let slots_buf =
+            gpu_util::uniform_buffer(device, "shadow light slots", MAX_SLOTS as u64 * SLOT_STRIDE);
         let slots_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow light slots"),
             layout: &slots_layout,
@@ -1105,12 +1101,8 @@ impl ShadowPass {
                 gpu_util::filtering_sampler(7),
             ],
         });
-        let mask_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shadow mask uniform"),
-            size: MASK_FLOATS as u64 * 4,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let mask_buf =
+            gpu_util::uniform_buffer(device, "shadow mask uniform", MASK_FLOATS as u64 * 4);
         let mask = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow_mask.wgsl"),
             source: wgpu::ShaderSource::Wgsl(crate::renderer::depth_wgsl(

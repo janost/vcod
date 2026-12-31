@@ -1019,13 +1019,12 @@ impl Renderer {
 
         let align = device.limits().min_uniform_buffer_offset_alignment as u64;
         let stage_params_stride = STAGE_PARAMS_SIZE.div_ceil(align) * align;
-        let stage_params_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("stage params"),
-            size: ((stage_slots.len() + dl_shaders.len()) as u64 * stage_params_stride)
+        let stage_params_buf = gpu_util::uniform_buffer(
+            device,
+            "stage params",
+            ((stage_slots.len() + dl_shaders.len()) as u64 * stage_params_stride)
                 .max(stage_params_stride),
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        );
         // Provisional fill at t = 0 so every slot starts valid (static stages
         // keep these values; animated ones are rewritten each frame).
         let all_slots = stage_slots

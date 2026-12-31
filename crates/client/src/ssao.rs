@@ -150,12 +150,8 @@ impl SsaoPass {
                 wgpu::CompareFunction::Less,
             )),
         );
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ssao params"),
-            size: std::mem::size_of::<Params>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let uniform =
+            gpu_util::uniform_buffer(device, "ssao params", std::mem::size_of::<Params>() as u64);
         let targets = Targets::new(device, &layout, &uniform, depth, width, height);
         SsaoPass {
             layout,
