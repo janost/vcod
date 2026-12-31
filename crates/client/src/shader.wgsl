@@ -484,14 +484,15 @@ fn stage_finish(col: vec4<f32>, in: VsOut, face_n: vec3<f32>) -> vec4<f32> {
     if ((stage.flags & F_SUN_SHADOW) != 0u) {
         rgb *= sun_shadow(in.world_pos, face_n, camera.eye_fog_mode.xyz);
     }
-    if ((stage.flags & F_NOFOG) == 0u) {
-        if ((stage.flags & F_FOG_BLACK) != 0u) {
-            rgb *= 1.0 - pixel_fog(in.fog);
-        } else {
-            rgb = apply_fog(rgb, in);
-        }
+    return vec4<f32>(stage_fog(rgb, in.fog), col.a);
+}
+
+fn stage_fog(rgb: vec3<f32>, fog: f32) -> vec3<f32> {
+    if ((stage.flags & F_NOFOG) != 0u) {
+        return rgb;
     }
-    return vec4<f32>(rgb, col.a);
+    let onto = select(camera.fog_color_density.rgb, vec3(0.0), (stage.flags & F_FOG_BLACK) != 0u);
+    return mix(rgb, onto, pixel_fog(fog));
 }
 
 // Group 3 of the water pipelines (renderer::cod1_water): the `waterMap`'s normals, the cube
@@ -716,11 +717,7 @@ fn fs_dlight(in: DlVsOut) -> @location(0) vec4<f32> {
     if (!alphafunc_pass(col.a)) {
         discard;
     }
-    var rgb = col.rgb;
-    if ((stage.flags & F_NOFOG) == 0u) {
-        rgb *= 1.0 - pixel_fog(in.fog);
-    }
-    return vec4<f32>(rgb, col.a);
+    return vec4<f32>(stage_fog(col.rgb, in.fog), col.a);
 }
 
 // Group 3 of the world fx pipelines (crate::scene_copy), clear of the dlight

@@ -1581,7 +1581,8 @@ fn a_dlightshader_of_any_blend_loads_the_map() {
     let world = vcod_common::vis::two_cell_world();
     for (blend, draws) in [
         ("blendFunc GL_DST_COLOR GL_ONE", true),
-        ("blendFunc blend", false),
+        ("blendFunc blend", true),
+        ("blendFunc filter", false),
         ("", false),
     ] {
         let mut fs = Pk3Fs::empty();
