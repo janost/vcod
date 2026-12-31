@@ -891,7 +891,7 @@ drawn or not. VERIFIED (the branches, the aliases at
 A non-zero fraction sets priority 1's channel volumes to the record's
 eleven as `(v - 1) * f + 1`; a zero one deactivates it. VERIFIED.
 `SND_SetChannelVolumes` (0x4a2de) keeps the highest active priority in
-force, so a shellshock's 3 wins over it. INFERRED (the priority walk).
+force, so a shellshock's 3 wins over it (cod2-sound.md 7.13).
 `weap_sniper_heartbeat` is a looping alias (`iw_06.iwd` `iw_sound2.csv`)
 asked for every frame; vcod holds it while asked and stops it after
 (`AudioSystem::hold`). INFERRED. `CG_HoldBreathInit` (0x1d7ddc) sets the

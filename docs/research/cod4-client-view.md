@@ -569,11 +569,23 @@ weapon scales (`cod4_fly::load` builds them for a watched session).
   added to `cg.predictedError` (what is left of the last one first
   scaled by `(cg_errordecay - (cg.time - predictedErrorTime)) /
   cg_errordecay`), `predictedErrorTime` set to `cg.oldTime`; the view
-  adds that fraction of the error while it is in (0, 1). A respawn, a
-  teleport (`eFlags` 2 toggled), another view client or a new `stats[4]`
-  clears the error. INFERRED, not yet confirmed on 1.7
-  (`CG_PredictPlayerState_Internal`, `CG_CalcViewValues`,
-  `CG_TransitionSnapshot`'s playerstate arm).
+  adds that fraction of the error while it is in (0, 1). INFERRED
+  (`CG_PredictPlayerState_Internal`, `CG_CalcViewValues`).
+- A teleport slides the view: 1.7's eye takes `cg_errordecay` from the old
+  place to the new one, in a body and as a free spectator alike. VERIFIED (gdb
+  on `iw3mp.exe` 1.7 hosting its own game with frames of 16 ms, a script's
+  `setOrigin` 100 units away, four times each): the eye stood 84, 68, 52, 36,
+  20 and 4 % of the way back on the first six pictures and at the new place
+  from the seventh.
+  - In a body the teleport (`eFlags` 2 toggled) sets the error (0x7975e8) to 0
+    at 0x44dd87, and the replay of the same frame then adds the whole jump
+    (0x447664..0x44768e), with no upper bound and no test for a teleport.
+    For a free spectator (`pm_type` 4) nothing clears it. VERIFIED (the
+    instructions, gdb).
+  - A respawn (0x445fa0, the clear at 0x4460c7) cuts: no jump is added behind
+    it. VERIFIED (gdb, a spectator who spawns in a body).
+  - vcod cuts on all of them, and on another view client or a new `stats[4]`
+    (`Cod4Predictor::cut`).
 - `cg_errordecay` defaults to 100, at least 0, at most `FLT_MAX`.
   VERIFIED (iw3mp.exe 0x43c37d loads the float 100.0 at 0x6f9e58 as the
   default, 0x43c393 `fldz` as the minimum, 0x43c399 `FLT_MAX` at 0x70af58
@@ -779,8 +791,11 @@ the sensitivity toward 1 by it and divides both caps by it. INFERRED (the
 call graph, the string reference and the stores at 0x79e818 and
 0xc84f90/94).
 
-vcod's engine fades are a straight lerp of the mix by the fade's share, and
-the 33 channel volumes land on its eleven channels by name.
+The sound (0x44cbc0) sets both priorities with the record's full levels and the
+fade-in's rest as the fade, then with fade 0 on each frame, and ends both over
+the rest of `soundFadeOutTime` once that much or less is left. VERIFIED (the
+instructions; cod2-sound.md 7.13 has the priorities). The 33 channel volumes
+land on vcod's eleven channels by name.
 
 ### 8.1 `cg_shellshock`
 

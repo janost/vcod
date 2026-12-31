@@ -193,7 +193,7 @@ and falloff curves: footsteps, fire, reloads, impacts, passing rounds,
 explosions, `playSound`, entity and missile loops, `playLocalSound` (the
 announcer), `musicPlay`, `soundFade`, the level's ambient crossfaded
 between tracks, sound blend entities, slave ducking under a master,
-`setReverb`'s wet level, alias subtitles, the view weapon's notetrack
+`setReverb`'s wet level, `setChannelVolumes`, alias subtitles, the view weapon's notetrack
 sounds (`noteTrackSoundA`..`D`, which no stock weapon sets). Fire sounds
 and whizbys come from the shooter's `tag_flash`.
 
@@ -410,9 +410,6 @@ Ranked by how much a player notices, worst first.
 5. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
-- `setChannelVolumes` of a mod's script: the client drops the command, so its
-  sound channels keep their volumes
-  ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 5.2.3).
 - `sightTracePassed` sees through smoke, which vcod's server does not
   model; on retail smoke hides
   ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md) 8).

@@ -5,15 +5,14 @@
 use std::collections::{BTreeMap, HashMap};
 use vcod_common::net::Msec;
 
-use crate::audio::cod2::atof;
 use glam::Vec3;
 use vcod_cod2::es;
 use vcod_cod2::net::events as ev;
 use vcod_cod2::net::{ConfigStrings, Frame, SnapshotView};
 
-use crate::audio::LoopSounds;
 use crate::audio::blend::BlendSource;
 use crate::audio::cues::{self, Cue, Source};
+use crate::audio::{LoopSounds, MixCommand};
 use crate::play::cod2_events::{Event2, surface_name};
 use crate::play::cod2_weapons::LevelWeapons;
 
@@ -50,20 +49,7 @@ pub enum SoundCommand {
     MusicStop(i64),
     /// `q <volume> <ms>`, `soundFade`.
     Fade(f32, i32),
-    /// `r <priority> "<room>" <dry> <wet> <fade s>`, `setReverb`
-    /// (`PlayerCmd_SetReverb`, Mac 0x1c1960): the fade in ms.
-    /// vcod reads no room type and no dry level (cod2-sound.md 7.12).
-    Reverb { prio: usize, wet: f32, fade_ms: i32 },
-    /// `D <priority> <fade s>`, `deactivateReverb`
-    /// (`CG_DeactivateReverbCmd`, Mac 0x1e2a88): the fade in ms.
-    ReverbOff { prio: usize, fade_ms: i32 },
-}
-
-/// Seconds on the wire to ms: `floorf(s * 1000 + 0.5)`, negative to 0
-/// (`CG_ServerCommand`'s `r` arm, Mac 0x1e2ea4).
-fn wire_ms(s: &str) -> i32 {
-    let v = (atof(s) * 1000.0 + 0.5).floor() as i32;
-    v.max(0)
+    Mix(MixCommand),
 }
 
 /// `CG_ServerCommand`'s sound arms, keyed on the first letter of the first word. A bad index or
@@ -95,20 +81,7 @@ pub fn sound_command(text: &str, cs: &ConfigStrings) -> Option<SoundCommand> {
             arg(1).trim().parse().unwrap_or(0.0),
             atoi(arg(2)) as i32,
         )),
-        b'r' if words.len() == 6 => Some(SoundCommand::Reverb {
-            prio: atoi(arg(1)).clamp(0, 3) as usize,
-            wet: atof(arg(4)),
-            fade_ms: wire_ms(arg(5)),
-        }),
-        b'D' if words.len() == 3 => Some(SoundCommand::ReverbOff {
-            prio: atoi(arg(1)).clamp(0, 3) as usize,
-            fade_ms: wire_ms(arg(2)),
-        }),
-        b'r' | b'D' => {
-            log::debug!("cod2: reverb command refused {text:?}");
-            None
-        }
-        _ => None,
+        _ => MixCommand::parse(&words).map(SoundCommand::Mix),
     }
 }
 
@@ -1390,20 +1363,38 @@ mod tests {
         assert_eq!(ambient("", 1000), (None, 0));
         assert_eq!(
             sound_command("r 1 \"stonecorridor\" 1 0.5 1.5", &cs),
-            Some(SoundCommand::Reverb {
+            Some(SoundCommand::Mix(MixCommand::Reverb {
                 prio: 1,
                 wet: 0.5,
                 fade_ms: 1500,
-            })
+            }))
         );
         assert_eq!(sound_command("r 1 \"room\" 1 0.5", &cs), None);
         assert_eq!(
             sound_command("D 2 0.25", &cs),
-            Some(SoundCommand::ReverbOff {
+            Some(SoundCommand::Mix(MixCommand::ReverbOff {
                 prio: 2,
                 fade_ms: 250
-            })
+            }))
         );
         assert_eq!(sound_command("D 2", &cs), None);
+        assert_eq!(
+            sound_command("E 3 15 2", &cs),
+            Some(SoundCommand::Mix(MixCommand::Volumes {
+                prio: 3,
+                shock: 15,
+                fade_ms: 2000
+            }))
+        );
+        // No such record, no such priority.
+        assert_eq!(sound_command("E 3 16 2", &cs), None);
+        assert_eq!(sound_command("E 4 1 2", &cs), None);
+        assert_eq!(
+            sound_command("F 1 -1", &cs),
+            Some(SoundCommand::Mix(MixCommand::VolumesOff {
+                prio: 1,
+                fade_ms: 0
+            }))
+        );
     }
 }

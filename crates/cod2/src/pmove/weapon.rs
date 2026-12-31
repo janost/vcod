@@ -715,6 +715,11 @@ pub(crate) fn update_sight_lerp(
         ws.ads_delay_time = 0;
         return;
     };
+    if c.rules.scope_exit_on_damage && ps.damage_count != 0 && w.ads_overlay_reticle != 0 {
+        exit_sight(ps);
+        (ws.pos_frac, ws.ads_delay_time) = (0.0, 0);
+        return;
+    }
     if !w.aim_down_sight {
         ws.pos_frac = 0.0;
         ws.ads_delay_time = 0;

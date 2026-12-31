@@ -32,6 +32,7 @@ fn a_watched_mans_clips_run_as_in_retail() {
     let mut loaded = None;
     let mut players = Cod4Players::default();
     let (mut ms, mut seen) = (0.0, 0);
+    let mut last = None;
     while !s.finished() {
         ms += 50.0;
         s.step(ms).unwrap();
@@ -49,6 +50,7 @@ fn a_watched_mans_clips_run_as_in_retail() {
             continue;
         };
         seen += 1;
+        last = Some((t, (*v).clone()));
         let frame = &v.frame;
         assert_eq!(
             [frame.legs_anim, frame.torso_anim],
@@ -69,6 +71,23 @@ fn a_watched_mans_clips_run_as_in_retail() {
         }
     }
     assert!(seen > 500, "{seen} frames of {}", rows.len());
+
+    // His deaths (9): a clone stands still for a picture where its number held no corpse before.
+    let ((_, weapons, src), (mut t, man)) = (loaded.unwrap(), last.unwrap());
+    let mut corpse = man.clone();
+    corpse.frame.corpse = true;
+    for (bit, still, case) in [(0, true, "the first"), (2, false, "the next")] {
+        corpse.frame.eflags = cod2_eflags::FRESH_CORPSE | cod2_eflags::DEAD | bit;
+        let mut at = Vec::new();
+        for view in [(1, &man), (1, &man), (64, &corpse)] {
+            t += 10;
+            players.posed(&src, &weapons, &[view], &[], t, t);
+            let legs = &players.tree(&src, view.0, &view.1.frame, t).unwrap()[0].1;
+            at.push(legs.iter().flat_map(LeafTree::leaves).next().unwrap().time);
+        }
+        assert!(at[1] > at[0], "he plays no clip: {at:?}");
+        assert_eq!(at[2] == at[1], still, "{case}: {at:?}");
+    }
 }
 
 /// A gunner who mounts, lets go, dies in the fade, spawns in one and dies on his gun, beside 1.7's

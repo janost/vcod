@@ -765,6 +765,15 @@ struct BodyTree {
     turret: TurretLeaves,
 }
 
+impl BodyTree {
+    /// Holds the clips from where they were stepped last, `stepped_ms`, until `until_ms`.
+    fn pause(&mut self, until_ms: i32, stepped_ms: i32) {
+        let ms = until_ms.wrapping_sub(stepped_ms).max(0);
+        self.legs.pause(ms);
+        self.torso.pause(ms);
+    }
+}
+
 /// A drawn body's round start: its `tag_flash` in the body's frame, or none (the stance point), and
 /// the world point that frame gave.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1017,13 +1026,13 @@ struct BodiesSeen {
 
 /// `CG_ResetEntity` (1.1 cgame 0x3002f840) on the bodies of a new `b` that were not in the last
 /// one, whose teleport bit flipped or whom the view went onto or left (0x3002fc80), ahead of all
-/// that reads their clips. `last_ms` is the last pass's render time, `view` a body's view angles.
+/// that reads their clips. The times are the last pass's and this one's, `view` a body's angles.
 fn reset_bodies(
     states: &mut HashMap<u32, EntityAnim>,
     seen: &mut BodiesSeen,
     b: SnapView,
     p: &Cod1Wire,
-    last_ms: i32,
+    (last_ms, now_ms): (i32, i32),
     view: impl Fn(u32, &EntityState) -> Vec3,
 ) {
     if seen.message_num == Some(b.snap.message_num) {
@@ -1055,7 +1064,7 @@ fn reset_bodies(
                 states,
                 (num, client, eflags & EF_CORPSE_FRESH != 0),
                 p,
-                last_ms,
+                (last_ms, now_ms),
             );
         } else if eflags & EF_DEAD == 0
             && let Some(st) = states.get_mut(&num)
@@ -1072,24 +1081,31 @@ fn reset_corpse(
     states: &mut HashMap<u32, EntityAnim>,
     (num, client, fresh): (u32, i32, bool),
     p: &Cod1Wire,
-    last_ms: i32,
+    (last_ms, now_ms): (i32, i32),
 ) {
+    // A number's first corpse has no DObj to step yet (cod11-movers.md 15.8.5).
+    let held_to = match states.contains_key(&num) {
+        true => last_ms,
+        false => now_ms,
+    };
     if !fresh
         && !p.is_v1()
         && let Some(st) = states.get_mut(&num).filter(|st| st.client == client)
     {
-        let unseen = last_ms.wrapping_sub(st.stepped_ms).max(0);
-        st.tree.legs.pause(unseen);
-        st.tree.torso.pause(unseen);
+        st.tree.pause(held_to, st.stepped_ms);
         return;
     }
-    let corpse = states.get(&(client as u32)).map(|st| EntityAnim {
-        tree: match fresh {
-            true => st.tree.clone(),
-            false => BodyTree::default(),
-        },
-        stance_window_ms: st.stance_window_ms,
-        ..EntityAnim::new(st.models.clone(), st.assembly.clone(), client, Vec3::ZERO)
+    let corpse = states.get(&(client as u32)).map(|st| {
+        let mut tree = BodyTree::default();
+        if fresh {
+            tree = st.tree.clone();
+            tree.pause(held_to, st.stepped_ms);
+        }
+        EntityAnim {
+            tree,
+            stance_window_ms: st.stance_window_ms,
+            ..EntityAnim::new(st.models.clone(), st.assembly.clone(), client, Vec3::ZERO)
+        }
     });
     match corpse {
         Some(st) => drop(states.insert(num, st)),
@@ -1674,9 +1690,14 @@ pub fn build_instances(
         movers: SnapshotMovers::from_entities(p, &a.snap.entities),
         to_ms: b.snap.server_time.raw(),
     };
-    reset_bodies(states, bodies_seen, b, p, last_ms, |num, ent| {
-        lerp_pos_angles(num, ent, &from, f, render_time, p).1
-    });
+    reset_bodies(
+        states,
+        bodies_seen,
+        b,
+        p,
+        (last_ms, render_time),
+        |num, ent| lerp_pos_angles(num, ent, &from, f, render_time, p).1,
+    );
     let fr = Frame {
         a,
         b,
@@ -2861,7 +2882,7 @@ mod tests {
                     &mut seen,
                     SnapView { snap, own },
                     p,
-                    last_ms,
+                    (last_ms, last_ms + 50),
                     |_, _| Vec3::new(10.0, 90.0, 0.0),
                 );
             };
@@ -2894,7 +2915,8 @@ mod tests {
             states.insert(3, dead);
             let back = if p.is_v1() { (0, 0.0) } else { (153, 0.8) };
             for (msg, bodies, (anim, seconds), case) in [
-                (11, &[(70, EF_CORPSE_FRESH)][..], (77, 0.6), "his death"),
+                // The first at its number stands still for a picture.
+                (11, &[(70, EF_CORPSE_FRESH)][..], (77, 0.55), "his death"),
                 (12, &[(70, EF_CORPSE_FRESH)], (153, 0.65), "it falls on"),
                 (13, &[(70, 0)], (153, 0.7), "it lies there"),
                 (14, &[], (153, 0.75), "a killcam goes back before the death"),
@@ -2913,7 +2935,15 @@ mod tests {
                     (77, 1.0),
                     "his next corpse",
                 ),
+                (
+                    21,
+                    &[(70, EF_CORPSE_FRESH)],
+                    (77, 1.0),
+                    "one he left out of the view",
+                ),
             ] {
+                // He is drawn up to message 19.
+                states.get_mut(&3).unwrap().stepped_ms = msg.min(19) as i32 * 50;
                 reset(&mut states, msg, 9, bodies);
                 let st = states.get_mut(&70).unwrap();
                 let legs = st.tree.legs;
@@ -2929,7 +2959,7 @@ mod tests {
             }
             states.remove(&3);
             states.remove(&70);
-            reset(&mut states, 20, 9, &[(70, 0)]);
+            reset(&mut states, 22, 9, &[(70, 0)]);
             assert!(states.is_empty(), "nobody drew his client");
         }
     }

@@ -565,90 +565,6 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
     table
 }
 
-/// One priority's room (`SND_SetEnvironmentEffects`, Mac 0x4a782); the levels
-/// are (current, target, change per ms).
-#[derive(Clone, Debug, PartialEq)]
-struct Env {
-    wet: [f32; 3],
-    active: bool,
-}
-
-/// CoD2's environment priorities (default, 1 level, 2 shellshock) and the one in force: the
-/// highest active, slot 0 always on (Mac 0x4b496). The wet level is the reverb send (Mac
-/// 0x568fa); vcod's one reverb stands in for every room type (cod2-sound.md 7.12).
-#[derive(Clone, Debug, PartialEq)]
-pub struct EnvEffects {
-    slots: [Env; 3],
-    active: usize,
-}
-
-impl Default for EnvEffects {
-    fn default() -> Self {
-        let off = Env {
-            wet: [0.0; 3],
-            active: false,
-        };
-        let mut slots = [off.clone(), off.clone(), off];
-        slots[0].active = true;
-        EnvEffects { slots, active: 0 }
-    }
-}
-
-impl EnvEffects {
-    /// `SND_SetEnvironmentEffects` (Mac 0x4a782): `prio` fades from the levels
-    /// in force over `fade_ms` and takes over unless a higher one is active.
-    pub fn set(&mut self, prio: usize, wet: f32, fade_ms: i32) {
-        if prio > 2 {
-            return;
-        }
-        let f = if fade_ms > 0 { fade_ms as f32 } else { 1.0 };
-        let cur = self.slots[self.active].wet[0];
-        let s = &mut self.slots[prio];
-        s.active = true;
-        s.wet = [cur, wet, (wet - cur) / f];
-        if prio == self.active || !self.slots[prio + 1..].iter().any(|s| s.active) {
-            self.active = prio;
-        }
-    }
-
-    /// `SND_DeactivateEnvironmentEffects` (Mac 0x4a682): the next lower active
-    /// one takes over, fading from the levels just in force over `fade_ms`.
-    pub fn deactivate(&mut self, prio: usize, fade_ms: i32) {
-        if prio > 2 {
-            return;
-        }
-        self.slots[prio].active = false;
-        if prio != self.active {
-            return;
-        }
-        let next = (0..prio).rev().find(|&i| self.slots[i].active).unwrap_or(0);
-        let f = if fade_ms > 0 { fade_ms as f32 } else { 1.0 };
-        let cur = self.slots[prio].wet[0];
-        let s = &mut self.slots[next];
-        s.wet = [cur, s.wet[1], (s.wet[1] - cur) / f];
-        self.active = next;
-    }
-
-    /// `SND_Update`'s step of the levels in force over `ms` (Mac 0x4df64):
-    /// each moves by its rate and stops on its target.
-    pub fn advance(&mut self, ms: f32) {
-        let l = &mut self.slots[self.active].wet;
-        if l[2] == 0.0 {
-            return;
-        }
-        l[0] += l[2] * ms;
-        if (l[2] < 0.0 && l[0] <= l[1]) || (l[2] > 0.0 && l[1] <= l[0]) {
-            l[0] = l[1];
-            l[2] = 0.0;
-        }
-    }
-
-    /// The wet level in force.
-    pub fn wet(&self) -> f32 {
-        self.slots[self.active].wet[0]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -880,37 +796,6 @@ mod tests {
             super::loadspec_admits("!all_mp", ""),
             super::loadspec_admits("!all_mp", "menu")
         );
-    }
-
-    #[test]
-    fn environment_priorities_fade_and_hand_back() {
-        let mut e = EnvEffects::default();
-        assert_eq!(e.wet(), 0.0);
-        e.set(1, 0.5, 1000);
-        e.advance(500.0);
-        assert!((e.wet() - 0.25).abs() < 1e-6);
-        e.advance(600.0);
-        assert_eq!(e.wet(), 0.5);
-        // The shellshock priority starts from the level in force.
-        e.set(2, 0.9, 0);
-        e.advance(16.0);
-        assert_eq!(e.wet(), 0.9);
-        // A level change under it waits its turn.
-        e.set(1, 0.1, 0);
-        assert_eq!(e.wet(), 0.9);
-        e.deactivate(2, 400);
-        assert_eq!(e.wet(), 0.9);
-        e.advance(200.0);
-        assert!((e.wet() - 0.5).abs() < 1e-6);
-        e.advance(300.0);
-        assert_eq!(e.wet(), 0.1);
-        // Deactivating a priority not in force changes nothing.
-        e.deactivate(2, 0);
-        assert_eq!(e.wet(), 0.1);
-        // Slot 0 takes over from the level in force, at once for fade 0.
-        e.deactivate(1, 0);
-        e.advance(1.0);
-        assert_eq!(e.wet(), 0.0);
     }
 
     #[test]

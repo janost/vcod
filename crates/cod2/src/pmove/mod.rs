@@ -228,6 +228,8 @@ pub struct PlayerState {
     pub prone_valid: [f32; 3],
     pub aim_spread_scale: f32,
     pub damage_timer: i32,
+    /// `damageCount`: the last frame's hit in per cent, 0 without one.
+    pub damage_count: i32,
     /// `viewAngleClampBase` and `viewAngleClampRange` (ps 0x10c, 0x114),
     /// pitch then yaw: a gunner's view is held `range` either side of
     /// `base` (`turret_use` writes them, cod2-turrets.md 4).
@@ -294,6 +296,7 @@ impl Default for PlayerState {
             prone_valid: [0.0; 3],
             aim_spread_scale: 0.0,
             damage_timer: 0,
+            damage_count: 0,
             view_angle_clamp_base: [0.0; 2],
             view_angle_clamp_range: [0.0; 2],
             damage_duration: 0,

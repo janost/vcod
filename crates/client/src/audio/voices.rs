@@ -256,6 +256,11 @@ impl VoiceTable {
         self.channel_volume = (volumes != [1.0; 11]).then_some(volumes);
     }
 
+    #[cfg(test)]
+    pub fn channel_volumes(&self) -> [f32; 11] {
+        self.channel_volume.unwrap_or([1.0; 11])
+    }
+
     pub fn remove(&mut self, id: VoiceId) {
         self.voices.retain(|v| v.id != id);
     }

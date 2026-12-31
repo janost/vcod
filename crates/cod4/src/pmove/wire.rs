@@ -130,6 +130,7 @@ impl PlayerState {
             view_height_lerp_down: word(w, ix!("viewHeightLerpDown")) != 0,
             damage_timer: int(w, ix!("damageTimer")),
             damage_duration: int(w, ix!("damageDuration")),
+            damage_count: int(w, ix!("damageCount")),
             view_angle_clamp_base: [
                 angle(w, ix!("viewAngleClampBase[0]")),
                 angle(w, ix!("viewAngleClampBase[1]")),
@@ -441,6 +442,7 @@ mod tests {
     fn not_written(ps: &mut PlayerState) {
         ps.client_num = 0;
         ps.damage_duration = 0;
+        ps.damage_count = 0;
         ps.view_angle_clamp_base = [0.0; 2];
         ps.view_angle_clamp_range = [0.0; 2];
         ps.flinch_yaw_anim = 0;

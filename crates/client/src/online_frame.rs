@@ -440,7 +440,7 @@ impl App {
         fatal: &mut Option<anyhow::Error>,
         demo_over: &mut bool,
     ) -> bool {
-        let Tick { time, .. } = *tick;
+        let Tick { time, local_ms, .. } = *tick;
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
@@ -457,6 +457,16 @@ impl App {
             unreachable!()
         };
         let mut gamestate_ready = false;
+        // `cg.time` as the cgame reads the events at, 0 before its first snapshot.
+        let cg_now = match &*phase {
+            Phase::Live(live) => live.clock.time_at(
+                local_ms as i32,
+                self.shell.cvar_i32("cl_timeNudge"),
+                Default::default(),
+            ),
+            _ => None,
+        }
+        .unwrap_or(0);
         for ev in events {
             if let net::NetEvent::Chat { team, .. } = ev
                 && !hud::chat::takes(*team, self.shell.cvar_bool("cg_teamChatsOnly"))
@@ -485,11 +495,9 @@ impl App {
                         live.server_loads = Some(loads);
                     }
                 }
-                // Map ambient; each round restart re-sends it
-                // with a new fade deadline, which is ignored.
                 net::NetEvent::ConfigstringChanged(3) => {
                     self.audio
-                        .set_ambient(&self.fs, net::info_value_for_key(net.configstring(3), "n"));
+                        .ambient_configstring(&self.fs, net.configstring(3), cg_now);
                 }
                 // Off a command only: retail does not read the gamestate's (uo cgame 0x30039313).
                 net::NetEvent::ConfigstringChanged(CS_WIND_V22) if net.protocol().is_uo() => {
@@ -524,10 +532,8 @@ impl App {
                         self.fx.clear();
                         r.clear_marks();
                         self.audio.stop_all();
-                        self.audio.set_ambient(
-                            &self.fs,
-                            net::info_value_for_key(net.configstring(3), "n"),
-                        );
+                        self.audio
+                            .ambient_configstring(&self.fs, net.configstring(3), cg_now);
                         input.force_stance(play::input::Stance::Stand);
                         let closes = play::join::RestartCloses::for_command(
                             tokens,
