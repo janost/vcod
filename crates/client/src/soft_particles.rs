@@ -63,7 +63,7 @@ impl SoftParticles {
             bind_group_layouts: &[Some(&copy_layout)],
             immediate_size: 0,
         });
-        let copy_pipeline = gpu_util::Fullscreen::new(
+        let copy_pipeline = gpu_util::Pipeline::new(
             Some("soft particles depth copy"),
             Some(&pipeline_layout),
             &shader,

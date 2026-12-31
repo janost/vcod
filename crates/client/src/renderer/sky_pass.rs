@@ -61,6 +61,82 @@ pub(super) struct SunSprite {
     pub(super) rows_up: bool,
 }
 
+/// The farbox's vertices and indices, and each axis' index range.
+pub(super) fn sky_geometry(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> (wgpu::Buffer, wgpu::Buffer, [(u32, u32); 6]) {
+    let size = sky::box_size(Z_FAR, Z_NEAR);
+    let mut verts: Vec<sky::SkyBoxVert> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    let mut sides = [(0u32, 0u32); 6];
+    for (axis, side_slot) in sides.iter_mut().enumerate() {
+        let side = sky::box_side(axis, size);
+        let first = indices.len() as u32;
+        indices.extend(side.indices.iter().map(|&i| i + verts.len() as u32));
+        *side_slot = (first, indices.len() as u32);
+        verts.extend(side.verts);
+    }
+    let buffer = |label, contents, usage| {
+        gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            },
+        )
+    };
+    (
+        buffer(
+            "sky box vertices",
+            bytemuck::cast_slice(&verts),
+            wgpu::BufferUsages::VERTEX,
+        ),
+        buffer(
+            "sky box indices",
+            bytemuck::cast_slice(&indices),
+            wgpu::BufferUsages::INDEX,
+        ),
+        sides,
+    )
+}
+
+/// A pipeline over [`sky::SkyBoxVert`]s that neither tests nor writes depth:
+/// what it draws first the world overdraws. `layouts`: the camera, the image.
+pub(super) fn sky_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    wgsl: &str,
+    (vs, fs): (&str, &str),
+    layouts: [&wgpu::BindGroupLayout; 2],
+    target: wgpu::ColorTargetState,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &layouts.map(Some),
+        immediate_size: 0,
+    });
+    let depth = gpu_util::depth_state(DEPTH_FORMAT, false, wgpu::CompareFunction::Always);
+    gpu_util::Pipeline {
+        vertex: Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<sky::SkyBoxVert>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+        }),
+        depth: Some(depth),
+        samples,
+        ..gpu_util::Pipeline::new(Some(label), Some(&layout), &module, vs, fs, target)
+    }
+    .build(device)
+}
+
 /// Builds the farbox for the block's env name. Missing non-rt sides draw
 /// flat white, warned per load: RTCW-MP's tr.defaultImage (tr_shader.c:1170),
 /// unverified against retail.
@@ -76,36 +152,6 @@ pub(super) fn build_sky_box(
     env: &str,
     sh_name: &str,
 ) -> SkyBox {
-    let size = sky::box_size(Z_FAR, Z_NEAR);
-    let mut verts: Vec<sky::SkyBoxVert> = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-    let mut sides = [(0u32, 0u32); 6];
-    for (axis, side_slot) in sides.iter_mut().enumerate() {
-        let side = sky::box_side(axis, size);
-        let first = indices.len() as u32;
-        indices.extend(side.indices.iter().map(|&i| i + verts.len() as u32));
-        *side_slot = (first, indices.len() as u32);
-        verts.extend(side.verts);
-    }
-    let vertex_buf = gpu_util::buffer_init(
-        device,
-        queue,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some("sky box vertices"),
-            contents: bytemuck::cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        },
-    );
-    let index_buf = gpu_util::buffer_init(
-        device,
-        queue,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some("sky box indices"),
-            contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX,
-        },
-    );
-
     let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("sky side layout"),
         entries: &[gpu_util::texture_2d(0)],
@@ -129,64 +175,18 @@ pub(super) fn build_sky_box(
         }));
     }
 
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("sky.wgsl"),
-        source: wgpu::ShaderSource::Wgsl(SKY_WGSL.into()),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sky pipeline layout"),
-        bind_group_layouts: &[Some(camera_layout), Some(&tex_layout)],
-        immediate_size: 0,
-    });
-    let box_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("sky box pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<sky::SkyBoxVert>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-            })],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            // interior faces of a closed box: no culling to second-guess
-            front_face: wgpu::FrontFace::Cw,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            // drawn first; the world must overwrite it without a fight
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    });
-
+    let pipeline = sky_pipeline(
+        device,
+        "sky box pipeline",
+        SKY_WGSL,
+        ("vs_main", "fs_main"),
+        [camera_layout, &tex_layout],
+        format.into(),
+        samples,
+    );
+    let (vertex_buf, index_buf, sides) = sky_geometry(device, queue);
     SkyBox {
-        pipeline: box_pipeline,
+        pipeline,
         vertex_buf,
         index_buf,
         side_bgs,
@@ -230,70 +230,30 @@ pub(super) fn build_sun_sprite(
         entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
     });
 
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("sky.wgsl"),
-        source: wgpu::ShaderSource::Wgsl(SKY_WGSL.into()),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sun sprite pipeline layout"),
-        bind_group_layouts: &[Some(camera_layout), Some(&tex_layout)],
-        immediate_size: 0,
-    });
-    // Depth-always, so the disc draws behind everything. The alpha it adds, by
-    // CoD2's gi_nofog.sm, takes it out of the sky for the glow.
+    // The alpha it adds, by CoD2's gi_nofog.sm, takes it out of the sky for
+    // the glow.
     let component = |src_factor, dst_factor| wgpu::BlendComponent {
         src_factor,
         dst_factor,
         operation: wgpu::BlendOperation::Add,
     };
     let factor = |f| crate::entity_material::wgpu_blend_factor(&f);
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("sun sprite pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_sun"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<sky::SkyBoxVert>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-            })],
+    let pipeline = sky_pipeline(
+        device,
+        "sun sprite pipeline",
+        SKY_WGSL,
+        ("vs_sun", "fs_sun"),
+        [camera_layout, &tex_layout],
+        wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState {
+                color: component(factor(src), factor(dst)),
+                alpha: component(wgpu::BlendFactor::OneMinusDstAlpha, wgpu::BlendFactor::One),
+            }),
+            write_mask: writes,
         },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_sun"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState {
-                    color: component(factor(src), factor(dst)),
-                    alpha: component(wgpu::BlendFactor::OneMinusDstAlpha, wgpu::BlendFactor::One),
-                }),
-                write_mask: writes,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Cw,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    });
+        samples,
+    );
 
     let vertex_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("sun sprite vertices"),
