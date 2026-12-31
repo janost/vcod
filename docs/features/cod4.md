@@ -653,6 +653,9 @@ Pending human checks: pixel and by-ear comparisons with retail.
 - `fast_restart` after a changed `g_gametype` loads the map again under the
   new gametype. 1.7 restarts it in place, and only its `map_restart` loads
   the new one ([cod4-map-cycle.md](../research/cod4-map-cycle.md) 2).
+- A script's `map()` loads the map. On a retail server it does nothing,
+  because 1.7 looks for a map file that no map in a fastfile has
+  ([cod4-gsc.md](../research/cod4-gsc.md) 9.5.3).
 - The browser's Internet list comes from `master.cod.pm`.
 - The wheel scrolls a menu's list and leaves the selection. 1.7's moves
   the selection.
