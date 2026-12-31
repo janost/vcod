@@ -190,7 +190,7 @@ pub(super) const PLAIN: Cod4Opts = Cod4Opts {
 };
 
 /// Four samples: `mc_effect_zfeather_falloff_add_nofog_eyeoffset` on the floodlights' beams
-/// (cod4-effects.md 14), then the laser (23) and a tracer's beam (12).
+/// (cod4-effects.md 14), then a tracer's beam (12) and the laser (23).
 #[test]
 fn cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew() {
     joined(WAR, |l| {
@@ -206,34 +206,8 @@ fn cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew() {
         assert!(faded.is_some(), "no beam of {} fades", beams.len());
         assert!(l.prepass_matches("beam"), "the depth prepass moves a beam");
 
-        // past the prematch's freeze, the laser on the ground ahead
+        // past the prematch's freeze, bursts until a tracer flies
         l.run(3.0);
-        let level = std::mem::replace(&mut l.rig.cam.pitch, -0.3);
-        l.rig.shell.server_set("cg_laserForceOn", "1");
-        l.run(FRAME);
-        let laser = l.rig.cod4_mut().laser.expect("cg_laserForceOn 1");
-        println!("{laser:?}, eye {}", l.eye);
-        let none = l.laser_shot(None, "laser_off");
-        let beam = crate::cod4_laser::Laser {
-            light: None,
-            ..laser
-        };
-        let beam = l.laser_shot(Some(beam), "laser_beam");
-        let both = l.laser_shot(Some(laser), "laser_both");
-        for (what, on, off) in [("beam", &beam, &none), ("light", &both, &beam)] {
-            // BGRA: how much more red than green each pixel gained
-            let gain = |i: usize, c: usize| i32::from(on[i + c]) - i32::from(off[i + c]);
-            let red = (0..on.len()).step_by(4);
-            let red = red.filter(|&i| gain(i, 2) > gain(i, 1) + 8).count();
-            println!("laser {what}: {red} pixels redder");
-            assert!(red > 20, "the laser's {what} turned {red} pixels red");
-        }
-        l.rig.shell.server_set("cg_laserForceOn", "0");
-        l.rig.cam.pitch = level;
-        l.run(FRAME);
-        assert_eq!(l.rig.cod4_mut().laser, None, "cg_laserForceOn 0");
-
-        // bursts until a tracer flies
         let (start, mut held) = (l.rig.time, false);
         loop {
             let t = l.rig.time - start;
@@ -261,6 +235,33 @@ fn cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew() {
                 break;
             }
         }
+
+        // the laser on the ground ahead
+        l.rig.key(Action::Attack, false);
+        l.run(1.0);
+        l.rig.cam.pitch = -0.3;
+        l.rig.shell.server_set("cg_laserForceOn", "1");
+        l.run(FRAME);
+        let laser = l.rig.cod4_mut().laser.expect("cg_laserForceOn 1");
+        println!("{laser:?}, eye {}", l.eye);
+        let none = l.laser_shot(None, "laser_off");
+        let beam = crate::cod4_laser::Laser {
+            light: None,
+            ..laser
+        };
+        let beam = l.laser_shot(Some(beam), "laser_beam");
+        let both = l.laser_shot(Some(laser), "laser_both");
+        for (what, on, off) in [("beam", &beam, &none), ("light", &both, &beam)] {
+            // BGRA: how much more red than green each pixel gained
+            let gain = |i: usize, c: usize| i32::from(on[i + c]) - i32::from(off[i + c]);
+            let red = (0..on.len()).step_by(4);
+            let red = red.filter(|&i| gain(i, 2) > gain(i, 1) + 8).count();
+            println!("laser {what}: {red} pixels redder");
+            assert!(red > 20, "the laser's {what} turned {red} pixels red");
+        }
+        l.rig.shell.server_set("cg_laserForceOn", "0");
+        l.run(FRAME);
+        assert_eq!(l.rig.cod4_mut().laser, None, "cg_laserForceOn 0");
     });
 }
 
