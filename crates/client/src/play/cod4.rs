@@ -915,6 +915,7 @@ impl Cod4Session {
         let realtime = self.now_ms.floor() as i32;
         if let Source::Demo(d) = &mut self.source {
             let time = d.demo_frame(realtime);
+            self.dropped = self.dropped.take().or(d.dropped.take());
             if d.gamestates != self.gamestates {
                 self.on_gamestate();
             } else if time.is_some() {

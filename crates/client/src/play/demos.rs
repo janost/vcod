@@ -27,26 +27,29 @@ pub fn demo_file(dir: &Path, name: &str, ext: impl std::fmt::Display) -> Option<
     vcod_common::game_dir::confined(dir, &format!("{name}.dm_{ext}"))
 }
 
-/// CoD2's and CoD4's `CL_Record_f` file: `name` cut to `clc.demoName`'s 63 characters, else the
-/// first free `demoNNNN`. The name, its `demos/` qpath and the file; `Err` is the console line.
+/// CoD2's and CoD4's `CL_Record_f`: `start` gets the file and its name, cut to `clc.demoName`'s 63
+/// characters, else the first free `demoNNNN`. The console line; a `start` that fails leaves no
+/// file.
 pub fn create_recording(
     dir: &Path,
     name: Option<&str>,
     ext: impl std::fmt::Display + Copy,
-) -> Result<(String, String, std::fs::File), String> {
+    start: impl FnOnce(Box<dyn std::io::Write + Send>, &str) -> Result<(), String>,
+) -> Result<String, String> {
     let name = match name {
         Some(n) => n.chars().take(63).collect(),
         None => auto_name(dir, ext),
     };
-    let qpath = format!("demos/{name}.dm_{ext}");
-    let file = demo_file(dir, &name, ext)
-        .and_then(|f| {
-            std::fs::create_dir_all(dir)
-                .and_then(|_| std::fs::File::create(f))
-                .ok()
+    let refused = "ERROR: couldn't open.";
+    let path = demo_file(dir, &name, ext).ok_or(refused)?;
+    let file = std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::File::create(&path))
+        .map_err(|_| refused)?;
+    start(Box::new(std::io::BufWriter::new(file)), &name)
+        .map(|()| format!("recording to demos/{name}.dm_{ext}."))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&path);
         })
-        .ok_or_else(|| "ERROR: couldn't open.".to_string())?;
-    Ok((name, qpath, file))
 }
 
 /// The first `demoNNNN` with no `.dm_<ext>` in `dir`.
@@ -233,6 +236,10 @@ impl DemoTime {
         self.timedemo.as_ref()?.report()
     }
 }
+
+/// `CL_ReadDemoMessage`'s `Com_Error` on a record past the limit (CoD2 Mac 0x14c132, `iw3mp.exe`
+/// 0x468f90).
+pub const TOO_LONG: &str = "CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN";
 
 /// CoD2's and CoD4's playback beside the records.
 pub struct Playback {
@@ -441,6 +448,21 @@ pub(crate) mod tests {
             })
         });
         run.join().unwrap();
+    }
+
+    #[test]
+    fn a_recording_that_does_not_start_leaves_no_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let record = |start: Result<(), String>| {
+            let line = create_recording(dir.path(), Some("x"), 1, |_, _| start);
+            (line, dir.path().join("x.dm_1").exists())
+        };
+        let full = Err("no space left".to_string());
+        assert_eq!(record(full), (Err("no space left".into()), false));
+        assert_eq!(
+            record(Ok(())),
+            (Ok("recording to demos/x.dm_1.".into()), true)
+        );
     }
 
     #[test]

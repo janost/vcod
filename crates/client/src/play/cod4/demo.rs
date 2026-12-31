@@ -5,7 +5,7 @@ use vcod_cod4::net::parse::{Client, Op};
 use vcod_cod4::pmove as pm;
 
 use super::{Cod4Session, Source, info_value};
-use crate::play::demos::{DemoSource, Playback};
+use crate::play::demos::{DemoSource, Playback, TOO_LONG, create_recording};
 
 /// `demo` / `timedemo`: `CL_PlayDemo_f`'s `clc` fields (`iw3mp.exe`
 /// 0x469120).
@@ -14,6 +14,8 @@ pub(super) struct DemoPlay {
     /// Its `archive` holds the rows the demo carries (`cl.clientArchive`).
     pub(super) client: Client,
     pub(super) play: Playback,
+    /// Why retail's `Com_Error` drops the playback.
+    pub(super) dropped: Option<String>,
     /// Gamestates read (a map change inside the demo).
     pub(super) gamestates: u32,
     /// The newest server command applied to the table (`d`).
@@ -92,9 +94,7 @@ impl DemoSource for DemoPlay {
                     DemoEnd::Completed => {}
                     DemoEnd::Truncated => crate::console::log::print("Demo file truncated."),
                     DemoEnd::Corrupt => crate::console::log::print("Demo file corrupt."),
-                    DemoEnd::TooLong(_) => {
-                        crate::console::log::print("CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN")
-                    }
+                    DemoEnd::TooLong(_) => self.dropped = Some(TOO_LONG.into()),
                 }
                 self.play.end();
                 false
@@ -138,6 +138,7 @@ impl Cod4Session {
             reader: vcod_cod4::net::demo::DemoReader::new(data),
             client: Client::new(),
             play: Playback::new(timedemo),
+            dropped: None,
             gamestates: 0,
             applied: 0,
             messages: 0,
@@ -147,6 +148,9 @@ impl Cod4Session {
         // up to the gamestate's (`CL_ParseGamestate` moves it on).
         while d.client.gamestate.is_none() {
             if !d.read() {
+                if let Some(why) = d.dropped {
+                    bail!("{why}");
+                }
                 bail!("the demo ends before its gamestate");
             }
         }
@@ -214,27 +218,20 @@ impl Cod4Session {
         else {
             return Err("You must be in level to record.".into());
         };
-        let (name, qpath, f) = crate::play::demos::create_recording(dir, name, EXTENSION)?;
         let msg = gamestate_message(
             &conn.client.huff,
             conn.reliable_sequence(),
             conn.client.server_command_sequence,
             gs,
         );
-        match Recording::start(
-            Box::new(std::io::BufWriter::new(f)),
-            &name,
-            conn.message_sequence(),
-            &msg,
-            &conn.client.archive,
-        ) {
-            Ok(r) => {
-                self.recording = Some(r);
-                conn.no_delta = true;
-                Ok(format!("recording to {qpath}."))
-            }
-            Err(_) => Err("ERROR: couldn't open.".into()),
-        }
+        create_recording(dir, name, EXTENSION, |out, name| {
+            let (seq, archive) = (conn.message_sequence(), &conn.client.archive);
+            let r = Recording::start(out, name, seq, &msg, archive)
+                .map_err(|_| "ERROR: couldn't open.")?;
+            self.recording = Some(r);
+            conn.no_delta = true;
+            Ok(())
+        })
     }
 
     /// `stoprecord` (`CL_StopRecord_f`, 0x4688c0); the console line.

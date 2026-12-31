@@ -1,7 +1,7 @@
 //! Playing a `.dm_1` and recording one (docs/research/cod2-demos.md).
 
 use super::*;
-use crate::play::demos::{DemoSource, Playback};
+use crate::play::demos::{DemoSource, Playback, TOO_LONG, create_recording};
 
 /// `demo` / `timedemo` (docs/research/cod2-demos.md): `CL_PlayDemo_f`'s `clc` fields (Mac
 /// 0x14c288).
@@ -86,15 +86,11 @@ impl Cod2Session {
         if self.view.snap.is_none() {
             return Err("You must be in a level to record.".into());
         }
-        let (name, qpath, out) = crate::play::demos::create_recording(dir, name, EXTENSION)?;
-        self.client
-            .start_recording(
-                Box::new(std::io::BufWriter::new(out)),
-                &name,
-                self.view.configstrings.all(),
-            )
-            .map(|()| format!("recording to {qpath}."))
-            .map_err(|e| format!("{e:#}"))
+        create_recording(dir, name, EXTENSION, |out, name| {
+            self.client
+                .start_recording(out, name, self.view.configstrings.all())
+                .map_err(|e| format!("{e:#}"))
+        })
     }
 
     /// `stoprecord` (`CL_StopRecord_f`, Mac 0x14724e); the console line.
@@ -149,9 +145,7 @@ impl DemoSource for Cod2Session {
                 match end {
                     DemoEnd::Completed => {}
                     DemoEnd::Truncated => crate::console::log::print("Demo file was truncated."),
-                    DemoEnd::TooLong(_) => {
-                        self.dropped = Some("CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN".into())
-                    }
+                    DemoEnd::TooLong(_) => self.dropped = Some(TOO_LONG.into()),
                 }
                 false
             }
