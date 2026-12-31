@@ -11,13 +11,13 @@ use vcod_cod2::player::{
 };
 use vcod_cod4::anim::BodySource;
 use vcod_cod4::ragdoll::{DObj, Dvars, Explosion, RagdollDef, Ragdolls, SlotId, State as RagState};
-use vcod_common::playerpose::{BG_SWING_SPEED, Cod4Arith, LeanDvars};
+use vcod_common::playerpose::{Cod4Arith, LeanDvars};
 
 use crate::cod4_fly::WeaponModels;
 use crate::fx::sim::{TagBolt, TagPose};
 use crate::fx::tags::Placed;
 use crate::play::cod4::BodyView;
-use crate::play::cod4_predict::Solids;
+use crate::play::cod4_predict::{Solid, Solids};
 
 /// `cg_weaponrightbone`'s default (`CG_AttachWeapon`).
 const WEAPON_TAG: &str = "tag_weapon_right";
@@ -65,8 +65,6 @@ struct Body {
 }
 
 type RagSkinsKey = (u64, usize, [u32; 16]);
-/// The def's and the clip map's addresses a pool was made for.
-type RagKey = (usize, usize);
 /// Each rig model's name and skin matrices.
 type Skins = Vec<(String, Vec<glam::Mat4>)>;
 
@@ -123,7 +121,6 @@ pub struct Cod4Players {
     bodies: HashMap<u32, Body>,
     /// The numbers that have held a corpse on this map: each has a DObj from then on.
     corpses: HashSet<u32>,
-    pub swing_speed: f32,
     /// The server's lean dvars, set by the caller.
     pub lean: LeanDvars,
     /// The last frame's render time, for the next frame's step.
@@ -141,12 +138,12 @@ pub struct Cod4Players {
     pub ragdoll: Option<RagdollWorld>,
     /// The snapshot's solids, set by the caller: a placed gunner's trace
     /// meets them.
-    pub solids: Vec<crate::play::cod4_predict::Solid>,
+    pub solids: Vec<Solid>,
     /// The frame's view origin (`iw3mp.exe` 0x797648), set by the caller: a gunner's gun skeleton
     /// is built about it (cod4-gsc.md 9.2.3.3).
     pub view_origin: Vec3,
-    /// Kept while the def and the clip map stay.
-    ragdolls: Option<(RagKey, Ragdolls)>,
+    /// The world the pool was made for, kept while its def and its clip map stay.
+    ragdolls: Option<(RagdollWorld, Ragdolls)>,
     /// The blasts' jitter draws.
     seed: vcod_common::rng::MsvcRand,
 }
@@ -159,7 +156,6 @@ impl Default for Cod4Players {
             parts: RigParts::new(),
             bodies: HashMap::new(),
             corpses: HashSet::new(),
-            swing_speed: BG_SWING_SPEED,
             lean: LeanDvars::default(),
             last_ms: None,
             tags: HashMap::new(),
@@ -350,16 +346,72 @@ impl Cod4Players {
             }
             return;
         };
-        let key = (Arc::as_ptr(&w.def) as usize, Arc::as_ptr(&w.clip) as usize);
-        if self.ragdolls.as_ref().is_none_or(|(k, _)| *k != key) {
+        let same = |k: &RagdollWorld| Arc::ptr_eq(&k.def, &w.def) && Arc::ptr_eq(&k.clip, &w.clip);
+        if !self.ragdolls.as_ref().is_some_and(|(k, _)| same(k)) {
             for b in self.bodies.values_mut() {
                 b.ragdoll = Rag::None;
             }
-            self.ragdolls = Some((key, Ragdolls::new(w.def.clone(), w.dvars)));
+            self.ragdolls = Some((w.clone(), Ragdolls::new(w.def.clone(), w.dvars)));
         }
         let (_, r) = self.ragdolls.as_mut().expect("made above");
         r.dvars = w.dvars;
         r.update(frametime_ms, &*w.clip);
+    }
+
+    /// `CG_ResetEntity`'s corpse arm (cod4-player-anims.md 9): a new corpse copies its client's
+    /// models and keeps them; a fresh one also takes over the client's live body.
+    fn adopt_corpses(&mut self, bodies: &[(u32, &BodyView)], render_time: i32, frametime_ms: i32) {
+        for (n, v) in bodies.iter().filter(|(_, v)| v.frame.corpse) {
+            let client = v.frame.client_num;
+            let teleport = v.frame.eflags & TELEPORT;
+            let old = self.bodies.get(n);
+            if old.is_some_and(|b| b.corpse.is_some_and(|(_, t)| t == teleport)) {
+                continue;
+            }
+            // A number's first corpse has no DObj to step yet (cod4-player-anims.md 9).
+            let still_ms = match self.corpses.insert(*n) {
+                true => frametime_ms,
+                false => 0,
+            };
+            let character = corpse_character(&v.character);
+            let body = if v.frame.eflags & FRESH_CORPSE != 0 {
+                let live = u32::try_from(client).ok().and_then(|c| self.bodies.get(&c));
+                live.map(|b| (character, b.body.clone(), b.seen_ms.wrapping_sub(still_ms)))
+            } else {
+                old.map(|b| {
+                    let same = b.corpse.is_some_and(|(c, _)| c == client);
+                    let character = if same { b.character.clone() } else { character };
+                    (character, b.body.clone(), b.seen_ms)
+                })
+            };
+            let (character, body, seen_ms) = body.unwrap_or_else(|| {
+                (
+                    corpse_character(&v.character),
+                    PlayerBody::default(),
+                    render_time,
+                )
+            });
+            if let Some(Body {
+                ragdoll: Rag::On(id),
+                ..
+            }) = self.bodies.get(n)
+                && let Some((_, r)) = &mut self.ragdolls
+            {
+                r.release(*id);
+            }
+            self.bodies.insert(
+                *n,
+                Body {
+                    character,
+                    body,
+                    seen_ms,
+                    corpse: Some((client, teleport)),
+                    ragdoll: Rag::None,
+                    rig: None,
+                    rag_skins: None,
+                },
+            );
+        }
     }
 
     /// `snapshot_ms` is the newest snapshot's time, the clock a body's anim rate reads. Each posed
@@ -404,63 +456,10 @@ impl Cod4Players {
         self.heads.clear();
         self.held.clear();
         self.placed.clear();
-        let swing_speed = self.swing_speed;
         if self.set(src).is_none() {
             return Vec::new();
         }
-        // `CG_ResetEntity`'s corpse arm (cod4-player-anims.md 9): a new corpse copies its client's
-        // models and keeps them; a fresh one also takes over the client's live body.
-        for (n, v) in bodies.iter().filter(|(_, v)| v.frame.corpse) {
-            let client = v.frame.client_num;
-            let teleport = v.frame.eflags & TELEPORT;
-            let old = self.bodies.get(n);
-            if old.is_some_and(|b| b.corpse.is_some_and(|(_, t)| t == teleport)) {
-                continue;
-            }
-            // A number's first corpse has no DObj to step yet (cod4-player-anims.md 9).
-            let still_ms = match self.corpses.insert(*n) {
-                true => frametime_ms,
-                false => 0,
-            };
-            let character = corpse_character(&v.character);
-            let body = if v.frame.eflags & FRESH_CORPSE != 0 {
-                let live = u32::try_from(client).ok().and_then(|c| self.bodies.get(&c));
-                live.map(|b| (character, b.body.clone(), b.seen_ms - still_ms))
-            } else {
-                old.map(|b| {
-                    let same = b.corpse.is_some_and(|(c, _)| c == client);
-                    let character = if same { b.character.clone() } else { character };
-                    (character, b.body.clone(), b.seen_ms)
-                })
-            };
-            let (character, body, seen_ms) = body.unwrap_or_else(|| {
-                (
-                    corpse_character(&v.character),
-                    PlayerBody::default(),
-                    render_time,
-                )
-            });
-            if let Some(Body {
-                ragdoll: Rag::On(id),
-                ..
-            }) = self.bodies.get(n)
-                && let Some((_, r)) = &mut self.ragdolls
-            {
-                r.release(*id);
-            }
-            self.bodies.insert(
-                *n,
-                Body {
-                    character,
-                    body,
-                    seen_ms,
-                    corpse: Some((client, teleport)),
-                    ragdoll: Rag::None,
-                    rig: None,
-                    rag_skins: None,
-                },
-            );
-        }
+        self.adopt_corpses(bodies, render_time, frametime_ms);
         let ragdolls = &mut self.ragdolls;
         self.bodies.retain(|n, b| {
             let keep = bodies.iter().any(|(k, _)| k == n);
@@ -502,7 +501,6 @@ impl Cod4Players {
             let Some((rig, bones)) = rig else {
                 continue;
             };
-            let body = self.bodies.get_mut(n).expect("inserted above");
             body.body.cod4_lean = Some(self.lean);
             let Some(set) = self.anims.as_mut().and_then(|s| s.as_mut()) else {
                 return out;
@@ -515,7 +513,6 @@ impl Cod4Players {
                 render_time,
                 frametime_ms,
                 snapshot_ms,
-                swing_speed,
             );
             let gun = guns.get(i).and_then(Option::as_ref);
             if !v.frame.corpse && gun.is_none() && !seen(v.frame.origin) {
@@ -532,13 +529,7 @@ impl Cod4Players {
             let (frame, worlds) = bone_worlds(
                 set,
                 src,
-                self.ragdoll.as_ref().map(|w| {
-                    let world = Solids {
-                        clip: &w.clip,
-                        solids: &self.solids,
-                    };
-                    (world, *n)
-                }),
+                (self.ragdoll.as_ref(), &self.solids, *n),
                 &mut body.body,
                 &rig,
                 &v.frame,
@@ -547,7 +538,6 @@ impl Cod4Players {
                 render_time,
             );
             if v.frame.corpse {
-                let body = self.bodies.get_mut(n).expect("inserted above");
                 let rag = v
                     .ragdoll
                     .then_some(self.ragdolls.as_mut().map(|(_, r)| r))
@@ -599,13 +589,7 @@ impl Cod4Players {
             let (frame, worlds) = bone_worlds(
                 set,
                 src,
-                self.ragdoll.as_ref().map(|w| {
-                    let world = Solids {
-                        clip: &w.clip,
-                        solids: &self.solids,
-                    };
-                    (world, n)
-                }),
+                (self.ragdoll.as_ref(), &self.solids, n),
                 &mut body.body,
                 &h.rig,
                 &h.frame,
@@ -649,7 +633,7 @@ impl Cod4Players {
         let (_, worlds) = bone_worlds(
             set,
             src,
-            None,
+            (None, &[], n),
             &mut still,
             &rig,
             &v.frame,
@@ -718,12 +702,12 @@ fn armed_rig(
 }
 
 /// A body's frame and its bones in it. A gunner stands where his gun's placement puts him
-/// (`CG_PlayerTurretPositionAndBlend`, cod4-gsc.md 9.2), traced through `world` past his own entity
-/// (9.2.3), the gun's `tag_weapon` built about the view origin `view` (9.2.3.3).
+/// (`CG_PlayerTurretPositionAndBlend`, cod4-gsc.md 9.2), traced through the world and its solids
+/// past his own entity `n` (9.2.3), the gun's `tag_weapon` built about the view origin `view` (9.2.3.3).
 fn bone_worlds(
     set: &mut PlayerAnimSet,
     src: &BodySource,
-    world: Option<(Solids, u32)>,
+    (world, solids, n): (Option<&RagdollWorld>, &[Solid], u32),
     body: &mut PlayerBody,
     rig: &PlayerRig,
     at: &vcod_cod2::player::BodyFrame,
@@ -749,7 +733,9 @@ fn bone_worlds(
         .and_then(|g| client_place(set, src, at, g, view));
     crate::cod2_players::place_gunner(&mut frame, body, placed);
     if let Some(place) = place {
-        let fraction = world.map_or(1.0, |(w, n)| {
+        let fraction = world.map_or(1.0, |w| {
+            let clip = &w.clip;
+            let w = Solids { clip, solids };
             let (start, end) = place.trace;
             w.trace_client(
                 start,
@@ -1109,8 +1095,39 @@ pub fn explosion_at(f: &crate::play::cod4::Fired, radius: Option<f32>) -> Option
 
 #[cfg(test)]
 mod tests {
-    use super::Reach;
-    use glam::Vec3;
+    use super::*;
+
+    #[test]
+    fn a_fresh_corpse_takes_the_live_body_at_any_time() {
+        let mut players = Cod4Players::default();
+        let mut v = BodyView {
+            frame: Default::default(),
+            tr_base: Vec3::ZERO,
+            character: Character::default(),
+            weapon: None,
+            weapon_model: 0,
+            ragdoll: false,
+            gun: None,
+        };
+        (v.frame.corpse, v.frame.eflags) = (true, FRESH_CORPSE);
+        players.bodies.insert(
+            0,
+            Body {
+                character: Character::default(),
+                body: PlayerBody::default(),
+                seen_ms: i32::MIN,
+                corpse: None,
+                ragdoll: Rag::None,
+                rig: None,
+                rag_skins: None,
+            },
+        );
+        players.corpses.insert(70);
+        players.adopt_corpses(&[(70, &v)], i32::MIN + 16, 16);
+        assert_eq!(players.bodies[&70].seen_ms, i32::MIN);
+        players.adopt_corpses(&[(72, &v)], i32::MIN + 16, 16);
+        assert_eq!(players.bodies[&72].seen_ms, i32::MAX - 15);
+    }
 
     /// A low sun behind the eye throws his shadow forward into the view.
     #[test]

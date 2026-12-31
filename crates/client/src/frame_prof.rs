@@ -13,118 +13,111 @@ use std::time::Instant;
 
 use crate::renderer::gpu_util::{Queries, QueryRing};
 
-/// Where a frame's CPU time goes, in file order.
-#[derive(Clone, Copy)]
-pub enum Stage {
-    /// `pace_frame`'s sleep (`com_maxfps`).
-    Pace,
-    /// The session's step: packets, snapshots, prediction, menus.
-    Net,
-    /// The snapshot scene: entities interpolated, events gathered.
-    Scene,
-    /// Player bodies posed and skinned.
-    Bodies,
-    /// The other models and brush models placed.
-    Pose,
-    /// The view weapon.
-    Vm,
-    /// Events: sounds and effects started.
-    Events,
-    /// The session's effects started: tags, ambience, entity and loop fx.
-    Fx,
-    /// The effect system stepped.
-    FxStep,
-    /// The sound system stepped.
-    Sound,
-    /// Effect quads, clouds, marks and lights built and handed over.
-    FxDraw,
-    /// The game HUD's 2D draw list.
-    Hud,
-    /// Menus, console and the rest of the 2D.
-    Ui,
-    /// The renderer's visibility walk.
-    Cull,
-    /// The visible soups' indices gathered and ordered, dlights, uploads.
-    Gather,
-    /// Buffers, instances and uniforms written before encoding.
-    Build,
-    /// The surface texture acquired (blocks on the swap chain).
-    Acquire,
-    Encode,
-    /// `CommandEncoder::finish`: wgpu 30 validates, tracks and records into the driver only here.
-    Finish,
-    /// Queue submit and present.
-    Submit,
+/// Writes the enum and, as `NAMES`, its variants' names in the same order.
+macro_rules! named {
+    ($(#[$m:meta])* pub enum $e:ident { $($(#[$vm:meta])* $v:ident = $n:literal,)+ }) => {
+        $(#[$m])*
+        pub enum $e {
+            $($(#[$vm])* $v,)+
+        }
+
+        impl $e {
+            pub const NAMES: &[&str] = &[$($n),+];
+        }
+    };
+}
+pub(crate) use named;
+
+named! {
+    /// Where a frame's CPU time goes, in file order.
+    #[derive(Clone, Copy)]
+    pub enum Stage {
+        /// `pace_frame`'s sleep (`com_maxfps`).
+        Pace = "pace",
+        /// The session's step: packets, snapshots, prediction, menus.
+        Net = "net",
+        /// The snapshot scene: entities interpolated, events gathered.
+        Scene = "scene",
+        /// Player bodies posed and skinned.
+        Bodies = "bodies",
+        /// The other models and brush models placed.
+        Pose = "pose",
+        /// The view weapon.
+        Vm = "vm",
+        /// Events: sounds and effects started.
+        Events = "events",
+        /// The session's effects started: tags, ambience, entity and loop fx.
+        Fx = "fx",
+        /// The effect system stepped.
+        FxStep = "fxstep",
+        /// The sound system stepped.
+        Sound = "sound",
+        /// Effect quads, clouds, marks and lights built and handed over.
+        FxDraw = "fxdraw",
+        /// The game HUD's 2D draw list.
+        Hud = "hud",
+        /// Menus, console and the rest of the 2D.
+        Ui = "ui",
+        /// The renderer's visibility walk.
+        Cull = "cull",
+        /// The visible soups' indices gathered and ordered, dlights, uploads.
+        Gather = "gather",
+        /// Buffers, instances and uniforms written before encoding.
+        Build = "build",
+        /// The surface texture acquired (blocks on the swap chain).
+        Acquire = "acquire",
+        Encode = "encode",
+        /// `CommandEncoder::finish`: wgpu 30 validates, tracks and records into the driver only
+        /// here.
+        Finish = "finish",
+        /// Queue submit and present.
+        Submit = "submit",
+    }
 }
 
-const STAGES: usize = 20;
-const NAMES: [&str; STAGES] = [
-    "pace", "net", "scene", "bodies", "pose", "vm", "events", "fx", "fxstep", "sound", "fxdraw",
-    "hud", "ui", "cull", "gather", "build", "acquire", "encode", "finish", "submit",
-];
-
-/// Per-frame counts, printed after the stages.
-#[derive(Clone, Copy)]
-pub enum Count {
-    /// Draw calls in the world pass list.
-    Draws,
-    /// Dynamic model instances handed to the renderer.
-    Models,
-    Particles,
-    /// World triangles gathered by the cull.
-    Tris,
-    Soups,
-    /// A run of one instance's surfaces on one skin counts once.
-    EntDraws,
-    /// Depth prepass draws (`r_vc_depthprepass`), world and entity.
-    Prepass,
-    /// Casters into the atlas and receivers into the dynamic shadow.
-    CookieDraws,
-    /// 1 when entities stayed out of the CoD2 depth prepass because a feathered effect draws.
-    Feathered,
-    /// Pipelines set in the depth prepass and the main scene pass.
-    Pipelines,
-    /// Bind groups set in the depth prepass and the main scene pass.
-    BindGroups,
-    /// `multi_draw_indexed_indirect` calls in the depth prepass and the main scene pass.
-    MultiDraws,
-    /// In the depth prepass and the main scene pass, each draw of a multi-draw counted
-    /// (cod4-client-perf.md 38).
-    Calls,
-    /// Draw calls in CoD4's sun and spot shadow passes.
-    ShadowDraws,
-    /// The HUD's draw calls (its texture runs).
-    HudDraws,
-    /// In the depth prepass and the main scene pass, without the viewmodel's.
-    EntCalls,
-    /// Draws skipped because the frame's indirect args or entity records
-    /// were past their reserve.
-    SkippedDraws,
-    /// Microseconds from the mouse's read to the present's return, 0 when nothing was presented.
-    InputUs,
+named! {
+    /// Per-frame counts, printed after the stages.
+    #[derive(Clone, Copy)]
+    pub enum Count {
+        /// Draw calls in the world pass list.
+        Draws = "draws",
+        /// Dynamic model instances handed to the renderer.
+        Models = "models",
+        Particles = "particles",
+        /// World triangles gathered by the cull.
+        Tris = "tris",
+        Soups = "soups",
+        /// A run of one instance's surfaces on one skin counts once.
+        EntDraws = "entdraws",
+        /// Depth prepass draws (`r_vc_depthprepass`), world and entity.
+        Prepass = "prepass",
+        /// Casters into the atlas and receivers into the dynamic shadow.
+        CookieDraws = "cookiedraws",
+        /// 1 when entities stayed out of the CoD2 depth prepass because a feathered effect draws.
+        Feathered = "feathered",
+        /// Pipelines set in the depth prepass and the main scene pass.
+        Pipelines = "pipelines",
+        /// Bind groups set in the depth prepass and the main scene pass.
+        BindGroups = "bindgroups",
+        /// `multi_draw_indexed_indirect` calls in the depth prepass and the main scene pass.
+        MultiDraws = "multidraws",
+        /// In the depth prepass and the main scene pass, each draw of a multi-draw counted
+        /// (cod4-client-perf.md 38).
+        Calls = "calls",
+        /// Draw calls in CoD4's sun and spot shadow passes.
+        ShadowDraws = "shadowdraws",
+        /// The HUD's draw calls (its texture runs).
+        HudDraws = "huddraws",
+        /// In the depth prepass and the main scene pass, without the viewmodel's.
+        EntCalls = "entcalls",
+        /// Draws skipped because the frame's indirect args or entity records
+        /// were past their reserve.
+        SkippedDraws = "skippeddraws",
+        /// Microseconds from the mouse's read to the present's return, 0 when nothing was
+        /// presented.
+        InputUs = "inputus",
+    }
 }
-
-const COUNTS: usize = 18;
-const COUNT_NAMES: [&str; COUNTS] = [
-    "draws",
-    "models",
-    "particles",
-    "tris",
-    "soups",
-    "entdraws",
-    "prepass",
-    "cookiedraws",
-    "feathered",
-    "pipelines",
-    "bindgroups",
-    "multidraws",
-    "calls",
-    "shadowdraws",
-    "huddraws",
-    "entcalls",
-    "skippeddraws",
-    "inputus",
-];
 
 /// The GPU pass groups the renderer stamps, in file order: the main pass up to the split, the
 /// split's work (shadow mask, SSAO, copies), the main pass after it, then the post passes and the
@@ -147,8 +140,8 @@ struct State {
     out: std::io::BufWriter<std::fs::File>,
     frame: u64,
     begun: Instant,
-    ms: [f64; STAGES],
-    counts: [u64; COUNTS],
+    ms: [f64; Stage::NAMES.len()],
+    counts: [u64; Count::NAMES.len()],
     input_read: Instant,
     /// The open spans, innermost last, and the one being charged.
     open: Vec<usize>,
@@ -163,11 +156,11 @@ pub fn init() {
     match std::fs::File::create(&path) {
         Ok(f) => {
             let mut out = std::io::BufWriter::new(f);
-            let _ = writeln!(out, "# stages {}", NAMES.join(" "));
-            let _ = writeln!(out, "# counts {}", COUNT_NAMES.join(" "));
+            let _ = writeln!(out, "# stages {}", Stage::NAMES.join(" "));
+            let _ = writeln!(out, "# counts {}", Count::NAMES.join(" "));
             let _ = writeln!(out, "# gpu {}", GPU_NAMES.join(" "));
-            let _ = writeln!(out, "# frags {}", FRAG_NAMES.join(" "));
-            let _ = writeln!(out, "# groups {}", GROUP_NAMES.join(" "));
+            let _ = writeln!(out, "# frags {}", Frag::NAMES.join(" "));
+            let _ = writeln!(out, "# groups {}", Group::NAMES.join(" "));
             // frame 0 begins here: a frame's start is this plus the walls
             // before it, to line frames up with another log's clock
             let epoch = std::time::SystemTime::now()
@@ -178,8 +171,8 @@ pub fn init() {
                 out,
                 frame: 0,
                 begun: Instant::now(),
-                ms: [0.0; STAGES],
-                counts: [0; COUNTS],
+                ms: [0.0; Stage::NAMES.len()],
+                counts: [0; Count::NAMES.len()],
                 input_read: Instant::now(),
                 open: Vec::new(),
                 running: None,
@@ -301,8 +294,8 @@ pub fn end_frame() {
         let _ = writeln!(s.out, "{line}");
         s.frame += 1;
         s.begun = now;
-        s.ms = [0.0; STAGES];
-        s.counts = [0; COUNTS];
+        s.ms = [0.0; Stage::NAMES.len()];
+        s.counts = [0; Count::NAMES.len()];
         if s.frame.is_multiple_of(120) {
             let _ = s.out.flush();
         }
@@ -436,27 +429,25 @@ pub fn size(w: u32, h: u32, samples: u32) {
     }
 }
 
-/// What a main pass draw is, for the fragment counts ([`FragStats`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Frag {
-    World,
-    /// Entity model surfaces.
-    Ents,
-    /// The view weapon.
-    Gun,
-    Marks,
-    /// Effect runs in the plain pipelines (clouds and distortion too).
-    Fx,
-    /// Effect runs reading the depth copy (`zfeather`, `vc_softParticles`).
-    FxSoft,
-    Dlight,
-    /// CoD1 static models (`misc_model` props); `World` elsewhere.
-    Props,
+named! {
+    /// What a main pass draw is, for the fragment counts ([`FragStats`]).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Frag {
+        World = "world",
+        /// Entity model surfaces.
+        Ents = "ents",
+        /// The view weapon.
+        Gun = "gun",
+        Marks = "marks",
+        /// Effect runs in the plain pipelines (clouds and distortion too).
+        Fx = "fx",
+        /// Effect runs reading the depth copy (`zfeather`, `vc_softParticles`).
+        FxSoft = "fxsoft",
+        Dlight = "dlight",
+        /// CoD1 static models (`misc_model` props); `World` elsewhere.
+        Props = "props",
+    }
 }
-
-pub const FRAG_NAMES: [&str; 8] = [
-    "world", "ents", "gun", "marks", "fx", "fxsoft", "dlight", "props",
-];
 
 /// `VCOD_FRAG_STATS` set, or the profile on: the main pass's fragment shader invocations are
 /// counted by [`Frag`], a pixel's worth of overdraw per fragment whatever the MSAA.
@@ -481,7 +472,7 @@ pub struct FragStats {
     ring: QueryRing<Frag>,
     open: Option<Frag>,
     /// The last frame read back: its number and counts.
-    pub last: Option<(u64, [u64; FRAG_NAMES.len()])>,
+    pub last: Option<(u64, [u64; Frag::NAMES.len()])>,
 }
 
 impl FragStats {
@@ -544,7 +535,7 @@ impl FragStats {
     pub fn collect(&mut self) {
         let last = &mut self.last;
         self.ring.collect(|frame, kinds, counts| {
-            let mut sum = [0u64; FRAG_NAMES.len()];
+            let mut sum = [0u64; Frag::NAMES.len()];
             for (k, n) in kinds.iter().zip(counts) {
                 sum[*k as usize] += n;
             }
@@ -560,78 +551,54 @@ impl FragStats {
     }
 }
 
-/// What a stretch of GPU work between two [`GpuGroups`] stamps was: the main pass's draws by kind,
-/// and each pass between and after it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    /// The depth prepass (`r_vc_depthprepass`).
-    Prepass,
-    /// CoD2's shadow cookie receivers drawn over the world's prepass.
-    Receivers,
-    /// The main pass's clear and the sky.
-    Sky,
-    /// World surfaces, the static models' unlit and fx stages included.
-    World,
-    /// The static models' lit sets (`fs_cod4_model`, CoD2's `fs_smodel`).
-    Smodel,
-    /// Entity model surfaces.
-    Ents,
-    /// The view weapon.
-    Gun,
-    Marks,
-    /// Effect runs in the plain pipelines (clouds and distortion too).
-    Fx,
-    /// Effect runs reading the depth copy.
-    FxSoft,
-    Dlight,
-    /// The sun's flare and washes.
-    Flare,
-    /// `vc_shadows`' mask.
-    ShadowMask,
-    Ssao,
-    /// The depth copy the feathered effects read.
-    SoftCopy,
-    /// The colour copy distortion reads.
-    SceneCopy,
-    /// CoD4's depth of field.
-    Dof,
-    Shafts,
-    /// The glow and a CoD2 menu's world blur.
-    Glow,
-    Bloom,
-    /// The post pass: film, grade, the glow's add.
-    PostFx,
-    /// The shellshock's and flashbang's screen blends.
-    Shock,
-    /// The game HUD and the debug text.
-    Hud,
+named! {
+    /// What a stretch of GPU work between two [`GpuGroups`] stamps was: the main pass's draws by
+    /// kind, and each pass between and after it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Group {
+        /// The depth prepass (`r_vc_depthprepass`).
+        Prepass = "prepass",
+        /// CoD2's shadow cookie receivers drawn over the world's prepass.
+        Receivers = "receivers",
+        /// The main pass's clear and the sky.
+        Sky = "sky",
+        /// World surfaces, the static models' unlit and fx stages included.
+        World = "world",
+        /// The static models' lit sets (`fs_cod4_model`, CoD2's `fs_smodel`).
+        Smodel = "smodel",
+        /// Entity model surfaces.
+        Ents = "ents",
+        /// The view weapon.
+        Gun = "gun",
+        Marks = "marks",
+        /// Effect runs in the plain pipelines (clouds and distortion too).
+        Fx = "fx",
+        /// Effect runs reading the depth copy.
+        FxSoft = "fxsoft",
+        Dlight = "dlight",
+        /// The sun's flare and washes.
+        Flare = "flare",
+        /// `vc_shadows`' mask.
+        ShadowMask = "shadowmask",
+        Ssao = "ssao",
+        /// The depth copy the feathered effects read.
+        SoftCopy = "softcopy",
+        /// The colour copy distortion reads.
+        SceneCopy = "scenecopy",
+        /// CoD4's depth of field.
+        Dof = "dof",
+        Shafts = "shafts",
+        /// The glow and a CoD2 menu's world blur.
+        Glow = "glow",
+        Bloom = "bloom",
+        /// The post pass: film, grade, the glow's add.
+        PostFx = "postfx",
+        /// The shellshock's and flashbang's screen blends.
+        Shock = "shock",
+        /// The game HUD and the debug text.
+        Hud = "hud",
+    }
 }
-
-pub const GROUP_NAMES: [&str; 23] = [
-    "prepass",
-    "receivers",
-    "sky",
-    "world",
-    "smodel",
-    "ents",
-    "gun",
-    "marks",
-    "fx",
-    "fxsoft",
-    "dlight",
-    "flare",
-    "shadowmask",
-    "ssao",
-    "softcopy",
-    "scenecopy",
-    "dof",
-    "shafts",
-    "glow",
-    "bloom",
-    "postfx",
-    "shock",
-    "hud",
-];
 
 const GROUP_STAMPS: u32 = 4096;
 
@@ -728,8 +695,8 @@ impl GpuGroups {
 }
 
 /// Each stamp's span to the next, in ms, summed by the group it opened.
-fn group_ms(kinds: &[Option<Group>], ticks: &[u64], ns_per_tick: f32) -> [f32; GROUP_NAMES.len()] {
-    let mut ms = [0.0f32; GROUP_NAMES.len()];
+fn group_ms(kinds: &[Option<Group>], ticks: &[u64], ns_per_tick: f32) -> [f32; Group::NAMES.len()] {
+    let mut ms = [0.0f32; Group::NAMES.len()];
     for (k, w) in kinds.iter().zip(ticks.windows(2)) {
         if let Some(g) = k {
             ms[*g as usize] += w[1].saturating_sub(w[0]) as f32 * ns_per_tick / 1.0e6;
@@ -762,6 +729,5 @@ mod tests {
         assert_eq!(ms[Group::Ents as usize], 1.0);
         assert_eq!(ms[Group::Hud as usize], 0.5);
         assert_eq!(ms.iter().sum::<f32>(), 8.5);
-        assert_eq!(GROUP_NAMES[Group::Hud as usize], "hud");
     }
 }

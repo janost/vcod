@@ -234,6 +234,92 @@ impl DemoTime {
     }
 }
 
+/// CoD2's and CoD4's playback beside the records.
+pub struct Playback {
+    pub clock: DemoTime,
+    pub csv: Option<TimedemoCsv>,
+    /// The file has no record left.
+    pub ended: bool,
+}
+
+impl Playback {
+    pub fn new(timedemo: bool) -> Self {
+        Playback {
+            clock: DemoTime::new(timedemo),
+            csv: None,
+            ended: false,
+        }
+    }
+
+    /// `timedemo`'s `<dir>/timedemo_<map>_mode_<r_mode>.csv`; a plain `demo` writes none.
+    pub fn write_csv(&mut self, dir: PathBuf, r_mode: i32) {
+        if self.clock.timedemo.is_some() {
+            self.csv = Some(TimedemoCsv::new(dir, r_mode));
+        }
+    }
+
+    /// `CL_DemoCompleted` closes the csv, which the drop flushes (`iw3mp.exe` 0x468e73).
+    pub fn end(&mut self) {
+        self.ended = true;
+        self.csv = None;
+    }
+
+    /// Once the demo ended, `CL_DemoCompleted`'s line (`iw3mp.exe` 0x468e2b) if it has one. The caller
+    /// then disconnects and runs `nextdemo`.
+    pub fn over(&self) -> Option<Option<String>> {
+        self.ended.then(|| self.clock.timedemo_report())
+    }
+}
+
+/// What a CoD2 or CoD4 demo's records go into.
+pub trait DemoSource {
+    fn play(&mut self) -> &mut Playback;
+    /// `CL_ReadDemoMessage`: one record; false once the file has none, the playback ended.
+    fn read(&mut self) -> bool;
+    /// The newest snapshot's time and flags.
+    fn newest(&self) -> Option<(i32, u8)>;
+    fn snapshots(&self) -> usize;
+    /// Those read, the opening one included.
+    fn gamestates(&self) -> u32;
+    fn map(&self) -> String;
+    /// The frame draws at `time`, set before its records are read.
+    fn draws_at(&mut self, _time: i32) {}
+
+    /// `CL_SetCGameTime`'s demo arm (Mac 0x17ba76, `iw3mp.exe` 0x45c440) at local ms `realtime`: the
+    /// time it draws at, `None` primed. A snapshot without `SNAPFLAG_NOT_ACTIVE` seeds the clock,
+    /// which is never adjusted after (cod2-demos.md 5, cod4-demos.md 5).
+    fn demo_frame(&mut self, realtime: i32) -> Option<i32> {
+        let gamestates = self.gamestates();
+        if !self.play().clock.started() {
+            if !self.play().clock.primed_read() {
+                return None;
+            }
+            let had = self.snapshots();
+            self.read();
+            let (time, flags) = self.newest()?;
+            if self.snapshots() == had || flags & 2 != 0 || self.gamestates() != gamestates {
+                return None;
+            }
+            self.play().clock.seed(time, realtime);
+        }
+        let map = self.map();
+        let p = self.play();
+        // the csv's row counts the frames before this one's (0x45c3dd)
+        if let (Some(td), Some(csv)) = (p.clock.timedemo.as_ref(), p.csv.as_mut()) {
+            csv.frame(&map, td);
+        }
+        let time = p.clock.tick(realtime)?;
+        self.draws_at(time);
+        while self.newest().is_none_or(|(t, _)| t <= time) && self.read() {
+            if self.gamestates() != gamestates {
+                self.play().clock.reprime();
+                break;
+            }
+        }
+        Some(time)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DemoKnobs {
     pub freeze: bool,
@@ -300,25 +386,31 @@ pub fn find(dirs: &[PathBuf], name: &str) -> Option<(PathBuf, &'static Cod1Wire)
     None
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum AutoRecord {
+    Start(String),
+    Stop,
+}
+
 /// 1.5's and UO's `CG_ServerCommand` for `C` and `D` (cgame_mp15.dll 0x3002f660) while
 /// `cg_autodemo` is 1: `record <name>-<yyyyMMdd-HHmmss>` (0x3002f470, engine trap 0xf4 at
 /// CoDMP15.exe 0x46af40) and `stoprecord`. 1.1 knows neither.
 pub fn auto_command(
-    tokens: &[String],
+    cmd: &str,
     p: &Cod1Wire,
     autodemo: &str,
     name: &str,
-    stamp: &str,
-) -> Option<String> {
+    stamp: impl FnOnce() -> String,
+) -> Option<AutoRecord> {
     if p.is_v1() || atoi_msvc(autodemo) != 1 {
         return None;
     }
-    match tokens.first().map(String::as_str)? {
+    match cmd {
         "C" => {
             let clean: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
-            Some(format!("record {clean}-{stamp}"))
+            Some(AutoRecord::Start(format!("{clean}-{}", stamp())))
         }
-        "D" => Some("stoprecord".to_string()),
+        "D" => Some(AutoRecord::Stop),
         _ => None,
     }
 }
@@ -392,29 +484,18 @@ pub(crate) mod tests {
     use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
     use vcod_common::net::{NetEvent, UdpTransport};
 
-    fn toks(s: &str) -> Vec<String> {
-        s.split(' ').map(str::to_string).collect()
-    }
-
     #[test]
     fn auto_demo_runs_on_1_5_and_uo_only_and_only_at_1() {
-        let stamp = "20261017-120000";
-        let c = |p, v| auto_command(&toks("C"), p, v, "^1Big Joe!", stamp);
-        assert_eq!(
-            c(&PROTOCOL_V6, "1").as_deref(),
-            Some("record 1BigJoe-20261017-120000")
-        );
-        // UO's killcam sends `C <ms>`, which reads the same.
-        assert_eq!(
-            auto_command(&toks("C 5000"), &PROTOCOL_V22, "1", "a", stamp).as_deref(),
-            Some("record a-20261017-120000")
-        );
+        let c = |p, v| auto_command("C", p, v, "^1Big Joe!", || "20261017-120000".into());
+        let start = || Some(AutoRecord::Start("1BigJoe-20261017-120000".into()));
+        assert_eq!(c(&PROTOCOL_V6, "1"), start());
+        assert_eq!(c(&PROTOCOL_V22, "1"), start());
         assert_eq!(c(&PROTOCOL_V1, "1"), None);
         assert_eq!(c(&PROTOCOL_V6, "0"), None);
         assert_eq!(c(&PROTOCOL_V6, "2"), None);
         assert_eq!(
-            auto_command(&toks("D"), &PROTOCOL_V6, "1", "a", stamp).as_deref(),
-            Some("stoprecord")
+            auto_command("D", &PROTOCOL_V6, "1", "a", String::new),
+            Some(AutoRecord::Stop)
         );
     }
 

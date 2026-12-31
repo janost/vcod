@@ -1272,7 +1272,7 @@ mod tests {
     use crate::cod4_menu::paint;
     use crate::hud::cod2elem::ScreenPlacement;
     use crate::hud::font;
-    use crate::play::cod4_menus::{Join, MenuKey};
+    use crate::play::cod4_menus::{Join, MenuKey, MenuPointer};
     use winit::keyboard::KeyCode;
 
     const SIZE: (f32, f32) = (640.0, 480.0);
@@ -1292,7 +1292,7 @@ mod tests {
     }
 
     fn click_at(m: &mut ScriptMenus, gs: &Gamestate, p: [f32; 2]) -> Vec<String> {
-        m.mouse_move(None, Some(p), SIZE, gs);
+        m.mouse_move(MenuPointer::At(p), SIZE, gs);
         m.click(SIZE, gs)
     }
 
