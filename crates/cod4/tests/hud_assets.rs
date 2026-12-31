@@ -290,6 +290,9 @@ fn menu_expression_values_hold() {
         fn table_lookup(&self, _: &str, _: i32, _: &str, _: i32) -> String {
             String::new()
         }
+        fn millis(&self) -> i32 {
+            0
+        }
     }
     struct Full(GameView);
     const SPELLED: [&str; 8] = ["", "0", "1", "2", "2.5", "-3", "abc", "1e2"];

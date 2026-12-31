@@ -282,8 +282,8 @@ The weapon byte is the client's own pick
   (night vision, grenade launcher, earned hardpoints).
 - Low-health overlay, red flash and direction icon of a hit (19), the night
   vision goggles overlay (25), cursor hints with key names (20), grenade
-  indicators (21), mantle, hold breath and invalid command hints, XP and
-  score bars (23).
+  indicators (21), mantle, hold breath and invalid command hints, "Prone
+  Blocked", XP and score bars (23).
 - The crosshair with the weapon's spread (Steady Aim's narrower), scope
   overlays, a mounted gun's reticle, `cg_crosshairDynamic`, the team
   colours over a player once `cg_friendlyNameFadeIn` or

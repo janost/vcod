@@ -565,14 +565,14 @@ fn prone_blocked(
 /// When the prone-blocked notice runs out: 1.5 s after the flag is seen
 /// with no notice running.
 #[derive(Default)]
-struct ProneBlocked {
+pub(crate) struct ProneBlocked {
     until: i32,
 }
 
 impl ProneBlocked {
     /// `dead`: UO's draw drops a running notice while the predicted body is
     /// dead (coduo-diff.md 19.4.3); 1.1's has no such test.
-    fn step(&mut self, blocked: bool, dead: bool, now: i32) -> Option<f32> {
+    pub(crate) fn step(&mut self, blocked: bool, dead: bool, now: i32) -> Option<f32> {
         if blocked && self.until < now {
             self.until = now + 1500;
         }

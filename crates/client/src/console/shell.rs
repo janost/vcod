@@ -938,6 +938,7 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ("cg_hudChatIntermissionPosition", "5 110", ARCHIVE, PLACE),
         ("cg_hudSayPosition", "5 180", ARCHIVE, PLACE),
         ("cg_hudVotePosition", "5 220", ARCHIVE, PLACE),
+        ("cg_hudProneY", "-160", ARCHIVE, Domain::Float(-1e4, 1e4)),
         ("cg_gameMessageWidth", "455", ARCHIVE, WIDTH),
         ("cg_gameBoldMessageWidth", "390", ARCHIVE, WIDTH),
         ("cg_fov", "65", ARCHIVE, Domain::Float(65.0, 80.0)),
