@@ -27,7 +27,8 @@ fn a_weapon_name_looks_up_in_any_case() {
     }
 }
 
-/// `world` turns the prediction on; the predictor's counts at the end.
+/// `world` turns the prediction on, held to a session that replays every cmd each frame; the
+/// predictor's counts at the end.
 fn view_steps_in(
     name: &str,
     hz: f64,
@@ -35,14 +36,30 @@ fn view_steps_in(
 ) -> (Vec<(i32, Vec3, bool)>, cod4_predict::PredictStats) {
     let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
     let mut s = Cod4Session::open_capture(&text).unwrap();
+    let mut full = world
+        .is_some()
+        .then(|| Cod4Session::open_capture(&text).unwrap());
     if let Some(w) = world {
+        full.as_mut().unwrap().set_world(w.clone());
         s.set_world(w);
     }
     let (mut ms, mut last, mut out) = (0.0, None::<(Vec3, bool)>, Vec::new());
     while !s.finished() {
         ms += 1000.0 / hz;
         s.step(ms).unwrap();
-        let Some(sc) = s.scene() else { continue };
+        let sc = s.scene();
+        if let Some(full) = &mut full {
+            full.step(ms).unwrap();
+            full.level.predictor.drop_replay();
+            let want = format!("{:?}", full.scene());
+            assert_eq!(format!("{sc:?}"), want, "{name} at {ms} ms");
+            let left = |s: &mut Cod4Session| {
+                let ps = s.level.last_frame.as_ref().map(|l| l.ps.clone());
+                format!("{ps:?} {:?}", s.take_fired())
+            };
+            assert_eq!(left(&mut s), left(full), "{name} at {ms} ms");
+        }
+        let Some(sc) = sc else { continue };
         if let Some((eye, reset)) = last {
             // A reset counts on the frame the drawn pair turns to it.
             let new_reset = sc.view_reset && !reset;
@@ -300,7 +317,7 @@ fn touch_capture_predicts_the_walker_against_the_target() {
     for hz in [60.0, 144.0] {
         let (_, st) = view_steps_in("play-1.7-touch-walker.txt", hz, Some(world.clone()));
         println!("{hz} Hz: {st:?}");
-        assert!(st.cmds_run > 5000, "{hz} Hz: {st:?}");
+        assert!(st.frames > 1200, "{hz} Hz: {st:?}");
         assert!(st.missed <= 8, "{hz} Hz: {st:?}");
         assert!(st.max_correction < 2.1, "{hz} Hz: {st:?}");
     }
