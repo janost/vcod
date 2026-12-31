@@ -4858,7 +4858,9 @@ at another address.
 | `isWeaponDetonationTimed(name)` | 0x80bd59e | `timedDetonation` (def+0x5ac): 1 for `frag_grenade_mp`, 0 for the claymore, the C4, the RPG and a name with no weapon. VERIFIED live |
 | `setLeftArc(d)`, `setRightArc(d)` | 0x80c59ba, 0x80c5a32 | `pTurretInfo` (+0x160): d at +0x18, -d at +0x10, a negative d 0 |
 | `enableAimAssist()`, `disableAimAssist()` | 0x80c5ed6, 0x80c5e78 | CoD2's. `iw3mp.exe` 0x4036a6 takes a brush model with the bit as a screen target, which on a PC only the melee charge's pick reads (cod4-pmove.md, "The client's pick"). INFERRED (the pick reads the same target list). vcod's client picks players alone |
+| `setReverb`, `setChannelVolumes`, `deactivateReverb`, `deactivateChannelVolumes` | 0x80aa95e, 0x80aaafe, 0x80aa848, 0x80aa726 | CoD2's, the crash included. VERIFIED live. The client's arms are 0x44b8a0, 0x44bab0, 0x44b9f0, 0x44bbb0 |
 | `setVehicleTeam(team)` | 0x809cb72 | a `script_vehicle` only, `axis`, `allies` or `none` in any case, else `setVehicleTeam: invalid team used must be 'axis', 'allies', or 'none'`: 1, 2 or 0 at `scr_vehicle_t` +0x1c4, which no code reads back as a team. INFERRED (a scan of the offset) |
+| `setEnterTime(ms)` | 0x80a8a46 | `gclient+0x2fec`, which nothing reads |
 
 The capture is `crates/cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt`; vcod
 prints the same digits (`builtins::script_mods`).

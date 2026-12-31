@@ -1120,7 +1120,7 @@ mod tests {
             (BuiltinSet::v11(), v11),
             (BuiltinSet::v15(), v15.concat()),
             (BuiltinSet::uo(), uo.concat()),
-            (BuiltinSet::cod2(), own("cod2")),
+            (BuiltinSet::cod2(), Vec::new()),
             (BuiltinSet::cod4(), own("cod4")),
         ] {
             let mut missing: Vec<&str> = (set.names.iter())

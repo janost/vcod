@@ -484,6 +484,13 @@ const ROWS: &[Row<Two>] = rows! {
          level.r = distance(v, (0, 3, -4)) < 0.01;" => answer, Is(1);
     soundexists: "level.r = soundExists(\"MP_bomb_plant\") + 2 * soundExists(\"nosuch_alias\");"
         => answer, Is(1);
+    // The lines a retail server sends for the same calls (cod4-gsc.md 9.5.3).
+    setreverb: "self setReverb(\"snd_enveffectsprio_level\", \"cave\", 0.3, 0.123456789, 2);"
+        => |t| sent(t, "r 1 \"cave\" 0.3 0.123457 2"), By(1);
+    setchannelvolumes: "self setChannelVolumes(\"snd_channelvolprio_shellshock\", \"nosuch\", 0.1);"
+        => |t| sent(t, "E 3 0 0.1"), By(1);
+    deactivatereverb: "self deactivateReverb(\"snd_enveffectsprio_level\", 0.1); \
+         self deactivateChannelVolumes(\"snd_channelvolprio_pain\");" => |t| sent(t, ""), By(0);
     setvotestring: "setDvar(\"sv_serverid\", 16); setVoteString(\"again\");"
         => |t| vote(t, "0 16|again|0|0"), Is(1);
     setvotetime: "setVoteTime(12345);" => |t| vote(t, "12345 16|again|0|0"), Is(1);

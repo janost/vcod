@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use vcod_cod2::rootdelta;
 use vcod_common::xanim::XAnim;
-use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value, format_g};
 
 use super::args::{float, int, string};
 use super::client::client_receiver;
@@ -61,6 +61,15 @@ pub const NAMES: &[(&str, Builtin)] = &[
     }),
     ("enableaimassist", |h, _, r, _| aim_assist(h, r, true)),
     ("disableaimassist", |h, _, r, _| aim_assist(h, r, false)),
+    ("setreverb", set_reverb),
+    ("deactivatereverb", |h, cx, r, a| {
+        deactivate(h, cx, r, a, &REVERB, DEACTIVATE_REVERB_USAGE)
+    }),
+    ("setchannelvolumes", set_channel_volumes),
+    ("deactivatechannelvolumes", |h, cx, r, a| {
+        deactivate(h, cx, r, a, &CHANNELS, DEACTIVATE_CHANNELS_USAGE)
+    }),
+    ("setentertime", set_enter_time),
 ];
 
 pub(super) fn empty_string(_: &mut GameHost, cx: &mut Cx, _: Recv, _: &[Value]) -> Ret {
@@ -303,6 +312,113 @@ fn aim_assist(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
     Ok(Value::Undefined)
 }
 
+/// The priorities of a sound state, 1 first, and the error for any other name.
+struct Priorities(&'static [&'static str], &'static str);
+
+const REVERB: Priorities = Priorities(
+    &["snd_enveffectsprio_level", "snd_enveffectsprio_shellshock"],
+    "priority must be 'snd_enveffectsprio_level' or 'snd_enveffectsprio_shellshock'\n",
+);
+const CHANNELS: Priorities = Priorities(
+    &[
+        "snd_channelvolprio_holdbreath",
+        "snd_channelvolprio_pain",
+        "snd_channelvolprio_shellshock",
+    ],
+    "priority must be 'snd_channelvolprio_holdbreath', 'snd_channelvolprio_pain', or \
+     'snd_channelvolprio_shellshock'\n",
+);
+
+impl Priorities {
+    fn number(&self, cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
+        let name = string(cx, v, self.1)?;
+        let at = self.0.iter().position(|p| *p == name);
+        at.map(|i| i + 1).ok_or(ErrorKind::BadType(self.1))
+    }
+}
+
+const REVERB_USAGE: &str = "USAGE: player setReverb(\"priority\", \"roomtype\", drylevel = 1.0, \
+    wetlevel = 0.5, fadetime = 0);\nValid priorities are \"snd_enveffectsprio_level\" or \
+    \"snd_enveffectsprio_shellshock\", dry level is a float from 0 (no source sound) to 1 (full \
+    source sound), wetlevel is a float from 0 (no effect) to 1 (full effect), fadetime is in sec \
+    and modifies drylevel and wetlevel\n";
+const DEACTIVATE_REVERB_USAGE: &str = "USAGE: player deactivateReverb(\"priority\", fadetime = \
+    0);\nValid priorities are \"snd_enveffectsprio_level\" or \"snd_enveffectsprio_shellshock\", \
+    fadetime is the time spent fading to the next lowest active reverb priority level in \
+    seconds\n";
+const CHANNELS_USAGE: &str = "USAGE: player setchannelvolumes(\"priority\", \"shock name\", \
+    fadetime = 0);\nValid priorities are \"snd_channelvolprio_holdbreath\", \
+    \"snd_channelvolprio_pain\", or \"snd_channelvolprio_shellshock\", fadetime is in sec\n";
+const DEACTIVATE_CHANNELS_USAGE: &str = "USAGE: player deactivatechannelvolumes(\"priority\", \
+    fadetime = 0);\nValid priorities are \"snd_channelvolprio_holdbreath\", \
+    \"snd_channelvolprio_pain\", or \"snd_channelvolprio_shellshock\", fadetime is the time spent \
+    fading to the next lowest active reverb priority level in seconds\n";
+
+/// `self setReverb(priority, room[, dry[, wet[, fade]]])` (0x80fd386, 0x80aa95e): `r <1, 2>
+/// "<room>" <dry> <wet> <fade>`.
+fn set_reverb(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let to = client_receiver(host, recv)?;
+    if !(2..=5).contains(&a.len()) {
+        return Err(ErrorKind::BadType(REVERB_USAGE));
+    }
+    let level = |i: usize, unset: f32| match a.get(i) {
+        None => Ok(unset),
+        v => float(cx, v, REVERB_USAGE),
+    };
+    let (dry, wet, fade) = (level(2, 1.0)?, level(3, 0.5)?, level(4, 0.0)?);
+    let room = string(cx, a.get(1), REVERB_USAGE)?.replace('"', "'");
+    let priority = REVERB.number(cx, a.first())?;
+    let [dry, wet, fade] = [dry, wet, fade].map(format_g);
+    host.client_commands
+        .push(to, format!("r {priority} \"{room}\" {dry} {wet} {fade}"));
+    Ok(Value::Undefined)
+}
+
+/// `self setChannelVolumes(priority, shock[, fade])` (0x80fd642, 0x80aaafe): `E <1..3> <index>
+/// <fade>`, the index of the precached shellshock from 1, 0 for one that is not.
+fn set_channel_volumes(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let to = client_receiver(host, recv)?;
+    let fade = match a.len() {
+        2 => 0.0,
+        3 => float(cx, a.get(2), CHANNELS_USAGE)?,
+        _ => return Err(ErrorKind::BadType(CHANNELS_USAGE)),
+    };
+    let shock = string(cx, a.get(1), CHANNELS_USAGE)?;
+    let index = super::client::shock_slot(host, &shock).unwrap_or(0);
+    let priority = CHANNELS.number(cx, a.first())?;
+    host.client_commands
+        .push(to, format!("E {priority} {index} {}", format_g(fade)));
+    Ok(Value::Undefined)
+}
+
+/// `self deactivateReverb(priority[, fade])` (0x80fd518, 0x80aa848) and
+/// `deactivateChannelVolumes` (0x80fd7c0, 0x80aa726): the checks alone. Retail formats six words
+/// off the stack, which its client refuses.
+fn deactivate(
+    host: &mut GameHost,
+    cx: &Cx,
+    recv: Recv,
+    a: &[Value],
+    priorities: &Priorities,
+    usage: &'static str,
+) -> Ret {
+    client_receiver(host, recv)?;
+    match a.len() {
+        1 => {}
+        2 => _ = float(cx, a.get(1), usage)?,
+        _ => return Err(ErrorKind::BadType(usage)),
+    }
+    priorities.number(cx, a.first())?;
+    Ok(Value::Undefined)
+}
+
+/// `self setEnterTime(ms)` (0x80fcbc6, 0x80a8a46): a client field nothing reads.
+fn set_enter_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    client_receiver(host, recv)?;
+    int(cx, a.first(), "setEnterTime takes a time")?;
+    Ok(Value::Undefined)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,6 +521,19 @@ mod tests {
             ("self setLeftArc(5);", "entity is not a turret"),
             ("self enableAimAssist();", BRUSH),
             ("level disableAimAssist();", "entity"),
+            ("self setReverb(\"loud\", \"cave\");", REVERB.1),
+            ("self setReverb(\"loud\");", REVERB_USAGE),
+            ("self deactivateReverb(\"loud\");", REVERB.1),
+            ("self deactivateReverb();", DEACTIVATE_REVERB_USAGE),
+            ("self setChannelVolumes(\"loud\", \"x\");", CHANNELS.1),
+            ("self setChannelVolumes(\"loud\");", CHANNELS_USAGE),
+            ("self deactivateChannelVolumes(\"loud\", 1);", CHANNELS.1),
+            (
+                "self deactivateChannelVolumes();",
+                DEACTIVATE_CHANNELS_USAGE,
+            ),
+            ("spawnStruct() setEnterTime(1);", "entity"),
+            ("self setEnterTime(\"x\");", "setEnterTime takes a time"),
             ("self getFractionStartAmmo();", "takes a weapon name"),
         ];
         const COD2_ONLY: &[(&str, &str)] = &[

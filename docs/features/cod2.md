@@ -410,12 +410,9 @@ Ranked by how much a player notices, worst first.
 5. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
-- Script functions a mod may call and vcod lacks:
-  `deactivatechannelvolumes`, `deactivatereverb`, `setchannelvolumes`,
-  `setentertime`, `setreverb`
-  ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
-  The server's log warns about each one a map's scripts call; a script
-  thread that reaches one stops there.
+- `setChannelVolumes` of a mod's script: the client drops the command, so its
+  sound channels keep their volumes
+  ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 5.2.3).
 - `sightTracePassed` sees through smoke, which vcod's server does not
   model; on retail smoke hides
   ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md) 8).

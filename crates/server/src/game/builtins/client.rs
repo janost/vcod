@@ -937,6 +937,14 @@ pub fn set_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Valu
     Ok(Value::Undefined)
 }
 
+/// The 1-based slot of a precached shellshock.
+pub(super) fn shock_slot(host: &GameHost, name: &str) -> Option<usize> {
+    let (first, last) = host.allocators.layout().bounds(CsRange::ShellShock);
+    let mut slots = first..=last;
+    let at = slots.position(|i| host.configstrings[i].eq_ignore_ascii_case(name));
+    at.map(|i| i + 1)
+}
+
 /// `self shellShock(name, duration)` (0x5bb44; language doc 9): the 1-based slot of `name` among
 /// the shellshock configstrings. An unknown name is an error at any time: the scan has no
 /// `level.initializing` gate.
@@ -948,10 +956,7 @@ pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
         ));
     };
     let name = super::args::string(cx, Some(name), "shellshock takes a name")?;
-    let (first, last) = host.allocators.layout().bounds(CsRange::ShellShock);
-    let Some(index) =
-        (first..=last).position(|i| host.configstrings[i].eq_ignore_ascii_case(&name))
-    else {
+    let Some(index) = shock_slot(host, &name) else {
         return Err(ErrorKind::Custom(format!(
             "shellshock '{name}' was not precached\n"
         )));
@@ -969,7 +974,7 @@ pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
             "duration {shown} should be >= 0 and <= 60"
         )));
     }
-    host.clients[slot].life.shellshock = [index as i32 + 1, host.level_time_ms, ms];
+    host.clients[slot].life.shellshock = [index as i32, host.level_time_ms, ms];
     Ok(Value::Undefined)
 }
 

@@ -319,6 +319,18 @@ const ROWS: &[Row<Fight>] = rows! {
          level.r = int(self getFractionMaxAmmo(\"mp40_mp\") * 1000000);" => answer, Is(260_416);
     getfractionstartammo: "level.r = int(self getFractionStartAmmo(\"mp40_mp\") * 1000000) \
          + int(self getFractionStartAmmo(\"nosuch_mp\"));" => answer, Is(260_417);
+    // The lines a retail server sends for the same calls (cod2-gsc-diff.md 5.2.3).
+    setreverb: "self setReverb(\"snd_enveffectsprio_level\", \"cave\", 0.3, 0.123456789, 2);"
+        => |f| sent(f, "r 1 \"cave\" 0.3 0.123457 2"), By(1);
+    setreverb: "self setReverb(\"snd_enveffectsprio_shellshock\", \"ca\\\"ve\");"
+        => |f| sent(f, "r 2 \"ca've\" 1 0.5 0"), By(1);
+    setchannelvolumes: "self setChannelVolumes(\"snd_channelvolprio_pain\", \"default\", 1.5);"
+        => |f| sent(f, "E 2 1 1.5"), By(1);
+    setchannelvolumes: "self setChannelVolumes(\"snd_channelvolprio_shellshock\", \"nosuch\");"
+        => |f| sent(f, "E 3 0 0"), By(1);
+    deactivatereverb: "self deactivateReverb(\"snd_enveffectsprio_level\", 0.1); \
+         self deactivateChannelVolumes(\"snd_channelvolprio_pain\");" => |f| sent(f, ""), By(0);
+    setentertime: "self setEnterTime(5);" => |f| sent(f, ""), By(0);
     setvotestring: "setVoteString(\"again\"); setVoteString();" => |f| vote(f, "0|again|0|0"), Is(1);
     setvotetime: "setVoteTime(12345);" => |f| vote(f, "12345|again|0|0"), Is(1);
     setvoteyescount: "setVoteYesCount(7);" => |f| vote(f, "12345|again|7|0"), Is(1);
