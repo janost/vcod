@@ -39,12 +39,14 @@ const WATER_SURFACE: u32 = 20;
 const WASH_REACH: f32 = 1200.0;
 const WASH_MASK: u32 = 0x831;
 
+type BoneWorlds = Arc<[(Vec3, Quat)]>;
+
 /// A model's bones and, for a helicopter, its rotor clip bound to them.
 struct Rig {
     skeleton: Skeleton,
     rotors: Option<AnimBinding>,
     /// The bind pose's bone worlds, which any unposed model's tags read.
-    bind: Vec<(Vec3, Quat)>,
+    bind: BoneWorlds,
     /// A gun's clips bound to its bones, by clip name.
     clips: HashMap<String, AnimBinding>,
 }
@@ -73,11 +75,14 @@ pub(crate) type VehicleFx = (&'static str, SpawnAt, Option<TagBolt>);
 #[derive(Default)]
 pub(crate) struct Cod4Vehicles {
     rotors: Option<Arc<XAnim>>,
-    rigs: HashMap<String, Rig>,
+    rigs: Vec<Rig>,
+    /// A model name's index in `rigs`.
+    by_name: HashMap<String, usize>,
     /// When each helicopter was first drawn (render ms): its rotor clip's
     /// start.
     born: HashMap<u32, i32>,
-    placed: HashMap<u32, Placed<String>>,
+    /// On an index in `rigs`.
+    placed: HashMap<u32, Placed<usize, BoneWorlds>>,
     /// Helicopters drawn this frame: number, origin, damage stage.
     helis: Vec<(u32, Vec3, u32)>,
     clocks: HashMap<u32, HeliClock>,
@@ -118,16 +123,13 @@ impl Cod4Vehicles {
         vehicle: Option<&VehicleView>,
         render_ms: i32,
     ) -> Option<Vec<Mat4>> {
-        let rotors = self.rotors.clone();
-        let rig = self
-            .rigs
-            .entry(model.name.clone())
-            .or_insert_with(|| rig(model, rotors.as_deref()));
+        let i = self.rig(model);
+        let rig = &self.rigs[i];
         let Some(v) = vehicle else {
             self.placed.insert(
                 number,
                 Placed {
-                    model: model.name.clone(),
+                    model: i,
                     transform,
                     worlds: rig.bind.clone(),
                 },
@@ -150,25 +152,12 @@ impl Cod4Vehicles {
         }
         // `CG_VehPoseControllers`: the body pitches and rolls, the turret
         // yaws and the barrel pitches, each as a local tag.
-        let turn = |pose: &mut PoseBuffer, name: &str, angles: [f32; 3]| {
-            if let Some(b) = rig.skeleton.bone_index(name) {
-                let (p, q) = pose.local(b);
-                pose.set_local(b, p, q * angles_quat(angles));
-            }
-        };
-        turn(&mut pose, "tag_body", [v.body_pitch, 0.0, v.body_roll]);
-        turn(&mut pose, "tag_turret", [0.0, v.gun_yaw, 0.0]);
-        turn(&mut pose, "tag_barrel", [v.gun_pitch, 0.0, 0.0]);
-        let skins = pose.skin_matrices(&rig.skeleton, 0);
-        self.posed += 1;
-        self.placed.insert(
-            number,
-            Placed {
-                model: model.name.clone(),
-                transform,
-                worlds: pose.bone_worlds(&rig.skeleton),
-            },
-        );
+        let turns = [
+            ("tag_body", [v.body_pitch, 0.0, v.body_roll]),
+            ("tag_turret", [0.0, v.gun_yaw, 0.0]),
+            ("tag_barrel", [v.gun_pitch, 0.0, 0.0]),
+        ];
+        let skins = self.finish(number, i, transform, pose, turns);
         self.helis
             .push((number, transform.w_axis.truncate(), v.stage));
         Some(skins)
@@ -185,11 +174,8 @@ impl Cod4Vehicles {
         gun: [f32; 3],
         anims: Option<GunAnims>,
     ) -> Option<Vec<Mat4>> {
-        let rotors = self.rotors.clone();
-        let rig = self
-            .rigs
-            .entry(model.name.clone())
-            .or_insert_with(|| rig(model, rotors.as_deref()));
+        let i = self.rig(model);
+        let rig = &mut self.rigs[i];
         let mut pose = PoseBuffer::new(&rig.skeleton);
         if let Some(a) = anims {
             let now = a.render_ms;
@@ -212,26 +198,54 @@ impl Cod4Vehicles {
                 play(&mut pose, n, start, w);
             }
         }
-        let turn = |pose: &mut PoseBuffer, name: &str, angles: [f32; 3]| {
-            if let Some(b) = rig.skeleton.bone_index(name) {
+        let turns = [
+            ("tag_aim", [gun[0], gun[1], 0.0]),
+            ("tag_aim_animated", [gun[0], gun[1], 0.0]),
+            ("tag_flash", [gun[2], 0.0, 0.0]),
+        ];
+        Some(self.finish(number, i, transform, pose, turns))
+    }
+
+    /// `model`'s index in `rigs`, built the first time.
+    fn rig(&mut self, model: &Model) -> usize {
+        if let Some(&i) = self.by_name.get(&model.name) {
+            return i;
+        }
+        let i = self.rigs.len();
+        self.rigs.push(rig(model, self.rotors.as_deref()));
+        self.by_name.insert(model.name.clone(), i);
+        i
+    }
+
+    /// Turns the tags of `pose`, each on its own axes, keeps the bones for [`Self::tag`] and
+    /// returns the skin matrices.
+    fn finish(
+        &mut self,
+        number: u32,
+        i: usize,
+        transform: Mat4,
+        mut pose: PoseBuffer,
+        turns: [(&str, [f32; 3]); 3],
+    ) -> Vec<Mat4> {
+        let skeleton = &self.rigs[i].skeleton;
+        for (name, angles) in turns {
+            if let Some(b) = skeleton.bone_index(name) {
                 let (p, q) = pose.local(b);
                 pose.set_local(b, p, q * angles_quat(angles));
             }
-        };
-        turn(&mut pose, "tag_aim", [gun[0], gun[1], 0.0]);
-        turn(&mut pose, "tag_aim_animated", [gun[0], gun[1], 0.0]);
-        turn(&mut pose, "tag_flash", [gun[2], 0.0, 0.0]);
-        let skins = pose.skin_matrices(&rig.skeleton, 0);
+        }
+        let worlds = pose.bone_worlds(skeleton);
+        let skins = skeleton.skin_matrices(&worlds, 0);
         self.posed += 1;
         self.placed.insert(
             number,
             Placed {
-                model: model.name.clone(),
+                model: i,
                 transform,
-                worlds: pose.bone_worlds(&rig.skeleton),
+                worlds: worlds.into(),
             },
         );
-        Some(skins)
+        skins
     }
 
     /// Forgets a helicopter, a clock or a bolt whose entity no longer draws.
@@ -253,7 +267,7 @@ impl Cod4Vehicles {
 
     pub(crate) fn tag(&self, number: u32, tag: &str) -> Option<(TagBolt, TagPose)> {
         let p = self.placed.get(&number)?;
-        p.bolt(number, &self.rigs.get(&p.model)?.skeleton, tag)
+        p.bolt(number, &self.rigs[p.model].skeleton, tag)
     }
 
     /// [`Self::tag`], kept posing while its entity draws (`FX_PlayBoltedEffect`).
@@ -332,7 +346,10 @@ impl Cod4Vehicles {
     /// The models drawn this frame, by entity.
     #[cfg(test)]
     pub(crate) fn models(&self) -> impl Iterator<Item = (u32, &str)> + '_ {
-        self.placed.iter().map(|(&n, p)| (n, p.model.as_str()))
+        let name = |i: usize| self.by_name.iter().find(|(_, n)| **n == i).unwrap().0;
+        self.placed
+            .iter()
+            .map(move |(&n, p)| (n, name(p.model).as_str()))
     }
 
     /// For the sounds riding the entities.
@@ -349,7 +366,7 @@ fn rig(model: &Model, rotors: Option<&XAnim>) -> Rig {
     Rig {
         rotors: rotors.map(|c| skeleton.bind(c)),
         skeleton,
-        bind,
+        bind: bind.into(),
         clips: HashMap::new(),
     }
 }
