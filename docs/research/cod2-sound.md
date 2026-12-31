@@ -392,6 +392,13 @@ frame and stops it on its target; one falling to a target of 0 ends the
 stream. INFERRED (the branches). vcod's `AudioSystem::crossfade_ambient`, one
 voice per slot on `cues::AMBIENT_SLOTS` 0 and 2.
 
+`CG_StartAmbient` runs from `CG_Init`, `CG_MapRestart` and a changed
+configstring 3 alone, so the ambient a `soundFade` to 0 stopped (7.13) stays off
+after a fade back up. VERIFIED (the callers). CoD4's 0x43f200 has the same
+three: 0x44036a, 0x44b459 and the jump at 0x44af7a, behind the test for
+configstring 821 (0x44af6e). VERIFIED (the instructions). vcod's CoD2 and CoD4
+clients hand the text over on each frame, and `AudioSystem` acts on a new one.
+
 ### 7.4 The capture
 
 The retail capture `mp_toujane-spectate.bin` (23 snapshots, a free spectator
