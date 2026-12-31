@@ -574,6 +574,25 @@ fn a_demos_own_rounds_spread_as_retails() {
     assert!(aims.iter().all(from), "{aims:?}");
 }
 
+/// 0x468f90.
+#[test]
+fn a_demo_record_past_the_limit_drops_the_playback_with_its_reason() {
+    // A message record of sequence 2 and 0x20001 bytes.
+    let too_long = vec![0, 2, 0, 0, 0, 1, 0, 2, 0];
+    let (_, opening) = opening("mp_crash");
+    let mut demo = RetailDemo::default();
+    demo.message(1, &opening);
+    demo.0.extend(&too_long);
+    let mut s = Cod4Session::play_demo(demo.0, false).unwrap();
+    for now in [0.0, 16.0] {
+        s.step(now).unwrap();
+    }
+    let why = "CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN";
+    assert_eq!(s.take_dropped().as_deref(), Some(why));
+    let broken = Cod4Session::play_demo(too_long, false).err().unwrap();
+    assert_eq!(broken.to_string(), why, "ahead of the gamestate");
+}
+
 /// `iw3mp.exe` 0x46907c; `reliableSequence` stays 0 on playback.
 #[test]
 fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
@@ -603,6 +622,7 @@ fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
     }
     assert!(d.finished());
     assert_eq!(d.demo_counts(), Some((3, 1)), "records read, parse errors");
+    assert_eq!(d.take_dropped(), None, "played out");
 }
 
 /// A gamestate that names `map`, and its message.
