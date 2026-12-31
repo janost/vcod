@@ -522,6 +522,27 @@ vcod refuses a zone past these bounds before it allocates anything: a
 `blockSize` sum over 1 GiB (stock tops out at 181 MB and 101 MB, VERIFIED: the
 72 client zones' headers), and any data past its block's `blockSize`.
 
+### 11.1 Asset names and what names them again
+
+- `DB_LinkXAssetEntry` (`iw3mp.exe` 0x489b00) hashes a name to its NUL
+  (0x488fd0) and compares it with a count of 0x7fffffff (0x489b8a), a stub's
+  past its `,`: no length limit when a zone loads. VERIFIED (the instructions).
+  Only an image read from an iwd has one: `images/`, the name and `.iwi` go into
+  64 bytes, and a name past them fails with a message (0x642380..0x6423c4).
+  VERIFIED.
+- The longest name in the client's 72 zones, the server's 13 and those of five
+  mods and a user map has 73 bytes, a localize key's; a material's 47, an
+  xmodel's 45, an image's 39, a script string 38. VERIFIED (a walk of each).
+- So vcod limits no name. A record that points at an asset is charged the
+  asset's name, and an index into the script strings that string, since the
+  structs built off the walk copy them: with what offset tokens name again at
+  most 1 GiB a zone (`MAX_COPIED`). common_mp has the most, 52 MB; the most in a
+  mod is 7 MB. VERIFIED (the census). The slots of the script string list have
+  the same limit of their own.
+- A map with more than 65536 materials is refused: a soup names its material in
+  16 bits. 1.7 holds 2048 over all zones (the pool sizes at 0x7263a0, the type
+  names at 0x726840). VERIFIED (the tables).
+
 ## 12. Not walked or not decoded yet
 
 - No stock zone carries xmodelpieces, ui_map, aitype, mptype, character

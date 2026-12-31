@@ -64,6 +64,9 @@ pub fn sound<R: BufRead>(
             Follow::At(a) => w.recall("sound aliases", a)?.unwrap_or_default(),
             Follow::Null => Vec::new(),
         };
+        // An alias without a name goes by its list's.
+        let unnamed = aliases.iter().filter(|a| a.name.is_none()).count();
+        w.charge(unnamed as u64 * name.len() as u64)?;
         w.pop()?;
         Ok(push(&mut w.out.sounds, SoundAliasList { name, aliases }))
     })
