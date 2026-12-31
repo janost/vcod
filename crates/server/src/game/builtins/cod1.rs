@@ -7,7 +7,7 @@ use vcod_common::weapon::WeaponDef;
 use vcod_common::xanim::{self, XAnim};
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
-use super::args::{float, int, string};
+use super::args::{float, int, string, vector};
 use super::client::{add_ammo, client_receiver};
 use super::entity::entity_receiver;
 use super::{Builtin, Recv, Ret};
@@ -50,6 +50,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("prof_end", super::args::noop),
     // UO's.
     ("giveclipammo", give_clip_ammo),
+    ("playfxonplayer", play_fx_on_player),
+    ("setwind", set_wind),
 ];
 
 /// The weapon argument's index and file. A name no file has is said on the console, `none` and ""
@@ -413,5 +415,28 @@ fn give_clip_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
             add_ammo(host, slot, def, add, true);
         }
     }
+    Ok(Value::Undefined)
+}
+
+/// Sets the server's own `cg_atmos`, which no client is sent.
+fn play_fx_on_player(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let id = int(cx, args.first(), "playFxOnPlayer takes an effect id")?;
+    if id > 79 {
+        return Err(ErrorKind::Custom(format!("effect id {id} is invalid\n")));
+    }
+    host.cvars.set("cg_atmos", &id.to_string());
+    Ok(Value::Undefined)
+}
+
+fn set_wind(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    const USAGE: &str = "USAGE: SetWind <vector angles> <strength>";
+    const CS_WIND: usize = 12;
+    if !(1..=2).contains(&args.len()) {
+        return Err(ErrorKind::BadType(USAGE));
+    }
+    let v = vector(args.first(), USAGE)?;
+    let strength = float(cx, args.get(1), USAGE)?;
+    let text = format!("{:.2} {:.2} {:.2} {strength:.2}", v.x, v.y, v.z);
+    host.configstrings.set(CS_WIND, text);
     Ok(Value::Undefined)
 }
