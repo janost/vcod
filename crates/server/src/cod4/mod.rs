@@ -140,9 +140,6 @@ pub struct Cod4Game {
     /// The level's zones, which a `fast_restart` runs the scripts over
     /// again.
     zones4: Option<std::rc::Rc<crate::game::cod4::Cod4Zones>>,
-    /// The socket and the wait `SV_SpawnServer` uses mid-command; without
-    /// it (a test) its OOB lines wait in the core's `outbox`.
-    net_now: Option<crate::cod2::NetNow>,
     /// The seed each level's `srand` takes when a test pinned one
     /// ([`Cod4Server::pin_game_seed`]); otherwise a draw off the engine's own.
     game_seed: Option<u32>,
@@ -519,11 +516,6 @@ impl conn::ConnGame for Cod4Game {
 }
 
 impl Cod4Server {
-    /// The loop's socket and wait for `SV_SpawnServer`'s send and sleep.
-    pub fn set_net_now(&mut self, net: crate::cod2::NetNow) {
-        self.game.net_now = Some(net);
-    }
-
     /// A server with no level: [`Self::load`] brings one up.
     pub fn new(mut cfg: Cod4Config, seed: u64) -> Self {
         cfg.max_clients = cfg.max_clients.clamp(1, crate::server::MAX_CLIENTS);
@@ -587,7 +579,6 @@ impl Cod4Server {
                 install: None,
                 common: Vec::new(),
                 zones4: None,
-                net_now: None,
                 game_seed: None,
                 script_overrides: None,
                 bots: None,

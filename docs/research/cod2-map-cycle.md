@@ -219,7 +219,7 @@ Retail rules section 2 exposed, and vcod's match for each:
   `d 7`.
 - `SV_SpawnServer` writes the `loadingnewmap` lines to the socket and then
   `NET_Sleep(250)` (0x80d5cc4, a `select` on the socket that a packet ends
-  early). VERIFIED. vcod-server sends them through `Cod2Server::set_net_now`
+  early). VERIFIED. vcod-server sends them through `EngineCore::net_now`
   and waits 250 ms, or until its reader thread reads a packet
   (`a_map_change_sends_loadingnewmap_then_sleeps`).
 

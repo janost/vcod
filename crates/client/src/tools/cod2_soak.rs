@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use anyhow::Context;
 use vcod_common::pk3::Pk3Fs;
-use vcod_server::cod2::{Cod2Config, Cod2Game, Cod2Server, NetNow};
+use vcod_server::cod2::{Cod2Config, Cod2Game, Cod2Server};
 
 use super::cod4_sweep::{BOTS, Game, SOAK, Sample, rotation, soak};
 use crate::play::rig::{Rig, SIZE};
@@ -95,10 +95,6 @@ impl Game for Cod2 {
 
     fn server_id(sv: &Cod2Server) -> i32 {
         sv.server_id()
-    }
-
-    fn set_net_now(sv: &mut Cod2Server, net: NetNow) {
-        sv.set_net_now(net);
     }
 
     fn sample(
