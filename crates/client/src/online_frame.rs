@@ -1028,6 +1028,7 @@ mod tests {
                 self.sock.send_to(&packet, to).unwrap();
                 self.client = Some(to);
             }
+            vcod_common::testing::loopback_delivered();
         }
     }
 
@@ -1144,6 +1145,7 @@ mod tests {
         ] {
             if let Some(word) = word {
                 server.sock.send_to(word, server.client.unwrap()).unwrap();
+                vcod_common::testing::loopback_delivered();
             }
             for _ in 0..80 {
                 match silent {
