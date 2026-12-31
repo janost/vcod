@@ -24,6 +24,7 @@ use crate::cod4_vehicles::Cod4Vehicles;
 use crate::cod4_viewmodel::{Cod4View, ViewPs, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
+use crate::fx::sim::SpawnAt;
 use crate::marks::{MarkBody, MarkEntity, MarkRequest};
 use crate::play::cod2_shock::{BreathDvars, HoldBreath};
 use crate::play::cod4::{
@@ -54,6 +55,29 @@ struct Found {
     impact_aliases: Option<Vec<Option<String>>>,
     /// The xmodels asked for that no zone holds, each warned of.
     unknown: HashSet<String>,
+}
+
+impl Found {
+    /// The handle of `name`, uploaded from `model` the first time it is asked for.
+    fn model<'a>(
+        &mut self,
+        cx: &mut ClientFrame,
+        name: &str,
+        model: impl FnOnce() -> Option<&'a Model>,
+    ) -> Option<ModelHandle> {
+        if let Some(h) = self.uploaded.get(name) {
+            return *h;
+        }
+        let h = model().and_then(|m| {
+            let h = cx.r.upload_dynamic_model(cx.fs, m);
+            if h.is_none() {
+                log::warn!("cod4: {} did not upload", m.name);
+            }
+            h
+        });
+        self.uploaded.insert(name.to_string(), h);
+        h
+    }
 }
 
 /// What began since the round did: a map restart starts it over.
@@ -1091,10 +1115,8 @@ impl Cod4Client {
         e.add_tags(cx.fx, &self.vehicles.tags());
         e.add_tags(cx.fx, &on_bodies);
         for (name, at, bolt) in heli {
-            if let Some(p) = e.play_named(name, at, bolt) {
-                let sounds = e.start(cx.fx, cx.fs, &p, now, None);
-                cx.audio.play_fx(cx.fs, sounds);
-            }
+            let play = e.play_named(name, at, bolt);
+            play_effects(e, cx, play);
         }
         // `CG_Missile`: a drawn missile's `projTrailEffect` on its
         // `tag_fx`, once an entity (the trail flag; cod4-effects.md 16).
@@ -1123,14 +1145,8 @@ impl Cod4Client {
             }
             let trail = trail.clone();
             e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
-            let at = crate::fx::sim::SpawnAt::Oriented {
-                pos: pose.origin,
-                axis: pose.axis,
-            };
-            if let Some(p) = e.play_named(&trail, at, Some(b)) {
-                let sounds = e.start(cx.fx, cx.fs, &p, now, None);
-                cx.audio.play_fx(cx.fs, sounds);
-            }
+            let play = e.play_named(&trail, pose.into(), Some(b));
+            play_effects(e, cx, play);
         }
         let mut sounds = e.start_ambience(cx.fx, cx.fs, (scene.render_time, now));
         if let Some(snap) = self.session.client().snapshots.last() {
@@ -1464,8 +1480,9 @@ impl Cod4Client {
         });
         for i in impacts.iter().take(IMPACT_QUEUE) {
             if let Some(Some(alias)) = aliases.get(i.slot) {
-                let pos = glam::Vec3::from(i.pos);
-                cx.audio.play(cx.fs, cod4_audio::impact_cue(alias, pos));
+                // The contacts' mean point (0x5c8db0; cod4-gsc.md 3.6.7).
+                let cue = cod4_audio::at_point(alias, i.pos.into());
+                cx.audio.play(cx.fs, cue);
             }
         }
     }
@@ -1645,7 +1662,9 @@ impl Cod4Client {
                 }
             }
             for &at in &done.swung {
-                cx.audio.play(cx.fs, cod4_audio::swing_cue(at));
+                // `DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9
+                let cue = cod4_audio::at_point("melee_knife_hit_other", at);
+                cx.audio.play(cx.fs, cue);
             }
             for (f, hit) in fired.iter().zip(&hits) {
                 for c in hit.iter().flat_map(|h| s.bullet_cues(f, &weapons, h, eye)) {
@@ -1670,21 +1689,17 @@ impl Cod4Client {
             take_level_effects(e, cx);
             // As on the world (0x48dd00), and a broken one's `destroyFx` at its pose (0x48dec7).
             for (i, hit) in &dyn_hits {
-                for p in e.bullet_plays(&fired[*i], &weapons, hit) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
+                let plays = e.bullet_plays(&fired[*i], &weapons, hit);
+                play_effects(e, cx, plays);
             }
             for b in &done.broken {
                 let Some(name) = &b.fx else { continue };
-                let at = crate::fx::sim::SpawnAt::Oriented {
+                let at = SpawnAt::Oriented {
                     pos: b.origin,
                     axis: b.axis,
                 };
-                if let Some(p) = e.play_named(name, at, None) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
+                let play = e.play_named(name, at, None);
+                play_effects(e, cx, play);
             }
             for f in fired {
                 let body_shot;
@@ -1698,10 +1713,8 @@ impl Cod4Client {
                     }
                     _ => f,
                 };
-                for p in e.plays(f, &weapons, &cs, tags, self.view_tags.as_ref()) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
+                let plays = e.plays(f, &weapons, &cs, tags, self.view_tags.as_ref());
+                play_effects(e, cx, plays);
                 // `CG_PlayFxOnTag`: the effect bolted to the entity's tag;
                 // nothing when its model has no such tag.
                 if f.name != "EV_PLAY_FX_ON_TAG" {
@@ -1721,14 +1734,8 @@ impl Cod4Client {
                     continue;
                 };
                 e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
-                let at = crate::fx::sim::SpawnAt::Oriented {
-                    pos: pose.origin,
-                    axis: pose.axis,
-                };
-                if let Some(p) = e.play_named(&name, at, Some(b)) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
+                let play = e.play_named(&name, pose.into(), Some(b));
+                play_effects(e, cx, play);
             }
             for (f, hit) in fired.iter().zip(&hits) {
                 // The tracer test: never for the gun we man
@@ -1752,13 +1759,9 @@ impl Cod4Client {
                         tracers: e.tracers - before,
                     });
                 }
-                let plays: Vec<_> = hit
-                    .iter()
-                    .flat_map(|h| e.bullet_plays(f, &weapons, h))
-                    .collect();
-                for p in plays {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
+                for h in hit {
+                    let plays = e.bullet_plays(f, &weapons, h);
+                    play_effects(e, cx, plays);
                 }
             }
             for r in server.iter().flatten() {
@@ -1900,14 +1903,7 @@ impl Cod4Client {
                 Some(h) => *h,
                 None => {
                     let name = &w.dynents[i as usize].model;
-                    // Checked first: a model clone for an uploaded name is only dropped.
-                    let h = match self.found.uploaded.get(name) {
-                        Some(h) => *h,
-                        None => {
-                            let model = self.models.get(name).cloned();
-                            self.upload(cx, name, || model)
-                        }
-                    };
+                    let h = self.found.model(cx, name, || self.models.get(name));
                     self.found.dynents.insert(i, h);
                     h
                 }
@@ -2040,13 +2036,7 @@ impl Cod4Client {
         // 0x498380), off the zones' xmodels.
         let phys = self.session.physics.fx_models(scene.render_time);
         for m in cx.fx.models(cx.time).into_iter().chain(phys) {
-            let handle = match self.found.uploaded.get(&m.model) {
-                Some(h) => *h,
-                None => {
-                    let model = self.models.get(&m.model).cloned();
-                    self.upload(cx, &m.model, || model)
-                }
-            };
+            let handle = (self.found).model(cx, &m.model, || self.models.get(&m.model));
             let Some(model) = handle else {
                 continue;
             };
@@ -2223,7 +2213,7 @@ impl Cod4Client {
             let light_origin =
                 frame.light_origin() + (p.transform.w_axis.truncate() - frame.origin);
             for ((name, model), (_, skins)) in rig.models.iter().zip(p.models) {
-                let Some(model) = self.upload(cx, name, || Some((**model).clone())) else {
+                let Some(model) = self.found.model(cx, name, || Some(&**model)) else {
                     continue;
                 };
                 out.push(DynamicModelInstance {
@@ -2319,20 +2309,15 @@ impl Cod4Client {
             .get(&name)
             .filter(|p| p.iter().any(hides))
             .map(|p| p.iter().map(|p| !hides(p)).collect());
-        let full = match self.found.uploaded.get(&name) {
-            Some(h) => (*h)?,
-            None => {
-                let model = self.models.get(&name).cloned();
-                // A model a zone holds without a mesh has its `parts` entry.
-                if model.is_none()
-                    && !self.parts.contains_key(&name)
-                    && self.found.unknown.insert(name.clone())
-                {
-                    log::warn!("cod4: no zone holds xmodel {name}, it is not drawn");
-                }
-                self.upload(cx, &name, || model)?
-            }
-        };
+        // A model a zone holds without a mesh has its `parts` entry.
+        if !self.found.uploaded.contains_key(&name)
+            && !self.parts.contains_key(&name)
+            && !self.models.contains_key(&name)
+            && self.found.unknown.insert(name.clone())
+        {
+            log::warn!("cod4: no zone holds xmodel {name}, it is not drawn");
+        }
+        let full = (self.found).model(cx, &name, || self.models.get(&name))?;
         let Some(keep) = keep else {
             return Some(full);
         };
@@ -2344,20 +2329,6 @@ impl Cod4Client {
         let h =
             cx.r.dynamic_model_hiding(full, self.models.get(&name)?, &keep);
         self.found.uploaded.insert(key, h);
-        h
-    }
-
-    fn upload(
-        &mut self,
-        cx: &mut ClientFrame,
-        name: &str,
-        model: impl FnOnce() -> Option<Model>,
-    ) -> Option<ModelHandle> {
-        if let Some(h) = self.found.uploaded.get(name) {
-            return *h;
-        }
-        let h = model().and_then(|m| upload(cx.r, cx.fs, &m));
-        self.found.uploaded.insert(name.to_string(), h);
         h
     }
 
@@ -2646,6 +2617,18 @@ impl Cod4Client {
     }
 }
 
+/// Starts them at the frame's time, their sounds with them.
+fn play_effects(
+    e: &mut Cod4Effects,
+    cx: &mut ClientFrame,
+    plays: impl IntoIterator<Item = cod4_fx::Play>,
+) {
+    for p in plays {
+        let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
+        cx.audio.play_fx(cx.fs, sounds);
+    }
+}
+
 /// Sprite images and mark materials build with the level, not in an effect's or a surface's first
 /// frame (cod4-map-sweep.md 5).
 fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
@@ -2668,14 +2651,6 @@ fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
         cx.fx.insert(&k, v);
     }
     cx.fx.light = e.light.take();
-}
-
-fn upload(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, m: &Model) -> Option<ModelHandle> {
-    let h = r.upload_dynamic_model(fs, m);
-    if h.is_none() {
-        log::warn!("cod4: {} did not upload", m.name);
-    }
-    h
 }
 
 /// What 0x5c8db0 queues between two of 0x5c6020's plays (`cmp eax,0x20` at 0x5c8dc0): one past them

@@ -3,6 +3,7 @@
 
 use crate::camera;
 use crate::fx::sim::TagPose;
+use crate::fx::tags::axis_of;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{self, ET_TURRET, GunAnim, MsvcRand, TurretEye};
 use glam::{Mat4, Quat, Vec3};
@@ -585,10 +586,9 @@ impl EntityScene {
                 rig.worlds[bone_named(&rig.skeleton, name)?]
             }
         };
-        let rot = d.rot * lr;
         Some(TagPose {
             origin: d.pos + d.rot * lp,
-            axis: [rot * Vec3::X, rot * Vec3::Y, rot * Vec3::Z],
+            axis: axis_of(d.rot * lr),
         })
     }
 
@@ -2675,7 +2675,7 @@ fn draw_turret(
         );
         let view = view.unwrap_or([base[0], base[1], 0.0]);
         out.turret_eye = Some(turret::uo_eye(
-            (eye, [r * Vec3::X, r * Vec3::Y, r * Vec3::Z]),
+            (eye, axis_of(r)),
             view,
             *base,
             arcs,
