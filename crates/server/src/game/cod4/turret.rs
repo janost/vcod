@@ -481,9 +481,11 @@ impl Cod4Level {
             return;
         };
         let axis = tp::angles_to_axis(g.angles);
-        let Some(placed) = tp::place(&axis, g.origin, &tag, origin, &rows, inc) else {
+        let Some((placed, weights)) = tp::place(&axis, g.origin, &tag, origin, &rows, inc) else {
             return;
         };
+        self.combat
+            .set_turret(slot, tp::leaf_rows(&anims, legs, &weights));
         let mut at = placed;
         if let Some(clip) = self.clip.as_deref() {
             let start = Vec3::new(at.x, at.y, at.z + eye);

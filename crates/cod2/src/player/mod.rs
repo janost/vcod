@@ -416,6 +416,9 @@ pub struct PlayerBody {
     /// The `eFlags` teleport bit [`Self::enter`] last saw.
     teleport: Option<i32>,
     controls: Controllers,
+    /// The turret group a gunner's placement last weighted and its rows, which stay with the clips
+    /// they blend: a release fades out on them (cod4-player-anims.md 6.2).
+    pub turret: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
     /// A CoD4 body's lean dvars: its controls are CoD4's
     /// ([`Controllers::cod4`]); `None` poses CoD2's.
     pub cod4_lean: Option<LeanDvars>,
@@ -435,6 +438,7 @@ impl PlayerBody {
         if resets && f.eflags & eflags::DEAD == 0 && !f.corpse {
             self.legs = ChannelClock::default();
             self.torso = ChannelClock::default();
+            self.turret = None;
             self.angles.face(f.angles);
         }
     }
@@ -563,11 +567,10 @@ impl PlayerBody {
         &self.controls
     }
 
-    /// The controls that turn the pose. `BG_Player_DoControllers` (Mac 0x182b82) zeroes every one of
-    /// a `gunner`'s; the cgame runs none for a corpse (`CG_DObjCalcPose`, Mac 0x16403c; `iw3mp.exe`
-    /// 0x446d40; cod2-player-anims.md 6).
-    pub fn drawn_controls(&self, f: &BodyFrame, gunner: bool) -> Option<Controllers> {
-        (!gunner && !f.corpse).then_some(self.controls)
+    /// The controls that turn the pose. The cgame runs none for a corpse (`CG_DObjCalcPose`, Mac
+    /// 0x16403c; `iw3mp.exe` 0x446d40; cod2-player-anims.md 6).
+    pub fn drawn_controls(&self, f: &BodyFrame) -> Option<Controllers> {
+        (!f.corpse).then_some(self.controls)
     }
 
     /// Reads both channels' weights `ms` ahead of their node times
@@ -582,8 +585,7 @@ impl PlayerBody {
         self.controls = controls;
     }
 
-    /// The drawn pose at `now_ms`. `turret` is a gunner's placement blend (Mac 0x1e6834), whose
-    /// rows pose the legs in place of the group's own clip. It keeps no 1.5/UO engine records.
+    /// The drawn pose at `now_ms`. It keeps no 1.5/UO engine records.
     pub fn pose(
         &self,
         rig: &PlayerRig,
@@ -591,9 +593,8 @@ impl PlayerBody {
         fs: &dyn AssetSource,
         f: &BodyFrame,
         now_ms: i32,
-        turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
     ) -> PoseBuffer {
-        self.pose_in(rig, set, fs, f, now_ms, false, turret)
+        self.pose_in(rig, set, fs, f, now_ms, false)
     }
 
     /// [`Self::pose`], each clip sampled at its node time when `node_time`
@@ -607,7 +608,6 @@ impl PlayerBody {
         f: &BodyFrame,
         now_ms: i32,
         node_time: bool,
-        turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
     ) -> PoseBuffer {
         let inputs = PoseInputs {
             anims: &set.anims,
@@ -617,10 +617,10 @@ impl PlayerBody {
             torso_layers: self.torso.layers(now_ms),
             nodes: self.torso.node_weights(now_ms),
             group_pitch: f.torso_pitch,
-            turret_leaves: turret,
+            turret_leaves: self.turret.as_ref().map(|(n, rows)| (*n, rows.as_slice())),
             turret_left: None,
             seat_leaves: Vec::new(),
-            controllers: self.drawn_controls(f, turret.is_some()),
+            controllers: self.drawn_controls(f),
             leaf_times: Vec::new(),
             node_time,
             arith: vcod_common::patch::Arith::Stored,
@@ -638,7 +638,7 @@ impl PlayerBody {
         f: &BodyFrame,
         now_ms: i32,
         node_time: bool,
-    ) -> Option<[(f32, Vec<playerpose::Leaf>); 2]> {
+    ) -> Option<[(f32, Vec<playerpose::LeafTree>); 2]> {
         let inputs = PoseInputs {
             anims: &set.anims,
             legs: f.legs_anim,
@@ -647,7 +647,7 @@ impl PlayerBody {
             torso_layers: self.torso.layers(now_ms),
             nodes: self.torso.node_weights(now_ms),
             group_pitch: f.torso_pitch,
-            turret_leaves: None,
+            turret_leaves: self.turret.as_ref().map(|(n, rows)| (*n, rows.as_slice())),
             turret_left: None,
             seat_leaves: Vec::new(),
             controllers: None,
@@ -675,8 +675,8 @@ impl PlayerBody {
         let channels = self.leaves(set, fs, f, now_ms, true)?;
         let skel = &rig.skeleton;
         let mut held = Vec::new();
-        for (_, leaves) in &channels {
-            for l in leaves {
+        for (_, nodes) in &channels {
+            for l in nodes.iter().flat_map(playerpose::LeafTree::leaves) {
                 let clip = set.clip(fs, &l.clip)?;
                 let remap = rig.binds.bind(skel, &clip);
                 held.push((clip, remap));
@@ -685,16 +685,20 @@ impl PlayerBody {
         let mut held = held.iter();
         let nodes = channels
             .iter()
-            .map(|(weight, leaves)| dobj::Tree::Node {
+            .map(|(weight, nodes)| dobj::Tree::Node {
                 weight: *weight,
-                children: leaves
+                children: nodes
                     .iter()
-                    .zip(held.by_ref())
-                    .map(|(l, (clip, remap))| dobj::Tree::Leaf {
-                        clip,
-                        remap: remap.slots(),
-                        time: l.time,
-                        weight: l.weight,
+                    .map(|n| {
+                        n.map(&mut |l| {
+                            let (clip, remap) = held.next().expect("a clip a leaf");
+                            dobj::Tree::Leaf {
+                                clip,
+                                remap: remap.slots(),
+                                time: l.time,
+                                weight: l.weight,
+                            }
+                        })
                     })
                     .collect(),
             })
@@ -785,6 +789,7 @@ mod tests {
             body.legs = ChannelClock::started(77, 0);
             body.torso = ChannelClock::started(78, 0);
             body.angles = BodyAngles::default();
+            body.turret = Some((53, vec![(1.0, vec![(207, 1.0)])]));
             body.enter(&BodyFrame {
                 eflags,
                 corpse,
@@ -794,6 +799,7 @@ mod tests {
             let left = (body.legs.anim(), body.torso.anim(), body.angles.legs_yaw);
             let want = if reset { (0, 0, 90.0) } else { (77, 78, 0.0) };
             assert_eq!(left, want, "{case}");
+            assert_eq!(body.turret.is_none(), reset, "a gunner's rows, {case}");
         }
     }
 
