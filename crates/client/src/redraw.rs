@@ -6,14 +6,28 @@ use vcod_common::fguard;
 /// A device lost again this soon after a rebuild ends vcod.
 const REBUILD_GAP: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long nothing is drawn after the swapchain blocked a frame for its whole second, as it can for
+/// a window on another virtual desktop.
+const TIMEOUT_REST: std::time::Duration = std::time::Duration::from_secs(1);
+
 impl App {
     /// Requests the next frame too: every early return of `redraw_frame` keeps the redraw chain
     /// going.
     pub(crate) fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+        let hidden = self.occluded || self.minimized();
+        if let Some(r) = &mut self.renderer {
+            r.hidden = hidden || r.timed_out.is_some_and(|t| t.elapsed() < TIMEOUT_REST);
+        }
         self.redraw_frame(event_loop);
         if let Some(w) = &self.window {
             w.request_redraw();
         }
+    }
+
+    /// Asked only without the focus: X11 answers with a round trip to its server.
+    fn minimized(&self) -> bool {
+        self.unfocused.is_some()
+            && (self.window.as_ref()).is_some_and(|w| w.is_minimized() == Some(true))
     }
 
     /// What the GPU reported since the last frame, ahead of this one's uploads. Full memory ends
@@ -52,6 +66,7 @@ impl App {
         if let Err(e) = self.gpu_fault(|app| app.rebuild_renderer(event_loop)) {
             return self.fail(event_loop, e);
         }
+        frame_prof::input_read();
         self.mouse_frame();
         // Ahead of the script menus, which load off the map's own search
         // path. A drop or a failed load ends the game with its reason.

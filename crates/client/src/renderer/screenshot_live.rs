@@ -94,6 +94,16 @@ fn cod1_screenshot_writes_a_bottom_up_tga_before_the_windowed_ramp() {
     r.set_gamma(1.5, overbright);
     let dir = tempfile::tempdir().unwrap();
     let mut shooter = Shooter::default();
+    let blank = r.read_offscreen().unwrap().2;
+    r.hidden = true;
+    draw(&mut r, eye, yaw.to_radians(), 0.0, 1.0);
+    let bytes = r.read_offscreen().unwrap().2;
+    assert!(bytes == blank, "a hidden window draws nothing");
+    r.request_capture(false);
+    draw(&mut r, eye, yaw.to_radians(), 0.0, 1.0);
+    let hidden = r.take_capture().flatten().expect("a hidden window's shot");
+    assert!(mean(&hidden.rgb) > 8.0, "a lit frame");
+    r.hidden = false;
     for line in ["screenshot", "screenshotJPEG"] {
         let req = command(line);
         r.request_capture(screenshot::pre_gamma(Game::Cod1, overbright));

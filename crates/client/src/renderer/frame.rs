@@ -419,6 +419,11 @@ impl Renderer {
     /// `vm` is `None` to draw the world only. Skips the frame if no
     /// swapchain texture can be acquired.
     pub fn render(&mut self, mut frame: Frame, vm: Option<VmDraw>) {
+        if self.hidden && self.capture_wanted.is_none() {
+            // the writes queued since the last frame go now
+            self.queue.submit([]);
+            return;
+        }
         frame.view_proj = self.on_pixels(frame.view_proj);
         let lod_view = model::LodView {
             forced: self.lod_force,
@@ -1238,6 +1243,7 @@ impl Renderer {
         }
         if let Some(t) = surface_tex {
             self.queue.present(t);
+            crate::frame_prof::presented();
         }
         if let Some(t) = self.ssao.timer_mut() {
             t.collect(&self.device);
@@ -2063,49 +2069,53 @@ impl Renderer {
         draws
     }
 
+    /// Waits for the next frame's surface texture, so that the frame reads its input after the wait.
+    pub fn begin_frame(&mut self) {
+        if !self.hidden && self.begun.is_none() && matches!(self.target, Target::Surface(_)) {
+            let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Acquire);
+            self.begun = Some(self.acquire_surface());
+        }
+    }
+
     /// The frame's target and its view. `None` skips the frame: the
-    /// surface gave no texture, so the writes queued so far submit now.
+    /// surface gave no texture.
     fn acquire(&mut self) -> Option<(Option<wgpu::SurfaceTexture>, wgpu::TextureView)> {
-        let surface_tex = match &self.target {
-            Target::Offscreen(_) => None,
-            Target::Surface(s) => Some(s.get_current_texture()),
+        if let Target::Offscreen(t) = &self.target {
+            return Some((None, t.create_view(&Default::default())));
+        }
+        let tex = match self.begun.take() {
+            Some(begun) => begun,
+            None => self.acquire_surface(),
         };
-        let surface_tex = match surface_tex {
-            None => None,
-            Some(t) => Some(match t {
-                wgpu::CurrentSurfaceTexture::Success(tex)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
-                // A frame with no surface still submits, so the writes it
-                // queued above go now and do not pile up until one draws.
-                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                    self.queue.submit([]);
-                    return None;
-                }
-                wgpu::CurrentSurfaceTexture::Outdated => {
-                    self.queue.submit([]);
-                    self.reconfigure();
-                    return None;
-                }
-                // Only a new surface draws again, which the rebuild makes.
-                wgpu::CurrentSurfaceTexture::Lost => {
-                    self.queue.submit([]);
-                    let why = "the window's surface is gone".into();
-                    self.faults.raise(gpu_fault::GpuFault::Lost(why));
-                    return None;
-                }
-                // The device's handler has the text.
-                wgpu::CurrentSurfaceTexture::Validation => {
-                    self.queue.submit([]);
-                    return None;
-                }
-            }),
+        let Some(tex) = tex else {
+            // The writes this frame queued go now and do not pile up until one draws.
+            self.queue.submit([]);
+            return None;
         };
-        let view = match (&surface_tex, &self.target) {
-            (Some(t), _) => t.texture.create_view(&Default::default()),
-            (None, Target::Offscreen(t)) => t.create_view(&Default::default()),
-            (None, Target::Surface(_)) => unreachable!("a surface frame holds its texture"),
+        let view = tex.texture.create_view(&Default::default());
+        Some((Some(tex), view))
+    }
+
+    fn acquire_surface(&mut self) -> Option<wgpu::SurfaceTexture> {
+        let Target::Surface(s) = &self.target else {
+            return None;
         };
-        Some((surface_tex, view))
+        match s.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(tex)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => return Some(tex),
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                self.timed_out = Some(std::time::Instant::now());
+            }
+            wgpu::CurrentSurfaceTexture::Outdated => self.reconfigure(),
+            // Only a new surface draws again, which the rebuild makes.
+            wgpu::CurrentSurfaceTexture::Lost => {
+                let why = "the window's surface is gone".into();
+                self.faults.raise(gpu_fault::GpuFault::Lost(why));
+            }
+            // The device's handler has the validation's text.
+            wgpu::CurrentSurfaceTexture::Occluded | wgpu::CurrentSurfaceTexture::Validation => {}
+        }
+        None
     }
 
     /// Returns whether `vc_shadows` drew and whether CoD2's cookie receivers
