@@ -10,7 +10,7 @@ use vcod_cod4::scriptmenu::Layout;
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::ticker::draw_ticker;
+use super::ticker::{draw_tape_marks, draw_ticker};
 use super::{
     Cod4Hud, EF_COMPASS_PING, EF_PING, EF_TURRET_ACTIVE, ET_HELICOPTER, ET_PLANE, image_of, quad,
 };
@@ -255,6 +255,12 @@ impl Cod4Hud {
                         let turn = self.north_yaw(s) - yaw;
                         draw_ticker(to_screen(rect), turn, it.fore_color, tex, out);
                     }
+                    if it.owner_draw == od::TICKER_OBJECTIVES
+                        && let Some(snap) = s.client().snapshots.last()
+                    {
+                        let marks = self.objective_marks(s, snap);
+                        draw_tape_marks(l, &marks, it, rect, (eye, yaw), sp, out);
+                    }
                 }
                 od::MAP => {
                     let Some((material, map)) = self.minimap(s) else {
@@ -448,7 +454,7 @@ const PLAYER_ARROW: f32 = 18.75;
 /// `compassFriendlyWidth` / `Height` 18.75 (0x6c6884) times `compassSize`
 /// 1, `compassObjectiveWidth` / `Height` 20 (0x6df498); cod4-hud.md 10.
 pub(super) const FRIENDLY_SIZE: f32 = 18.75;
-const OBJECTIVE_SIZE: f32 = 20.0;
+pub(super) const OBJECTIVE_SIZE: f32 = 20.0;
 /// A helicopter's icon is 40 square and a plane's 20, times `compassSize`
 /// (cod4-hud.md 15.7).
 const HELICOPTER_SIZE: f32 = 40.0;
@@ -460,6 +466,7 @@ const OBJST_CURRENT: u32 = 4;
 pub(super) const ENTITYNUM_NONE: u32 = 1023;
 
 /// An objective the compass and the full map draw.
+#[derive(Clone)]
 pub(crate) struct ObjectiveMark {
     pub material: String,
     pub at: glam::Vec3,
@@ -530,6 +537,7 @@ fn world_to_compass(rect: [f32; 4], up: [f32; 2], eye: glam::Vec3, at: glam::Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_cod4::scriptmenu::LayoutItem;
 
     use super::super::tests::{close, not_prewarmed, replay};
     use crate::console::shell::Shell;
@@ -654,6 +662,35 @@ mod tests {
             .collect();
         assert_eq!(x, [snap.ps.get_f32("origin[0]").unwrap(), 5000.0]);
         assert!(tex, "the ping's image draws");
+        // owner draw 145: the icon in the item's colour, its distance a glyph and a shadow each
+        s.set_configstring_for_test(h::CS_MATERIALS, "hint_mantle");
+        let tape = |marks: &[ObjectiveMark]| {
+            let item = &LayoutItem {
+                fore_color: [1.0, 0.5, 1.0, 0.5],
+                text_scale: 0.25,
+                text_style: 3,
+                ..Default::default()
+            };
+            let view = (glam::Vec3::X * 4000.0, 0.0);
+            let (rect, sp) = ([0.0, 0.0, 100.0, 9.0], ScreenPlacement::new(640.0, 480.0));
+            let mut q = Vec::new();
+            let l = hud.loaded.as_ref().unwrap();
+            draw_tape_marks(l, marks, item, rect, view, &sp, &mut q);
+            q
+        };
+        let marks = hud.objective_marks(&s, &snap);
+        let q = tape(&marks[1..]);
+        assert_eq!(q.len(), 1 + 2 * "25m".len(), "an icon and 25m");
+        assert_eq!(
+            (q[0].verts[0], q[0].rgba),
+            ([40.0, -5.5], [1.0, 0.5, 1.0, 0.5])
+        );
+        let at = glam::Vec3::ZERO;
+        let origin = tape(&[ObjectiveMark {
+            at,
+            ..marks[1].clone()
+        }]);
+        assert!(origin.is_empty(), "none at the world's origin");
         // a mod's own items: each owner draw at its place, under its own `visible when`, a plain
         // one beside them that reads a client dvar no server sent
         let client_dvar: vcod_cod4::assets::ui::Statement = {
@@ -663,11 +700,12 @@ mod tests {
         let mut hud = hud;
         let mut images = |own: bool| {
             let menus = &mut hud.loaded.as_mut().unwrap().script_menus;
-            for menu in [h::COMPASS_MENU, h::WEAPON_INFO_MENU] {
+            for menu in [h::COMPASS_MENU, h::WEAPON_INFO_MENU, "stance"] {
                 let menu = menus.get_mut(menu).unwrap().layout.as_mut().unwrap();
                 let menu = std::sync::Arc::make_mut(menu);
                 for it in menu.items.iter_mut().filter(|_| own) {
                     match it.owner_draw {
+                        20 => it.rect = [-2.0, -93.0, 48.0, 48.0],
                         od::MAP | 117 => it.dynamic_flags = 0,
                         119 => {
                             (it.kind, it.owner_draw, it.style) = (0, 0, 3);
@@ -681,19 +719,24 @@ mod tests {
             }
             let scene = s.scene().unwrap();
             let at = Some((scene.eye, scene.angles.y));
-            let q = hud.build(&s, (1280.0, 960.0), 0, at, &Shell::cod4());
+            let mut shell = Shell::cod4();
+            if own {
+                shell.server_set("hud_fade_stance", "0");
+            }
+            let q = hud.build(&s, (1280.0, 960.0), 0, at, &shell);
             [
                 "compass_map_",
                 "ammo_counter_bullet",
                 "tickertape_256",
                 "tickertape_background",
                 "hint_mantle",
+                "stance_stand",
             ]
             .map(|n| q.iter().any(|q| q.texture.contains(n)))
         };
-        let stock = [true, true, true, true, false];
+        let stock = [true, true, true, true, false, false];
         assert_eq!(images(false), stock, "the stock menus");
-        let own = [false, false, true, true, true];
+        let own = [false, false, true, true, true, true];
         assert_eq!(images(true), own, "a mod's items, its map and clip hidden");
         for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
             s.set_configstring_for_test(h::CS_NORTH_YAW, cs);

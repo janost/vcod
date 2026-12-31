@@ -910,7 +910,7 @@ impl Domain {
 
 /// 1.7's HUD places and message widths (`iw3mp.exe` 0x43ba5f..0x43d23f), its field of view
 /// (0x43ad70..0x43ae89) and `r_blur` (0x62c55d): name, default, flags, domain.
-const COD4_DOMAIN_DVARS: [(&str, &str, u32, Domain); 10] = {
+const COD4_DOMAIN_DVARS: [(&str, &str, u32, Domain); 11] = {
     const PLACE: Domain = Domain::Vec2(0.0, 640.0);
     const WIDTH: Domain = Domain::Int(130, 1664);
     [
@@ -924,6 +924,8 @@ const COD4_DOMAIN_DVARS: [(&str, &str, u32, Domain); 10] = {
         ("cg_fovScale", "1", CHEAT, Domain::Float(0.2, 2.0)),
         ("cg_fovMin", "10", CHEAT, Domain::Float(1.0, 160.0)),
         ("r_blur", "0", CHEAT, Domain::Float(0.0, 32.0)),
+        // 0x4408b1
+        ("hud_fade_stance", "1.7", ARCHIVE, Domain::Float(0.0, 30.0)),
     ]
 };
 

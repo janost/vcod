@@ -13,7 +13,7 @@ use super::text::line;
 use super::{Cod4Hud, image_of, quad, text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 use crate::play::cod4::{Cod4Session, Fired};
 
 /// The bar menus, in the zone's menu list order (`common_mp`).
@@ -30,6 +30,9 @@ pub(super) fn board_menu(s: &Cod4Session) -> bool {
     s.menus.open().is_none() && s.gamestate().and_then(slot).is_some()
 }
 
+/// The stance indicator's menu. The stock item stands off the screen; mods bring it in.
+pub(super) const STANCE_MENU: &str = "stance";
+const OD_STANCE: i32 = 20;
 const OD_HOLD_BREATH: i32 = 71;
 const OD_MANTLE: i32 = 80;
 const OD_INVALID_CMD: i32 = 113;
@@ -71,6 +74,18 @@ fn invalid_cmd_key(kind: u8) -> Option<&'static str> {
         8 => "WEAPON_LOCKON_REQUIRED",
         9 => "WEAPON_TARGET_NOT_ENOUGH_CLEARANCE",
         _ => return None,
+    })
+}
+
+/// `CG_DrawPlayerStance`'s icon (0x442120, 0x441b30; cod4-hud.md 23). `None` unless
+/// `hud_fade_stance` is 0: above it 1.7 shows the icon that long after a stance key only.
+fn stance_icon(snap: &Snapshot, shell: &Shell) -> Option<&'static str> {
+    use vcod_cod4::pmove::pmf;
+    let flags = snap.ps.word(ps_word!("pm_flags"));
+    (shell.cvar_f32("hud_fade_stance") == 0.0).then_some(match flags {
+        f if f & pmf::PRONE != 0 => "stance_prone",
+        f if f & pmf::DUCKED != 0 => "stance_crouch",
+        _ => "stance_stand",
     })
 }
 
@@ -146,6 +161,12 @@ impl Cod4Hud {
                 fore[3] = f(&e.forecolor_a);
             }
             if it.kind == ITEM_TYPE_OWNERDRAW {
+                if it.owner_draw == OD_STANCE
+                    && let Some(tex) = stance_icon(snap, shell).and_then(|m| image_of(l, m))
+                {
+                    let [x, y, w, h] = placed(sp, (r, it.align));
+                    out.push(quad(x, y, w, h, fore, tex, false));
+                }
                 if let Some(h) = self.hint(l, it, r, s, snap, shell, now) {
                     draw_hint(l, it, &h, sp, out);
                     texts.push(h.text);
