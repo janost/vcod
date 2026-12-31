@@ -344,7 +344,7 @@ fn anim_locals_in(a: Cod4Arith, shared: bool) -> Option<Sampled> {
     use vcod_cod4::anim::BodySource;
     use vcod_cod4::anim::script_string;
     use vcod_cod4::xanimcalc::{Parts, Tree, calc, player_locals};
-    use vcod_common::playerpose::Leaf;
+    use vcod_common::playerpose::{Leaf, LeafTree};
     use vcod_common::skeleton::Skeleton;
     let zones = [zone("mp_crash")?, zone("common_mp")?];
     let mut parts: HashMap<String, Parts> = HashMap::new();
@@ -507,17 +507,19 @@ fn anim_locals_in(a: Cod4Arith, shared: bool) -> Option<Sampled> {
             let walk = |i: usize| &walks.iter().find(|(k, _)| *k == i).expect("walked").1;
             let main = walk(walks[0].0).kids.as_slice();
             assert_eq!(main.len(), 1, "{line}");
-            let channels: Vec<(f32, Vec<Leaf>)> = walk(main[0].0)
+            let channels: Vec<(f32, Vec<LeafTree>)> = walk(main[0].0)
                 .kids
                 .iter()
                 .map(|&(node, weight)| {
                     let leaves = walk(node)
                         .kids
                         .iter()
-                        .map(|&(k, w)| Leaf {
-                            clip: walk(k).leaf.expect("a leaf under a node").to_string(),
-                            time: walk(k).time,
-                            weight: w,
+                        .map(|&(k, w)| {
+                            LeafTree::Leaf(Leaf {
+                                clip: walk(k).leaf.expect("a leaf under a node").to_string(),
+                                time: walk(k).time,
+                                weight: w,
+                            })
                         })
                         .collect();
                     (weight, leaves)

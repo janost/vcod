@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use vcod_cod2::player::eflags as cod2_eflags;
 
 use super::*;
+use vcod_common::playerpose::LeafTree;
 
 /// A man whose model and place change under his clips, who runs, shoots, reloads and mantles, beside
 /// 1.7's own node times (cod4-player-anims.md 6.1).
@@ -54,10 +55,13 @@ fn a_watched_mans_clips_run_as_in_retail() {
             clips.map(|c| c.0),
             "{t}"
         );
-        let ours = players.clip_times(src, 1, frame, t).unwrap();
-        for (ours, (wire, want)) in ours.into_iter().zip(clips) {
+        let ours = players.tree(src, 1, frame, t).unwrap();
+        for ((_, nodes), (wire, want)) in ours.iter().zip(clips) {
             let Some(want) = want else { continue };
-            let off = (ours.unwrap() - want).abs();
+            let name = players.anim_name(src, *wire).unwrap();
+            let mut leaves = nodes.iter().flat_map(LeafTree::leaves);
+            let ours = leaves.find(|l| l.clip == name).unwrap().time;
+            let off = (ours - want).abs();
             assert!(
                 off.min(1.0 - off) < 0.002,
                 "{t}: clip {wire} at {ours:?}, 1.7 {want}"
@@ -65,6 +69,120 @@ fn a_watched_mans_clips_run_as_in_retail() {
         }
     }
     assert!(seen > 500, "{seen} frames of {}", rows.len());
+}
+
+/// A gunner who mounts, lets go, dies in the fade, spawns in one and dies on his gun, beside 1.7's
+/// own tree (cod4-player-anims.md 6.2).
+#[test]
+fn a_gunners_pose_fades_as_in_retail() {
+    use crate::play::cod4_players::{Cod4Players, GunInfo};
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    /// Each clip's part of the legs' pose.
+    fn share(nodes: &[LeafTree], w: f32, out: &mut BTreeMap<String, f32>) {
+        let weight = |n: &LeafTree| match n {
+            LeafTree::Leaf(l) => l.weight,
+            LeafTree::Node(w, _) => *w,
+        };
+        let sum: f32 = nodes.iter().map(weight).sum();
+        for n in nodes {
+            let w = w * weight(n) / sum;
+            match n {
+                LeafTree::Leaf(l) => *out.entry(l.clip.clone()).or_default() += w,
+                LeafTree::Node(_, kids) => share(kids, w, out),
+            }
+        }
+    }
+    let scene = format!("{FIXTURES}/../shots/scenes/overgrown_gunner");
+    let text = std::fs::read_to_string(format!("{scene}.txt")).unwrap();
+    let mut rows: BTreeMap<(i32, u32), &str> = (text.lines())
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            let mut w = l.splitn(3, ' ');
+            let mut int = || w.next().unwrap().parse::<i32>().unwrap();
+            ((int(), int() as u32), w.next().unwrap())
+        })
+        .collect();
+    let data = std::fs::read(format!("{scene}.dm_1")).unwrap();
+    let mut s = Cod4Session::play_demo(data, false).unwrap();
+    let mut loaded = None;
+    let mut players = Cod4Players::default();
+    let mut ms = 0.0;
+    while !s.finished() {
+        ms += 50.0;
+        s.step(ms).unwrap();
+        let Some(scene) = s.scene() else { continue };
+        let (models, weapons, src) = loaded.get_or_insert_with(|| {
+            let ents = s.entity_assets();
+            crate::cod4_fly::load_bodies(install.home(), "mp_overgrown", &ents).unwrap()
+        });
+        let views: Vec<(u32, &BodyView)> = (scene.entities.iter())
+            .filter_map(|d| Some((d.number, d.body.as_ref()?)))
+            .collect();
+        let gun = |v: &BodyView| {
+            let (number, weapon) = v.gun.clone()?;
+            let d = scene.entities.iter().find(|d| d.number == number)?;
+            let Visual::Model(model) = &d.visual else {
+                return None;
+            };
+            let bones = &models.get(model)?.bones;
+            let tag = |n: &str| bones.iter().find(|b| b.name == n).map(|b| b.pos);
+            Some(GunInfo {
+                rotate_inc: weapons[weapon.as_ref()?].rotate_inc,
+                frame: vcod_cod2::player::GunFrame {
+                    model: model.clone(),
+                    weapon: weapon?,
+                    origin: d.origin,
+                    angles: d.angles.to_array(),
+                    barrel: d.turret?,
+                },
+                tags: (tag("tag_aim")?, tag("tag_weapon")?),
+                skel: src.gun_skel(model),
+                sampled: Vec::new(),
+            })
+        };
+        let guns: Vec<_> = views.iter().map(|(_, v)| gun(v)).collect();
+        let t = scene.render_time;
+        players.posed(src, weapons, &views, &guns, t, scene.server_time);
+        for (n, v) in &views {
+            let Some(row) = rows.remove(&(t, *n)) else {
+                continue;
+            };
+            let words: Vec<&str> = row.split(' ').collect();
+            if !v.frame.corpse {
+                let c = players.controls(*n, &v.frame).unwrap();
+                for (ours, want) in [c.back_up[0], c.head[0]].iter().zip(&words) {
+                    let want: f32 = want.parse().unwrap();
+                    assert!(
+                        (ours - want).abs() < 0.02,
+                        "{t}: {n} turned {ours}, 1.7 {want}"
+                    );
+                }
+            }
+            let mut ours = BTreeMap::new();
+            share(
+                &players.tree(src, *n, &v.frame, t).unwrap()[0].1,
+                1.0,
+                &mut ours,
+            );
+            for w in &words[2..] {
+                let (wire, want) = w.split_once('=').unwrap();
+                let name = players.anim_name(src, wire.parse().unwrap()).unwrap();
+                let ours = ours.remove(&name).unwrap_or(0.0);
+                let want: f32 = want.parse().unwrap();
+                assert!(
+                    (ours - want).abs() < 0.003,
+                    "{t}: {n} {name} at {ours}, 1.7 {want}"
+                );
+            }
+            assert!(
+                ours.values().all(|w| *w < 0.003),
+                "{t}: {n} also has {ours:?}"
+            );
+        }
+    }
+    assert!(rows.is_empty(), "never drawn: {rows:?}");
 }
 
 /// The spectator capture's walker with its entity's pitch and `leanf` overridden

@@ -2168,7 +2168,7 @@ VERIFIED for CoD2 (its Windows client on a demo of a release: spread arms for on
 50 ms picture, then the standing pose). vcod keeps the gunner's pose for that
 picture and drops the group from the next (`playerpose::left_bare`), on every
 game. INFERRED for CoD1 and UO, off the same function. CoD4 has no reset here
-and fades the pose out (cod4-player-anims.md 6.1).
+and fades the pose out (cod4-player-anims.md 6.2).
 
 #### 15.8.5 A corpse that enters the view
 
