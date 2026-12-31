@@ -4302,6 +4302,27 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   absent, .rodata 0x9ff3c), which go out as `SCOORD`/`TCOORD`; owner and
   team moved to +0x7c/+0x80 (`HudElem_Alloc` 0x51a1c) (INFERRED (decompile)).
   dom's capping icon passes five.
+  - What the client does with them. VERIFIED (the instructions),
+    `uo_cgame_mp_x86.dll` 0x3002a1d0, the draw of a type 3 element: both at
+    1.0 (compared as bits, 0x3002a272..0x3002a284) draw the whole picture
+    (0x3001caa0). Any other pair draws the picture from (0, 0) to (s, t)
+    stretched over the element's box (0x3001cb00), with s below 0 from
+    (-s, 0) to (0, t), mirrored. 0 has no meaning of its own: s and t 0
+    draw the one texel in the corner.
+  - VERIFIED (the instructions): the box's width and height (0x30029920,
+    0x30029980) follow `scaleOverTime`, s and t do not, so a scaling box
+    stretches a fixed part of the picture. A clock (types 8 and 9,
+    0x3002a000) never reads them.
+  - INFERRED, a slip: the branch with coordinates pushes the record's y
+    (`[esi+4]`, 0x3002a2da), not the one corrected for the font's height
+    (`[esp+0xc]`), so an element shorter than its font and aligned to its
+    middle or bottom sits off by the difference. The two stock MP elements
+    with coordinates, dom's icon and the MG's heat bar back (`1.0, 0.20`,
+    `_turret_gmi.gsc`), are aligned to the top. vcod keeps the corrected y.
+  - VERIFIED, retail UO on a demo of mp_foy: a flag being taken shows the
+    upper part of the new flag at its true size.
+  - vcod: `hudelem::shader_uvs`. Both at 0 draw the whole picture, as 1.1
+    and 1.5 send neither.
 - **`setClock`/`setClockUp`** (UO 0x52c95/0x52cca, 1.1 0x4c644/0x4c664,
   shared body UO 0x529c5): three or five arguments, both times rounded up to
   ms, `time` above zero except for `setClockUp`, `duration` above zero, the
