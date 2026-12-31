@@ -94,9 +94,9 @@ impl<const P: usize, const N: usize> Priorities<P, N> {
     }
 }
 
-/// A script's reverb or channel volumes for one player (CoD2 Mac 0x1e2ea4, cod2-sound.md 7.12;
-/// CoD4 `iw3mp.exe` 0x44b8a0, 0x44b9f0, 0x44bab0, 0x44bbb0).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A script's sound command, the same letters and units in CoD2 (Mac 0x1e2ea4) and CoD4
+/// (`iw3mp.exe` 0x44be40): cod2-sound.md 7.7, 7.12 and 7.13.
+#[derive(Clone, Debug, PartialEq)]
 pub enum MixCommand {
     /// `r <priority> "<room>" <dry> <wet> <fade s>`. vcod reads no room type and no dry level.
     Reverb { prio: usize, wet: f32, fade_ms: i32 },
@@ -110,6 +110,13 @@ pub enum MixCommand {
     },
     /// `F <priority> <fade s>`.
     VolumesOff { prio: usize, fade_ms: i32 },
+    /// `o <alias>`, `musicPlay`. CoD4's second word is not read: whether the track's rate follows
+    /// the time scale.
+    Music(String),
+    /// `p <fade ms>`, `musicStop`.
+    MusicStop(i64),
+    /// `q <volume> <ms>`, `soundFade`.
+    Fade(f32, i32),
 }
 
 impl MixCommand {
@@ -120,6 +127,7 @@ impl MixCommand {
             n.filter(|&n| n < end)
         };
         let fade_ms = |i: usize| ((atof(&words[i]) * 1000.0 + 0.5).floor() as i32).max(0);
+        let arg = |i: usize| words.get(i).map_or("", String::as_str);
         Some(match (words.first()?.bytes().next()?, words.len()) {
             (b'r', 6) => MixCommand::Reverb {
                 prio: index(1, 3)?,
@@ -139,6 +147,12 @@ impl MixCommand {
                 prio: index(1, 4)?,
                 fade_ms: fade_ms(2),
             },
+            (b'o', _) => MixCommand::Music(arg(1).to_string()),
+            (b'p', _) => MixCommand::MusicStop(i64::from(atoi(arg(1)))),
+            (b'q', _) => {
+                let volume = arg(1).trim().parse().unwrap_or(0.0);
+                MixCommand::Fade(volume, atoi(arg(2)))
+            }
             _ => return None,
         })
     }

@@ -281,7 +281,7 @@ pub fn make_cvar_server_info(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args
     let default = cx.format_number(default).ok_or(ErrorKind::BadType(
         "makeCvarServerInfo takes a renderable default",
     ))?;
-    host.cvars.make_server_info(&name, &default);
+    host.cvars.script_server_info(&name, &default);
     Ok(Value::Undefined)
 }
 

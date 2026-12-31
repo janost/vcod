@@ -617,6 +617,8 @@ impl AudioSystem {
         };
         self.map = Some(map.to_string());
         self.stop_all();
+        // The cgame's first snapshot (cod11-sound-system.md 10).
+        self.music.fade = SoundFade::FULL;
         self.last_pick.clear();
         self.pick_counts.clear();
         self.subtitles.clear();
@@ -634,13 +636,18 @@ impl AudioSystem {
     /// `SND_StopSounds` (Mac 0x4ca92, `iw3mp.exe` 0x5c6220). The caller restarts the ambient from
     /// its configstring; a loop restarts with the next snapshot.
     pub fn stop_all(&mut self) {
-        self.stop_all_but_room();
+        self.stop_voices();
         self.room_levels = mix::Priorities::new(0.0);
         self.set_room_wet(0.0);
     }
 
-    /// [`Self::stop_all`] with 1, a `vid_restart`'s, which keeps the room.
-    pub fn stop_all_but_room(&mut self) {
+    /// [`Self::stop_all`] with 1, which keeps the room, and the cgame that starts over.
+    pub fn stop_for_vid_restart(&mut self) {
+        self.stop_voices();
+        self.music.fade = SoundFade::FULL;
+    }
+
+    fn stop_voices(&mut self) {
         // The table too, so a sound started this frame meets clean pools.
         self.table.clear();
         // A dropped kira handle keeps playing.
@@ -1285,10 +1292,11 @@ impl AudioSystem {
         }
     }
 
-    /// A script's `setReverb` or `setChannelVolumes`; `volumes` reads a shellshock record's, `None`
-    /// for one nothing loaded, whose zeros silence every channel (cod2-sound.md 7.13).
+    /// `volumes` reads a shellshock record's, `None` for one nothing loaded, whose zeros silence
+    /// every channel (cod2-sound.md 7.13).
     pub fn mix_command(
         &mut self,
+        fs: &dyn AssetSource,
         cmd: MixCommand,
         volumes: impl FnOnce(usize) -> Option<[f32; 11]>,
     ) {
@@ -1308,6 +1316,9 @@ impl AudioSystem {
             MixCommand::VolumesOff { prio, fade_ms } => {
                 self.channel_levels.deactivate(prio, fade_ms);
             }
+            MixCommand::Music(alias) => self.music_play(fs, &alias),
+            MixCommand::MusicStop(ms) => self.music_stop(ms),
+            MixCommand::Fade(volume, ms) => self.sound_fade(volume, ms),
         }
     }
 
@@ -2202,6 +2213,36 @@ mod tests {
         a.stop_all();
         a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 0);
         assert_eq!(a.table.len(), 1, "a map restart");
+        a.advance_fades(16.0);
+        assert_eq!(a.master(), 0.0, "a map restart keeps the level");
+        a.on_gamestate("mp_harbor");
+        assert_eq!(a.master(), 0.8, "a new map");
+        a.sound_fade(0.0, 0);
+        a.advance_fades(16.0);
+        a.stop_for_vid_restart();
+        assert_eq!(a.master(), 0.8, "a vid_restart");
+
+        // CoD4's commands as its server sends them.
+        let (fs, mut a) = system(ROWS, "mp_carentan");
+        a.profile = AudioProfile::COD4;
+        let send = |a: &mut AudioSystem, text: &str| {
+            let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, text);
+            a.mix_command(&fs, MixCommand::parse(&words).unwrap(), |_| None);
+            a.advance_fades(16.0);
+            // `cod4_client` hands the configstring over again on every frame.
+            play_ambient(a, &fs, "ambient_mp_carentan");
+            a.table.len()
+        };
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
+        assert_eq!(send(&mut a, "o MP_announcer_allies_win 1"), 2, "musicPlay");
+        assert_eq!(send(&mut a, "p 1000"), 2, "musicStop over a second");
+        a.advance_fades(1000.0);
+        assert_eq!(a.table.len(), 1, "the ambient alone");
+        assert_eq!(send(&mut a, "q 0.000000 0"), 0, "soundFade to 0");
+        assert_eq!(send(&mut a, "q 1.000000 0"), 0, "and up again");
+        assert_eq!(a.music.fade, SoundFade::FULL);
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 0);
+        assert_eq!(a.table.len(), 1, "CoD4: a changed configstring");
     }
 
     #[test]
@@ -3120,7 +3161,7 @@ mod tests {
         let send = |a: &mut AudioSystem, text: &str| {
             let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, text);
             if let Some(c) = MixCommand::parse(&words) {
-                a.mix_command(c, |i| (i == 1).then_some(record));
+                a.mix_command(&fs, c, |i| (i == 1).then_some(record));
             }
         };
         // The gains of `gun` and `tune` and the room, `ms` on.
@@ -3187,7 +3228,7 @@ mod tests {
         };
         ends("a level", &|a| a.on_gamestate("mp_burgundy"), [1.0, 0.0]);
         ends("a round", &|a| a.stop_all(), [1.0, 0.0]);
-        ends("vid_restart", &|a| a.stop_all_but_room(), [1.0, 0.4]);
+        ends("vid_restart", &|a| a.stop_for_vid_restart(), [1.0, 0.4]);
         ends("snd_restart", &|a| a.restart(&fs, 0), [0.5, 0.4]);
 
         for bad in [
