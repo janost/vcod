@@ -1855,6 +1855,30 @@ mod weapon_pins {
             }
         }
 
+        /// A shot, a throw and a grenade gone off in the hand (0x80641df, 0x8063cc8, 0x8064009).
+        #[test]
+        fn no_round_goes_under_player_sustain_ammo() {
+            for sustain in [false, true] {
+                let mut arm = Arm::default();
+                arm.rules.sustain_ammo = sustain;
+                let left = |steps: &[Step]| {
+                    let mut ps = kitted();
+                    drive(&arm, &stock(), &mut ps, steps);
+                    (ps.ammoclip[SLOT], ps.ammoclip[2])
+                };
+                let got = [
+                    left(&[(50, keys(A), 1)]),
+                    left(&[(50, keys(F), 6), (50, keys(0), 8)]),
+                    left(&[(50, keys(F), 40)]),
+                ];
+                let want = match sustain {
+                    true => [(5, 2); 3],
+                    false => [(4, 2), (5, 1), (5, 1)],
+                };
+                assert_eq!(got, want, "player_sustainAmmo {sustain}");
+            }
+        }
+
         #[test]
         fn the_sprint_key_drops_the_sight_but_a_scope_holding_its_breath() {
             let mut got = run(

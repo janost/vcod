@@ -81,6 +81,8 @@ pub struct Rules {
     pub ads_exit_delay: i32,
     /// `player_scopeExitOnDamage`: a hit takes a scope down.
     pub scope_exit_on_damage: bool,
+    /// `player_sustainAmmo`: a shot and a throw cost no round.
+    pub sustain_ammo: bool,
     /// `player_dmgtimer_stumbleTime` and `_flinchTime`: the ms past a hit they play.
     pub stumble_time: i32,
     pub flinch_time: i32,
@@ -172,6 +174,7 @@ impl Default for Rules {
             breath_fire_delay: 0.0,
             ads_exit_delay: 0,
             scope_exit_on_damage: false,
+            sustain_ammo: false,
             stumble_time: 500,
             flinch_time: 500,
             strafe_anim_cos: 0.5,
@@ -188,7 +191,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
-const DVARS: [(&str, Setter); 58] = [
+const DVARS: [(&str, Setter); 59] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -332,6 +335,7 @@ const DVARS: [(&str, Setter); 58] = [
     ("player_scopeExitOnDamage", |r, v| {
         r.scope_exit_on_damage = v != 0.0
     }),
+    ("player_sustainAmmo", |r, v| r.sustain_ammo = v != 0.0),
     ("player_dmgtimer_stumbleTime", |r, v| {
         r.stumble_time = (v as i32).clamp(0, 2000)
     }),
