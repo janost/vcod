@@ -3475,13 +3475,43 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   | `getWeaponSlotAmmo`, `getWeaponSlotClipAmmo` | 0x4838a, 0x486f3 | |
   | `attackButtonPressed` | | |
   | `isInVehicle` | | 1 while the player holds a seat |
-  | `viewKick` | 0x6db55 | damage feedback of `force` from the given point |
+  | `viewKick` | 0x6db55 | takes the frame's hits their feedback (below) |
   | `setContents` | 0x696b9 | |
   | `setTakeDamage` | 0x691d2 | writes the entity's `takedamage` (section 22) |
   | `setBounds` | | sets the link box and relinks |
 
   `weaponSlot` gains `satchel` and `binocular` (strings 0x9bc21, 0x9bc29,
   VERIFIED).
+- **`viewKick(force, origin)`** sets `damage_blood` to
+  `(force * ent->maxHealth + 50) / 100` and `damage_from` to the way from
+  `origin`. The word is the entity's own (`ent+0x244`), and only a script's
+  `.health =` writes it, on an entity without a client (`Scr_SetHealth`
+  0x6e892, the store 0x6e8e5). VERIFIED (the instructions). On a player it is
+  0, so the damage is 0 whatever the force: `P_DamageFeedback` returns, and
+  the hits he took earlier in the frame go unfelt. CoD2 and CoD4 have the same
+  code (cod2-gsc-diff.md 5.2.2, cod4-gsc.md 9.5).
+  VERIFIED live, retail UO, `client-probes/probe_viewkick`, a player on
+  mp_carentan at 100 health:
+
+  | in one frame | `damageEvent` | `damageCount` | health |
+  |---|---|---|---|
+  | `viewKick(80, ..)`, also after `self.maxhealth = 100` | stays 0 | 0 | 100 |
+  | `doDamage(20, ..)` | 1 | 20 | 80 |
+  | `doDamage`, then `viewKick` | stays 1 | 20 | 80 |
+  | `viewKick`, then `doDamage` | 2 | 20 | 80 |
+
+  Stock multiplayer calls it: `_shellshock_gmi.gsc` runs
+  `self viewkick(96, self.origin)` 150 ms into every shell shock, in all nine
+  gametypes. A `radiusDamage` of 40 beside a player there leaves one
+  `damageEvent`, the hit's, and `shellshockDuration` 2000. VERIFIED live. CoD2
+  and 1.1 call it in single player only, CoD4 nowhere in its multiplayer zones.
+
+  ```
+  COD_VERSION=uo COD_DIR=<UO install> PORT=29020 SECS=70 PROBE_UNTIL='PROBE done' tools/run_probe.sh client-probes/probe_viewkick mp_carentan
+  vcod --game-dir <UO install> --mod-dir uo --net-probe 127.0.0.1:29020 --save-snapshots --probe-secs 22 --probe-team allies --probe-uo-weapon direct --capture-tag k   # 8 s in
+  ```
+
+  vcod: `SimOp::ViewKick`, gate `modfunctions_ab`.
 - **Anims.** UO's player anim indices follow two rules 1.1's tree never
   exercised (`player-model-anim-system.md`, "United Offensive's array").
   The server's torso anims under the kar98k match retail's

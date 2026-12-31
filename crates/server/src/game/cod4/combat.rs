@@ -641,12 +641,9 @@ impl Combat4 {
         b.pose = None;
     }
 
-    /// `viewKick`'s write (0x80c455c): `slot`'s blood is `damage`, `from` the source to his origin.
-    /// `damage_fromWorld` stands if a hit of this frame set it.
-    pub(super) fn view_kick(&mut self, slot: usize, damage: i32, from: Vec3) {
-        let blood = &mut self.bodies[slot].life.blood;
-        let from_world = blood.0 != 0 && blood.1.is_none();
-        *blood = (damage, (!from_world).then(|| from.to_array()));
+    /// `viewKick`'s write (0x80c455c): `slot`'s blood is 0.
+    pub(super) fn view_kick(&mut self, slot: usize) {
+        self.bodies[slot].life.blood.0 = 0;
     }
 
     pub fn new(src: Option<Arc<BodySource>>, slots: usize) -> Combat4 {

@@ -1348,12 +1348,7 @@ impl Cod2Level {
                     set_bit(&mut p.ps.pm_flags, bit, on);
                 }
                 SimOp::ShellshockAnim => self.shellshock_anim(slot),
-                // `damage_fromWorld` stands if a hit of this frame set it (0x811648e).
-                SimOp::ViewKick { damage, from } => {
-                    p.damage_from_world &= p.damage_blood != 0;
-                    p.damage_blood = damage;
-                    p.damage_from = p.ps.origin - Vec3::from(from);
-                }
+                SimOp::ViewKick => p.damage_blood = 0,
                 // UO's vehicles and CoD1's guns (`cod2_turret` has CoD2's).
                 SimOp::Mount { .. }
                 | SimOp::VehiclePain { .. }
