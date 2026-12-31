@@ -617,6 +617,8 @@ impl AudioSystem {
         };
         self.map = Some(map.to_string());
         self.stop_all();
+        // The cgame's first snapshot (cod11-sound-system.md 10).
+        self.music.fade = SoundFade::FULL;
         self.last_pick.clear();
         self.pick_counts.clear();
         self.subtitles.clear();
@@ -634,13 +636,18 @@ impl AudioSystem {
     /// `SND_StopSounds` (Mac 0x4ca92, `iw3mp.exe` 0x5c6220). The caller restarts the ambient from
     /// its configstring; a loop restarts with the next snapshot.
     pub fn stop_all(&mut self) {
-        self.stop_all_but_room();
+        self.stop_voices();
         self.room_levels = mix::Priorities::new(0.0);
         self.set_room_wet(0.0);
     }
 
-    /// [`Self::stop_all`] with 1, a `vid_restart`'s, which keeps the room.
-    pub fn stop_all_but_room(&mut self) {
+    /// [`Self::stop_all`] with 1, which keeps the room, and the cgame that starts over.
+    pub fn stop_for_vid_restart(&mut self) {
+        self.stop_voices();
+        self.music.fade = SoundFade::FULL;
+    }
+
+    fn stop_voices(&mut self) {
         // The table too, so a sound started this frame meets clean pools.
         self.table.clear();
         // A dropped kira handle keeps playing.
@@ -2202,6 +2209,14 @@ mod tests {
         a.stop_all();
         a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 0);
         assert_eq!(a.table.len(), 1, "a map restart");
+        a.advance_fades(16.0);
+        assert_eq!(a.master(), 0.0, "a map restart keeps the level");
+        a.on_gamestate("mp_harbor");
+        assert_eq!(a.master(), 0.8, "a new map");
+        a.sound_fade(0.0, 0);
+        a.advance_fades(16.0);
+        a.stop_for_vid_restart();
+        assert_eq!(a.master(), 0.8, "a vid_restart");
     }
 
     #[test]
@@ -3187,7 +3202,7 @@ mod tests {
         };
         ends("a level", &|a| a.on_gamestate("mp_burgundy"), [1.0, 0.0]);
         ends("a round", &|a| a.stop_all(), [1.0, 0.0]);
-        ends("vid_restart", &|a| a.stop_all_but_room(), [1.0, 0.4]);
+        ends("vid_restart", &|a| a.stop_for_vid_restart(), [1.0, 0.4]);
         ends("snd_restart", &|a| a.restart(&fs, 0), [0.5, 0.4]);
 
         for bad in [
