@@ -119,7 +119,7 @@ pub fn trim_heap() {
     }
 }
 
-/// Keeps a server's resident set near the live heap over map changes: blocks of 1 MB and up go back
+/// Keeps the resident set near the live heap over map changes: blocks of 1 MB and up go back
 /// to the system when freed. Left alone, glibc raises that bound to 32 MB
 /// (cod2-client-perf.md 5.3.1). Call it before the first thread starts. Nothing off glibc.
 pub fn steady_heap() {

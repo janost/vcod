@@ -80,7 +80,8 @@ second round on.
   measured the same, 4 and 8 MB kept 30 to 90 MB more on CoD2 and UO.
 - The price is page faults: about 20000 more a CoD2 change, the 140 ms
   above. A settled level's ticks fault on nothing under either.
-- The client keeps glibc's defaults and `laps::trim_heap` (5.3.2).
+- The client sets the same bound and calls `laps::trim_heap` after a load
+  (5.3.2).
 
 #### 5.3.2 The client over a map rotation
 
@@ -88,7 +89,8 @@ The window client on vcod-server with six bots, three stock maps by four
 rounds with a kill, spectating, `vid_restart`, an `r_aaSamples` change and a
 reconnect between them, 26 s after each load. MB at the first, second, third
 and fourth visit of one map, on lavapipe, whose own heap is in `RssAnon` and
-in malloc's live bytes; its textures are in neither.
+in malloc's live bytes; its textures are in neither. On glibc's defaults,
+without the bound below:
 
 | map | `RssAnon` | malloc, live | vcod's own live | GPU allocations |
 |---|---|---|---|---|
@@ -102,7 +104,7 @@ in malloc's live bytes; its textures are in neither.
   CoD4's zone cache (cod4-client-perf.md 34.7).
 - `RssAnon` grows because free pieces stay between live blocks, which
   `malloc_trim` cannot hand back. Most of it comes in the first three rounds.
-- `laps::steady_heap` in the client, side by side with a client without it,
+- `laps::steady_heap`, the client's first line, against that. Side by side,
   loads alone, from the second round on:
 
 | | `VmRSS` | a load to its first frame |
@@ -111,8 +113,10 @@ in malloc's live bytes; its textures are in neither.
 | UO | -230 MB (-14%) | +4.7 to +8.1% a map, 47 to 57 ms |
 | CoD4 | -230 MB (-5%) | +2.5 to +4.6% a map, 43 to 76 ms |
 
-  A 4 MB bound saves 200 to 250 MB for 3 to 5.5%. The client stays without
-  it: the limit set for it was 5% on a load.
+  A 4 MB bound saves 200 to 250 MB for 3 to 5.5%.
+- The bound does not replace `laps::trim_heap`: blocks under 1 MB still fill
+  the arenas. Without the trim the bound's `VmRSS` is 100 MB higher on CoD2,
+  130 MB on UO and 2.1 GB on CoD4, and no load is faster beyond the noise.
 
 ## 6. The sd level's first frame
 

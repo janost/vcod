@@ -858,6 +858,7 @@ fn hud_lines(
 
 /// The client binary's entry point (`src/main.rs`).
 pub fn main() -> Result<()> {
+    vcod_common::laps::steady_heap();
     match std::panic::catch_unwind(run) {
         Ok(ran) => ran.inspect_err(|e| fatal::end(&format!("Error: {e:?}"), &format!("{e:#}"))),
         // The hook logged it, and vcod could not go on.
