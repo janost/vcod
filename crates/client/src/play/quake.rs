@@ -306,18 +306,8 @@ mod tests {
         }
         let ev = GameEvent {
             event: EV_EARTHQUAKE,
-            parm: 0,
             entity_num: 70,
-            client_num: -1,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         };
         let q = from_event(p, &ev, Some(&es), Vec3::ZERO).unwrap();
         assert_eq!((q.scale, q.duration_ms, q.radius), (0.5, 1500.0, 600.0));

@@ -129,16 +129,9 @@ pub(super) mod tests {
             event: crate::fx::registry::EV_OBITUARY,
             parm,
             entity_num: 99,
-            client_num: -1,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
             other_entity_num: victim,
             attacker_entity_num: attacker,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         }
     }
 

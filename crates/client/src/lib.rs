@@ -6426,18 +6426,10 @@ mod tests {
 
         let hit = net::events::GameEvent {
             event: fx::registry::EV_BULLET_HIT_SMALL,
-            parm: 0,
             entity_num: 40,
-            client_num: -1,
-            weapon: 0,
             surf_type: 5, // concrete
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
             other_entity_num: 40,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..net::events::GameEvent::default()
         };
         let ctx = fx::registry::ResolveCtx {
             brass: &HashMap::new(),

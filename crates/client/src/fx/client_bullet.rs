@@ -174,16 +174,12 @@ pub fn hit_event(
         event: EV_UO_BULLET_HIT,
         parm: dir_to_byte(normal.to_array()),
         entity_num: ENTITYNUM_WORLD,
-        client_num: -1,
         weapon: round.weapon,
         surf_type,
         pos: pos.to_array(),
-        dir: [0.0; 3],
         scale: dir_to_byte(reflect.to_array()),
         other_entity_num: round.entity,
-        attacker_entity_num: -1,
-        e_type: vcod_common::net::flags::ET_GENERAL,
-        eflags: 0,
+        ..GameEvent::default()
     }
 }
 

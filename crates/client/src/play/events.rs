@@ -271,17 +271,12 @@ pub fn game_event(pred: &Predicted, client_num: i32, event: i32, parm: i32) -> G
     GameEvent {
         event,
         parm,
-        entity_num: u32::MAX,
         client_num,
         weapon: i32::from(pred.ps.weapon),
-        surf_type: 0,
         pos: pred.ps.origin.to_array(),
-        dir: [0.0; 3],
-        scale: 0,
-        other_entity_num: u32::MAX,
-        attacker_entity_num: -1,
         e_type: ET_PLAYER,
         eflags: mounted | seated,
+        ..GameEvent::default()
     }
 }
 
@@ -298,15 +293,7 @@ mod tests {
             parm,
             entity_num,
             client_num: 3,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         }
     }
 
@@ -365,18 +352,8 @@ mod tests {
         };
         let ev = |event: i32, client_num: i32| GameEvent {
             event,
-            parm: 0,
-            entity_num: u32::MAX,
             client_num,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         };
         assert_eq!(
             forced_stance(&ev(EV_STANCE_FORCE_STAND, 2), 2, false),
