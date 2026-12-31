@@ -241,7 +241,7 @@ impl App {
                 let collision = session.map(|clip| {
                     sc.spawn(move || {
                         crate::fatal::contained("the collision", || {
-                            Ok(crate::play::cod2::prediction_world(world, clip))
+                            Ok(crate::play::cod2::LevelWorld::new(world, clip))
                         })
                     })
                 });

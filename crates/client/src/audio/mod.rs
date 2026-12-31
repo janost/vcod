@@ -17,7 +17,7 @@ pub mod spatial;
 mod stream;
 pub mod voices;
 
-pub use loops::{LoopSounds, missile_sounds};
+pub use loops::{LoopSounds, loop_origin, missile_sounds};
 
 use ambient::Ambient;
 use loops::Loops;
@@ -228,9 +228,8 @@ pub(crate) struct AudioProfile {
     /// cod4-sound.md 4). Off, CoD2's: one secondary, refused when it names its
     /// own.
     pub(crate) chain_secondaries: bool,
-    /// CoD4: an entity's voice keeps its start's offset
-    /// (`SND_SetChannelStartInfo`, cod4-sound.md 4), so a brush model sounds at
-    /// its bounds' middle.
+    /// CoD2 and CoD4: an entity's voice keeps its start's offset (cod2-sound.md 5.2,
+    /// cod4-sound.md 4), so a brush model sounds at its bounds' middle.
     pub(crate) entity_offsets: bool,
     /// CoD2: the environment effects set the room.
     pub(crate) environment: bool,
@@ -263,6 +262,7 @@ impl AudioProfile {
         aliases: AliasSource::Cod2Csv,
         volume_scale: COD2_VOLUME_SCALE,
         slave_lerp: true,
+        entity_offsets: true,
         environment: true,
         ambient: AmbientRule::Crossfade,
         ..AudioProfile::COD1
@@ -1724,6 +1724,28 @@ mod tests {
         run("the loop's entity leaves", &gone, true, 1);
         run("the level ends", &|a, _| a.on_gamestate("mp_bog"), true, 0);
         run("the file is broken", &|_, _| {}, false, 0);
+        // A brush model's loop, 32 over its origin, whose file comes while the model moves.
+        let wanted = BTreeMap::from([(5u32, (3, Some("hum".to_string()), Vec3::Z * 32.0))]);
+        for profile in [AudioProfile::COD2, AudioProfile::COD4] {
+            let mut a = silent(&fs, 0);
+            a.aliases_all = AliasTable::parse_csv(csv, "t.csv");
+            a.on_gamestate("mp_crash");
+            a.profile = profile;
+            a.mock_mixer();
+            let decode = a.bank.hold("a.wav");
+            a.set_loop_aliases(&fs, &wanted);
+            for x in 0..4 {
+                if x == 2 {
+                    assert_eq!(a.stats.plays, 0, "it waits");
+                    decode.send(Some(bank::tests::silence(2205))).unwrap();
+                    a.bank.get(&fs, "a.wav");
+                }
+                a.step(&HashMap::from([(5, Vec3::X * x as f32)]), &none, None);
+                let at = a.table.source(a.loops.entity[&5].id).map(|s| s.pos());
+                assert_eq!(at, Some(Vec3::new(x as f32, 0.0, 32.0)), "{profile:?}");
+            }
+            assert_eq!(a.stats.plays, 1, "{profile:?}");
+        }
     }
 
     /// `cobra_helicopter_dying_loop` and its `_layer`. A primary out of range

@@ -53,7 +53,7 @@ pub fn cod2_load_profile() {
             let collision = std::thread::scope(|sc| {
                 let cw = sc.spawn(|| {
                     let t = std::time::Instant::now();
-                    crate::play::cod2::prediction_world(&bsp, bsp.clip.clone().unwrap());
+                    crate::play::cod2::LevelWorld::new(&bsp, bsp.clip.clone().unwrap());
                     ms(t)
                 });
                 r.load_world(&bsp, &fs).unwrap();

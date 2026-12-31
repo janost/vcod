@@ -72,7 +72,7 @@ pub struct Brush {
 /// models").
 #[derive(Debug, Clone)]
 pub struct Model {
-    /// Relative to the brushmodel's origin brush. Unused outside tests.
+    /// Relative to the brushmodel's origin brush.
     pub mins: [f32; 3],
     pub maxs: [f32; 3],
     pub first_soup: u32,

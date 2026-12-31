@@ -430,6 +430,13 @@ the arms.
 entity before its type's drawer. VERIFIED. That plays configstring
 `590 + es.loopSound` through `CG_PlaySoundAliasByName` at the entity's
 `lerpOrigin` each frame, when `loopSound` is set. VERIFIED.
+A brush model's (`solid` 0xffffff) plays at that plus the middle of inline
+model `index`, not turned with the entity: 12 bytes each from `cgs` + 0x24308,
+which `CG_RegisterGraphics` (0x14374a) fills with half way between the mins and
+the maxs of `R_ModelBounds` (0xcffe2), from model 1 on, so an `index` of 0 adds
+nothing. The voice then keeps that offset in the entity's axes (5.2). VERIFIED
+(the decompiled functions). That those bounds are the map file's model lump's
+is INFERRED. vcod: `audio::loop_origin`, CoD4's rule too.
 `ScrCmd_PlayLoopSound` (0x19e5f6) sets `loopSound` to `G_SoundAliasIndex`'s
 index. VERIFIED. The stock maps' `soundfx` emitters (`maps/mp/_fx.gsc`) and
 the S&D bomb's `bomb_tick` ride it. VERIFIED (the iwd scripts). `CG_Missile`
@@ -627,8 +634,6 @@ as 1.1's does: vcod's `App::after_menu` for `Mode::Cod2` as for
 - Every other event sound sits on its entity's origin (5.2). Retail starts it at
   the newest state's `pos.trBase` (`CG_PlayEntitySoundAlias`, 0x144c14) and
   keeps that gap, for a running player his step of one snapshot.
-- A loop on a brush model plays at the entity's origin. Retail adds the inline
-  model's middle (`CG_EntityEffects`, `solid` 0xffffff). VERIFIED (0x163dd0).
 - The reverb is one kira reverb on the main track standing in for every Miles
   room type, its mix set by the wet level in force (7.12; the shellshock's
   room rides priority 2): a `nowetlevel` row is not kept dry, and the room
