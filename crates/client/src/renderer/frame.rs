@@ -1169,7 +1169,7 @@ impl Renderer {
                 });
                 pass.set_bind_group(0, &hud.bind_group, &[]);
                 pass.set_vertex_buffer(0, hud.vertex_buf.slice(..));
-                pass.set_index_buffer(hud.index_buf.slice(..), wgpu::IndexFormat::Uint16);
+                pass.set_index_buffer(self.hud_pass.index_buf.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..(hud_quads * 6) as u32, 0, 0..1);
             }
         }
