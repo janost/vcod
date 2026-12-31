@@ -1253,10 +1253,8 @@ impl Cod4Level {
                     place(&mut p.ps, ps.origin.to_array(), angles, Some(&cmd));
                     continue;
                 }
-                SimOp::ViewKick { damage, from } => {
-                    let o = std::array::from_fn(|k| f32::from_bits(p.ps.word(ps!(3 "origin")[k])));
-                    self.combat
-                        .view_kick(slot, damage, Vec3::from(o) - Vec3::from(from));
+                SimOp::ViewKick => {
+                    self.combat.view_kick(slot);
                     continue;
                 }
                 // CoD4's own builtins raise its events, holster and hurt; the rest are CoD1's guns,

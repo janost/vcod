@@ -2,6 +2,7 @@
 //! UO (`client-probes/probe_mod_functions`; cod11-gsc-object-model.md 23.10).
 
 use crate::common;
+use vcod_common::net::msg::PsField;
 
 fn check(fs: Option<vcod_common::pk3::Pk3Fs>, retail: &str) {
     let Some(fs) = fs else { return };
@@ -24,6 +25,36 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, retail: &str) {
         .collect();
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     assert_eq!(ours.len(), retail.len(), "{:?}", ours.last());
+}
+
+/// `client-probes/probe_viewkick` on retail UO: `damageEvent`, `damageCount` and the health of the
+/// viewer. The call alone moves none of them, and a hit ahead of it in the frame goes unfelt.
+#[test]
+fn a_view_kick_leaves_a_player_what_retail_uo_does() {
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let src = common::client_probe("probe_viewkick");
+    let boot = common::Boot {
+        script: Some(&src),
+        ..common::Boot::new("mp_carentan", "probe_viewkick")
+    };
+    let (sv, now) = boot.start(fs);
+    let mut l = common::Lobby::new(sv, now);
+    l.add("allies", "m1garand_mp");
+    let mut seen = Vec::new();
+    l.run_until_done(800, |l| {
+        let p = &mut l.peers[0];
+        p.cl.send_frame(&common::holding(&p.cl));
+        l.step(None);
+        if l.sv.script_log().iter().any(|x| x.contains("PROBE phase")) {
+            let (p, ps) = (l.peers[0].cl.protocol(), &l.snap(0).ps);
+            let hit = [PsField::DamageEvent, PsField::DamageCount].map(|f| ps.get(p, f));
+            seen.push((hit, ps.arrays.stats[0]));
+        }
+    });
+    seen.dedup();
+    assert_eq!(seen, [([0, 0], 100), ([1, 20], 80), ([2, 20], 80)]);
 }
 
 #[test]
