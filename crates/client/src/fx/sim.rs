@@ -2482,7 +2482,7 @@ pub struct FxSystem {
     /// The camera's frustum, for `frustumCull`; see [`Self::set_frustum`].
     frustum: Option<Frustum>,
     /// The last [`SpawnCx::instance`] counted out.
-    pub(crate) plays: u64,
+    plays: u64,
     /// The CoD4 level's; `None` elsewhere.
     pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
@@ -2779,13 +2779,12 @@ impl FxSystem {
         self.chained_loops.retain(|c| !c.parent.is_of(ids));
     }
 
-    /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
-    /// place they are one play.
-    fn instance_of(&mut self, path: &str, at: SpawnAt) -> u64 {
+    /// What the next play of `path` at `at` is numbered. A looping CoD4 effect's elements and spawns
+    /// come one by one (`cod4_fx::loop_key`); at one place they are one play.
+    pub(crate) fn next_play(&self, path: &str, at: SpawnAt) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let Some((effect, _)) = path.rsplit_once('#') else {
-            self.plays += 1;
-            return self.plays;
+            return self.plays + 1;
         };
         let mut h = DefaultHasher::new();
         (effect, spawn_pos(at).to_array().map(f32::to_bits)).hash(&mut h);
@@ -3008,7 +3007,10 @@ impl FxSystem {
             return Vec::new();
         }
         self.ensure_cached(fs, path);
-        let instance = self.instance_of(path, at);
+        let instance = self.next_play(path, at);
+        if instance == self.plays + 1 {
+            self.plays = instance;
+        }
         let effect = self.cache.get(path).and_then(Option::as_ref);
         let cx = SpawnCx {
             at,
