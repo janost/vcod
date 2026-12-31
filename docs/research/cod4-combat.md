@@ -1718,7 +1718,10 @@ air, read `trDelta[2]` an ulp off retail's (cod4-pmove.md 11.2);
 `ET_MISSILE` (4), `eFlags` 0x1000000, `clientNum` 64, `index` the weapon
 (a frag is a pickup item); `G_InitGrenadeMovement` the spin (pitch less
 120, two random rates); the no-draw time hides it 20..50 ms by speed;
-`grenade_fire` goes to the thrower with the grenade and name. The walk
+`grenade_fire` goes to the thrower with the grenade and name. A script's loop
+over `getEntArray("grenade", "classname")` reads the throw's start as its
+`.origin` in the frame of the throw, ahead of the first move: (438, 285,
+203.967) for a frag off a man standing there. VERIFIED live. The walk
 capture's frag reads `trDelta` (-664, -664, 120), `launchTime` 29 past
 `trTime`, `trType` 5, `apos.trType` 2, `eFlags` 0x1000000, `clientNum` 64,
 `index` 40. VERIFIED live. Ours matches each word on every row. VERIFIED

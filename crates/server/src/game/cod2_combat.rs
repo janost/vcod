@@ -2699,7 +2699,7 @@ impl Cod2Level {
     }
 }
 
-fn set_origin(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, at: Vec3) {
+pub(super) fn set_origin(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, at: Vec3) {
     let origin = cx.intern_folded("origin");
     let _ = host.write_field(cx, id, origin, Value::Vector(at.to_array()));
 }

@@ -21,6 +21,7 @@ use super::level::{Cod4Level, PsExt, ps, ring_words, write_ring};
 use super::radius::{self, Blast4, MASK_RADIUS_LOS, NO_CONE, RADIUS_DFLAGS};
 use super::vehicle::heli_trace;
 use crate::game::blast_walk::Victim;
+use crate::game::cod2_combat::set_origin;
 
 /// `ET_GENERAL`, a burst.
 const ET_GENERAL: u32 = 0;
@@ -469,7 +470,7 @@ impl Cod4Level {
         shot: RocketShot,
     ) {
         let now = self.level_time();
-        self.name_class(id, "rocket");
+        self.enter(id, "rocket", shot.start);
         let dir = shot.dir.normalize_or_zero();
         let facing = vectoangles(dir);
         let speed = d.projectile_speed as f32;
@@ -561,7 +562,7 @@ impl Cod4Level {
     ) -> Option<Missile4> {
         let now = self.level_time();
         let id = self.rt.with_host(|h, cx| h.ents.spawn(cx).ok())?;
-        self.name_class(id, "grenade");
+        self.enter(id, "grenade", start);
         let team = self
             .rt
             .client_field(slot, "sessionteam")
@@ -610,12 +611,14 @@ impl Cod4Level {
         Some(m)
     }
 
-    /// Sets a fresh missile entity's `classname`.
-    fn name_class(&mut self, id: EntId, class: &str) {
+    /// A fresh missile entity's `classname`, and its `origin` for a script that reads it ahead of
+    /// its first move.
+    fn enter(&mut self, id: EntId, class: &str, start: Vec3) {
         self.rt.with_host(|h, cx| {
             let key = cx.intern_folded("classname");
             let value = Value::String(cx.intern_exact(class));
             let _ = vcod_gsc::Host::set_field(h, cx, id, key, value);
+            set_origin(h, cx, id, start);
         });
     }
 
@@ -1114,10 +1117,7 @@ impl Cod4Level {
         };
         let (id, origin) = (m.id, m.origin);
         self.rt.host.cod4_mut().missiles[i] = m;
-        self.rt.with_host(|h, cx| {
-            let field = cx.intern_folded("origin");
-            let _ = h.write_field(cx, id, field, Value::Vector(origin.to_array()));
-        });
+        self.rt.with_host(|h, cx| set_origin(h, cx, id, origin));
     }
 
     /// `G_RunMissile`'s `SV_LinkEntity` (0x8097500, 0x80977b9) of a
