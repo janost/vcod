@@ -26,7 +26,7 @@ use vcod_cod2::net::usercmd::{MAX_PACKET_USERCMDS, default_usercmd, read_delta_u
 use vcod_cod2::net::write::{Frame2, latin1_bytes, write_server_command};
 use vcod_cod2::net::{Gamestate2, UserCmd2, latin1};
 use vcod_cod2::pmove::{PlayerState, pm_type};
-use vcod_cod2::{cs, ps};
+use vcod_cod2::ps;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::com_hash_key_bytes;
@@ -1536,7 +1536,7 @@ impl Cod2Server {
             clients
                 .iter()
                 .find(|cs| cs.number as usize == slot)
-                .map_or(TEAM_SPECTATOR as i32, |cs| cs.f[cs!("team")] as i32)
+                .map_or(TEAM_SPECTATOR as i32, |cs| cs.team())
         };
         let dl_cvars = house::DownloadCvars {
             allow: self.game.cvars().get("sv_allowDownload") != "0",

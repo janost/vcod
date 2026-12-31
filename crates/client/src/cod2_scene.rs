@@ -14,7 +14,7 @@ use vcod_cod2::net::flags::{EF_FIRING, EF_TURRET_STANCE};
 use vcod_cod2::net::protocol::PROTOCOL_118;
 use vcod_cod2::net::{ConfigStrings, EntityView, Frame};
 use vcod_cod2::player::{BodyFrame, Character};
-use vcod_cod2::{cs, es, ps};
+use vcod_cod2::{es, ps};
 use vcod_common::net::FogParams;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim::angle_subtract;
@@ -223,11 +223,10 @@ pub fn players(frame: &Frame) -> Vec<Cod2PlayerView> {
 
 /// Client `n`'s character and team.
 fn dressed(frame: &Frame, n: i32) -> (Option<Character>, i32) {
-    let mut clients = frame.snap.clients.iter();
-    let client = clients.find(|c| c.number as i32 == n);
+    let client = frame.snap.client(n);
     let character = client
         .and_then(|c| Character::from_client_state(c, |i| Some(frame.configstrings.get(i.into()))));
-    (character, client.map_or(0, |c| c.f[cs!("team")] as i32))
+    (character, client.map_or(0, |c| c.team()))
 }
 
 /// The first-person view's own body as its centity stands, which nothing draws: at `origin`, the

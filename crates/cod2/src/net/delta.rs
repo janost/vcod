@@ -175,6 +175,11 @@ impl ClientState2 {
         }
     }
 
+    /// 0 free, 1 axis, 2 allies, 3 spectator.
+    pub fn team(&self) -> i32 {
+        self.f[crate::cs!("team")] as i32
+    }
+
     /// `name`, eight words of a 32-byte NUL-padded string.
     pub fn name(&self) -> String {
         let mut b = Vec::new();

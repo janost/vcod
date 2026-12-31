@@ -142,6 +142,11 @@ impl SnapshotView {
         }
     }
 
+    /// Client `n`'s state, `None` when the snapshot does not carry it.
+    pub fn client(&self, n: i32) -> Option<&ClientState2> {
+        self.clients.iter().find(|c| c.number as i32 == n)
+    }
+
     pub fn entity(&self, number: u32) -> Option<&EntityView> {
         self.entities
             .binary_search_by_key(&number, |e| e.number)
