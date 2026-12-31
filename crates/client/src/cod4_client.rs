@@ -557,9 +557,7 @@ impl Cod4Client {
 
     /// A demo played out: `Some` with its `timedemo` line, if any.
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
-        self.session
-            .demo_over()
-            .then(|| self.session.timedemo_report())
+        self.session.playback()?.over()
     }
 
     fn now_ms(&mut self, dt: f32) -> f64 {
@@ -612,8 +610,9 @@ impl Cod4Client {
             let menu_talks = menu_was && !self.session.menus.bypass_mouse();
             self.session.talking = cx.console_open || menu_talks || self.hud.chat_field.is_some();
         }
-        self.session
-            .set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
+        if let Some(p) = self.session.playback_mut() {
+            p.clock.freeze = cx.shell.cvar_bool("cl_freezeDemo");
+        }
         self.session.set_packet_rates(
             cx.shell.cvar_i32("cl_packetdup"),
             cx.shell.cvar_i32("cl_maxpackets"),

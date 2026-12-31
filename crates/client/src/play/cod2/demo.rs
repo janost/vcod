@@ -1,18 +1,15 @@
 //! Playing a `.dm_1` and recording one (docs/research/cod2-demos.md).
 
 use super::*;
-use vcod_common::net::Msec;
+use crate::play::demos::{DemoSource, Playback};
 
-/// `demo` / `timedemo` (docs/research/cod2-demos.md): `CL_PlayDemo_f`'s `clc` fields (Mac 0x14c288)
-/// and `CL_SetCGameTime`'s clock (0x17ba76).
+/// `demo` / `timedemo` (docs/research/cod2-demos.md): `CL_PlayDemo_f`'s `clc` fields (Mac
+/// 0x14c288).
 pub(super) struct DemoPlay {
     reader: vcod_common::net::demo::DemoReader,
     /// `clc.firstDemoFrameSkipped` (+0x40194), `timedemo` (+0x4018c), `clc.timeDemoBaseTime`
     /// (+0x401ac); active once a snapshot since the last gamestate seeded it.
-    pub(super) clock: crate::play::demos::DemoTime,
-    csv: Option<crate::play::demos::TimedemoCsv>,
-    /// Also when the file is cut short.
-    ended: bool,
+    pub(super) play: Playback,
 }
 
 impl Cod2Session {
@@ -21,12 +18,10 @@ impl Cod2Session {
         let mut s = Box::new(Cod2Session::new(None, Client::new(0, 0)));
         s.demo = Some(Box::new(DemoPlay {
             reader: vcod_cod2::net::demo::reader(data),
-            clock: crate::play::demos::DemoTime::new(timedemo),
-            csv: None,
-            ended: false,
+            play: Playback::new(timedemo),
         }));
         while s.view.gamestates == 0 {
-            if !s.read_demo_message() {
+            if !s.read() {
                 if let Some(why) = s.dropped.take() {
                     bail!("{why}");
                 }
@@ -38,11 +33,13 @@ impl Cod2Session {
         Ok(s)
     }
 
-    /// `dir` is the game's `demos/`; `r_mode`'s index goes into the file's name.
-    pub fn write_timedemo_csv(&mut self, dir: PathBuf, r_mode: i32) {
-        if let Some(d) = self.demo.as_mut().filter(|d| d.clock.timedemo.is_some()) {
-            d.csv = Some(crate::play::demos::TimedemoCsv::new(dir, r_mode));
-        }
+    /// The demo this session plays.
+    pub fn playback(&self) -> Option<&Playback> {
+        self.demo.as_ref().map(|d| &d.play)
+    }
+
+    pub fn playback_mut(&mut self) -> Option<&mut Playback> {
+        self.demo.as_mut().map(|d| &mut d.play)
     }
 
     /// Whether this session plays a demo.
@@ -50,136 +47,16 @@ impl Cod2Session {
         self.demo.is_some()
     }
 
-    pub(crate) fn is_timedemo(&self) -> bool {
-        (self.demo.as_ref()).is_some_and(|d| d.clock.timedemo.is_some())
-    }
-
-    /// `cl_freezeDemo` for the next frames.
-    pub fn set_freeze_demo(&mut self, freeze: bool) {
-        if let Some(d) = self.demo.as_mut() {
-            d.clock.freeze = freeze;
-        }
-    }
-
-    /// Whether a demo stands on its drawn time ([`crate::play::demos::DemoTime::held`]).
-    pub fn demo_held(&self) -> bool {
-        self.demo.as_ref().is_some_and(|d| d.clock.held())
-    }
-
-    /// The caller then runs `CL_DemoCompleted` (Mac 0x14c096): [`Self::timedemo_report`], the
-    /// disconnect, `nextdemo`.
     pub fn demo_over(&self) -> bool {
-        self.demo.as_ref().is_some_and(|d| d.ended)
-    }
-
-    /// `CL_DemoCompleted`'s line under `timedemo`, when any time passed.
-    pub fn timedemo_report(&self) -> Option<String> {
-        self.demo.as_ref()?.clock.timedemo_report()
-    }
-
-    /// `CL_ReadDemoMessage` (Mac 0x14c132): one record parsed, false once the file has none. A
-    /// record past `MAX_MSGLEN` drops the session.
-    fn read_demo_message(&mut self) -> bool {
-        use vcod_common::net::demo::DemoEnd;
-        let Some(d) = self.demo.as_mut() else {
-            return false;
-        };
-        if d.ended {
-            return false;
-        }
-        match d.reader.next_message() {
-            Ok((seq, msg)) => {
-                match self.client.demo_message(seq as i32, &msg) {
-                    Ok(Some(p)) => self.on_message(p),
-                    Ok(None) => {}
-                    Err(e) => {
-                        self.stats.parse_errors += 1;
-                        log::warn!("cod2: demo message parse failed: {e:#}");
-                        self.drop_on_illegible(&e);
-                    }
-                }
-                true
-            }
-            Err(end) => {
-                d.ended = true;
-                // `CL_DemoCompleted` closes the csv (the drop flushes it).
-                d.csv = None;
-                match end {
-                    DemoEnd::Completed => {}
-                    DemoEnd::Truncated => crate::console::log::print("Demo file was truncated."),
-                    DemoEnd::TooLong(_) => {
-                        self.dropped = Some("CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN".into())
-                    }
-                }
-                false
-            }
-        }
-    }
-
-    /// `CL_SetCGameTime`'s demo arm (Mac 0x17ba76, cod2-demos.md). A gamestate primes it; the first
-    /// snapshot not flagged 2 seeds the clock, which is never adjusted after that.
-    fn demo_frame(&mut self) {
-        let real = self.real_ms() as i32;
-        let gamestates = self.view.gamestates;
-        let Some(d) = self.demo.as_mut() else {
-            return;
-        };
-        if d.ended {
-            return;
-        }
-        if !d.clock.started() {
-            if !d.clock.primed_read() {
-                return;
-            }
-            let snaps = self.stats.snapshots;
-            if !self.read_demo_message() {
-                return;
-            }
-            let fresh = self.stats.snapshots > snaps;
-            let Some((time, flags)) = self
-                .client
-                .parser
-                .snapshot()
-                .map(|s| (s.server_time, s.snap_flags))
-            else {
-                return;
-            };
-            if !fresh || flags & 2 != 0 || self.view.gamestates != gamestates {
-                return;
-            }
-            let d = self.demo.as_mut().expect("playing");
-            d.clock.seed(time.raw(), real);
-        }
-        let d = self.demo.as_mut().expect("playing");
-        // the csv's row counts the frames before this one's
-        if let (Some(td), Some(csv)) = (d.clock.timedemo.as_ref(), d.csv.as_mut()) {
-            let map = self.view.configstrings.map_name().unwrap_or_default();
-            csv.frame(map, td);
-        }
-        let until = d.clock.tick(real).expect("seeded");
-        self.input.keys.time = until;
-        while self
-            .client
-            .parser
-            .snapshot()
-            .is_some_and(|s| s.server_time <= Msec::from_raw(until))
-        {
-            if !self.read_demo_message() {
-                return;
-            }
-            if self.view.gamestates != gamestates {
-                if let Some(d) = self.demo.as_mut() {
-                    d.clock.reprime();
-                }
-                return;
-            }
-        }
+        self.playback().is_some_and(|p| p.ended)
     }
 
     /// A demo's frame on the recorder's eye. Nothing is predicted or sent (`cg.demoPlayback`, Mac
     /// 0x1ddafa).
     pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
-        self.demo_frame();
+        if !self.demo_over() {
+            self.demo_frame(self.real_ms() as i32);
+        }
         self.level
             .weapons
             .of(fs)
@@ -239,6 +116,70 @@ impl Cod2Session {
     }
 }
 
+impl DemoSource for Cod2Session {
+    fn play(&mut self) -> &mut Playback {
+        self.playback_mut().expect("a demo plays")
+    }
+
+    /// `CL_ReadDemoMessage` (Mac 0x14c132): one record parsed, false once the file has none. A
+    /// record past `MAX_MSGLEN` drops the session.
+    fn read(&mut self) -> bool {
+        use vcod_common::net::demo::DemoEnd;
+        let Some(d) = self.demo.as_mut() else {
+            return false;
+        };
+        if d.play.ended {
+            return false;
+        }
+        match d.reader.next_message() {
+            Ok((seq, msg)) => {
+                match self.client.demo_message(seq as i32, &msg) {
+                    Ok(Some(p)) => self.on_message(p),
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.stats.parse_errors += 1;
+                        log::warn!("cod2: demo message parse failed: {e:#}");
+                        self.drop_on_illegible(&e);
+                    }
+                }
+                true
+            }
+            Err(end) => {
+                d.play.end();
+                match end {
+                    DemoEnd::Completed => {}
+                    DemoEnd::Truncated => crate::console::log::print("Demo file was truncated."),
+                    DemoEnd::TooLong(_) => {
+                        self.dropped = Some("CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN".into())
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    fn newest(&self) -> Option<(i32, u8)> {
+        let s = self.client.parser.snapshot()?;
+        Some((s.server_time.raw(), s.snap_flags))
+    }
+
+    fn snapshots(&self) -> usize {
+        self.stats.snapshots
+    }
+
+    fn gamestates(&self) -> u32 {
+        self.view.gamestates
+    }
+
+    fn map(&self) -> String {
+        self.map_name().unwrap_or_default().to_string()
+    }
+
+    fn draws_at(&mut self, time: i32) {
+        self.input.keys.time = time;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,25 +194,17 @@ mod tests {
         let fs = Pk3Fs::empty();
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
         let mut plain = Cod2Session::play_demo(data.to_vec(), false).unwrap();
-        plain.write_timedemo_csv(dir.clone(), 3);
-        assert!(plain.demo.as_ref().unwrap().csv.is_none());
+        plain.play().write_csv(dir.clone(), 3);
+        assert!(plain.play().csv.is_none());
         let mut s = Cod2Session::play_demo(data.to_vec(), true).unwrap();
-        s.write_timedemo_csv(dir.clone(), 3);
+        s.play().write_csv(dir.clone(), 3);
         let mut frames = 0;
         while !s.demo_over() && frames < 5000 {
             s.fly(&mut cam, &fs);
             frames += 1;
         }
         assert!(s.demo_over(), "the demo never ended");
-        let counted = s
-            .demo
-            .as_ref()
-            .unwrap()
-            .clock
-            .timedemo
-            .as_ref()
-            .unwrap()
-            .frames();
+        let counted = s.play().clock.timedemo.as_ref().unwrap().frames();
         let text = std::fs::read_to_string(dir.join("timedemo_mp_toujane_mode_3.csv")).unwrap();
         let rows: Vec<(i32, i32)> = text
             .lines()

@@ -241,7 +241,7 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
         start.elapsed().as_secs_f32(),
     );
     println!("cod2: events {events_all} sound cues {cues_all} effects started {fx_all}");
-    if let Some(line) = s.timedemo_report() {
+    if let Some(Some(line)) = s.playback().and_then(|p| p.over()) {
         println!("cod2: {line}");
     }
     if st.parse_errors > 0 {

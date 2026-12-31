@@ -21,6 +21,7 @@ use crate::play::cod4_menus::{MenuPointer, ScriptMenus};
 use crate::play::cod4_predict::{self, Cod4Predictor, Cod4World, MirrorDvars, Ring, Solid};
 use crate::play::cod4_profile;
 use crate::play::cod4_third_person;
+use crate::play::demos::DemoSource;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use vcod_cod4::pmove::weapon::WeaponDef;
@@ -595,7 +596,7 @@ impl Cod4Session {
         match &self.source {
             Source::Capture { lines, next, .. } => *next >= lines.len(),
             Source::Live { .. } => false,
-            Source::Demo(d) => d.ended,
+            Source::Demo(d) => d.play.ended,
         }
     }
 
@@ -913,7 +914,7 @@ impl Cod4Session {
     fn step_clock(&mut self) {
         let realtime = self.now_ms.floor() as i32;
         if let Source::Demo(d) = &mut self.source {
-            let time = d.frame(realtime);
+            let time = d.demo_frame(realtime);
             if d.gamestates != self.gamestates {
                 self.on_gamestate();
             } else if time.is_some() {

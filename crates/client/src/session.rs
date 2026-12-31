@@ -490,11 +490,12 @@ impl Session {
 
     /// A CoD2 or CoD4 `timedemo` plays.
     pub(crate) fn timedemo(&self) -> bool {
-        match self {
-            Session::Cod4(c) => c.session.is_timedemo(),
-            Session::Cod2(c) => c.session.as_deref().is_some_and(|s| s.is_timedemo()),
-            Session::Cod1 | Session::Cod4Menu(_) => false,
-        }
+        let play = match self {
+            Session::Cod4(c) => c.session.playback(),
+            Session::Cod2(c) => c.session.as_deref().and_then(|s| s.playback()),
+            Session::Cod1 | Session::Cod4Menu(_) => None,
+        };
+        play.is_some_and(|p| p.clock.timedemo.is_some())
     }
 
     /// The quit, after CoD1's `disconnect`.

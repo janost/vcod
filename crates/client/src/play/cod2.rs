@@ -1024,7 +1024,7 @@ impl Cod2Session {
     fn render_time(&self) -> Option<i32> {
         let snap = self.view.snap.as_ref()?;
         if let Some(d) = &self.demo {
-            return d.clock.time();
+            return d.play.clock.time();
         }
         if self.level.clock.started() {
             return Some(

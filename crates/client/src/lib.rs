@@ -3969,7 +3969,9 @@ impl App {
             .map_err(anyhow::Error::from)
             .and_then(|data| play::cod2::Cod2Session::play_demo(data, timedemo))
             .and_then(|mut s| {
-                s.write_timedemo_csv(csv_dir, r_mode);
+                if let Some(p) = s.playback_mut() {
+                    p.write_csv(csv_dir, r_mode);
+                }
                 self.enter_cod2(s)
             });
         if let Err(e) = played {
