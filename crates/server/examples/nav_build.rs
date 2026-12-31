@@ -248,7 +248,7 @@ fn cod4_main() {
         );
         let mantle = cod4::mantle_probe(clip, vcod_cod4::pmove::Rules::default());
         let t = Instant::now();
-        let g = vcod_server::nav::with_falls(cod4::FALLS, || {
+        let g = vcod_server::nav::with_body(cod4::BODY, || {
             NavGraph::build_opts(
                 &world.collision,
                 &seeds,

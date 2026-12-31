@@ -4502,10 +4502,8 @@ fn route_core<W: BotWorld>(
         view.runs_down = W::PMOVE_PROBES
             && !body.on_ladder
             && follower.running_off(g, collision, at.into(), vcod_common::pmove::JUMP_HEIGHT);
-        view.back_drop = W::PMOVE_PROBES
-            && !body.on_ladder
-            && !view.run_off
-            && follower.backs_off(g, collision, at.into());
+        view.back_drop =
+            !body.on_ladder && !view.run_off && follower.backs_off(g, collision, at.into());
         view.crouch_jump = view.jump && follower.crouch_jumping(g);
         if W::PMOVE_PROBES {
             view.lip = view.jump

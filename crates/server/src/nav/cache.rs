@@ -54,8 +54,8 @@ fn cache() -> std::sync::MutexGuard<'static, Cache> {
 }
 
 /// The key holds the collision's counts, the spawn points, which submodels clip (each gametype
-/// deletes the others' brushes, `_gameobjects.gsc`) and where movers and world copies stand. Fall
-/// heights other than CoD1's ([`with_falls`]) are part of the map's name.
+/// deletes the others' brushes, `_gameobjects.gsc`) and where movers and world copies stand. A game
+/// body other than CoD1's ([`with_body`]) is part of the map's name.
 fn cache_key(
     map: &str,
     c: &CollisionWorld,
@@ -63,9 +63,9 @@ fn cache_key(
     rules: MoveRules,
 ) -> CacheKey {
     let mut map = map.to_ascii_lowercase();
-    let f = falls();
-    if f != FallHeights::COD1 {
-        map.push_str(&format!(" (falls {} {})", f.min, f.max));
+    let body = BODY.get();
+    if body != GameBody::COD1 {
+        map.push_str(&format!(" ({body:?})"));
     }
     (
         map,
@@ -308,7 +308,7 @@ pub(super) struct Cancelled;
 impl NavJob {
     /// The cached graph, else one off disk ([`set_disk_cache`]) or a build started over
     /// [`job_collision`]: links and poses scripts change later never reach it. The walks move by
-    /// `rules` and judge drops by the calling thread's fall heights ([`with_falls`]).
+    /// `rules` and carry the calling thread's game body ([`with_body`]).
     pub fn start(map: &str, world: &crate::world::World, rules: MoveRules) -> NavJob {
         Self::start_opts(map, world, rules, None, None, true)
     }
@@ -345,7 +345,7 @@ impl NavJob {
                 cancel,
             };
         }
-        let falls = falls();
+        let body = BODY.get();
         let seeds = world.spawn_points.clone();
         let cover = world.nav_cover.clone();
         let goals = world.nav_goals.clone();
@@ -356,7 +356,7 @@ impl NavJob {
             // schedule it runs beside.
             SPARE_CORE.set(true);
             CANCEL.set(Some(cancelled));
-            FALLS.set(falls);
+            BODY.set(body);
             let disk = disk::key(&key, sources, &collision);
             cached(key.clone(), || {
                 if let Some(g) = disk
