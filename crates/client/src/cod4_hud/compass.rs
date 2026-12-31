@@ -655,30 +655,42 @@ mod tests {
             .collect();
         assert_eq!(x, [snap.ps.get_f32("origin[0]").unwrap(), 5000.0]);
         assert!(tex, "the ping's image draws");
-        // a mod's own items: each owner draw at its place, under its own `visible when`
+        // a mod's own items: each owner draw at its place, under its own `visible when`, a plain
+        // one beside them
         let mut hud = hud;
-        let mut images = |own: bool| -> [bool; 3] {
+        let mut images = |own: bool| {
             let menus = &mut hud.loaded.as_mut().unwrap().script_menus;
-            let menu = menus.get_mut(h::COMPASS_MENU).unwrap().layout.as_mut();
-            let menu = std::sync::Arc::make_mut(menu.unwrap());
-            for it in menu.items.iter_mut().filter(|_| own) {
-                it.name = "own".into();
-                if it.owner_draw == od::MAP {
-                    it.dynamic_flags = 0;
+            for menu in [h::COMPASS_MENU, h::WEAPON_INFO_MENU] {
+                let menu = menus.get_mut(menu).unwrap().layout.as_mut().unwrap();
+                let menu = std::sync::Arc::make_mut(menu);
+                for it in menu.items.iter_mut().filter(|_| own) {
+                    match it.owner_draw {
+                        od::MAP | 117 => it.dynamic_flags = 0,
+                        119 => {
+                            (it.kind, it.owner_draw, it.style) = (0, 0, 3);
+                            it.rect = [0.0, 0.0, 9.0, 9.0];
+                            it.background = Some("hint_mantle".into());
+                        }
+                        _ => it.name = "own".into(),
+                    }
                 }
             }
             let scene = s.scene().unwrap();
             let at = Some((scene.eye, scene.angles.y));
             let q = hud.build(&s, (1280.0, 960.0), 0, at, &Shell::cod4());
-            ["compass_map_", "tickertape_256", "tickertape_background"]
-                .map(|n| q.iter().any(|q| q.texture.contains(n)))
+            [
+                "compass_map_",
+                "ammo_counter_bullet",
+                "tickertape_256",
+                "tickertape_background",
+                "hint_mantle",
+            ]
+            .map(|n| q.iter().any(|q| q.texture.contains(n)))
         };
-        assert_eq!(images(false), [true; 3], "the stock compass");
-        assert_eq!(
-            images(true),
-            [false, true, true],
-            "a mod's names, its map hidden"
-        );
+        let stock = [true, true, true, true, false];
+        assert_eq!(images(false), stock, "the stock menus");
+        let own = [false, false, true, true, true];
+        assert_eq!(images(true), own, "a mod's items, its map and clip hidden");
         for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
             s.set_configstring_for_test(h::CS_NORTH_YAW, cs);
             assert_eq!(hud.north_yaw(&s), yaw, "a north yaw of {cs}");

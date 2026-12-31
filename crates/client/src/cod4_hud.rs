@@ -540,8 +540,16 @@ impl Cod4Hud {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
-        // The bar and hint menus, item by item (cod4-hud.md 23).
-        for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
+        // The plain items a mod put into the owner drawn menus, then the bar and hint menus, item
+        // by item (cod4-hud.md 23).
+        let plain = [
+            LOW_HEALTH_MENU,
+            h::COMPASS_MENU,
+            h::WEAPON_INFO_MENU,
+            TALKERS_MENU,
+        ];
+        let whole = menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS);
+        for m in plain.into_iter().chain(whole) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
         if let Some(m) = shown(hints::CURSOR_HINTS_MENU) {

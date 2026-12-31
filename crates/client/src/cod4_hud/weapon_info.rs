@@ -506,7 +506,7 @@ impl Cod4Hud {
         };
         let [dx, dy] = layout.moved(env);
         let item = |name: &str| {
-            let it = layout.item(name)?;
+            let it = layout.item(name).filter(|it| it.visible(env))?;
             Some((it, [it.rect[0] + dx, it.rect[1] + dy]))
         };
         let weapon = selected_weapon(s, ps);
