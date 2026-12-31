@@ -463,6 +463,10 @@ pub struct Renderer {
     /// The frame read back (`None` inside when it could not be), until
     /// [`Renderer::take_capture`].
     captured: Option<Option<Capture>>,
+    /// The window shows nothing: [`Self::render`] draws a wanted capture and nothing else.
+    pub hidden: bool,
+    /// When the swapchain last gave no texture for wgpu's whole second.
+    pub timed_out: Option<std::time::Instant>,
     /// Off keeps the gamma pass on an identity ramp.
     #[cfg(test)]
     swap_direct: bool,
@@ -1115,6 +1119,8 @@ impl Renderer {
             gamma_skipped: false,
             capture_wanted: None,
             captured: None,
+            hidden: false,
+            timed_out: None,
             #[cfg(test)]
             swap_direct: true,
             world_format,

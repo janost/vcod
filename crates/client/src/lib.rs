@@ -1550,13 +1550,14 @@ fn image_gamma(
 }
 
 /// `Com_Frame`'s shortest frame in ms (CoDMP.exe 0x438040): `1000 / com_maxfps` when it is above 0,
-/// else 1, under `timedemo` too.
-fn frame_min_ms(maxfps: i32) -> u64 {
-    if maxfps > 0 {
+/// else 1, under `timedemo` too. A hidden window waits for no vsync, so it gets 60 Hz at most.
+fn frame_min_ms(maxfps: i32, hidden: bool) -> u64 {
+    let min = if maxfps > 0 {
         (1000 / maxfps) as u64
     } else {
         1
-    }
+    };
+    if hidden { min.max(1000 / 60) } else { min }
 }
 
 /// `"SECS LINE"` arguments; one whose SECS does not parse runs at once.
@@ -2491,6 +2492,8 @@ struct App {
     /// Since when the window is without the focus (retail's `activeApp`, CoDMP.exe
     /// 0x16bdd98): the mouse is then let go whatever wants it.
     unfocused: Option<Instant>,
+    /// The system says that nothing of the window shows. It never says so on Wayland or Windows.
+    occluded: bool,
     /// Exclusive fullscreen is given up until the focus is back ([`Self::sync_exclusive`]).
     left_exclusive: bool,
     /// When the window last moved or changed its size, until its place is kept
@@ -2626,6 +2629,7 @@ impl App {
             os_cursor: true,
             captured: false,
             unfocused: None,
+            occluded: false,
             left_exclusive: false,
             window_moved: None,
             opening: false,
@@ -3939,7 +3943,8 @@ impl App {
     /// `Com_Frame`'s wait (CoDMP.exe 0x437f40).
     fn pace_frame(&mut self) {
         let _pace = frame_prof::span(frame_prof::Stage::Pace);
-        let min = frame_min_ms(self.shell.cvar_i32("com_maxfps"));
+        let hidden = self.renderer.as_ref().is_some_and(|r| r.hidden);
+        let min = frame_min_ms(self.shell.cvar_i32("com_maxfps"), hidden);
         loop {
             let now_ms = (Instant::now() - self.start).as_millis() as u64;
             if now_ms >= self.frame_ms + min {
@@ -5125,6 +5130,7 @@ impl App {
                 self.on_mouse_input(event_loop, state, button)
             }
             WindowEvent::MouseWheel { delta, .. } => self.on_wheel(event_loop, delta),
+            WindowEvent::Occluded(occluded) => self.occluded = occluded,
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
         }
@@ -5509,11 +5515,14 @@ mod tests {
     /// Retail's default 85 is 11 ms frames (90 fps).
     #[test]
     fn com_maxfps_paces_in_whole_milliseconds() {
-        assert_eq!(frame_min_ms(85), 11);
-        assert_eq!(frame_min_ms(125), 8);
-        assert_eq!(frame_min_ms(2000), 0);
-        assert_eq!(frame_min_ms(0), 1);
-        assert_eq!(frame_min_ms(-5), 1);
+        assert_eq!(frame_min_ms(85, false), 11);
+        assert_eq!(frame_min_ms(125, false), 8);
+        assert_eq!(frame_min_ms(2000, false), 0);
+        assert_eq!(frame_min_ms(0, false), 1);
+        assert_eq!(frame_min_ms(-5, false), 1);
+        assert_eq!(frame_min_ms(0, true), 16, "hidden, no cap");
+        assert_eq!(frame_min_ms(125, true), 16, "hidden, a higher cap");
+        assert_eq!(frame_min_ms(30, true), 33, "hidden, a lower cap");
     }
 
     #[test]

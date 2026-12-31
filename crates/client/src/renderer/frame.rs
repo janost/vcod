@@ -419,6 +419,11 @@ impl Renderer {
     /// `vm` is `None` to draw the world only. Skips the frame if no
     /// swapchain texture can be acquired.
     pub fn render(&mut self, mut frame: Frame, vm: Option<VmDraw>) {
+        if self.hidden && self.capture_wanted.is_none() {
+            // the writes queued since the last frame go now
+            self.queue.submit([]);
+            return;
+        }
         frame.view_proj = self.on_pixels(frame.view_proj);
         let lod_view = model::LodView {
             forced: self.lod_force,
@@ -2078,7 +2083,12 @@ impl Renderer {
                 | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => tex,
                 // A frame with no surface still submits, so the writes it
                 // queued above go now and do not pile up until one draws.
-                wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
+                wgpu::CurrentSurfaceTexture::Timeout => {
+                    self.queue.submit([]);
+                    self.timed_out = Some(std::time::Instant::now());
+                    return None;
+                }
+                wgpu::CurrentSurfaceTexture::Occluded => {
                     self.queue.submit([]);
                     return None;
                 }
