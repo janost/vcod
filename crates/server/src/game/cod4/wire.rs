@@ -5,8 +5,8 @@
 //! shares with CoD2's numbering (0 general .. 9 loop fx) go through; the
 //! level builds its other types' entities itself.
 
-use vcod_cod4::net::delta::{EntityState, HudElem, MAX_HUDELEMS};
-use vcod_cod4::net::fields::HUDELEM;
+use vcod_cod4::net::delta::{EntityState, HudElem, MAX_HUDELEMS, Objective, word_named};
+use vcod_cod4::net::fields::{HUDELEM, OBJECTIVE};
 use vcod_common::net::msg;
 use vcod_common::net::msg::EsField;
 
@@ -202,6 +202,26 @@ pub fn clear_huds(huds: &mut [HudElem; MAX_HUDELEMS], used: usize) {
         }
         *old = HudElem::default();
     }
+}
+
+/// One record of the level's table as its `objective_t` words.
+pub fn objective(o: &msg::Objective) -> Objective {
+    macro_rules! ow {
+        ($name:literal) => {
+            const { word_named(&OBJECTIVE, $name) }
+        };
+    }
+    let mut w = Objective {
+        state: o.state as u32,
+        ..Default::default()
+    };
+    w.words[ow!("origin[0]")] = o.origin[0] as u32;
+    w.words[ow!("origin[1]")] = o.origin[1] as u32;
+    w.words[ow!("origin[2]")] = o.origin[2] as u32;
+    w.words[ow!("icon")] = o.icon as u32;
+    w.words[ow!("entNum")] = o.ent_num as u32;
+    w.words[ow!("teamNum")] = o.team_num as u32;
+    w
 }
 
 /// One element as its `hudelem_s` words. `targetEntNum` reads `ENTITYNUM_NONE` until
