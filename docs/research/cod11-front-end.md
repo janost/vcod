@@ -1745,8 +1745,15 @@ file).
 - VERIFIED, the weapon list in retail 1.1, 1.5 and UO at 800 x 600: the
   icons have the texels of level 0. With a mip chain they draw one level
   down and soft.
-- vcod: `renderer::world_load::image_type` reads the type, `hud_pass`
-  uploads by it; `hud_pass::hud_mip_names` holds the names that a trap 0x30
+- VERIFIED, the same files: `hud`, `menu`, `cursorhint` and `headicon`
+  blend by alpha with `rgbGen vertex`. UO's `hudadd` says `blendFunc add`.
+  `scope` and `warning` have no `rgbGen`, so the quad's colour and alpha do
+  not count. 1.5's five files are 1.1's byte for byte. VERIFIED, retail UO,
+  a `dom` flag being taken: `hudadd@dom_ring` (DXT1, black around the ring)
+  adds its ring to the flag under it, and nothing in its black half blink.
+- vcod: `renderer::world_load::image_type` reads the type. `hud_pass`
+  uploads and draws by it, and `Renderer::fx_texture` keeps `r_picmip` off
+  a head icon. `hud_pass::hud_mip_names` holds the names that a trap 0x30
   registers, for those without a type.
 
 #### 14.4.2 The texture sheets: which images
