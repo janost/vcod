@@ -436,7 +436,7 @@ offsets match vcod's netfield table: `weapon` +232 at 0x79455c,
   0x4328aa). VERIFIED. vcod-server's item takes the dropper's
   `weaponmodels[weapon]` (`launch_weapon`) and sends `weapon + 128 *
   model` (`item_entities`); the use key's swap gives the item's camo
-  (`swap_weapon`). The client keys the item `weapon:<name>#<slot>` and
+  (`swap_weapon`). The client's item is `Visual::Item` (weapon and slot) and
   draws that `worldModel[]` slot, nothing on an empty one
   (`cod4_fly::visual_model`). `cod4::bots`'s
   `cod4_use_key_swaps_a_held_gun_for_a_dropped_one` (the dropped gun on
