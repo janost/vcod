@@ -135,6 +135,14 @@ impl Defs {
             .map(|i| i + 1)
     }
 
+    /// `BG_GetWeaponIndexForName` (1.1 0x3adc0): the weapon a script names, in any case.
+    pub fn weapon_named(&self, name: &str) -> Option<usize> {
+        self.weapons
+            .split(' ')
+            .position(|w| w.eq_ignore_ascii_case(name))
+            .map(|i| i + 1)
+    }
+
     /// These tables with the weapons of a level's search path, `BG_SetupWeaponInfo` (1.1 0x36674,
     /// UO 0x41693; cod11-items.md 15.1): every `weapons/mp` file, sorted as `Q_stricmp` compares. A
     /// name with a space is left out: configstring 7 cannot carry it.

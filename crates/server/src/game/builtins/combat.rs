@@ -77,7 +77,7 @@ pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
     let bullet = match weapon {
         Value::String(w) => host
             .defs
-            .weapon_index(cx.resolve(*w))
+            .weapon_named(cx.resolve(*w))
             .and_then(|i| host.weapons.get(i))
             .filter(|d| d.weapon_type == "bullet")
             .map(|d| d.sounds.rifle_bullet),
@@ -175,7 +175,7 @@ fn gun_credit(
         return None;
     };
     host.defs
-        .weapon_index(cx.resolve(name))
+        .weapon_named(cx.resolve(name))
         .filter(|&i| i != 0)?;
     let attacker = attacker?;
     let rec = host.turrets.values().find(|r| r.owner == Some(attacker))?;
@@ -265,7 +265,7 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     let defs = &host.defs;
     let parm = match defs.mod_index(&means) {
         Some(m) if defs.mod_flagged.contains(&m) => 0x80 | m,
-        _ => defs.weapon_index(&weapon).map_or(0, |i| i as i32),
+        _ => defs.weapon_named(&weapon).map_or(0, |i| i as i32),
     };
     let origin_atom = cx.intern_folded("origin");
     let origin = match host.get_field(cx, victim, origin_atom) {
