@@ -4808,7 +4808,8 @@ under `cg_laserForceOn` or night vision with the weapon's
 client reads an entity's `eFlags`. INFERRED (a scan of every `test` of the
 bit). So on a retail client `laserOn` shows nothing, and vcod's handler does
 nothing. No weapon of `common_mp` sets the field either. VERIFIED (the 116
-defs), so vcod draws no laser at all.
+defs), so vcod draws the laser under `cg_laserForceOn` alone
+(cod4-effects.md 23).
 
 Both live snapshot builders send an entity with a live `r.broadcastTime`
 (+0x104; `playLoopSound` sets -1 at 0x80c3e00, `stopLoopSound` `level.time` +

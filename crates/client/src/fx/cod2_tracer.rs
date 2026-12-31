@@ -199,7 +199,7 @@ impl Tracer {
 /// `FX_Beam_GenerateVerts` (iw3mp.exe 0x492ab0; cod4-effects.md 12): a cap, `n`
 /// segments round the screw, a cap. `flat` is the beam's direction on screen
 /// taken back into the world, `perp` `flat x forward`.
-fn beam(
+pub(crate) fn beam(
     begin: Vec3,
     end: Vec3,
     radius: (f32, f32),

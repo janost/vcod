@@ -1689,17 +1689,21 @@ fn leg(w: ShotWorld, bp: &Params, last: usize) -> Leg {
     }
 }
 
-/// Where the round stopped and the entity it met.
-#[cfg(test)]
-pub(crate) fn first_contact(w: ShotWorld, start: Vec3, end: Vec3) -> (Vec3, Option<u32>) {
+/// Where a round past `ignore` stops, the entity it meets and whether that is a player.
+pub(crate) fn first_contact(
+    w: ShotWorld,
+    start: Vec3,
+    end: Vec3,
+    ignore: Option<u32>,
+) -> (Vec3, Option<u32>, bool) {
     let bp = Params {
-        ignore: None,
+        ignore,
         start,
         end,
         dir: (end - start).normalize_or_zero(),
     };
     let l = leg(w, &bp, 0);
-    (l.pos, l.entity)
+    (l.pos, l.entity, l.player)
 }
 
 /// The surface type in `surfaceFlags` bits 20-24.

@@ -27,6 +27,7 @@ mod cod4_fly;
 mod cod4_front;
 mod cod4_fx;
 mod cod4_hud;
+mod cod4_laser;
 #[cfg(test)]
 mod cod4_light_tests;
 mod cod4_loading;
@@ -670,6 +671,10 @@ impl ViewTail<'_> {
         }
         let shader_time = session.demo_time().unwrap_or(time);
         r.set_fx_quads(fs, quads, shader_time);
+        if let Some(l) = session.cod4_mut().and_then(|c| c.laser) {
+            let cam_fwd = cam_up.cross(cam_right);
+            r.set_laser(fs, &l, (cam.pos, cam_fwd, cam_right, cam_up));
+        }
         if draw_fx && let Some(c) = session.cod2_mut() {
             c.draw.draw_effects(&fx.models(time), fs, r);
         }

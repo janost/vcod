@@ -148,6 +148,8 @@ pub(crate) struct Cod4Client {
     /// The drawn playerstate the crosshair reads.
     view_ps: Option<crate::cod4_viewmodel::ViewPs>,
     view_tags: Option<(u32, WeaponTags)>,
+    /// This frame's, off the view weapon.
+    pub(crate) laser: Option<crate::cod4_laser::Laser>,
     /// Each drawn mounted gun's `tag_flash` in the world this frame.
     turret_tags: HashMap<u32, WeaponTags>,
     /// Each drawn mounted gun's anim tree and the render time it last stepped at.
@@ -313,6 +315,7 @@ impl Cod4Client {
             logged_screen: std::cell::Cell::new(None),
             view_ps: None,
             view_tags: None,
+            laser: None,
             turret_tags: HashMap::new(),
             gun_trees: HashMap::new(),
             gun_trees_ms: None,
@@ -387,6 +390,7 @@ impl Cod4Client {
         self.menus_loaded = false;
         self.cam_left = None;
         self.view_tags = None;
+        self.laser = None;
         self.reset_render();
     }
 
@@ -1179,6 +1183,7 @@ impl Cod4Client {
     fn view_weapon(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &mut FlyCamera) {
         self.vm = None;
         self.view_tags = None;
+        self.laser = None;
         self.ads_dof = None;
         if self.free {
             self.view_weapon.clear();
@@ -1238,6 +1243,23 @@ impl Cod4Client {
             return;
         };
         frame.draw.light_origin = scene.light_eye;
+        if cx.shell.cvar_bool("cg_laserForceOn")
+            && let Some(tag) = out.laser
+            && let Some(w) = self.session.world()
+        {
+            let basis = (axes.x_axis, -axes.y_axis, axes.z_axis);
+            let world = cod4_fx::ShotWorld {
+                clip: &w.clip,
+                solids: &self.session.level.shot_solids,
+            };
+            self.laser = Some(crate::cod4_laser::Laser::new(
+                tag_to_world(tag, cam.pos, basis),
+                cam.pos,
+                world,
+                scene.view.client_num,
+                cx.shell.cvar_bool("cg_laserLight"),
+            ));
+        }
         self.ads_dof = crate::play::cod4::weapon_name(&list, scene.view.view_weapon())
             .and_then(|w| self.weapons.get(w)?.view.as_ref())
             .map(|d| d.numbers.ads_dof);

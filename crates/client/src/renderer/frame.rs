@@ -1,6 +1,7 @@
 //! One frame: the cull, the scene targets, `Renderer::render` and the
 //! single-sample passes it opens.
 
+use super::cod4_laser::LaserRun;
 use super::*;
 use crate::renderer::tables::StageRecord;
 
@@ -968,7 +969,26 @@ impl Renderer {
                             emit = Emit::None;
                             continue;
                         }
-                        // a distortion or cloud run went on above
+                        if let Some(run) = &fx.runs[fi].laser {
+                            // the light reads this frame's depth copy
+                            if *run == LaserRun::Light && !fx_soft(&fx.runs[fi], k) {
+                                continue;
+                            }
+                            if matches!(emit, Emit::Gun(_)) {
+                                pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
+                            }
+                            pass.set_bind_group(0, &self.camera_bg, &[]);
+                            pass.set_bind_group(1, bg, &[]);
+                            self.draw_laser(&mut pass, run);
+                            tally(&self.census, |c| {
+                                c.fx += 1;
+                                c.pipelines += 1;
+                                c.bind_groups += 4;
+                            });
+                            emit = Emit::None;
+                            continue;
+                        }
+                        // a distortion, cloud or laser run went on above
                         let always = fx.runs[fi].depth_always;
                         let soft = fx_soft(&fx.runs[fi], k) && !always;
                         if !matches!(emit, Emit::Fx) {

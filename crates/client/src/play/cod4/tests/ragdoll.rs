@@ -556,7 +556,7 @@ fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
                         o + Vec3::new(-48.0, 0.0, 48.0),
                         o + Vec3::new(16.0, 0.0, -16.0),
                     );
-                    let (at, met) = crate::cod4_fx::first_contact(w, start, end);
+                    let (at, met, _) = crate::cod4_fx::first_contact(w, start, end, None);
                     (met == Some(n)).then_some((n, o, at, (end - start).normalize()))
                 });
                 if let Some((n, o, at, dir)) = hit {

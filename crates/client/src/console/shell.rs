@@ -981,6 +981,9 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ("bg_viewKickMin", "5", CHEAT, Domain::Float(0.0, 90.0)),
         ("bg_viewKickMax", "90", CHEAT, Domain::Float(0.0, 90.0)),
         ("cg_draw2D", "1", CHEAT, Domain::Bool),
+        // cod4-effects.md 23
+        ("cg_laserForceOn", "0", CHEAT, Domain::Bool),
+        ("cg_laserLight", "1", ARCHIVE, Domain::Bool),
         ("fx_enable", "1", CHEAT, Domain::Bool),
         (
             "cg_scoreboardHeight",
