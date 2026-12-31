@@ -2475,7 +2475,9 @@ struct App {
     /// A CoD4 join in flight: its session and map take over once loaded.
     cod4_loading: Option<cod4_loading::Loader>,
     window_size: Option<(u32, u32)>,
-    /// Wayland ignores a size in full screen: asked again at the `Resized` that ends it.
+    /// The mode's windowed size last applied: an unchanged one leaves a maximized window alone.
+    mode_size: Option<winit::dpi::PhysicalSize<u32>>,
+    /// Wayland ignores a size in a full screen or maximized window: asked again at its `Resized`.
     owed_size: Option<winit::dpi::PhysicalSize<u32>>,
     /// `--exec`'s lines, run at the end of `resumed`.
     exec: Vec<String>,
@@ -2624,6 +2626,7 @@ impl App {
             cod4_fly: None,
             cod4_loading: None,
             window_size: args.window,
+            mode_size: None,
             owed_size: None,
             exec: args.exec.clone(),
             exec_in_game: args.exec_in_game.clone(),
@@ -3653,7 +3656,10 @@ impl App {
         if let Some(w) = self.window.clone() {
             let mode = video_mode_or(self.window_size, &self.shell);
             if let Some(size) = apply_video_mode(&w, mode, None) {
-                self.request_size(&w, size);
+                let picked = self.mode_size.replace(size) != Some(size);
+                if picked || !w.is_maximized() {
+                    self.request_size(&w, size);
+                }
             }
             self.refresh_mode_lists(&w);
         }
@@ -4977,6 +4983,7 @@ impl ApplicationHandler for App {
         let at = place
             .and_then(|(p, _)| p.at)
             .map(winit::dpi::PhysicalPosition::<i32>::from);
+        self.mode_size = mode.size.map(Into::into);
         if let Some(size) = size {
             attrs = attrs.with_inner_size(size);
         }
@@ -5152,12 +5159,24 @@ impl App {
     }
 
     fn request_size(&mut self, window: &Window, size: winit::dpi::PhysicalSize<u32>) {
+        // A maximized window takes no size, and Windows restores its old one over a new one.
+        if window.is_maximized() {
+            window.set_maximized(false);
+        }
         // Wayland sets the size at once, returns it and sends no `Resized`.
         let Some(now) = window.request_inner_size(size) else {
             return;
         };
-        self.owed_size = window.fullscreen().is_some().then_some(size);
+        let held = window.fullscreen().is_some() || window.is_maximized();
+        self.owed_size = held.then_some(size);
         self.resized(now);
+        // A tiled window: rounding to logical pixels moves a size by 1 at most.
+        if !held && (now.width.abs_diff(size.width) > 1 || now.height.abs_diff(size.height) > 1) {
+            self.tell_player(
+                "The desktop keeps this tiled window's size. Untile it, then apply the \
+                 resolution again.",
+            );
+        }
     }
 
     fn resized(&mut self, size: winit::dpi::PhysicalSize<u32>) {
