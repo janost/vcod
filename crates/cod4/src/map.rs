@@ -442,6 +442,8 @@ pub struct Map {
     /// `GfxWorld::sunLight`'s colour, the sun's `sunDiffuse`
     /// (cod4-world.md 9.6.1).
     pub sun_colour: [f32; 3],
+    /// [`crate::assets::world::GfxWorld::sun_parse`].
+    pub sun_parse: [f32; 3],
     /// What draws the sun (cod4-world.md 14).
     pub sun_flare: Option<vcod_common::sun::MapSun>,
     pub entity_string: String,
@@ -981,6 +983,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         shadow_geom,
         sun_light_index: g.sun_primary_light_index,
         sun_colour: g.sun_colour,
+        sun_parse: g.sun_parse,
         sun_flare,
         entity_string: String::new(),
         entities: Vec::new(),

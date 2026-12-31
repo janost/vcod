@@ -243,7 +243,7 @@ impl HudDvars {
     /// `keys` gives a command's bound keys as the hints print them.
     pub fn read(shell: &Shell, keys: impl Fn(&str) -> Option<String>) -> HudDvars {
         let vec2 = |name: &str| {
-            crate::console::shell::dvar_vec2(shell.cvar(name).unwrap_or_default())
+            crate::console::shell::dvar_floats(shell.cvar(name).unwrap_or_default())
                 .map(vcod_common::fguard::finite)
         };
         HudDvars {

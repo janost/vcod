@@ -487,6 +487,9 @@ pub(super) struct Cod2World {
     /// the sun's uniform each row starts from ([`Self::set_light`]).
     light_rows: HashMap<u8, u32>,
     sun: SunUniform,
+    /// A CoD4 map's, and the light it was last given ([`Self::set_sun_light`]).
+    pub(super) map_sun: Option<vcod_common::mapworld::MapSun>,
+    sun_light: Option<f32>,
     /// The material records whose CoD4 set reads its normal map
     /// (`M_NORMAL`), and what each holds, for `r_vc_normalMaps`.
     normal_maps: Vec<(u32, MaterialRecord)>,
@@ -558,6 +561,24 @@ impl Cod2World {
         }
     }
 
+    /// `r_lightTweakSunLight`, `None` the map's own; the sun's new colour when it changed.
+    pub fn set_sun_light(
+        &mut self,
+        lights: &mut Table<SunUniform>,
+        light: Option<f32>,
+    ) -> Option<[f32; 3]> {
+        let sun = self.map_sun.filter(|_| self.sun_light != light)?;
+        self.sun_light = light;
+        let colour = light.map_or(sun.colour, |l| sun.colour_at(l));
+        let [r, g, b] = colour;
+        self.sun.color = [r, g, b, 1.0];
+        self.sun.specular = [r, g, b, 1.0];
+        if let Some(&row) = self.light_rows.get(&SUN_KEY) {
+            lights.set(row, self.sun);
+        }
+        Some(colour)
+    }
+
     /// `r_vc_normalMaps` (cod4-client-perf.md 25). The split pipelines without
     /// the map are made on the first switch off, through `shared`, so a later
     /// map takes them made.
@@ -626,6 +647,7 @@ pub(super) struct Cod2Builder<'a> {
     sun_buf: wgpu::Buffer,
     /// For a light row with a light in its place.
     sun: SunUniform,
+    map_sun: Option<vcod_common::mapworld::MapSun>,
     /// A CoD4 map's spot and omni lights, by primary light.
     model_lights: &'a [Option<vcod_common::mapworld::ModelLightSource>],
     /// By [`Self::light_key`], its row in `lights`.
@@ -916,6 +938,7 @@ impl<'a> Cod2Builder<'a> {
             layout,
             sun_buf,
             sun,
+            map_sun: bsp.sun,
             model_lights: &bsp.model_lights,
             light_rows: HashMap::new(),
             pages: &bsp.lightmap_basis,
@@ -1431,6 +1454,8 @@ impl<'a> Cod2Builder<'a> {
             floatz,
             light_rows: self.light_rows,
             sun: self.sun,
+            map_sun: self.map_sun,
+            sun_light: None,
             normal_maps: self.normal_maps,
             normal_maps_on: true,
         };

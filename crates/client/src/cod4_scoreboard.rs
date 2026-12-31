@@ -56,6 +56,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) talk_icon: &'a dyn Fn(u32) -> Option<&'static str>,
     /// `cg.scoresTop`: the first line drawn, 1 at the top.
     pub(crate) top: i32,
+    /// `cg_scoreboardHeight`.
+    pub(crate) height: f32,
     pub(crate) ping_graph: PingGraph,
 }
 
@@ -160,13 +162,16 @@ fn own_team(i: &Inputs) -> u32 {
 struct Frame {
     left: f32,
     top: f32,
+    /// `cg_scoreboardHeight`.
+    height: f32,
 }
 
 impl Frame {
-    fn new(grid_width: f32) -> Frame {
+    fn new(i: &Inputs) -> Frame {
         Frame {
-            left: ((grid_width - sb::WIDTH) / 2.0).max(0.0),
-            top: ((480.0 - sb::HEIGHT) / 2.0).max(0.0),
+            left: ((i.grid_width - sb::WIDTH) / 2.0).max(0.0),
+            top: ((480.0 - i.height) / 2.0).max(0.0),
+            height: i.height,
         }
     }
 
@@ -185,14 +190,14 @@ impl Frame {
 
     /// No line may end past this (the backdrop's foot less 20).
     fn foot(&self) -> f32 {
-        self.top + sb::HEIGHT - 20.0
+        self.top + self.height - 20.0
     }
 }
 
 /// The list's span (the backdrop less its 50 units of header and footer) past the header line, at
 /// an item and its gap a line.
-fn lines_on_screen() -> i32 {
-    let span = sb::HEIGHT - 50.0;
+fn lines_on_screen(i: &Inputs) -> i32 {
+    let span = i.height - 50.0;
     ((span - sb::BANNER_HEIGHT - sb::ITEM_HEIGHT - 4.0) / (sb::ITEM_HEIGHT + 4.0)) as i32
 }
 
@@ -216,7 +221,7 @@ fn centred_top(i: &Inputs, entries: &[Entry]) -> i32 {
         .take_while(|e| e.row.client as u32 != i.own)
         .count() as i32;
     let own_line = ahead + 1;
-    let screen = lines_on_screen();
+    let screen = lines_on_screen(i);
     if own_line <= screen {
         1
     } else {
@@ -230,7 +235,7 @@ pub(crate) fn first_line(i: &Inputs, entries: &[Entry]) -> i32 {
     let total = total_lines(i, entries);
     match i.top {
         ..=0 => centred_top(i, entries),
-        top if top > total => (total - lines_on_screen() + 1).max(1),
+        top if top > total => (total - lines_on_screen(i) + 1).max(1),
         top => top,
     }
 }
@@ -337,7 +342,7 @@ impl Canvas<'_, '_> {
 /// `CG_DrawScoreboard_ScoresList` (`iw3mp.exe` 0x4496d0, cod4-hud.md 7 and 7.1) from line `i.top`,
 /// at least 1. An empty `b` draws the server's line alone.
 pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
-    let frame = Frame::new(i.grid_width);
+    let frame = Frame::new(i);
     let mut c = Canvas {
         i,
         pieces: Vec::new(),
@@ -384,7 +389,7 @@ fn server_line(c: &mut Canvas, frame: &Frame) {
     while scale > 0.075 && !fits(c, scale) {
         scale -= 0.01;
     }
-    let y = frame.top + sb::HEIGHT - 5.0 - (14.0 - height(scale)) * 0.5;
+    let y = frame.top + frame.height - 5.0 - (14.0 - height(scale)) * 0.5;
     let white = c.white();
     c.text(name, [frame.list_x(), y], scale, white);
     let right = frame.left + sb::WIDTH - 9.0 - 4.0;
@@ -796,6 +801,7 @@ pub(crate) mod tests {
             rank_level: &rank_level,
             talk_icon: &talk_icon,
             top,
+            height: 435.0,
             ping_graph,
         };
         let entries = entries(&i);

@@ -1582,6 +1582,16 @@ pub(crate) mod tests {
         shell.execute("set r_texFilterAnisoMin 1; set r_texFilterMipMode Unchanged");
         let mips = |shell: &Shell| crate::texture_cvars(shell, t.filter).filter.0[1].mip;
         assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear));
+        // Promod's texture switch, over the pair
+        let key = crate::texture_mode_key(&shell);
+        shell.server_set("r_texFilterDisable", "1");
+        assert_ne!(crate::texture_mode_key(&shell), key, "seen live");
+        assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear), "probe");
+        let row = crate::texture_cvars(&shell, t.filter).filter.0[0];
+        let d = row.sampler("t", wgpu::AddressMode::Repeat);
+        assert_eq!(d.min_filter, wgpu::FilterMode::Nearest);
+        assert_eq!((row.mip, d.anisotropy_clamp), (None, 1));
+        shell.server_set("r_texFilterDisable", "0");
         shell.execute("set r_textureMode GL_LINEAR");
         assert_eq!(mips(&shell), None);
     }

@@ -684,6 +684,9 @@ fn a_direction_that_packs_as_none_keeps_its_direction() {
     let Some(mut t) = Trio::new(&[]) else {
         return;
     };
+    t.level().rt.host.cvars.set("bg_viewKickMin", "7");
+    let next = t.sv.core.sv_time_ms + 50;
+    t.run_to(next);
     let l = t.level();
     let dir = [0.9997134f32, -0.02088902, 0.01170162];
     for (from, want) in [(Some(dir), Some(Vec3::from(dir))), (None, None)] {
@@ -699,7 +702,8 @@ fn a_direction_that_packs_as_none_keeps_its_direction() {
             dead_yaw: None,
         });
         l.apply_damage_ops_for_test();
-        l.damage_feedback_for_test(A);
+        let kick = l.damage_feedback_for_test(A);
+        assert!((kick.pitch.hypot(kick.roll) - 7.0).abs() < 1e-3, "{kick:?}");
         let ps = &l.players[A].as_ref().unwrap().ps;
         assert_eq!((word(ps, "damagePitch"), word(ps, "damageYaw")), (255, 255));
         let got = l.hit_dir(A);

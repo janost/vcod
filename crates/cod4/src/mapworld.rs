@@ -593,9 +593,12 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     built.tiles = tiles.len();
     // The colour is GfxWorld's sunLight, not the primary light's
     // (cod4-world.md 9.6.1).
+    let [ambient, diffuse, light] = map.sun_parse;
     let sun = map.sun().map(|s| MapSun {
         dir: s.dir,
         colour: map.sun_colour,
+        light,
+        baked: (light - ambient) * diffuse + ambient,
     });
     Ok((
         MapWorld {

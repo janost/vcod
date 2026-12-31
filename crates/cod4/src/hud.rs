@@ -346,7 +346,6 @@ pub mod scoreboard {
     pub const PING_WIDTH: f32 = 0.036;
     pub const PING_HEIGHT: f32 = 0.7;
     pub const WIDTH: f32 = 500.0;
-    pub const HEIGHT: f32 = 435.0;
     /// `cg_scoreboardMyColor`: the drawn player's row text.
     pub const MY_COLOR: [f32; 4] = [1.0, 0.8, 0.4, 1.0];
     pub const TEXT_OFFSET: f32 = 0.5;

@@ -329,12 +329,28 @@ pub struct SpotCasters {
 /// A sun a format stores itself (CoD4's comworld primary light, coloured by
 /// `GfxWorld::sunLight`), which the CoD2 lit path takes over worldspawn's
 /// keys.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MapSun {
     /// Unit vector toward the sun.
     pub dir: [f32; 3],
     /// Its diffuse colour in display units.
     pub colour: [f32; 3],
+    /// The map's `sunLight`, and the part of it that the baked light holds.
+    pub light: f32,
+    pub baked: f32,
+}
+
+impl MapSun {
+    /// The colour with `light` in the map's place (`iw3mp.exe` 0x60bb70, 0x602bc0; cod4-world.md
+    /// 9.6.3): the baked part stands, the rest is the sun's.
+    pub fn colour_at(&self, light: f32) -> [f32; 3] {
+        let own = self.light - self.baked;
+        if own <= 0.0 {
+            return self.colour;
+        }
+        let k = (light - self.baked).max(0.0) / own;
+        self.colour.map(|c| c * k)
+    }
 }
 
 /// CoD4's model lighting volume (`cod4-world.md` 3.2): a block of 4 x 4 x

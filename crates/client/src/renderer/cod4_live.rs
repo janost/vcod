@@ -52,7 +52,7 @@ fn live_with(
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     // the map's vision set, as `cod4_client::look_frame` hands it over
-    r.set_level_look(Some(map.level.look.at(1000, false)));
+    r.set_level_look(Some(map.level.look.at(1000, false, Default::default())));
     Some(Live {
         _slot,
         r,
@@ -133,15 +133,42 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         white: false,
     };
     let mut frames = Vec::new();
-    for (name, o, specular) in [
-        ("sun", SUNNY, true),
-        ("shade", SHADE, true),
-        ("no_specular", SUNNY, false),
+    let on = Cod4Options::default();
+    let dull = Cod4Options {
+        specular: false,
+        ..on
+    };
+    let unlit = Cod4Options {
+        fullbright: true,
+        ..on
+    };
+    let unlit_no_film = Cod4Options {
+        film: false,
+        ..unlit
+    };
+    let flat = Cod4Options {
+        normal_maps: false,
+        ..on
+    };
+    let white = Cod4Options {
+        white_specular: true,
+        ..on
+    };
+    let no_sun = Cod4Options {
+        sun_light: Some(0.0),
+        ..on
+    };
+    for (name, o, options) in [
+        ("sun", SUNNY, on),
+        ("shade", SHADE, on),
+        ("no_specular", SUNNY, dull),
+        ("fullbright", SUNNY, unlit),
+        ("fullbright_shade", SHADE, unlit_no_film),
+        ("no_sun", SUNNY, no_sun),
+        ("flat", SUNNY, flat),
+        ("white_specular", SUNNY, white),
     ] {
-        l.r.cod4_options = Cod4Options {
-            specular,
-            ..Cod4Options::default()
-        };
+        l.r.cod4_options = options;
         l.r.set_dynamic_models(&[place(o)]);
         let vm = view_weapon(&mut l, o);
         frames.push(shot(
@@ -169,24 +196,40 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         brightness(&frames[0]) > brightness(&frames[1]),
         "the sunny frame is brighter"
     );
+    assert!(
+        frames[3] == frames[4],
+        "r_fullbright reads no light and no film"
+    );
+    assert!(frames[3] != frames[2], "r_fullbright draws unlit");
     // the light origin moves the gun and the body alone, so what differs
     // between the first two frames is theirs: the gun's right of 400
-    let mut theirs = [(0, 0); 2];
     let px = |f: usize| frames[f].chunks(4);
-    for (i, ((sun, shade), dull)) in px(0).zip(px(1)).zip(px(2)).enumerate() {
+    // by part, its pixels and how many each option moves
+    let options = [
+        ("r_specular 0", 2, 2),
+        ("no sun", 5, 4),
+        // most of the MP5 has no normal map
+        ("r_normalMap Flat", 6, 100),
+        ("r_specularMap White", 7, 4),
+    ];
+    let mut theirs = [(0, [0; 4]); 2];
+    for (i, (sun, shade)) in px(0).zip(px(1)).enumerate() {
         if sun != shade {
-            let (all, dulled) = &mut theirs[usize::from(i as u32 % w >= 400)];
+            let (all, moved) = &mut theirs[usize::from(i as u32 % w >= 400)];
             *all += 1;
-            *dulled += usize::from(sun != dull);
+            for (m, (_, f, _)) in moved.iter_mut().zip(options) {
+                *m += usize::from(sun != &frames[f][4 * i..4 * i + 4]);
+            }
         }
     }
-    eprintln!("r_specular 0, (pixels, dulled) of body and gun: {theirs:?}");
-    for ((all, dulled), what) in theirs.into_iter().zip(["body", "gun"]) {
-        assert!(
-            dulled > all / 2,
-            "r_specular 0 dulls {dulled} of the {what}'s {all} pixels"
-        );
+    eprintln!("(pixels, moved) of body and gun: {theirs:?}");
+    for ((all, moved), what) in theirs.into_iter().zip(["body", "gun"]) {
+        for (n, (option, _, part)) in moved.into_iter().zip(options) {
+            assert!(n > all / part, "{option} moves {n} of the {what}'s {all}");
+        }
     }
+    assert!(brightness(&frames[5]) < brightness(&frames[0]), "no sun");
+    assert!(brightness(&frames[7]) > brightness(&frames[0]), "shiny");
 
     // cod4-world.md 3.7: an effect's light at the eye lights the ground, the body and the gun, one
     // that reaches nothing in view lights nothing
@@ -635,6 +678,20 @@ fn cod4_live_sweep_switches_change_the_frame() {
             },
         ),
         ("fog0", Cod4Options { fog: false, ..off }),
+        (
+            "fullbright1",
+            Cod4Options {
+                fullbright: true,
+                ..off
+            },
+        ),
+        (
+            "sunlight4",
+            Cod4Options {
+                sun_light: Some(4.0),
+                ..off
+            },
+        ),
     ];
     if film {
         switches.push(("film0", Cod4Options { film: false, ..off }));

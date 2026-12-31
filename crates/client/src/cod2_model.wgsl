@@ -12,6 +12,11 @@ const F_COD2_SPEC: u32 = 536870912u;
 const F_COD2_DETAIL: u32 = 1073741824u;
 const F_COD2_SCROLL: u32 = 524288u;
 const F_OBJECTIVE: u32 = 2147483648u;
+// a CoD4 stage's under the material dvars, set by `cod4_switches`: no stage's own, and the second
+// bundle's clamp, which a lit stage has none of
+const F_COD4_UNLIT: u32 = 512u;
+const F_COD4_FLAT: u32 = 67108864u;
+const F_COD4_WHITE: u32 = 134217728u;
 // renderer::DEFORM_COD4_FLAG in `deform_kinds.w`: a CoD4 `lp_flag_*`
 // stage (cod4_flag.wgsl), whose sun takes |N.L|
 const COD4_FLAG: u32 = 3u;
@@ -246,11 +251,11 @@ fn cod4_diffuse(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, flags: u32) -> v
 }
 
 // `alpha` scales the normal map's x and y in a `b0` set, whose switch is 2 (cod4-world.md 9.6.2).
-fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32, alpha: f32) -> vec3<f32> {
+fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, flags: u32, alpha: f32) -> vec3<f32> {
     var nt = vec2<f32>(0.0);
     let mapped = stage_skip(1u).x;
-    if (mapped > 0.5) {
-        nt = cod4_tilt(map_normal(uv, cl).wy) * select(1.0, alpha, mapped > 1.5);
+    if (mapped > 0.5 && (flags & F_COD4_FLAT) == 0u) {
+        nt = cod4_tilt(map_normal(uv, flags & F_CLAMP).wy) * select(1.0, alpha, mapped > 1.5);
     }
     let t = 0.5 * fr.t2;
     let b = 0.5 * fr.b2;
@@ -261,17 +266,30 @@ fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32, alpha: f32) -> vec3<f32> {
 fn cod4_model_points(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, flags: u32, world: vec3<f32>, keep: f32) -> vec4<f32> {
     let diffuse = cod4_diffuse(tex, vcol, uv, flags);
     let flag = deform_kind(3u) == COD4_FLAG;
-    return cod4_points(diffuse, world, cod4_normal(uv, fr, flags & F_CLAMP, diffuse.a), flag, keep);
+    return cod4_points(diffuse, world, cod4_normal(uv, fr, flags, diffuse.a), flag, keep);
+}
+
+// A CoD4 stage's flags under the frame's `renderer::COD4_*` switches: without specular the set of
+// the same name without its `s0`, unlit technique 4 (cod4-world.md 9.12).
+fn cod4_switches(flags: u32, switches: f32) -> u32 {
+    let on = u32(switches);
+    if (on == 0u) {
+        return flags;
+    }
+    var f = flags & ~(F_COD4_FLAT | F_COD4_WHITE);
+    f = select(f, f & ~F_COD2_SPEC, (on & 1u) != 0u);
+    f = select(f, (f & ~(F_COD2_SPEC | F_COD2_DETAIL)) | F_COD4_UNLIT, (on & 2u) != 0u);
+    f = select(f, f | F_COD4_FLAT, (on & 4u) != 0u);
+    return select(f, f | F_COD4_WHITE, (on & 8u) != 0u);
 }
 
 // CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
 // from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
 // vector slots carry envMapParms (0), the normal map, ambient, `sm` and glass switches (1).
 fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
-    let cl = flags & F_CLAMP;
     let v = normalize(to_surface);
     let diffuse = cod4_diffuse(tex, vcol, uv, flags);
-    let n = cod4_normal(uv, fr, cl, diffuse.a);
+    let n = cod4_normal(uv, fr, flags, diffuse.a);
     let ambient = stage_skip(1u).y > 0.5;
     let an = abs(n);
     let q = select(n / max(max(an.x, an.y), max(an.z, 1e-6)), vec3<f32>(0.0), ambient);
@@ -306,13 +324,15 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
     if (deform_kind(3u) == COD4_FLAG) {
         n_dot_l = abs(dot(l_dir, n));
     }
-    let light = 2.0 * ml.rgb + l_col * n_dot_l;
+    let unlit = (flags & F_COD4_UNLIT) != 0u;
+    let light = select(2.0 * ml.rgb + l_col * n_dot_l, vec3<f32>(1.0), unlit);
     // a `b0` set with a specular map: its output is premultiplied (cod4-world.md 8.1)
     let glass = stage_skip(1u).w > 0.5;
     var spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
         var env = stage_skip(0u);
-        var sm = map_spec(uv, cl);
+        var sm = map_spec(uv, flags & F_CLAMP);
+        sm = select(sm, vec4<f32>(1.0), (flags & F_COD4_WHITE) != 0u);
         if (glass) {
             // the vertex alpha, off where the map is black
             let on = clamp(dot(sm.rgb, vec3<f32>(10.0)), 0.0, 1.0) * vcol.a;

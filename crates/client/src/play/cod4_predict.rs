@@ -783,7 +783,7 @@ impl Cod4Predictor {
 
     /// Before [`Self::predict`]: a step of `damageEvent` is the server's `P_DamageFeedback`, whose
     /// kick its aim block eases into the next cmds' rounds (cod4-combat.md 3.2). The snapshot's
-    /// time stands in for the `level.time` those cmds run at.
+    /// time stands in for the `level.time` those cmds run at, and 1.7's `bg_viewKick*` for its own.
     pub fn note_damage(&mut self, snap: &delta::PlayerState, server_time: i32) {
         if let Some(last) = self.level_time.replace(server_time)
             && server_time > last
@@ -805,7 +805,13 @@ impl Cod4Predictor {
         };
         let view = ps_word!(3 "viewangles").map(|w| snap.word_f32(w));
         let count = byte(ps_word!("damageCount")) as i32;
-        self.aim.kick = vcod_cod4::pmove::aim::DamageKick::feedback(count, from, view, server_time);
+        self.aim.kick = vcod_cod4::pmove::aim::DamageKick::feedback(
+            count,
+            from,
+            view,
+            server_time,
+            &Default::default(),
+        );
     }
 
     /// The `level.time` the server runs a packet whose newest cmd is `t` at, as best the client
