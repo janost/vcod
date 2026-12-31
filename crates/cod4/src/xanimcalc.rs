@@ -14,7 +14,7 @@ use crate::assets::Assets;
 use crate::assets::model::XAnim;
 use crate::skel::{AnimMat, QUAT_SCALE, X, d, f};
 use vcod_common::dobjanim;
-use vcod_common::playerpose::{Cod4Arith, Leaf};
+use vcod_common::playerpose::{Cod4Arith, LeafTree};
 use vcod_common::skeleton::AnimBinding;
 
 /// A short times [`QUAT_SCALE`], stored (`fild`, `fmul`, `fstp`).
@@ -409,29 +409,33 @@ pub fn calc(root: &Tree, bones: usize, a: Cod4Arith) -> (Vec<AnimMat>, Vec<bool>
 /// reached takes its local in `base` ([`BodySource::base_quats`]). `None` where `clip` has none.
 pub fn player_locals<'a>(
     base: &[Option<[f32; 4]>],
-    channels: &[(f32, Vec<Leaf>)],
+    channels: &[(f32, Vec<LeafTree>)],
     clip: impl Fn(&str) -> Option<(&'a Parts, Arc<AnimBinding>)>,
     a: Cod4Arith,
 ) -> Option<Vec<Option<AnimMat>>> {
     let mut held = Vec::new();
-    for (_, leaves) in channels {
-        for l in leaves {
+    for (_, nodes) in channels {
+        for l in nodes.iter().flat_map(LeafTree::leaves) {
             held.push(clip(&l.clip)?);
         }
     }
     let mut held = held.iter();
     let nodes = channels
         .iter()
-        .map(|(weight, leaves)| Tree::Node {
+        .map(|(weight, nodes)| Tree::Node {
             weight: *weight,
-            children: leaves
+            children: nodes
                 .iter()
-                .zip(held.by_ref())
-                .map(|(l, (clip, remap))| Tree::Leaf {
-                    clip,
-                    remap: remap.slots(),
-                    time: l.time,
-                    weight: l.weight,
+                .map(|n| {
+                    n.map(&mut |l| {
+                        let (clip, remap) = held.next().expect("a clip a leaf");
+                        Tree::Leaf {
+                            clip,
+                            remap: remap.slots(),
+                            time: l.time,
+                            weight: l.weight,
+                        }
+                    })
                 })
                 .collect(),
         })

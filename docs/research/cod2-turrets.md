@@ -565,9 +565,10 @@ gun's `tag_weapon` yaw over `animHorRotateInc` and the body's height over
 the rows, hung off `tag_weapon`, then a capsule trace under 0x2810011
 between the placed spot and the gun's height sets the z. INFERRED, the
 trace's direction. VERIFIED, `BG_Player_DoControllers` (Mac 0x182b82) zeroes every
-control of a body with `eFlags & 0x300`. vcod's `vcod_cod2::player::gunner_placement` runs the shared
+control's target of a body with `eFlags & 0x300`, and the controls ease there
+(cod2-player-anims.md 6). vcod's `vcod_cod2::player::gunner_placement` runs the shared
 `turretpose::place_gunner` on the lerped gun's barrel and poses the legs
-by the placement's rows (`PlayerBody::pose`'s `turret`); the z stays the
+by the placement's rows (`PlayerBody::turret`); the z stays the
 snapshot's, which the server's trace already set. INFERRED, that the two
 traces agree. `cod2_players`' `a_remote_gunner_stands_where_retail_placed_him`
 puts each mounted snapshot of the section 10 capture within 0.05 of

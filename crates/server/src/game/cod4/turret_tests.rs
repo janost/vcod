@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use vcod_cod4::net::clmsg::UserCmd;
+use vcod_common::playerpose::{Leaf, LeafTree};
 use vcod_gsc::{EntId, Host, Value};
 
 use super::level::{Cod4Level, ps};
@@ -320,6 +321,31 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
         let barrel = run.level().rt.host.turrets[&gun].angles2[0];
         assert!((barrel - pitch).abs() < 0.001, "looking {look}: {barrel}");
     }
+
+    // His hit boxes stand by the rows the placement weighted, on the gun and in the fade off it
+    // (cod4-player-anims.md 6.2).
+    let legs = |run: &mut Run| {
+        let [(_, legs), _] = run.level().player_leaves_for_test(slot).unwrap();
+        let rows = legs.iter().find_map(|n| match n {
+            LeafTree::Node(w, _) => Some((*w, n.leaves().into_iter().cloned().collect())),
+            LeafTree::Leaf(_) => None,
+        });
+        rows as Option<(f32, Vec<Leaf>)>
+    };
+    let clips = |l: &[Leaf]| -> Vec<_> { l.iter().map(|l| (l.clip.clone(), l.weight)).collect() };
+    let step = |run: &mut Run, buttons: u32| {
+        run.think(slot, [40.0, 0.0], buttons);
+        run.tick();
+    };
+    (0..8).for_each(|_| step(&mut run, 0));
+    let (on, rows) = legs(&mut run).expect("rows on the gun");
+    for buttons in [0x8, 0, 0] {
+        step(&mut run, buttons);
+    }
+    assert_eq!(run.level().manned_gun(slot), None);
+    let (off, left) = legs(&mut run).expect("rows in the fade");
+    assert_eq!((on, clips(&left)), (1.0, clips(&rows)));
+    assert!(off > 0.0 && off < 1.0, "{off}");
 }
 
 /// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf) and clears the client
@@ -942,7 +968,7 @@ fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
         ),
     ] {
         let tag = tp::tag_weapon(&skel, &names, [0.0, f32::from_bits(yaw), 0.0]).unwrap();
-        let at = tp::place(&axis, gun, &tag, v(from), &rows, inc).unwrap();
+        let (at, _) = tp::place(&axis, gun, &tag, v(from), &rows, inc).unwrap();
         assert_eq!(at.to_array().map(f32::to_bits), to, "barrel yaw {yaw:#x}");
     }
 }

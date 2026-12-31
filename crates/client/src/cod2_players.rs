@@ -232,8 +232,8 @@ impl Cod2Players {
                     inc,
                 )
             });
-            let turret = place_gunner(&mut frame, placed.as_ref());
-            let pose = body.body.pose(&rig, set, fs, &frame, render_time, turret);
+            place_gunner(&mut frame, &mut body.body, placed);
+            let pose = body.body.pose(&rig, set, fs, &frame, render_time);
             let worlds = pose.bone_worlds(&rig.skeleton);
             let drawn = posed(&rig, &worlds, &frame);
             let tag = |b: Option<usize>| Some(tag_pose(drawn.transform, worlds[b?]));
@@ -414,16 +414,18 @@ pub(crate) fn step_body(
     body.advance(anims, frame, tr_base, at, frametime_ms, swing_speed);
 }
 
-/// The height stays the server's trace. Returns the turret rows the pose blends.
-pub(crate) fn place_gunner<'a>(
+/// The height stays the server's trace. `body` takes the rows its pose blends.
+pub(crate) fn place_gunner(
     frame: &mut BodyFrame,
-    placed: Option<&'a vcod_common::turretpose::GunnerPlacement>,
-) -> Option<(usize, &'a [vcod_common::turretpose::TurretRow])> {
-    if let Some(g) = placed.filter(|g| g.origin.is_finite()) {
+    body: &mut PlayerBody,
+    placed: Option<vcod_common::turretpose::GunnerPlacement>,
+) {
+    let Some(g) = placed else { return };
+    if g.origin.is_finite() {
         frame.origin = Vec3::new(g.origin.x, g.origin.y, frame.origin.z);
         frame.angles = [0.0, g.yaw(), 0.0];
     }
-    placed.map(|g| (g.node, g.rows.as_slice()))
+    body.turret = Some((g.node, g.rows));
 }
 
 /// `tag_flash`, `j_head` and `tag_brass`, in that order.

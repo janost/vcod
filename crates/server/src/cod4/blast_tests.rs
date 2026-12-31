@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use vcod_common::net::msg::EsField;
+use vcod_common::playerpose::LeafTree;
 use vcod_gsc::{EntId, Value};
 
 use super::test_harness::{Probe, side};
@@ -1397,6 +1398,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 assert_eq!((legs, torso, none.len()), (1.0, 0.0, 0));
                 let ours: Vec<_> = ours
                     .iter()
+                    .flat_map(LeafTree::leaves)
                     .map(|l| (l.clip.clone(), l.time.to_bits(), l.weight.to_bits()))
                     .collect();
                 if &ours != want {
@@ -1494,6 +1496,7 @@ fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
                 let [(_, legs), _] = level.player_leaves_for_test(0).unwrap();
                 let leaves: Vec<_> = legs
                     .iter()
+                    .flat_map(LeafTree::leaves)
                     .map(|l| (l.clip.clone(), l.time.to_bits(), l.weight.to_bits()))
                     .collect();
                 idle.push((t, leaves));

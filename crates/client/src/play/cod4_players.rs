@@ -276,8 +276,8 @@ impl Cod4Players {
             return None;
         };
         let set = self.anims.as_mut()?.as_mut()?;
-        let shared = body.body.pose(&rig, set, src, frame, render_time, None);
-        let (pose, sampled) = drawn_locals(&body.body, &rig, set, src, frame, render_time, None);
+        let shared = body.body.pose(&rig, set, src, frame, render_time);
+        let (pose, sampled) = drawn_locals(&body.body, &rig, set, src, frame, render_time);
         Some(BodyPose {
             rig,
             shared,
@@ -287,25 +287,28 @@ impl Cod4Players {
         })
     }
 
-    /// How far in the legs and torso clips `frame` names are, as [`Self::posed`] last stepped body
-    /// `n`: the engine's node time.
+    /// The legs' and the torso's tree of body `n`, as [`Self::posed`] last stepped it.
     #[cfg(test)]
-    pub(crate) fn clip_times(
+    pub(crate) fn tree(
         &mut self,
         src: &BodySource,
         n: u32,
         frame: &vcod_cod2::player::BodyFrame,
         render_time: i32,
-    ) -> Option<[Option<f32>; 2]> {
-        let body = self.bodies.get(&n)?.body.clone();
-        let names = [frame.legs_anim, frame.torso_anim].map(|w| self.anim_name(src, w));
+    ) -> Option<[(f32, Vec<vcod_common::playerpose::LeafTree>); 2]> {
         let set = self.anims.as_mut()?.as_mut()?;
-        let nodes = body.leaves(set, src, frame, render_time, false)?;
-        Some([0, 1].map(|k| {
-            let name = names[k].as_ref()?;
-            let leaf = nodes[k].1.iter().find(|l| l.clip == *name)?;
-            Some(leaf.time)
-        }))
+        let body = &self.bodies.get(&n)?.body;
+        body.leaves(set, src, frame, render_time, false)
+    }
+
+    /// The controls body `n`'s pose turns by.
+    #[cfg(test)]
+    pub(crate) fn controls(
+        &self,
+        n: u32,
+        frame: &vcod_cod2::player::BodyFrame,
+    ) -> Option<vcod_common::playerpose::Controllers> {
+        self.bodies.get(&n)?.body.drawn_controls(frame)
     }
 
     /// The bodies world 2 holds.
@@ -414,7 +417,8 @@ impl Cod4Players {
             let character = corpse_character(&v.character);
             let body = if v.frame.eflags & FRESH_CORPSE != 0 {
                 let live = u32::try_from(client).ok().and_then(|c| self.bodies.get(&c));
-                live.map(|b| (character, b.body.clone(), b.seen_ms))
+                // The clone's clips stand still on its first picture (cod4-player-anims.md 9).
+                live.map(|b| (character, b.body.clone(), b.seen_ms - frametime_ms))
             } else {
                 old.map(|b| {
                     let same = b.corpse.is_some_and(|(c, _)| c == client);
@@ -528,7 +532,7 @@ impl Cod4Players {
                     };
                     (world, *n)
                 }),
-                &body.body,
+                &mut body.body,
                 &rig,
                 &v.frame,
                 gun,
@@ -579,7 +583,7 @@ impl Cod4Players {
                 continue;
             };
             let (Some(body), Some(set), Some(render_time)) = (
-                self.bodies.get(&n),
+                self.bodies.get_mut(&n),
                 self.anims.as_mut().and_then(|s| s.as_mut()),
                 self.last_ms,
             ) else {
@@ -595,7 +599,7 @@ impl Cod4Players {
                     };
                     (world, n)
                 }),
-                &body.body,
+                &mut body.body,
                 &h.rig,
                 &h.frame,
                 None,
@@ -634,12 +638,12 @@ impl Cod4Players {
         let (Some((rig, _)), Some(set)) = (rig, self.set(src)) else {
             return;
         };
-        let (still, view) = (PlayerBody::default(), Vec3::ZERO);
+        let (mut still, view) = (PlayerBody::default(), Vec3::ZERO);
         let (_, worlds) = bone_worlds(
             set,
             src,
             None,
-            &still,
+            &mut still,
             &rig,
             &v.frame,
             None,
@@ -713,7 +717,7 @@ fn bone_worlds(
     set: &mut PlayerAnimSet,
     src: &BodySource,
     world: Option<(Solids, u32)>,
-    body: &PlayerBody,
+    body: &mut PlayerBody,
     rig: &PlayerRig,
     at: &vcod_cod2::player::BodyFrame,
     gun: Option<&GunInfo>,
@@ -736,7 +740,7 @@ fn bone_worlds(
         .as_ref()
         .and(gun)
         .and_then(|g| client_place(set, src, at, g, view));
-    let turret = crate::cod2_players::place_gunner(&mut frame, placed.as_ref());
+    crate::cod2_players::place_gunner(&mut frame, body, placed);
     if let Some(place) = place {
         let fraction = world.map_or(1.0, |(w, n)| {
             let (start, end) = place.trace;
@@ -753,10 +757,10 @@ fn bone_worlds(
         frame.origin = place.traced(fraction);
         frame.angles = place.angles;
     }
-    let (pose, sampled) = drawn_locals(body, rig, set, src, &frame, render_time, turret);
+    let (pose, sampled) = drawn_locals(body, rig, set, src, &frame, render_time);
     // `iw3mp.exe`'s `DObjCalcSkel` (0x57fbd0): the control bones turn in
     // `tag_origin`'s frame (cod4-player-anims.md 8).
-    let controls = body.drawn_controls(&frame, turret.is_some());
+    let controls = body.drawn_controls(&frame);
     let worlds = vcod_cod4::skel::worlds_of(&vcod_cod4::skel::player_mats_sampled(
         &rig.skeleton,
         &pose,
@@ -922,8 +926,7 @@ pub(crate) struct BodyPose {
 }
 
 /// `iw3mp.exe`'s `DObjCalcAnim` (0x5875f0) in the client's arithmetic (cod4-player-anims.md 11). A
-/// gunner's legs, whose turret rows that tree does not carry, or a clip the zones lack keep the
-/// shared sampler's pose.
+/// clip the zones lack keeps the shared sampler's pose.
 pub(crate) fn drawn_locals(
     body: &PlayerBody,
     rig: &PlayerRig,
@@ -931,25 +934,21 @@ pub(crate) fn drawn_locals(
     src: &BodySource,
     frame: &vcod_cod2::player::BodyFrame,
     render_time: i32,
-    turret: Option<(usize, &[vcod_common::turretpose::TurretRow])>,
 ) -> (
     vcod_common::skeleton::PoseBuffer,
     Vec<Option<vcod_cod4::skel::AnimMat>>,
 ) {
-    let sampled = turret.is_none().then(|| {
-        let channels = body.leaves(set, src, frame, render_time, false)?;
+    let channels = body.leaves(set, src, frame, render_time, false);
+    let sampled = channels.and_then(|channels| {
         let clip = |n: &str| {
             let remap = rig.binds.bind(&rig.skeleton, &set.clip(src, n)?);
             Some((src.parts(n)?, remap))
         };
         vcod_cod4::xanimcalc::player_locals(&rig.base, &channels, clip, Cod4Arith::Client)
     });
-    match sampled.flatten() {
+    match sampled {
         Some(s) => (vcod_common::skeleton::PoseBuffer::drawn(&rig.skeleton), s),
-        None => (
-            body.pose(rig, set, src, frame, render_time, turret),
-            Vec::new(),
-        ),
+        None => (body.pose(rig, set, src, frame, render_time), Vec::new()),
     }
 }
 
