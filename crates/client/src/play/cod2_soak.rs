@@ -387,7 +387,7 @@ fn cod2_live_effects_and_sounds_ride_their_entities() {
             rig.key(Action::Back, secs % 4 == 2);
             rig.frame().unwrap();
             let (volumes, wet) = rig.audio.heard_levels();
-            assert_ne!(volumes, [0.0; 11], "the gun's breath ends priority 1");
+            assert_ne!(volumes, [0.0; 33], "the gun's breath ends priority 1");
             mixed += u32::from((volumes, wet) == (record, 0.3));
             let c = rig.sess.cod2_mut().unwrap();
             let s = c.session.as_deref().unwrap();

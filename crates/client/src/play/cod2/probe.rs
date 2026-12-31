@@ -188,7 +188,7 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
             draw = crate::cod2_scene::Cod2Draw::new();
         }
         let events = s.take_events();
-        let (cues, _) = s.sound_cues(&events, cam.pos, draw.muzzles());
+        let (cues, _) = s.sound_cues(&events, cam.pos, draw.muzzles(), None);
         let plays = s.effects(&events, fs, cam.pos, draw.fx_scene(true));
         events_all += events.len();
         cues_all += cues.len();
@@ -418,7 +418,7 @@ pub fn probe(
                 }
             }
         }
-        let (cues, _) = s.sound_cues(&events, cam.pos, draw.muzzles());
+        let (cues, _) = s.sound_cues(&events, cam.pos, draw.muzzles(), None);
         let plays = s.effects(&events, fs, cam.pos, draw.fx_scene(true));
         let now = start.elapsed().as_secs_f32();
         fx.set_view(cam.pos);

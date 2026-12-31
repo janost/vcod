@@ -1825,12 +1825,14 @@ impl Cod2Session {
         self.level.life.land_dips.1
     }
 
-    /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`.
+    /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`, our own
+    /// fire sounds at `view_flash`.
     pub fn sound_cues(
         &self,
         events: &[Event2],
         view: Vec3,
         muzzles: &HashMap<u32, Vec3>,
+        view_flash: Option<Vec3>,
     ) -> (ShotCues, (String, Option<String>, i32)) {
         let cur = self.drawn().map(|f| f.snap);
         let text = self.view.configstrings.get(3);
@@ -1844,8 +1846,8 @@ impl Cod2Session {
             .iter()
             .flat_map(|e| {
                 let shooter = e.is_player_shot().then_some(e.entity);
-                let cs = &self.view.configstrings;
-                let cues = cod2_sound::cues(e, cur, cs, &self.level.weapons, muzzles, view);
+                let (cs, weapons) = (&self.view.configstrings, &self.level.weapons);
+                let cues = cod2_sound::cues(e, cur, cs, weapons, muzzles, view_flash, view);
                 cues.into_iter().map(move |c| (shooter, c))
             })
             .collect();

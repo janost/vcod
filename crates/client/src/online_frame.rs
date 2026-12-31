@@ -1384,6 +1384,40 @@ mod tests {
             assert_eq!(drawn[10..12], [false, true], "his body in the view");
         }
 
+        /// `CG_FireWeapon`'s sound (uo cgame 0x30047fad).
+        #[test]
+        fn a_tanks_shells_sound_from_its_muzzle() {
+            let (mut frames, mut shots, mut seen) = (0, Vec::new(), HashSet::new());
+            play_seat_demo("uo-overheat", |_, app, _| {
+                frames += 1;
+                if frames == 1 {
+                    app.audio.mock_mixer();
+                    app.audio.on_gamestate("mp_cassino");
+                }
+                let Mode::Online {
+                    phase: Phase::Live(live),
+                    ..
+                } = &mut app.mode
+                else {
+                    unreachable!()
+                };
+                for (id, source) in app.audio.voice_sources() {
+                    if let audio::cues::Source::Tag { num, pos } = source
+                        && seen.insert(id)
+                    {
+                        let flash = live.scene.tag_pose(&app.fs, num, "tag_flash").unwrap();
+                        let hull = live.drawn_pos[&num];
+                        shots.push((pos.distance(flash.origin), pos.distance(hull)));
+                    }
+                }
+            });
+            if frames > 0 {
+                assert_eq!(shots.len(), 2, "{shots:?}");
+                let at_muzzle = |&(flash, hull): &(f32, f32)| flash < 1.0 && hull > 100.0;
+                assert!(shots.iter().all(at_muzzle), "{shots:?}");
+            }
+        }
+
         fn seat_of(s: &Snapshot) -> i32 {
             play::seat::of_snapshot(&PROTOCOL_V22, s).map_or(0, |(seat, ..)| seat.pos)
         }
