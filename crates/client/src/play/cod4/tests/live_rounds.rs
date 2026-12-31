@@ -492,6 +492,58 @@ fn scoped_rounds(bob: Option<&'static str>) {
     assert_eq!(bobbed > 1.5, changed, "bob {bob:?} moves the eye {bobbed}");
 }
 
+/// The sight key held through a hit: what the server's snapshots hold, and the prediction over
+/// each cmd past them.
+#[test]
+fn cod4_live_a_hit_drops_the_scope_under_the_dvar() {
+    use crate::play::input::Action;
+    for dvar in ["0", "1"] {
+        let sets = [
+            ("sv_cheats", "1"),
+            ("scr_game_playerwaittime", "1"),
+            ("scr_game_matchstarttime", "1"),
+            ("player_scopeExitOnDamage", dvar),
+        ];
+        let class = "sniper_mp,0";
+        let Some(rows) = live_join_as("mp_crash", crash_world(), &sets, class, |s, _, t0, tx| {
+            s.input.key(Action::Ads, true);
+            let frame = |s: &mut Cod4Session| {
+                super::live_play::kick_frame(s, t0)?;
+                // `cg.nextSnap`, which the scene predicted from.
+                let (snaps, now) = (&s.client().snapshots, s.level.cg_time?);
+                let next = snaps.iter().find(|x| x.server_time.raw() > now);
+                let snap = &next.or(snaps.last())?.ps;
+                let ours = &s.level.last_frame.as_ref()?.ps;
+                let ahead = ours.command_time > snap.get("commandTime")? as i32;
+                let count = snap.get("damageCount")?;
+                let theirs = snap.get_f32("fWeaponPosFrac")?;
+                Some((count, ahead, theirs, ours.weapon_pos_frac))
+            };
+            let end = since(t0) + Duration::from_secs(30);
+            while since(t0) < end && frame(s).is_none_or(|f| f.2 != 1.0) {}
+            tx.send(Ctl::Hurt(40, None)).unwrap();
+            let start = since(t0);
+            let mut rows = Vec::new();
+            while since(t0) - start < Duration::from_millis(2500) {
+                rows.extend(frame(s));
+            }
+            rows
+        }) else {
+            return;
+        };
+        let hurt: Vec<_> = rows.iter().filter(|r| r.0 != 0 && r.1).collect();
+        assert!(hurt.len() > 10, "{rows:?}");
+        let want = if dvar == "1" { 0.0 } else { 1.0 };
+        let server = rows.iter().map(|r| r.2).fold(1.0, f32::min);
+        assert_eq!(server, want, "the server under {dvar}");
+        assert!(
+            hurt.iter().all(|r| r.3 == want),
+            "ours under {dvar}: {hurt:?}"
+        );
+        assert_eq!(rows.last().unwrap().3, 1.0, "up again under {dvar}");
+    }
+}
+
 fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     use crate::cod4_fx::OwnView;
     use crate::play::input::Action;

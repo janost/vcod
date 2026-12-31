@@ -209,6 +209,12 @@ VERIFIED, the stores:
   cmd's key alone (0x80ecbbc). VERIFIED (the instructions). The client also
   sends the key by itself in 19 and 20 (cod2-protocol.md 4.2); vcod's does
   not.
+- `PM_UpdateAimDownSightLerp` under `player_scopeExitOnDamage` (0, 0x80ecc9c):
+  while `damageCount` (ps+0x128) is not 0 and the view weapon has an
+  `adsOverlayReticle`, it raises event 149, clears the sight flag and stores
+  0 in `fWeaponPosFrac` and `adsDelayTime`. VERIFIED (0x80ecc9c). The count
+  lasts one server frame (9.2), so a held sight key raises the scope again
+  right after it.
 - `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` moves by
   `msec * adsTransInRate` toward 1 while sighted, back by
   `adsTransOutRate`. A reload whose `weaponTime` is past

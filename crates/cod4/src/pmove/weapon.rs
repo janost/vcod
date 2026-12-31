@@ -434,9 +434,6 @@ impl WeaponDefs for Vec<WeaponDef> {
     }
 }
 
-// `player_scopeExitOnDamage` and `player_sustainAmmo` run at 1.7's registered 0; the other dvars
-// are [`super::Rules`]'s.
-
 fn bit(bits: &[u32; 4], i: u32) -> bool {
     i < 128 && bits[(i / 32) as usize] >> (i % 32) & 1 != 0
 }
@@ -736,8 +733,17 @@ fn sight_lowered(ps: &super::PlayerState, d: &WeaponDef) -> bool {
 }
 
 /// `PM_UpdateAimDownSightLerp` (cod4-combat.md 2). An `adsFireOnly` weapon's delayed shot raises
-/// the sight whatever the flag. A full sight comes down `player_adsExitDelay` late (0x8061b30).
+/// the sight whatever the flag. A full sight comes down `player_adsExitDelay` late (0x8061b30), a
+/// scope at once while `damageCount` stands under `player_scopeExitOnDamage` (0x8061a60).
 fn ads_lerp(pm: &mut Pmove, pml: &Pml) {
+    if pm.rules.scope_exit_on_damage
+        && pm.ps.damage_count != 0
+        && def_of(pm, super::aim::view_weapon(pm.ps)).is_some_and(|d| d.overlay_reticle != 0)
+    {
+        exit_ads(pm.ps);
+        (pm.ps.weapon_pos_frac, pm.ps.ads_delay_time) = (0.0, 0);
+        return;
+    }
     let d = held(pm).filter(|d| d.aim_down_sight);
     let (delay, now) = (pm.rules.ads_exit_delay, pm.cmd.server_time);
     let ps = &mut *pm.ps;
@@ -1557,7 +1563,7 @@ fn load_round(ps: &mut super::PlayerState, d: &WeaponDef, delay_done: bool) -> b
 /// and 6 sighted, `EV_FIRE_WEAPON` or `EV_FIRE_WEAPON_LASTSHOT` (0x8064273), and `EV_NOAMMO` once
 /// clip and reserve are both dry.
 fn release_round(ps: &mut super::PlayerState, d: &WeaponDef, rules: &super::Rules) {
-    use_ammo(ps, d, 1);
+    use_ammo(ps, d, rules);
     if d.weap_type == WEAPTYPE_GRENADE {
         ps.weapon_time = d.fire_time;
     }
@@ -1755,11 +1761,14 @@ fn weapon_ammo(ps: &super::PlayerState, d: &WeaponDef) -> i32 {
     clip(ps, d) + reserve(ps, d)
 }
 
-/// `PM_WeaponUseAmmo` (unverified on 1.7): `amount` off the clip, never
-/// below 0.
-fn use_ammo(ps: &mut super::PlayerState, d: &WeaponDef, amount: i32) {
+/// `PM_WeaponUseAmmo` (iw3mp.exe 0x417600): a round off the clip, never below 0, none under
+/// `player_sustainAmmo`.
+fn use_ammo(ps: &mut super::PlayerState, d: &WeaponDef, rules: &super::Rules) {
+    if rules.sustain_ammo {
+        return;
+    }
     if let Some(c) = ps.ammoclip.get_mut(d.clip_index) {
-        *c -= (*c).min(amount);
+        *c -= (*c).min(1);
     }
 }
 
@@ -1787,7 +1796,7 @@ fn fuse_in_hand(pm: &mut Pmove, pml: &Pml) -> bool {
     ps.grenade_time_left = -1;
     ps.add_event(ev::GRENADE_SUICIDE, ps.off_hand_index);
     if !throwing_back(ps) {
-        use_ammo(ps, d, 1);
+        use_ammo(ps, d, &pm.rules);
     }
     true
 }
@@ -1914,7 +1923,7 @@ fn throw_stage(pm: &mut Pmove, to: i32) {
             ps.add_event(ev::USE_OFFHAND, ps.off_hand_index);
             match off {
                 _ if back => {}
-                Some(d) if weapon_ammo(ps, d) > 0 => use_ammo(ps, d, 1),
+                Some(d) if weapon_ammo(ps, d) > 0 => use_ammo(ps, d, &pm.rules),
                 _ => ps.add_event(ev::EMPTY_OFFHAND, 0),
             }
         }

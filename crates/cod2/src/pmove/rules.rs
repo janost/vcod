@@ -53,6 +53,8 @@ pub struct Rules {
     pub breath: Breath,
     /// `player_adsExitDelay`: the ms a full sight stays up past its key.
     pub ads_exit_delay: i32,
+    /// `player_scopeExitOnDamage`: a hit takes a scope down.
+    pub scope_exit_on_damage: bool,
     /// The `PLAYER_MANTLE` anims ([`mantle::anims`]); no mantle without.
     pub mantle_anims: Option<&'static mantle::MantleAnims>,
 }
@@ -169,6 +171,7 @@ impl Default for Rules {
             aim_spread_move_threshold: 11.0,
             breath: Breath::default(),
             ads_exit_delay: 0,
+            scope_exit_on_damage: false,
             mantle_anims: None,
         }
     }
@@ -177,7 +180,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain retail registers it with.
-const DVARS: [(&str, Setter); 43] = [
+const DVARS: [(&str, Setter); 44] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -300,6 +303,9 @@ const DVARS: [(&str, Setter); 43] = [
     }),
     ("player_adsExitDelay", |r, v| {
         r.ads_exit_delay = (v as i32).clamp(0, 1000)
+    }),
+    ("player_scopeExitOnDamage", |r, v| {
+        r.scope_exit_on_damage = v != 0.0
     }),
 ];
 
