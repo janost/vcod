@@ -191,17 +191,20 @@ pub(super) mod tests {
     fn a_bar_shot_kicks_the_view_up_and_back() {
         let def = bar();
         let ps = own_ps(PMF_OWN_VIEW, 0.0);
-        let mut r = Cod2Recoil::default();
-        r.frame(&[], &ps, Some(&def), 1000);
-        r.frame(&[shot(0)], &ps, Some(&def), 1010);
-        let mut peak = 0.0f32;
-        for t in (1020..2000).step_by(10) {
-            r.frame(&[], &ps, Some(&def), t);
-            peak = peak.min(r.view_kick()[0]);
-            assert!(r.view_kick()[0] <= 0.0);
+        // The second shot's kick runs over the clock's wrap.
+        for start in [1000i32, i32::MAX - 100] {
+            let mut r = Cod2Recoil::default();
+            r.frame(&[], &ps, Some(&def), start);
+            r.frame(&[shot(0)], &ps, Some(&def), start + 10);
+            let mut peak = 0.0f32;
+            for t in (20..1000).step_by(10) {
+                r.frame(&[], &ps, Some(&def), start.wrapping_add(t));
+                peak = peak.min(r.view_kick()[0]);
+                assert!(r.view_kick()[0] <= 0.0);
+            }
+            assert!((-1.3..-0.9).contains(&peak), "peak {peak} from {start}");
+            assert_eq!(r.view_kick(), [0.0; 3], "from {start}");
         }
-        assert!((-1.3..-0.9).contains(&peak), "peak {peak}");
-        assert_eq!(r.view_kick(), [0.0; 3]);
     }
 
     #[test]

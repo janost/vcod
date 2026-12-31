@@ -147,7 +147,7 @@ impl Cod4Kick {
 
     /// `landChange` and the ms since `landTime`.
     pub fn landing(&self, now: i32) -> (f32, i32) {
-        (self.land.0, now - self.land.1)
+        (self.land.0, now.wrapping_sub(self.land.1))
     }
 }
 
@@ -281,5 +281,7 @@ mod tests {
         assert_eq!(eye_dip(k.landing(1450)), 0.0);
         k.land("EV_LANDING_PAIN_DIRT", 100, (128.0, 300.0), 2000);
         assert_eq!(k.landing(2000).0, -24.0);
+        k.land("EV_LANDING_DIRT", 8, (128.0, 300.0), i32::MAX);
+        assert_eq!(eye_dip(k.landing(i32::MIN + 149)), -8.0, "over the wrap");
     }
 }

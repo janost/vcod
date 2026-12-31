@@ -1843,7 +1843,7 @@ impl Asset for ShaderLib {
 
 /// The longest shader name, past every name a map or model can ask for: a
 /// `.bsp` material holds 64 bytes, the longest stock name has 61.
-const MAX_NAME: usize = 256;
+pub(crate) const MAX_NAME: usize = 256;
 
 impl ShaderLib {
     /// The source's library, parsed on the first ask ([`Asset`] above).
