@@ -470,9 +470,7 @@ Client:
 Server:
 
 - Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `getangledelta`, `getanimlength`, `getmovedelta`,
-  `getnumparts`, `getpartname`, `setentertime`, `setreverb`,
-  `setwinningplayer`, `setwinningteam`
+  `setentertime`, `setreverb`, `setwinningplayer`, `setwinningteam`
   ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

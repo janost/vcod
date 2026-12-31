@@ -2,7 +2,9 @@
 //! 23.10, coduo-diff.md 13.1). Bound only to CoD1's sets (`BuiltinSet::build`): CoD2 and CoD4 list
 //! some of the names with rules of their own.
 
+use vcod_common::rootdelta::{self, Build, RelDelta};
 use vcod_common::weapon::WeaponDef;
+use vcod_common::xanim::{self, XAnim};
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
 use super::args::{float, int, string};
@@ -25,6 +27,12 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("isdoorlocked", is_door_locked),
     ("getbrushmodelcenter", get_brush_model_center),
     ("enablegrenadebounce", enable_grenade_bounce),
+    ("getanimlength", get_anim_length),
+    ("animhasnotetrack", anim_has_notetrack),
+    ("getmovedelta", get_move_delta),
+    ("getangledelta", get_angle_delta),
+    ("getnumparts", get_num_parts),
+    ("getpartname", get_part_name),
     // UO's.
     ("giveclipammo", give_clip_ammo),
 ];
@@ -177,6 +185,107 @@ fn enable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value
     let e = host.ents.get_mut(entity_receiver(recv)?);
     e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = false;
     Ok(Value::Undefined)
+}
+
+/// An anim argument's clip, `None` for a blend node of its tree (`main`, `torso`).
+fn clip(host: &GameHost, cx: &Cx, v: Option<&Value>) -> Result<Option<XAnim>, ErrorKind> {
+    let name = match v {
+        Some(&Value::Anim(a)) => cx.resolve(a),
+        Some(v) => {
+            return Err(ErrorKind::Custom(format!(
+                "cannot cast {} to anim",
+                v.type_name()
+            )));
+        }
+        None => return Err(ErrorKind::BadType("that builtin takes an anim")),
+    };
+    let Some(fs) = &host.fs else { return Ok(None) };
+    Ok(xanim::load(&**fs, name).ok())
+}
+
+fn get_anim_length(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    match clip(host, cx, args.first())? {
+        Some(clip) => Ok(Value::Float(clip.duration())),
+        None => Err(ErrorKind::BadType(
+            "non-primitive animation has no concept of length",
+        )),
+    }
+}
+
+/// The loader ends every clip's notes with `end`. Retail's server crashes on a blend node.
+fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let clip = clip(host, cx, args.first())?;
+    let note = string(cx, args.get(1), "animHasNotetrack takes a note's name")?;
+    let has = clip.is_some_and(|c| *note == *"end" || c.notes.iter().any(|(n, _)| *n == *note));
+    Ok(Value::Int(i32::from(has)))
+}
+
+/// `(anim, start = 0, end = 1)`: the root's motion between the two times. The end is read first.
+fn delta(host: &GameHost, cx: &Cx, args: &[Value]) -> Result<RelDelta, ErrorKind> {
+    let time = |i: usize, or: f32, range: &'static str| match args.get(i) {
+        None => Ok(or),
+        v => match float(cx, v, range)? {
+            t if (0.0..=1.0).contains(&t) => Ok(t),
+            _ => Err(ErrorKind::BadType(range)),
+        },
+    };
+    let end = time(2, 1.0, "end time must be between 0 and 1")?;
+    let start = time(1, 0.0, "start time must be between 0 and 1")?;
+    let build = Build::of(host.defs.proto);
+    Ok(match clip(host, cx, args.first())? {
+        Some(clip) => rootdelta::rel_delta(&clip, start, end, build),
+        None => RelDelta::NONE,
+    })
+}
+
+fn get_move_delta(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    Ok(Value::Vector(delta(host, cx, args)?.travel.to_array()))
+}
+
+fn get_angle_delta(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let build = Build::of(host.defs.proto);
+    Ok(Value::Float(delta(host, cx, args)?.yaw(build)))
+}
+
+/// A model argument's bone names, `None` for a model no pak has: retail's stand-in for it has one
+/// nameless bone. A name without `xmodel/` ends retail's level.
+fn parts(
+    host: &GameHost,
+    cx: &Cx,
+    v: Option<&Value>,
+) -> Result<Option<Vec<vcod_common::model::Bone>>, ErrorKind> {
+    let name = string(cx, v, "that builtin takes a model")?;
+    let model = match name.split_at_checked(7) {
+        Some((dir, model))
+            if dir.eq_ignore_ascii_case("xmodel/") || dir.eq_ignore_ascii_case("xmodel\\") =>
+        {
+            model
+        }
+        _ => return Err(ErrorKind::Custom(format!("bad model name '{name}'"))),
+    };
+    let bones = (host.fs.as_ref()).map(|fs| vcod_common::model::load_bones(&**fs, model));
+    Ok(bones.and_then(Result::ok))
+}
+
+fn get_num_parts(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let bones = parts(host, cx, args.first())?;
+    Ok(Value::Int(bones.map_or(1, |b| b.len() as i32)))
+}
+
+fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let bones = parts(host, cx, args.first())?;
+    let index = int(cx, args.get(1), "getPartName takes an index")?;
+    let count = bones.as_ref().map_or(1, Vec::len);
+    let Some(index) = usize::try_from(index).ok().filter(|&i| i < count) else {
+        return Err(ErrorKind::Custom(format!(
+            "index out of range (0 - {})",
+            count as i32 - 1
+        )));
+    };
+    match bones {
+        Some(bones) => Ok(Value::String(cx.intern_exact(&bones[index].name))),
+        None => Err(ErrorKind::BadType("bad model")),
+    }
 }
 
 /// `giveClipAmmo(weapon, clips)`: tops a held weapon's reserve up to that many clips, then fills
