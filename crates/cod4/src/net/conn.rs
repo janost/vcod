@@ -1550,11 +1550,6 @@ mod tests {
         std::iter::from_fn(|| c.sock.try_recv(&mut buf)).count()
     }
 
-    /// macOS's loopback can queue a datagram after `send_to` returns.
-    fn settle() {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-
     /// Another sender's datagrams never reach it.
     #[test]
     fn a_flood_cannot_hold_the_receive_loop() {
@@ -1566,7 +1561,7 @@ mod tests {
                 from.send_to(b"x", me).unwrap();
             }
         }
-        settle();
+        vcod_common::testing::loopback_delivered();
         assert!(c.poll_at_most(Instant::now(), 8).unwrap().is_empty());
         assert_eq!(waiting(&mut c), 42);
     }
