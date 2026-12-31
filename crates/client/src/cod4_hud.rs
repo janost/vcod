@@ -17,6 +17,7 @@ mod compass;
 mod elems;
 mod env;
 mod fonts;
+pub(crate) mod fps;
 mod level_images;
 mod messages;
 mod text;
@@ -241,6 +242,7 @@ pub(crate) struct Cod4Hud {
     damage: crate::cod4_damage::Cod4Damage,
     /// `cg.invalidCmdHintType` and its time (cod4-hud.md 23).
     invalid_cmd: Option<(u8, i32)>,
+    stance: menus::StanceClock,
     /// The cursor hint's fade (cod4-hud.md 20).
     hint: hints::CursorHint,
     /// vcod's own lines for the game message window (`App::tell_player`).
@@ -290,6 +292,7 @@ impl Cod4Hud {
         self.radar = Default::default();
         self.damage = Default::default();
         self.invalid_cmd = None;
+        self.stance = Default::default();
         self.hint = Default::default();
         self.server_hides = false;
     }
@@ -430,6 +433,7 @@ impl Cod4Hud {
         self.chat.expire(now);
         self.step_radar(s, fired, now);
         self.update_hints(fired, now);
+        self.stance.update(s, now);
         let drawn = s.level.drawn_view.map_or(Vec3::ZERO, |v| v.drawn_angles);
         self.damage.update(&s.client().snapshots, now, drawn);
         self.step_cursor_hint(s, now);
@@ -783,7 +787,7 @@ pub(crate) mod tests {
                     hud.crosshair(s, &ps, tan, size, now, &shell).len(),
                     hud.overhead_names(s, &[name], &eye, &names).len(),
                     hud.damage_icons(s, size, now, 0.0).len(),
-                    hud.grenade_indicators(s, &ps, &|| f32::MAX, size, now)
+                    hud.grenade_indicators(s, &ps, &Default::default(), &|| f32::MAX, size, now)
                         .len(),
                     hud.waypoints(s, &view, now).len(),
                     hud.menu_game(s, now).fade_compass as usize,

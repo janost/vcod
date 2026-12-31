@@ -16,7 +16,7 @@ use crate::frontend::{Painter, Ui};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
 use crate::hud::friends::{CompassFriends, Mark, Sighting, decode_friend_info};
-use crate::hud::grenades::{ICON, POINTER, RING_RADIUS, draw_indicator, in_range, pulse_alpha};
+use crate::hud::grenades::{ICON, Marker, POINTER, draw_indicator, in_range, pulse_alpha};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_view::{DamageKick, SightLatch};
@@ -493,6 +493,8 @@ pub struct HudInput<'a> {
     pub stance_button: bool,
     /// `cg_hintFadeTime`, ms: a cursor hint's life past its last frame.
     pub hint_fade_ms: i32,
+    /// The grenade icon's dvars.
+    pub grenade: Marker,
     /// Voice chat's icons and talkers.
     pub voice: &'a VoiceShown,
 }
@@ -1224,6 +1226,7 @@ impl PlayerHud {
             stance_keys: None,
             stance_button: false,
             hint_fade_ms: 100,
+            grenade: Default::default(),
             voice: &VoiceShown::default(),
         };
         let weap = weapons.get(self.shown_weapon(ps, &input))?;
@@ -2082,16 +2085,17 @@ fn grenades(frame: &Frame, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
     }
     let stand = input.stand;
     // The height's scale on both axes (0x4c9ca0).
-    let ring = [cx.sp.virtual_to_real[1] * RING_RADIUS; 2];
+    let marker = &input.grenade;
+    let ring = [cx.sp.virtual_to_real[1] * marker.offset; 2];
     let rgba = [1.0, 1.0, 1.0, pulse_alpha(cx.now)];
     for e in &frame.snap.entities {
         let frag = e.etype == ET_MISSILE
             && e.pos.delta.length_squared() <= 1.0
             && (input.weapons.get(e.weapon)).is_some_and(|w| w.params.proj_explosion_type == FRAG);
         let toward = e.pos.base - stand.feet;
-        if frag && in_range(toward, 0, stand.view_height, f32::MAX) {
+        if frag && in_range(toward, marker.reach(0), stand.view_height, f32::MAX) {
             let images = [POINTER, ICON].map(|m| Some(m.to_string()));
-            draw_indicator(&cx.sp, ring, toward, stand.yaw, rgba, images, out);
+            draw_indicator(&cx.sp, marker, ring, toward, stand.yaw, rgba, images, out);
         }
     }
 }
@@ -2368,6 +2372,7 @@ mod tests {
             stance_keys,
             stance_button: false,
             hint_fade_ms: 300,
+            grenade: Default::default(),
             voice,
         }
     }

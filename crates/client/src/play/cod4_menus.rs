@@ -1408,6 +1408,9 @@ impl Env for Ctx<'_> {
             .get(&table.to_ascii_lowercase())
             .map_or_else(String::new, |t| t.lookup(column, value, ret).to_string())
     }
+    fn millis(&self) -> i32 {
+        crate::frame_clock::wall_ms()
+    }
     fn gametype(&self) -> String {
         self.0.gametype.clone()
     }

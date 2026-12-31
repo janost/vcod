@@ -30,10 +30,8 @@ pub const DESTRUCT: u32 = 2;
 /// 0x48e1d0).
 pub const MASK: u32 = 0x80_2013;
 
-/// `player_meleeRange`, `..Width` and `..Height` at their 1.7 defaults
-/// (64, 10, 10; the dvars at 0x7323ec, 0x734b28 and 0x7322a0, read by
-/// the swing's rays at 0x48e439..0x48e4d5).
-const MELEE_RANGE: f32 = 64.0;
+/// `player_meleeWidth` and `..Height` at their 1.7 defaults (the dvars at
+/// 0x734b28 and 0x7322a0, read by the swing's rays at 0x48e439..0x48e4d5).
 const MELEE_WIDTH: f32 = 10.0;
 const MELEE_HEIGHT: f32 = 10.0;
 /// Where the swing's five rays end, in widths right and heights up: the
@@ -500,16 +498,17 @@ impl DynEnts {
     }
 
     /// The knife's five rays (0x48e3a0, from `EV_FIRE_MELEE` at 0x4367a9): straight ahead by
-    /// `player_meleeRange`, then to the corners of a `..Width` by `..Height` box, until one meets
+    /// `range` (`player_meleeRange`), then to the corners of a `..Width` by `..Height` box, until one meets
     /// an entity. `melee_knife_hit_other` plays there (0x48e2c8), no round's impact.
     pub fn melee(
         &mut self,
         eye: Vec3,
         [forward, right, up]: [Vec3; 3],
+        range: f32,
         damage: i32,
         now: i32,
     ) -> (Option<Struck>, Vec<Broken>) {
-        let reach = eye + forward * MELEE_RANGE;
+        let reach = eye + forward * range;
         for [x, y] in MELEE_OFFSETS {
             let end = reach + right * (x * MELEE_WIDTH) + up * (y * MELEE_HEIGHT);
             let (s, b) = self.bullet(eye, end, damage, now);
@@ -774,7 +773,7 @@ mod tests {
         // 40 ahead, the upper right ray's line (64, 10, 10) passes the
         // can's origin; the centre ray passes 8.8 off it.
         let mut d = DynEnts::new(Arc::new(vec![walled_can(Vec3::new(40.0, 6.25, 6.25))]));
-        let (s, broken) = d.melee(Vec3::ZERO, view, 135, 0);
+        let (s, broken) = d.melee(Vec3::ZERO, view, 64.0, 135, 0);
         let s = s.expect("the corner ray meets the can");
         assert_eq!(s.index, 0);
         // At the face, less the kernels' skin.
@@ -784,10 +783,11 @@ mod tests {
         assert!(!d.ents[0].live);
         // Past `player_meleeRange` nothing.
         let mut d = DynEnts::new(Arc::new(vec![walled_can(Vec3::X * 70.0)]));
-        assert_eq!(d.melee(Vec3::ZERO, view, 135, 0).0, None);
+        assert_eq!(d.melee(Vec3::ZERO, view, 64.0, 135, 0).0, None);
+        assert!(d.melee(Vec3::ZERO, view, 100.0, 1, 0).0.is_some());
         // Straight ahead the centre ray pushes it along +x and damages it.
         let mut d = DynEnts::new(Arc::new(vec![walled_can(Vec3::X * 40.0)]));
-        let (s, _) = d.melee(Vec3::ZERO, view, 50, 0);
+        let (s, _) = d.melee(Vec3::ZERO, view, 64.0, 50, 0);
         assert!(s.is_some());
         assert_eq!(d.ents[0].health, 50);
         assert!(body(&d, 0).facc[0] > 0.0, "{:?}", body(&d, 0).facc);

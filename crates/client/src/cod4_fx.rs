@@ -1899,17 +1899,19 @@ impl Aim {
     };
 
     /// The drawn view's own shot (iw3mp.exe 0x456659..0x4566cc, cod4-effects.md 12.2). `seed` is
-    /// the time of the cmd that fired, the predicted `commandTime` (0x456ca2).
+    /// the time of the cmd that fired, the predicted `commandTime` (0x456ca2), `steady_aim` the
+    /// client's own `perk_weapSpreadMultiplier`.
     pub fn own(
         ps: &vcod_cod4::pmove::PlayerState,
         def: &vcod_cod4::pmove::weapon::WeaponDef,
         last_scale: f32,
         seed: i32,
+        steady_aim: f32,
     ) -> Aim {
         use vcod_cod4::bullet::{shots_and_range, spread_amount, spread_for_weapon};
         let spread = spread_amount(
             def,
-            spread_for_weapon(ps, def),
+            spread_for_weapon(ps, def, steady_aim),
             last_scale / 255.0,
             ps.weapon_pos_frac == 1.0,
         );

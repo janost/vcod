@@ -6,6 +6,7 @@ use anyhow::{Result, bail, ensure};
 use glam::{Quat, Vec3};
 use vcod_common::bytes::Reader;
 use vcod_common::text::latin1;
+use vcod_common::xmodel::skin_name;
 
 /// The version all three files carry.
 pub const VERSION: u16 = 20;
@@ -260,7 +261,9 @@ pub fn parse_descriptor(
     }
     for lod in lods.iter_mut().filter(|l| !l.name.is_empty()) {
         let count = r.u16()?;
-        lod.materials = (0..count).map(|_| name(&mut r)).collect::<Result<_>>()?;
+        lod.materials = (0..count)
+            .map(|_| skin_name(&mut r))
+            .collect::<Result<_>>()?;
     }
     ensure!(!lods[0].name.is_empty(), "LOD 0 has no name");
     let num_bones = bone_count(&lods[0].name)?;
@@ -812,6 +815,10 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn descriptor_file() -> Vec<u8> {
+        descriptor_of("mtl_a")
+    }
+
+    fn descriptor_of(skin: &str) -> Vec<u8> {
         let mut w = W::default()
             .u16(20)
             .u8(1)
@@ -833,7 +840,7 @@ pub(crate) mod tests {
             .i32(2)
             .i32(0x2000_0010)
             .i32(0x0010_0000);
-        w = w.u16(2).s("mtl_a").s("mtl_b").u16(1).s("mtl_c");
+        w = w.u16(2).s(skin).s("mtl_b").u16(1).s("mtl_c");
         w.f(&[0.0; 6]).f(&[-1.0, -1.0, -1.0, 3.0, 1.0, 1.0]).0
     }
 
@@ -891,5 +898,7 @@ pub(crate) mod tests {
         assert_eq!(huge[num_tris], 1);
         huge[num_tris + 3] = 0x7f;
         assert!(parse_descriptor(&huge, |_| Ok(2)).is_err());
+        let skin = |len| parse_descriptor(&descriptor_of(&"x".repeat(len)), |_| Ok(2));
+        assert!(skin(256).is_ok() && skin(257).is_err(), "a long skin name");
     }
 }

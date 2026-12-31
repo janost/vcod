@@ -507,7 +507,14 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
             let now = frame(&mut hud, s);
             let d = hud.cursor_hint_now(s, &shell, size, now);
             if let Some(sc) = s.scene() {
-                let g = hud.grenade_indicators(s, &sc.view, &|| f32::MAX, size, now);
+                let g = hud.grenade_indicators(
+                    s,
+                    &sc.view,
+                    &Default::default(),
+                    &|| f32::MAX,
+                    size,
+                    now,
+                );
                 if indicators.is_empty() {
                     indicators = g
                         .into_iter()

@@ -206,6 +206,7 @@ pub struct Cod4Session {
     recording: Option<vcod_cod4::net::demo::Recording>,
     /// The last hit's kick, which the drawn view eases in; the caller sets it each frame.
     pub(crate) damage_kick: vcod_cod4::pmove::aim::DamageKick,
+    pub(crate) own_rules: cod4_predict::OwnRules,
     /// [`KEEP_SNAPSHOTS`]; a test sheds sooner.
     keep_snapshots: usize,
     /// The `physicsLaunch`ed parts this client flies (`play::cod4_physics`).
@@ -247,7 +248,7 @@ pub(crate) struct Level {
     /// ([`Cod4Session::send_packet`]), else the next step.
     packet_due: bool,
     /// A live session's cmds as sent, oldest first, at most `CMD_BACKUP`.
-    sent_cmds: VecDeque<Cmd>,
+    pub(crate) sent_cmds: VecDeque<Cmd>,
     /// The newest cmd's angles: a snapshot leaves the view out unless it is locked
     /// (cod4-netfields.md 7).
     cmd_angles: Option<[u16; 3]>,
@@ -383,6 +384,7 @@ impl Cod4Session {
             systeminfo_seen: None,
             recording: None,
             damage_kick: Default::default(),
+            own_rules: Default::default(),
             keep_snapshots: KEEP_SNAPSHOTS,
             physics: Default::default(),
             restarts: 0,
