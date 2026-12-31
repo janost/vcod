@@ -522,11 +522,8 @@ impl Cod4Hud {
         if let Some(m) = shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, m, &sp, now, &mut out);
         }
-        // Its items hide under the location selector.
-        if let (Some(v), Some(m)) = (view, shown(h::COMPASS_MENU))
-            && m.items.iter().any(|it| it.visible(&env))
-        {
-            self.draw_compass(l, s, v, now, &sp, &mut out);
+        if let (Some(v), Some(m)) = (view, shown(h::COMPASS_MENU)) {
+            self.draw_compass(l, s, (m, &env), v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU).is_some() {
             for d in self.weapon_info(l, s, snap, &env, now) {
