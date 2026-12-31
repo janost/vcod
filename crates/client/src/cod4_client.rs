@@ -1678,7 +1678,8 @@ impl Cod4Client {
         }
     }
 
-    /// As on the world (0x48dd00), and a broken one's `destroyFx` at its pose (0x48dec7).
+    /// A struck dynamic entity or launched part plays the hit as the world does (0x48dd00), a broken
+    /// one its `destroyFx` at its pose (0x48dec7).
     fn struck_effects(
         &mut self,
         cx: &mut ClientFrame,
