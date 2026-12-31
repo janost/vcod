@@ -152,6 +152,22 @@ assets! {
     string_tables: StringTable(misc::StringTable) = StringTable, misc::string_table;
 }
 
+impl Assets {
+    /// The name of an asset that records point at by the thousand, `""` for the other types.
+    pub(crate) fn copied_name(&self, r: AssetRef) -> &str {
+        match r {
+            AssetRef::PhysPreset(i) => &self.phys_presets[i.index()].name,
+            AssetRef::XModel(i) => &self.xmodels[i.index()].name,
+            AssetRef::Material(i) => &self.materials[i.index()].name,
+            AssetRef::TechSet(i) => &self.techsets[i.index()].name,
+            AssetRef::Image(i) => &self.images[i.index()].name,
+            AssetRef::LoadedSound(i) => &self.loaded_sounds[i.index()].name,
+            AssetRef::Fx(i) => &self.fx[i.index()].name,
+            _ => "",
+        }
+    }
+}
+
 /// A reusable asset's `Load_*Ptr`: `load` runs on an inline body and
 /// pushes the asset into its array.
 pub(crate) fn asset<R: BufRead, T>(

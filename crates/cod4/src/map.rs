@@ -742,6 +742,12 @@ pub fn map_material(
 }
 
 fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
+    // Each keeps its technique set's constants, up to 5 KB.
+    ensure!(
+        a.materials.len() <= 1 << 16,
+        "{} materials, and a soup names one in 16 bits",
+        a.materials.len()
+    );
     let vb = bulk(&g.vertices, "vertices")?;
     let vertices: Vec<WorldVertex> = vb
         .as_chunks::<0x2C>()
@@ -1427,6 +1433,34 @@ mod tests {
         let dag = world(vec![tree(2, 0x2C), tree(1, 0x2C), tree(0, 0)]);
         let e = format!("{:#}", check_cells(&dag, 0, 0, 0).unwrap_err());
         assert!(e.contains("two parents"), "{e}");
+    }
+
+    #[test]
+    fn a_map_with_more_materials_than_a_soup_can_name_is_refused() {
+        let material = crate::assets::material::Material {
+            name: String::new(),
+            game_flags: 0,
+            sort_key: 0,
+            surface_type_bits: 0,
+            state_bits_entry: Vec::new(),
+            state_flags: 0,
+            techset: None,
+            textures: Vec::new(),
+            constants: Vec::new(),
+            state_bits: Vec::new(),
+        };
+        let load = |n: usize| {
+            let a = Assets {
+                materials: vec![material.clone(); n],
+                ..Default::default()
+            };
+            format!(
+                "{:#}",
+                render_world(&a, &GfxWorld::default()).err().unwrap()
+            )
+        };
+        assert!(!load(0x1_0000).contains("materials"));
+        assert!(load(0x1_0001).contains("65537 materials"));
     }
 
     #[test]

@@ -47,7 +47,7 @@ pub struct XModel {
     pub flags: u8,
     pub phys_preset: Option<Id<PhysPreset>>,
     /// `physGeoms`, when the model has its own physics shapes.
-    pub phys_geoms: Option<PhysGeomList>,
+    pub phys_geoms: Option<Arc<PhysGeomList>>,
 }
 
 /// `PhysGeomList`, 0x2C: `count`, the geoms, then `PhysMass`.
@@ -184,7 +184,7 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
         let bone_info = w.shared(s.ptr(164), 4, 0x28 * nb, "bone info", Keep::None)?;
         let phys = phys_preset(w, s.ptr(212), s.slot(212))?;
         let phys_geoms = match w.follow(s.ptr(216), 4)? {
-            Follow::Inline => Some(phys_geom_list(w, &name)?),
+            Follow::Inline => Some(Arc::new(phys_geom_list(w, &name)?)),
             _ => None,
         };
         w.pop()?;
@@ -200,6 +200,7 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
             })
             .collect();
         let bone_names = u16s(&bone_names.unwrap_or_default());
+        w.charge_script_strings(&bone_names)?;
         Ok(push(
             &mut w.out.xmodels,
             XModel {
@@ -499,12 +500,15 @@ pub fn xanim<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<I
         if w.inline_only(s.ptr(48), 2)? {
             let b = w.bytes(2, 2 * bone_count[9] as usize)?;
             names = u16s(&b);
+            w.charge_script_strings(&names)?;
         }
         let mut notify = Vec::new();
         if w.inline_only(s.ptr(80), 4)? {
             let n = s.u8(28) as usize;
             let a = w.load(8 * n)?;
             notify = (0..n).map(|i| (a.u16(8 * i), a.f32(8 * i + 4))).collect();
+            let named: Vec<u16> = notify.iter().map(|n| n.0).collect();
+            w.charge_script_strings(&named)?;
         }
         let root = if w.inline_only(s.ptr(84), 4)? {
             Some(delta_part(w, wide)?)

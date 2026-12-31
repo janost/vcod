@@ -3,6 +3,7 @@
 //! first asset body. The zone is inflated as it is read, never held whole: a map zone runs to a
 //! quarter gigabyte inflated.
 
+use crate::walk::MAX_COPIED;
 use anyhow::{Context, Result, bail, ensure};
 use flate2::bufread::ZlibDecoder;
 use std::collections::HashMap;
@@ -432,7 +433,7 @@ impl<R: BufRead> Zone<R> {
         // Everything below lands in the virtual block. Retail reads any
         // non-null array slot as inline.
         let mut vpos: u32 = 0;
-        let mut script_strings = Vec::new();
+        let mut script_strings: Vec<Option<String>> = Vec::new();
         if strings_token != 0 {
             vpos = align(vpos, 3);
             let tokens: Vec<u32> = (0..string_count)
@@ -441,6 +442,7 @@ impl<R: BufRead> Zone<R> {
             vpos += 4 * string_count;
             // Virtual offset of each inline string, for offset tokens.
             let mut at: HashMap<u32, usize> = HashMap::new();
+            let mut copied = 0;
             for (i, &token) in tokens.iter().enumerate() {
                 let s = match Pointer::from_token(token) {
                     Pointer::Null => None,
@@ -460,7 +462,13 @@ impl<R: BufRead> Zone<R> {
                                     "script string {i}: token {token:#x} names no earlier string"
                                 )
                             })?;
-                        script_strings.get(*j).cloned().flatten()
+                        let s = script_strings[*j].clone();
+                        copied += s.as_ref().map_or(0, |s| s.len() as u64);
+                        ensure!(
+                            copied <= MAX_COPIED,
+                            "script strings name the same data again and again, past {MAX_COPIED} bytes"
+                        );
+                        s
                     }
                 };
                 script_strings.push(s);
