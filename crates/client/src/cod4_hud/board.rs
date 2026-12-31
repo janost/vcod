@@ -128,6 +128,7 @@ impl Cod4Hud {
             rank_level: &rank_level,
             talk_icon: &talk_icon,
             top: self.scores_top.get(),
+            height: shell.cvar_f32("cg_scoreboardHeight"),
             ping_graph: PingGraph::read(shell),
         };
         let entries = crate::cod4_scoreboard::entries(&inputs);
@@ -327,6 +328,15 @@ mod tests {
         assert!(allies.2 < opfor.2, "{texts:?}");
         let (target, shooter) = (at("target"), at("shooter"));
         assert!(allies.2 < target.1.max(target.2) && target.2 < opfor.2 && opfor.2 < shooter.2);
+        // The server's line stands on the board's foot, the board in the screen's middle.
+        let mut shell = Shell::cod4();
+        let foot = |shell: &Shell| match hud.board_pieces(&s, shell).first() {
+            Some(crate::cod4_scoreboard::Piece::Text { y, .. }) => *y,
+            other => panic!("{other:?}"),
+        };
+        let own = foot(&shell);
+        shell.server_set("cg_scoreboardHeight", "300");
+        assert_eq!(own - foot(&shell), 67.5, "cg_scoreboardHeight 300");
         assert!(
             texts.iter().any(|t| t.0 == "10" && t.2 == shooter.2),
             "{texts:?}"

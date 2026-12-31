@@ -1804,6 +1804,7 @@ impl Cod4Level {
                         from.map(Vec3::from),
                         view,
                         now,
+                        &self.rules.view_kick,
                     );
             }
             None if kick_age > DAMAGE_COUNT_MS => ps.set(ps!("damageCount"), 0),
@@ -2243,8 +2244,9 @@ impl Cod4Level {
     }
 
     #[cfg(any(test, feature = "testing"))]
-    pub fn damage_feedback_for_test(&mut self, slot: usize) {
+    pub fn damage_feedback_for_test(&mut self, slot: usize) -> vcod_cod4::pmove::aim::DamageKick {
         self.damage_feedback(slot);
+        self.combat.bodies[slot].life.aim.kick
     }
 }
 

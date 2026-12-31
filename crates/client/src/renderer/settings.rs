@@ -6,7 +6,7 @@ use super::*;
 /// CoD4's Options switches the renderer reads (cod4-front-end.md 9):
 /// `r_glow_allowed`, `r_specular`, `r_drawWater`, `r_zFeather`, `r_dof_enable`
 /// and `r_distortion`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cod4Options {
     pub glow: bool,
     pub specular: bool,
@@ -16,11 +16,39 @@ pub struct Cod4Options {
     pub distortion: bool,
     /// `r_fog`; off, no draw fogs (the camera's fog mode 0).
     pub fog: bool,
-    /// `r_vc_normalMaps` (vcod's): off, no CoD4 set reads its normal map
+    /// `r_vc_normalMaps` (vcod's) and `r_normalMap`: off, no CoD4 set reads its normal map
     /// ([`cod2::Cod2World::set_normal_maps`]).
     pub normal_maps: bool,
     /// `r_vc_film` (vcod's): off, the level's film grade is not drawn.
     pub film: bool,
+    /// `r_specularMap` "White".
+    pub white_specular: bool,
+    /// `r_fullbright`: the CoD4 sets draw unlit, and no film, glow, blur or depth of field runs.
+    pub fullbright: bool,
+    /// `r_lightTweakSunLight` where it is not the map's own.
+    pub sun_light: Option<f32>,
+}
+
+/// What the CoD4 sets' shaders read of [`Cod4Options`] in one float: cod2_world.wgsl's
+/// `time_pad.w`, cod2_model.wgsl's `cod4_switches`.
+const COD4_NO_SPECULAR: u32 = 1;
+const COD4_UNLIT: u32 = 2;
+/// The entities' and the view weapon's; the world's is in its material records.
+const COD4_FLAT_NORMALS: u32 = 4;
+const COD4_WHITE_SPECULAR: u32 = 8;
+
+impl Cod4Options {
+    pub(super) fn switches(&self) -> f32 {
+        [
+            (!self.specular, COD4_NO_SPECULAR),
+            (self.fullbright, COD4_UNLIT),
+            (!self.normal_maps, COD4_FLAT_NORMALS),
+            (self.white_specular, COD4_WHITE_SPECULAR),
+        ]
+        .map(|(on, bit)| if on { bit } else { 0 })
+        .iter()
+        .sum::<u32>() as f32
+    }
 }
 
 impl Default for Cod4Options {
@@ -35,6 +63,9 @@ impl Default for Cod4Options {
             fog: true,
             normal_maps: true,
             film: true,
+            white_specular: false,
+            fullbright: false,
+            sun_light: None,
         }
     }
 }
@@ -124,6 +155,12 @@ impl Renderer {
     /// draws none). `None` leaves CoD1's and CoD2's own.
     pub fn set_level_look(&mut self, look: Option<LevelLook>) {
         self.level.look = look;
+    }
+
+    /// A CoD4 map's own `sunLight`.
+    pub fn map_sun_light(&self) -> Option<f32> {
+        let sun = self.world.as_ref()?.cod2.as_ref()?.map_sun?;
+        Some(sun.light)
     }
 
     /// Whether the world draws into the float target (`vc_hdr` when the

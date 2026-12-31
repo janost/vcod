@@ -661,8 +661,10 @@ impl ViewTail<'_> {
             };
         let angles = (draw_yaw, draw_pitch, draw_roll);
         let mut quads = session.scene_sprites(view_proj, angles, r.screen_size());
-        // `fx_draw 0` runs the effects and draws none of them
-        let draw_fx = shell.cvar_bool("fx_draw") && scene_only().is_none();
+        // `fx_draw 0` runs the effects and draws none of them, CoD4's `fx_enable 0` neither
+        let cod4 = session.cod4_mut().is_some();
+        let fx_enabled = !cod4 || shell.cvar_bool("fx_enable");
+        let draw_fx = fx_enabled && shell.cvar_bool("fx_draw") && scene_only().is_none();
         if draw_fx {
             quads.extend(fx.build_quads(cam.pos, cam_right, cam_up, time));
         }
@@ -688,8 +690,11 @@ impl ViewTail<'_> {
         if let Some(c) = session.cod2_mut() {
             // `R_AddLightToScene` (Mac 0xc51ba): the entities' come first.
             lights.truncate(limit().saturating_sub(c.draw.lights));
-        } else if session.cod4_mut().is_some() {
-            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit());
+        } else if cod4 {
+            // `r_fullbright` adds no light (0x61a641)
+            let lit = fx_enabled && !shell.cvar_bool("r_fullbright");
+            let most = if lit { limit() } else { 0 };
+            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, most);
         }
         r.set_fx_lights(&lights);
         drop(prof);
@@ -1466,11 +1471,12 @@ fn sound_khz(shell: &console::shell::Shell) -> i32 {
 }
 
 /// The cvars the samplers follow, as one key: `r_textureMode` and CoD4's
-/// mip mode and anisotropy pair.
+/// mip mode, switch and anisotropy pair.
 fn texture_mode_key(shell: &console::shell::Shell) -> String {
     [
         "r_textureMode",
         "r_texFilterMipMode",
+        "r_texFilterDisable",
         "r_texFilterAnisoMin",
         "r_texFilterAnisoMax",
     ]
@@ -1479,7 +1485,8 @@ fn texture_mode_key(shell: &console::shell::Shell) -> String {
 }
 
 /// `r_textureMode`'s filters, `None` for an unknown name. On CoD4 its default leaves each texture
-/// its own, and `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend over it.
+/// its own, `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend over it, and
+/// `r_texFilterDisable` (0x631813) takes the nearest texel.
 fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Filters> {
     use texture_settings::{Filters, TextureFilter};
     let name = shell.cvar("r_textureMode").unwrap_or_default();
@@ -1491,6 +1498,13 @@ fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Fi
     let Some(mip_mode) = shell.cvar("r_texFilterMipMode") else {
         return Some(Filters::all(mode));
     };
+    if shell.cvar_bool("r_texFilterDisable") {
+        let nearest = TextureFilter::by_name("GL_NEAREST");
+        let mut f = Filters::cod4(nearest, 1, 1);
+        // the reflection probe's alone, which stays smooth in retail (cod4-world.md 9.11)
+        f.0[1] = Filters::cod4(None, 1, 1).0[1];
+        return Some(f);
+    }
     let mode = match mip_mode {
         m if m.eq_ignore_ascii_case("Force Bilinear") => {
             TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST")
@@ -1578,17 +1592,21 @@ fn exec_after_queue(args: &[String]) -> std::collections::VecDeque<(f32, String)
 
 /// The CoD4 renderer's dvars, read every frame.
 pub(crate) fn cod4_options(shell: &console::shell::Shell) -> renderer::Cod4Options {
+    let is = |name: &str, entry: &str| shell.cvar(name) == Some(entry);
     renderer::Cod4Options {
         // `R_UsingGlow` wants both (cod4-world.md 11.4)
         glow: shell.cvar_bool("r_glow") && shell.cvar_bool("r_glow_allowed"),
-        specular: shell.cvar_bool("r_specular"),
+        specular: shell.cvar_bool("r_specular") && !is("r_specularMap", "Black"),
+        white_specular: is("r_specularMap", "White"),
         water: shell.cvar_bool("r_drawWater"),
         zfeather: shell.cvar_bool("r_zFeather"),
         dof: shell.cvar_bool("r_dof_enable"),
         distortion: shell.cvar_bool("r_distortion"),
         fog: shell.cvar_bool("r_fog"),
-        normal_maps: shell.cvar_bool("r_vc_normalMaps"),
+        normal_maps: shell.cvar_bool("r_vc_normalMaps") && !is("r_normalMap", "Flat"),
         film: shell.cvar_bool("r_vc_film"),
+        fullbright: shell.cvar_bool("r_fullbright"),
+        sun_light: shell.off_default("r_lightTweakSunLight"),
     }
 }
 
@@ -4608,6 +4626,10 @@ impl App {
         let (Some(c), Some(r)) = (self.session.cod4_mut(), &mut self.renderer) else {
             return;
         };
+        if let Some(own) = r.map_sun_light() {
+            self.shell
+                .set_default("r_lightTweakSunLight", &own.to_string());
+        }
         let mut cx = session::ClientFrame {
             fs: &self.fs,
             home: &self.home,

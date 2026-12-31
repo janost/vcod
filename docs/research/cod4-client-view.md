@@ -1294,6 +1294,10 @@ damage kick), each a client joined to vcod-server's `war` on mp_crash.
   (0x79e738), and minus its dot with the left (0x797630) times `kick`
   `v_dmg_roll` (0x79e73c); `damageTime` (0x79e718) takes
   `cg.snap->serverTime`. VERIFIED (0x445d75..0x445f59).
+- The scale's domain is 0 to 1, the other two's 0 to 90, all three cheats (flags 0x80).
+  `bg_viewKickRandom` (0.4, 0 to 1, 0x40973b) is registered and never read: 0x734b6c, its
+  pointer, is stored once and loaded nowhere. VERIFIED (a scan of the binary). A script's set
+  moves the drawn kick alone; the game reads its own for the gun's (cod4-combat.md 3.2).
 - The axis is the last frame's drawn one, kicks and shake included: the frame
   (0x452780) takes the next snapshot at 0x452866 and works out its view after it, at
   0x45296c. VERIFIED (the calls). It is so in a demo too, where a new snapshot itself

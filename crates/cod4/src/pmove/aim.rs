@@ -101,11 +101,35 @@ impl AimKeys {
     }
 }
 
-/// `bg_viewKickScale`, `bg_viewKickMin`, `bg_viewKickMax` at their 1.7
-/// defaults (cod4-combat.md 3.2).
-const VIEW_KICK_SCALE: f32 = 0.2;
-const VIEW_KICK_MIN: f32 = 5.0;
-const VIEW_KICK_MAX: f32 = 90.0;
+/// `bg_viewKickScale`, `bg_viewKickMin` and `bg_viewKickMax` (cod4-combat.md 3.2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewKick {
+    pub scale: f32,
+    pub min: f32,
+    pub max: f32,
+}
+
+impl Default for ViewKick {
+    fn default() -> Self {
+        ViewKick {
+            scale: 0.2,
+            min: 5.0,
+            max: 90.0,
+        }
+    }
+}
+
+impl ViewKick {
+    /// Under the least first, as 1.7 tests it (0x445d25): a `min` over `max` wins.
+    fn of(&self, count: i32) -> f32 {
+        let kick = count as f32 * self.scale;
+        if kick < self.min {
+            self.min
+        } else {
+            kick.min(self.max)
+        }
+    }
+}
 
 /// What `P_DamageFeedback` (0x80a5156) leaves in the gclient: `damageTime` (+0x310c), `v_dmg_roll`
 /// (+0x3110), `v_dmg_pitch` (+0x3114).
@@ -121,8 +145,14 @@ impl DamageKick {
     /// `count` is the damage's share of the max health, at most 127. The kick lies along the view's
     /// forward as pitch and against its left as roll; with no direction (`damage_fromWorld`) the
     /// pitch is `-kick`.
-    pub fn feedback(count: i32, from: Option<Vec3>, view: [f32; 3], level_time: i32) -> Self {
-        let kick = clamp(count as f32 * VIEW_KICK_SCALE, VIEW_KICK_MIN, VIEW_KICK_MAX);
+    pub fn feedback(
+        count: i32,
+        from: Option<Vec3>,
+        view: [f32; 3],
+        level_time: i32,
+        kicks: &ViewKick,
+    ) -> Self {
+        let kick = kicks.of(count);
         let (pitch, roll) = match from {
             None => (-kick, 0.0),
             Some(from) => {
@@ -764,7 +794,7 @@ mod tests {
         let k = AimKeys::default();
         let mut s = AimState {
             sway_view: ps.view_angles,
-            kick: DamageKick::feedback(40, None, ps.view_angles, 1000),
+            kick: DamageKick::feedback(40, None, ps.view_angles, 1000, &ViewKick::default()),
             ..AimState::default()
         };
         assert_eq!(s.kick.pitch, -8.0);
@@ -779,7 +809,8 @@ mod tests {
             [3.0, 40.0]
         );
         let right = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles))[1];
-        let kick = DamageKick::feedback(40, Some(right), ps.view_angles, 1000);
+        let kick =
+            DamageKick::feedback(40, Some(right), ps.view_angles, 1000, &ViewKick::default());
         assert!(
             kick.pitch.abs() < 1e-5 && (kick.roll - 8.0).abs() < 1e-5,
             "{kick:?}"

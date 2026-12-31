@@ -72,6 +72,8 @@ pub struct Rules {
     /// `bg_aimSpreadMoveSpeedThreshold`: the flat speed past which a move
     /// grows the hip spread.
     pub aim_spread_move_speed_threshold: f32,
+    /// `bg_viewKick*`, which a hit's kick to the aim takes.
+    pub view_kick: super::aim::ViewKick,
     /// `perk_weapReloadMultiplier` and `perk_weapRateMultiplier`: Sleight
     /// of Hand's and Double Tap's clock divisors (cod4-combat.md 2.1).
     pub perk_weap_reload_multiplier: f32,
@@ -173,6 +175,7 @@ impl Default for Rules {
             melee_charge_friction: 1200.0,
             burst_fire_cooldown: 0.2,
             aim_spread_move_speed_threshold: 11.0,
+            view_kick: Default::default(),
             perk_weap_reload_multiplier: 0.5,
             perk_weap_rate_multiplier: 0.75,
             perk_extra_breath: 5.0,
@@ -196,7 +199,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
-const DVARS: [(&str, Setter); 61] = [
+const DVARS: [(&str, Setter); 64] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -293,6 +296,15 @@ const DVARS: [(&str, Setter); 61] = [
     }),
     ("bg_aimSpreadMoveSpeedThreshold", |r, v| {
         r.aim_spread_move_speed_threshold = fguard::clamp(v, 0.0, 300.0)
+    }),
+    ("bg_viewKickScale", |r, v| {
+        r.view_kick.scale = fguard::clamp(v, 0.0, 1.0)
+    }),
+    ("bg_viewKickMin", |r, v| {
+        r.view_kick.min = fguard::clamp(v, 0.0, 90.0)
+    }),
+    ("bg_viewKickMax", |r, v| {
+        r.view_kick.max = fguard::clamp(v, 0.0, 90.0)
     }),
     ("mantle_check_range", |r, v| {
         r.mantle_check_range = fguard::clamp(v, 0.0, 128.0)

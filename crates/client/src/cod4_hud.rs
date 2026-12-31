@@ -49,7 +49,7 @@ use vcod_common::material::TexFilter;
 use crate::audio::MixCommand;
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
-use crate::console::shell::{Shell, dvar_vec2};
+use crate::console::shell::{Shell, dvar_floats};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
@@ -134,7 +134,7 @@ impl Default for Places {
 impl Places {
     /// `shell` holds each to its domain.
     fn read(shell: &Shell) -> Places {
-        let vec2 = |name: &str| dvar_vec2(shell.cvar(name).unwrap_or_default());
+        let vec2 = |name: &str| dvar_floats(shell.cvar(name).unwrap_or_default());
         Places {
             chat: vec2("cg_hudChatPosition"),
             chat_scores: vec2("cg_hudChatIntermissionPosition"),
@@ -258,6 +258,11 @@ impl Cod4Hud {
         self.team_chats_only = shell.cvar_bool("cg_teamChatsOnly");
         self.places = Places::read(shell);
         self.menus_hide = !shell.cvar_bool("cl_hudDrawsBehindUI");
+        self.damage.view_kick = vcod_cod4::pmove::aim::ViewKick {
+            scale: shell.cvar_f32("bg_viewKickScale"),
+            min: shell.cvar_f32("bg_viewKickMin"),
+            max: shell.cvar_f32("bg_viewKickMax"),
+        };
     }
 
     /// The HUD test 0x440f00 (cod4-hud.md 2.1). A quick message menu never hides it.

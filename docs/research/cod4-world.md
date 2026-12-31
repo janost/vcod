@@ -1885,6 +1885,38 @@ mp_crash's sun and the light sets an entity drew under.
   (`Cod4Layer::Blended`). On three grounds of mp_backlot the pixels it moves come from 9.4,
   10.2 and 5.7 levels off retail to 7.8, 8.9 and 3.9. VERIFIED (demos in both clients).
 
+#### 9.6.3 `r_lightTweakSunLight`
+
+- A float, 1, 0 to 4, flags 0x280 (a cheat's 0x80), registered at 0x62ad4f. VERIFIED
+  (the pushes). `R_LoadWorld` sets it to the map's own `sunLight` (0x60bd6d in 0x60bf60),
+  so the 1 is never seen in a map. VERIFIED (the calls).
+- The map's own numbers are at `GfxWorld` + 72 (`sunParse`): `ambientScale` + 0x40,
+  `diffuseFraction` + 0x50, `sunLight` + 0x54. VERIFIED (0x60bb7e, 0x60bb8a..0x60bb93,
+  0x60bd41..0x60bd80).
+- A set of the dvar runs 0x60bc30 on the next frame (the modified byte, 0x5f7319). 0x60bb70
+  works out the baked part `d = (sunLight - ambientScale) * diffuseFraction +
+  ambientScale` from the map's numbers, and takes the dvar for `sunLight` with the
+  `diffuseFraction` that leaves `d` as it was; at `d` or less the fraction is 1. 0x602bc0
+  scales the sun's colour by `(sunLight - ambientScale) * (1 - diffuseFraction)`, which is
+  `dvar - d`. VERIFIED (the instructions). So the lightmaps and the light grid stand and
+  `sunDiffuse` alone scales, by `(dvar - d) / (sunLight - d)`, 0 at least.
+- vcod: `MapSun::colour_at`; the map's value is the dvar's default
+  (`Shell::set_default`), so an untouched dvar changes nothing. Left out: the light a lit
+  effect takes from the grid at its start keeps the map's sun.
+
+#### 9.6.4 `r_normalMap` and `r_specularMap`
+
+- Enums, `Flat`, `Unchanged` and `Black`, `Unchanged`, `White`, `Gray` (the lists at
+  0x71c64c and 0x71c638), default 1, `Unchanged`, flags 0x80, registered at 0x62a87a and
+  0x62a899. VERIFIED (the pushes).
+- 0x64bfc0 puts `$identitynormalmap` (0xcc9a29c) in the place of every normal map a material
+  binds, and `$black`, `$white` or `$gray` in the place of a specular map. VERIFIED (the
+  instructions). It asks for the texture's semantic, so models and the view weapon follow
+  too. INFERRED (its one caller binds any material's textures, 0x64c0ce).
+- A black specular map leaves no specular: every term of 9.6 carries its colour.
+- vcod: `Cod4Options::normal_maps`, `specular` and `white_specular`. Left out: `Gray`, which no
+  mod sets.
+
 ### 9.7 Reflection probes
 
 - `GfxReflectionProbe` is 0x10: origin, then the cube image at 0xC.
@@ -2164,7 +2196,10 @@ disassembly).
   `r_texFilterMipMode`: Unchanged keeps none, nearest and linear (0, 1, 2),
   Force Trilinear makes both linear, Force Bilinear both nearest, and
   `r_texFilterDisable` none and the nearest texel for all. VERIFIED (the
-  table's words, the disassembly).
+  table's words, the disassembly). Its default is 0, flags 0x80 (0x629fb6). The view
+  weapon's reflections stay smooth under it all the same. VERIFIED (a demo in the 1.7
+  client). Perhaps the probe's state byte, the same before and after, is not set again.
+  INFERRED. vcod keeps the probe's own filter.
 - The level is the device's: the states set are the filters, the anisotropy,
   the address modes and the mip bias (0x633360, state 8). The bias is
   `r_texFilterMipBias` (0xd569714 to 0xcc9d0d4), 0 by default. VERIFIED (the
@@ -2190,6 +2225,26 @@ disassembly).
   anisotropy and keeps the nearest mip (`TexSamplers::hud`).
 - The water's height map says filter 2 without mips; vcod reads it with
   mips.
+
+### 9.12 `r_fullbright`
+
+- A switch, 0, flags 0x80 (a cheat), registered at 0x62a0bc. VERIFIED (the pushes).
+- With it 0x633250 makes every light type's technique 4 (`unlit`) in place of 7 to 13; no
+  point light is added to a surface (0x61a641) and the glow is off (0x63b7f0). VERIFIED (the
+  instructions).
+- The mode it sets (0xd584070 to 1) sends the frame to a draw of its own (0x64b7bc to
+  0x649aa0), past 0x64b3a0, whose 0x64ad20 alone runs the post effects. VERIFIED (the
+  calls). So the vision set's film is off too: mp_crash's ground reads 116 110 103 in retail,
+  where the film would make it 143 159 165. VERIFIED (a picture of both clients, one demo).
+- Technique 4 of the lit sets is `vertcol_shaded_fog.hlsl`: `lerp(fogColor, colour map *
+  vertex colour, fog)`, the alpha both alphas' product; `materialColor`'s alpha would
+  blend that colour in; it is taken as 0, as the pictures show no tint. A set with a detail
+  map reads none in it. VERIFIED (bytecode of `wc_l_sm_r0c0`; the shader's name in the `r0`,
+  `b0`, `t0`, `d0`, `n0` and `s0` sets of mp_crash, mp_backlot and mp_cargoship).
+- The fog stays on.
+- vcod: the lit shaders take light 1 and no specular (`unlit` in `cod2_world.wgsl`,
+  `cod4_switches` in `cod2_model.wgsl`). Left out: the water sets, whose technique 4 is a plain
+  colour map, keep their own shader.
 
 ## 10. Open
 
@@ -2384,6 +2439,39 @@ the film tweak and glow of the vision set configstring 824 names
 
 The cutoff decides how much blooms: mp_bloc's 0.23 blooms a third of the frame
 at the spawn's view, mp_bog's 0.93 only a fire's brightest flicker.
+
+### 11.5 The tweak dvars
+
+What a script's `setClientDvar` puts in the vision set's place (Promod's "Graphics" page).
+VERIFIED (the pushes ahead of each `call 0x56c350` and `0x56c4c0`, 0x62c6b5 to 0x62cc09):
+
+| Dvar | Default | Domain | Flags |
+|---|---|---|---|
+| `r_glowUseTweaks`, `r_glowTweakEnable` | 0 | switch | 0x80 |
+| `r_glowTweakRadius0` | 5 | 0 to 32 | 0x80 |
+| `r_glowTweakBloomIntensity0` | 1 | 0 to 20 | 0x80 |
+| `r_glowTweakBloomCutoff` | 0.5 | 0 to 1 | 0x80 |
+| `r_glowTweakBloomDesaturation` | 0 | 0 to 1 | 0x80 |
+| `r_filmUseTweaks` | 0 | switch | 0x80 |
+| `r_filmTweakEnable`, `r_filmTweakInvert` | 0 | switch | 0x1000 |
+| `r_filmTweakContrast` | 1.4 | 0 to 4 | 0x1000 |
+| `r_filmTweakBrightness` | 0 | -1 to 1 | 0x1000 |
+| `r_filmTweakDesaturation` | 0.2 | 0 to 1 | 0x1000 |
+| `r_filmTweakLightTint` | 1.1 1.05 0.85 | 0 to 2 | 0x1000 |
+| `r_filmTweakDarkTint` | 0.7 0.85 1 | 0 to 2 | 0x1000 |
+
+- 0x80 is the cheat flag, so without cheats a player's console moves the film's numbers and
+  not the switch that uses them; a server's set passes (`Dvar_SetVariant` tests it for the
+  console's source alone, 0x56b373). VERIFIED (the instructions).
+- With a `UseTweaks` on, the dvars replace the whole film or glow, under night vision too: an
+  enable of 0 turns the vision set's off. VERIFIED (0x5f907b to 0x5f910e, 0x5f919c to
+  0x5f91e7).
+- `r_glowRadius0`, `r_glowBloomIntensity0`, `r_glowBloomCutoff`,
+  `r_glowBloomDesaturation` and `r_glowSkyBleedIntensity0` are keys of a vision file and no
+  dvars: the only reference to each name is the table at 0x727610. VERIFIED (a scan of the
+  binary). A mod that sets them makes new dvars that nothing reads.
+- vcod: `cod4_look::Tweaks`. `r_contrast`, `r_brightness` and `r_desaturation` (11.3) stay at
+  their defaults.
 
 ## 12. The draw-surf key and the lit list's order
 

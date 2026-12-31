@@ -341,6 +341,9 @@ pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
         Domain::Float(0.0, 60.0),
         0x80,
     ),
+    ("bg_viewKickScale", "0.2", Domain::Float(0.0, 1.0), 0x80),
+    ("bg_viewKickMin", "5", Domain::Float(0.0, 90.0), 0x80),
+    ("bg_viewKickMax", "90", Domain::Float(0.0, 90.0), 0x80),
     (
         "perk_weapReloadMultiplier",
         "0.5",

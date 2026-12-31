@@ -1057,7 +1057,9 @@ impl Cod4Client {
                 cx.r.set_fog_now(fog);
             }
         }
-        cx.r.set_level_look(Some(self.look.at(self.render_time, night)));
+        let tweaks = crate::cod4_look::Tweaks::read(cx.shell);
+        let look = self.look.at(self.render_time, night, tweaks);
+        cx.r.set_level_look(Some(look));
     }
 
     /// What runs on from frame to frame (cod4-effects.md 11): the bolted tags' poses, the createfx
@@ -2399,7 +2401,7 @@ impl Cod4Client {
         size: (f32, f32),
         shell: &Shell,
     ) {
-        if self.map_load.is_some() {
+        if self.map_load.is_some() || !shell.cvar_bool("cg_draw2D") {
             return;
         }
         let (fwd, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
@@ -2463,10 +2465,16 @@ impl Cod4Client {
         size: (f32, f32),
         shell: &crate::console::shell::Shell,
     ) -> Vec<crate::hud::HudQuad> {
-        let mut out = self
-            .hud
-            .build(&self.session, size, self.render_time, self.view, shell);
-        if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
+        // `CG_Draw2D` (0x42f5b4) leaves the menus alone.
+        let draw_2d = shell.cvar_bool("cg_draw2D");
+        let mut out = match draw_2d {
+            true => self
+                .hud
+                .build(&self.session, size, self.render_time, self.view, shell),
+            false => Vec::new(),
+        };
+        let hidden = self.free || !draw_2d;
+        if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, hidden) {
             out.extend(
                 self.hud
                     .damage_icons(&self.session, size, self.render_time, yaw),
@@ -2988,6 +2996,11 @@ mod saw_tests {
         };
         const STILL: [f32; 2] = [0.0, 0.0];
         run(rig, 2500, STILL);
+        for (on, drawn) in [("0", false), ("1", true)] {
+            rig.shell.server_set("cg_draw2D", on);
+            run(rig, 1, STILL);
+            assert_eq!(!rig.hud.is_empty(), drawn, "cg_draw2D {on}: {:?}", rig.hud);
+        }
         rig.cod4_mut().session.command("setviewpos -770 68 320 0");
         run(rig, 1500, STILL);
         rig.key(Action::Use, true);

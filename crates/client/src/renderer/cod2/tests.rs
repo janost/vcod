@@ -952,6 +952,7 @@ fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
         sun: Some(vcod_common::mapworld::MapSun {
             dir: sun_dir.to_array(),
             colour: [0.6, 0.5, 0.4],
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1112,6 +1113,7 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         sun: Some(MapSun {
             dir: to_sun.to_array(),
             colour: [0.5, 0.5, 0.5],
+            ..Default::default()
         }),
         soups: vec![soup(0, 0), soup(1, 4)],
         indices: vec![0, 1, 2, 0, 2, 3],
@@ -1335,6 +1337,7 @@ fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
             colour: sun_colour,
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1485,6 +1488,7 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
             colour: sun_colour,
+            ..Default::default()
         }),
         model_lighting: Some(ModelLightVolume {
             width: w as u32,
@@ -1714,6 +1718,7 @@ fn cod4_water_shades_as_water_l_sun() {
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
             colour: sun_colour,
+            ..Default::default()
         }),
         // a second material's stored spectrum: one wave on a 4 x 4
         waters: vec![(

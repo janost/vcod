@@ -433,7 +433,9 @@ impl App {
         cam.update(&offline_binds::fly(&self.input), dt);
         if let Some(av) = &mut self.cod4_fly {
             av.frame(&self.fs, &mut self.audio, &mut self.fx, time);
-            r.set_level_look(Some(av.look.at((time * 1000.0) as i32, false)));
+            let tweaks = crate::cod4_look::Tweaks::read(&self.shell);
+            let look = av.look.at((time * 1000.0) as i32, false, tweaks);
+            r.set_level_look(Some(look));
         }
         let fly_fov = camera::view_fov_x(camera::DEFAULT_FOV_DEG, aspect, widescreen);
         let view = session::DrawView {

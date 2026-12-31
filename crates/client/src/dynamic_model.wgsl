@@ -248,10 +248,7 @@ fn vs_main(
     if (ls.ambient.w < -1.5) {
         // a CoD4 set (cod2_model.wgsl's `cod4_model`) reads the eye-to-surface vector
         out.half_angle = world.xyz - camera.eye_fog_mode.xyz;
-        // `r_specular` 0: the set of the same name without its `s0`
-        if (camera.time_pad.w != 0.0) {
-            flags &= ~F_COD2_SPEC;
-        }
+        flags = cod4_switches(flags, camera.time_pad.w);
     }
     // `rgbGen entity` and its complement: the tint is a zero entity's
     if (stage.deform_kinds.w == ENTITY_RGB && instances[inst].white != 0u) {

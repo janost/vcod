@@ -161,18 +161,20 @@ impl Renderer {
         let clear = wgpu::Color { r, g, b, a: 1.0 };
         let bloom = self.bloom_intensity > 0.0;
         let hdr = self.hdr();
+        // `r_fullbright` draws a frame of its own without the post effects (cod4-world.md 9.12)
+        let effects = !self.cod4_options.fullbright;
         // With vc_hdr or a grade the world resolves into the post
         // pass's target; otherwise straight into the gamma scene.
         let film = self
             .level
             .look
             .and_then(|l| l.film)
-            .filter(|_| self.cod4_options.film);
+            .filter(|_| self.cod4_options.film && effects);
         // a `blurWorld` menu's blur, drawn over the glow (cod2-materials.md 9.13)
         let world_blur = self
             .world
             .as_ref()
-            .is_some_and(|w| w.cod2.is_some())
+            .is_some_and(|w| w.cod2.is_some() && effects)
             .then(|| {
                 crate::cod2_glow::blur_plan(self.world_blur, self.config.width, self.config.height)
             })
@@ -185,7 +187,7 @@ impl Renderer {
             .level
             .look
             .and_then(|l| l.glow)
-            .filter(|_| self.cod4_options.glow && through > 0.0)
+            .filter(|_| self.cod4_options.glow && effects && through > 0.0)
             .and_then(|g| {
                 let consts = film.unwrap_or(crate::post::Film::OFF);
                 crate::cod2_glow::plan_cod4(
@@ -198,10 +200,10 @@ impl Renderer {
             });
         // CoD4's depth of field blurs the resolved world before the
         // film and the glow (`RB_ProcessPostEffects`)
-        let dof4 = self
-            .cod4_dof
-            .take()
-            .filter(|d| self.cod4_options.dof && self.world.is_some() && d.used() && through > 0.0);
+        let dof4 = self.cod4_dof.take().filter(|d| {
+            let on = self.cod4_options.dof && effects;
+            on && self.world.is_some() && d.used() && through > 0.0
+        });
         let post =
             self.post_settings.active(hdr) || film.is_some() || glow4.is_some() || dof4.is_some();
         if post != self.effects_read_post {
@@ -1275,9 +1277,7 @@ impl Renderer {
         camera[16] = gpu_time(frame.time);
         camera[17] = self.identity_light;
         camera[18] = if self.bicubic { 1.0 } else { 0.0 };
-        // `r_specular` 0 drops a CoD4 set's specular (cod2_world.wgsl,
-        // dynamic_model.wgsl).
-        camera[19] = if self.cod4_options.specular { 0.0 } else { 1.0 };
+        camera[19] = self.cod4_options.switches();
         if let Some(c2) = self.world.as_mut().and_then(|w| w.cod2.as_mut())
             && c2.normal_maps_on != self.cod4_options.normal_maps
         {
@@ -1287,6 +1287,14 @@ impl Renderer {
                 self.cod4_options.normal_maps,
                 &mut self.cod2_lit,
             );
+        }
+        if let Some(c2) = self.world.as_mut().and_then(|w| w.cod2.as_mut())
+            && let Some(colour) =
+                c2.set_sun_light(&mut self.tables.lights, self.cod4_options.sun_light)
+            && let Some(c4) = &mut self.dynamic.cod4_light
+        {
+            c4.sun_colour = colour.into();
+            c4.repack = true;
         }
         if self.level.fog.set && self.cod4_options.fog {
             let f = &self.level.fog.live;
@@ -1964,7 +1972,7 @@ impl Renderer {
                         self.identity_light,
                         f32::from(u8::from(cod2)),
                         gpu_time(frame.time),
-                        f32::from(u8::from(!self.cod4_options.specular)),
+                        self.cod4_options.switches(),
                     ]),
                 );
                 self.queue.write_buffer(

@@ -558,6 +558,8 @@ pub struct GfxWorld {
     /// `sunLight.color`: the sun's diffuse colour the renderer takes,
     /// dimmer than the comworld's primary light (cod4-world.md 9.6.1).
     pub sun_colour: [f32; 3],
+    /// `sunParse` (+72): `ambientScale`, `diffuseFraction` and `sunLight` (cod4-world.md 9.6.3).
+    pub sun_parse: [f32; 3],
     /// What draws the sun, and its flare's material.
     pub sun_flare: Option<(MapSun, Option<Id<Material>>)>,
     /// `outdoorLookupMatrix`, by rows: a world point onto the outdoor image and its heights.
@@ -681,6 +683,7 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         mins: s.vec3(344),
         maxs: s.vec3(356),
         checksum: s.u32(368),
+        sun_parse: [136, 152, 156].map(|o| s.f32(o)),
         ..GfxWorld::default()
     };
     g.indices = array(w, Keep::All, s, 20, 2, 2 * n(16))?;
