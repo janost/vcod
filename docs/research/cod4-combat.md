@@ -99,6 +99,11 @@ live.
   at 0x8063bbe). INFERRED (the events each raises).
 - `EF_FIRING` (0x40) follows the attack key in a ready or firing state
   with a round in the clip. VERIFIED (the gate's `eFlags` rows).
+- `PM_UpdateAimDownSightLerp` (0x8061a4d..0x8061a83, `iw3mp.exe` 0x416ff4)
+  takes the view weapon, the offhand under `weapFlags` 2. A grenade has no
+  `aimDownSight`, so the cmd after it comes into view stores 0 in
+  `fWeaponPosFrac` and `adsDelayTime`. The fov (`iw3mp.exe` 0x4503a8) and
+  the overlay (0x430121) take the same weapon. VERIFIED (the instructions).
 - The breath holds on key 0x2000 on a sighted scope for
   `player_breath_hold_time`, plus `perk_extraBreath` (5, VERIFIED) under
   perk 0x10, with `player_breath_hold_lerp` (1, VERIFIED). INFERRED; no

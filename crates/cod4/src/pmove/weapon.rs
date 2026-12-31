@@ -732,22 +732,22 @@ fn sight_lowered(ps: &super::PlayerState, d: &WeaponDef) -> bool {
     reload_down || (st == state::RECHAMBER && !d.rechamber_while_ads)
 }
 
-/// `PM_UpdateAimDownSightLerp` (cod4-combat.md 2). An `adsFireOnly` weapon's delayed shot raises
-/// the sight whatever the flag. A full sight comes down `player_adsExitDelay` late (0x8061b30), a
-/// scope at once while `damageCount` stands under `player_scopeExitOnDamage` (0x8061a60).
+/// `PM_UpdateAimDownSightLerp` (cod4-combat.md 2) of the view weapon. An `adsFireOnly` one's
+/// delayed shot raises the sight. A full sight comes down `player_adsExitDelay` late, a scope at
+/// once while `damageCount` stands under `player_scopeExitOnDamage` (0x8061a60).
 fn ads_lerp(pm: &mut Pmove, pml: &Pml) {
+    let d = def_of(pm, super::aim::view_weapon(pm.ps));
     if pm.rules.scope_exit_on_damage
         && pm.ps.damage_count != 0
-        && def_of(pm, super::aim::view_weapon(pm.ps)).is_some_and(|d| d.overlay_reticle != 0)
+        && d.is_some_and(|d| d.overlay_reticle != 0)
     {
         exit_ads(pm.ps);
         (pm.ps.weapon_pos_frac, pm.ps.ads_delay_time) = (0.0, 0);
         return;
     }
-    let d = held(pm).filter(|d| d.aim_down_sight);
     let (delay, now) = (pm.rules.ads_exit_delay, pm.cmd.server_time);
     let ps = &mut *pm.ps;
-    let Some(d) = d else {
+    let Some(d) = d.filter(|d| d.aim_down_sight) else {
         ps.ads_delay_time = 0;
         ps.weapon_pos_frac = 0.0;
         return;
