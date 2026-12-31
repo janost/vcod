@@ -947,7 +947,7 @@ pub struct Cod4ClientState {
     /// The GUID the client's `getchallenge` named (`getGuid`, the log's
     /// lines); empty for a bot.
     pub guid: String,
-    /// The body as the last end frame left it, what `clonePlayer` and
+    /// The body as the last cmd or end frame left it, what `clonePlayer` and
     /// `dropItem` read.
     pub corpse_source: Option<crate::game::builtins::cod4_combat::CorpseSource>,
     /// The body as the last cmd or end frame left it, what `player_die` draws the death anim by.
