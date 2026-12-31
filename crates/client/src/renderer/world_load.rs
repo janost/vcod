@@ -405,10 +405,9 @@ impl Renderer {
         }
         let device = &self.device;
         let queue = &self.queue;
-        let material_layout = &self.material_layout;
-        let lightmap_sampler = &self.lightmap_sampler;
-        let white_view = &self.white_view;
-        let white_lightmap = &self.white_lightmap;
+        let kit = &self.kit;
+        let white_view = &kit.white_view;
+        let white_lightmap = &kit.white_lightmap;
 
         // The leaf lights' trace world builds beside the batches.
         let (kinds, active_sky, (mut indices, batches, soup_ranges), light_world) =
@@ -744,28 +743,7 @@ impl Renderer {
                     bsp::NO_LIGHTMAP => white_lightmap,
                     i => lightmap_views.get(i as usize).unwrap_or(white_lightmap),
                 };
-                bind_groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("material bind group"),
-                    layout: material_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&material_views[material]),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(&lm.view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: wgpu::BindingResource::Sampler(lightmap_sampler),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: wgpu::BindingResource::TextureView(&lm.edges),
-                        },
-                    ],
-                }));
+                bind_groups.push(kit.material_group(device, &material_views[material], lm));
                 bind_groups.len() - 1
             });
             let mat = &bsp.materials[*material as usize];
@@ -836,30 +814,8 @@ impl Renderer {
                 staged,
             });
         }
-        let skin_bind_group = |view: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("prop skin bind group"),
-                layout: material_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(white_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::Sampler(lightmap_sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(&white_lightmap.edges),
-                    },
-                ],
-            })
-        };
+        let skin_bind_group =
+            |view: &wgpu::TextureView| kit.material_group(device, view, white_lightmap);
         // per plan: its bind group, cut and pass (`Pass::Stage` replaces a
         // staged one's below)
         let mut skin_draws: Vec<(usize, bool, Pass)> = Vec::with_capacity(plans.len());
@@ -1184,17 +1140,11 @@ impl Renderer {
                         claim_stage_images(fs, &mut bundle_views, rule, &sh.stages[si]);
                         None
                     }
-                    false => Some(stage_bind_groups(
-                        device,
-                        queue,
+                    false => Some(kit.stage_groups(
+                        (device, queue),
                         fs,
-                        material_layout,
-                        &self.stage_layout,
                         &stage_params_buf,
-                        STAGE_PARAMS_SIZE,
-                        white_view,
                         lm_view,
-                        lightmap_sampler,
                         &mut bundle_views,
                         rule,
                         &sh.stages[si],
@@ -1270,17 +1220,11 @@ impl Renderer {
                         claim_stage_images(fs, &mut bundle_views, rule, &sh.stages[si]);
                         None
                     }
-                    false => Some(stage_bind_groups(
-                        device,
-                        queue,
+                    false => Some(kit.stage_groups(
+                        (device, queue),
                         fs,
-                        material_layout,
-                        &self.stage_layout,
                         &stage_params_buf,
-                        STAGE_PARAMS_SIZE,
-                        white_view,
                         white_lightmap,
-                        lightmap_sampler,
                         &mut bundle_views,
                         rule,
                         &sh.stages[si],
@@ -1315,18 +1259,7 @@ impl Renderer {
         // implicit one its base group and a neutral bundle 1.
         laps.lap("stage images");
         let implicit_stage_bg =
-            AnimFrames::static_(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("implicit dlight stage bind group"),
-                layout: &self.stage_layout,
-                entries: &gpu_util::entries([
-                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &stage_params_buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
-                    }),
-                    wgpu::BindingResource::TextureView(white_view),
-                ]),
-            }));
+            AnimFrames::static_(kit.stage_group(device, &stage_params_buf, white_view));
         let mut dlight_batches: Vec<DlightBatch> = Vec::new();
         let mut dlights_of_batch: Vec<Vec<u32>> = vec![Vec::new(); batch_draws.len()];
         for (bi, batch) in batches.iter().enumerate() {
@@ -1355,17 +1288,11 @@ impl Renderer {
                         continue;
                     };
                     let slot = dl_first_slot + di;
-                    let (mat, stage) = stage_bind_groups(
-                        device,
-                        queue,
+                    let (mat, stage) = kit.stage_groups(
+                        (device, queue),
                         fs,
-                        material_layout,
-                        &self.stage_layout,
                         &stage_params_buf,
-                        STAGE_PARAMS_SIZE,
-                        white_view,
                         lm_view,
-                        lightmap_sampler,
                         &mut bundle_views,
                         rule,
                         st,
@@ -1504,17 +1431,11 @@ impl Renderer {
                     };
                     // the block's slots were allocated with every other material's
                     let slot = slot_of[&(mat_idx, si)];
-                    let (mat, stage) = stage_bind_groups(
-                        device,
-                        queue,
+                    let (mat, stage) = kit.stage_groups(
+                        (device, queue),
                         fs,
-                        material_layout,
-                        &self.stage_layout,
                         &stage_params_buf,
-                        STAGE_PARAMS_SIZE,
-                        white_view,
                         white_lightmap,
-                        lightmap_sampler,
                         &mut bundle_views,
                         rule,
                         &sh.stages[si],
@@ -1814,8 +1735,8 @@ impl Renderer {
                 (self.world_format, self.samples),
                 [
                     &self.camera_layout,
-                    material_layout,
-                    &self.stage_layout,
+                    &kit.material_layout,
+                    &kit.stage_layout,
                     &self.scene_copy.world_layout,
                 ],
                 fx_keys,

@@ -254,8 +254,7 @@ impl StageDraw {
     fn new(rig: &mut LitRig, sh: &Material, si: usize) -> StageDraw {
         use super::super as renderer;
         let (device, queue) = (&rig.device, &rig.queue);
-        let material_layout = renderer::material_layout(device);
-        let stage_layout = renderer::stage_layout(device);
+        let kit = renderer::StageKit::new(device, queue);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(renderer::WORLD_WGSL.into()),
@@ -264,8 +263,8 @@ impl StageDraw {
             label: None,
             bind_group_layouts: &[
                 Some(&rig.camera),
-                Some(&material_layout),
-                Some(&stage_layout),
+                Some(&kit.material_layout),
+                Some(&kit.stage_layout),
             ],
             immediate_size: 0,
         });
@@ -285,11 +284,6 @@ impl StageDraw {
             wgpu::CompareFunction::LessEqual,
             (!state.two_sided).then_some(wgpu::Face::Back),
         );
-        let white = renderer::upload_rgba(device, queue, "white", 1, 1, &[255; 4]);
-        let page = crate::lightmap_blocks::LightmapPage {
-            view: white.clone(),
-            edges: crate::lightmap_blocks::upload_edges(device, queue, "edges", 1, &[[0; 4]]),
-        };
         // the binding spans a whole slot
         let stage = renderer::stage_params(sh, si, 0.0).unwrap();
         let mut contents = bytemuck::bytes_of(&stage).to_vec();
@@ -299,17 +293,11 @@ impl StageDraw {
             contents: &contents,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let (material, params) = renderer::stage_bind_groups(
-            device,
-            queue,
+        let (material, params) = kit.stage_groups(
+            (device, queue),
             &Pk3Fs::empty(),
-            &material_layout,
-            &stage_layout,
             &params,
-            renderer::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &device.create_sampler(&Default::default()),
+            &kit.white_lightmap,
             &mut rig.views,
             ImageRule::FULL,
             &sh.stages[si],
