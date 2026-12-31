@@ -1462,6 +1462,25 @@ pub struct BulletHit {
     pub dyn_legs: [Option<(Vec3, Vec3)>; DYN_LEGS],
 }
 
+impl BulletHit {
+    /// Another's round on something at `point`, and nothing past it.
+    pub fn at(point: Vec3, normal: Vec3, surf: u32) -> BulletHit {
+        BulletHit {
+            start: point,
+            muzzle: point,
+            end: point,
+            normal,
+            surf,
+            hit: true,
+            own: false,
+            body: None,
+            pierced: [None; PIERCE_MAX],
+            entity: None,
+            dyn_legs: [None; DYN_LEGS],
+        }
+    }
+}
+
 /// The first leg and five penetrations.
 pub const DYN_LEGS: usize = 6;
 
@@ -2165,15 +2184,9 @@ pub fn server_round_entity(world: ShotWorld, r: &ServerRound) -> Option<(u32, Bu
     let hit = BulletHit {
         start,
         muzzle: start,
-        end: l.pos,
-        normal: l.normal,
-        surf: surface_type(l.flags),
         hit: l.hit,
-        own: false,
-        body: None,
-        pierced: [None; PIERCE_MAX],
         entity: l.entity,
-        dyn_legs: [None; DYN_LEGS],
+        ..BulletHit::at(l.pos, l.normal, surface_type(l.flags))
     };
     Some((l.entity?, hit))
 }
@@ -2503,15 +2516,8 @@ pub(crate) mod tests {
         let round = BulletHit {
             start: Vec3::ZERO,
             muzzle: Vec3::ZERO,
-            end: Vec3::X * 100.0,
-            normal: -Vec3::X,
-            surf: 1,
-            hit: true,
             own: true,
-            body: None,
-            pierced: [None; PIERCE_MAX],
-            entity: None,
-            dyn_legs: [None; DYN_LEGS],
+            ..BulletHit::at(Vec3::X * 100.0, -Vec3::X, 1)
         };
         let pellets = [round; 8];
         let drawn: Vec<usize> = (0..20)

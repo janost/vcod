@@ -647,7 +647,7 @@ impl ViewTail<'_> {
             // Delayed `playfx` and the hits the step raised.
             fx.spawn_chained(fs, time);
             if let Some(c) = session.cod4_mut() {
-                c.play_chained_fx_bodies(fx);
+                c.play_fx_bodies(fx);
             }
         }
         prof.next(frame_prof::Stage::Sound);

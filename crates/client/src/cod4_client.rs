@@ -80,6 +80,21 @@ impl Found {
     }
 }
 
+/// What a frame's fired events shot.
+#[derive(Default)]
+struct ShotFrame {
+    /// Per fired event, its client-side rounds.
+    hits: Vec<Vec<cod4_fx::BulletHit>>,
+    /// Per fired event, the round a server's hit event carries.
+    server: Vec<Option<cod4_fx::ServerRound>>,
+    /// Each hit on a dynamic entity or a launched part, by the fired event's index: its impact
+    /// plays as the world's would there.
+    struck: Vec<(usize, cod4_fx::BulletHit)>,
+    /// `cod4_dynents::Done::swung`.
+    swung: Vec<Vec3>,
+    broken: Vec<vcod_cod4::dynent::Broken>,
+}
+
 /// What began since the round did: a map restart starts it over.
 #[derive(Default)]
 struct Round {
@@ -1397,28 +1412,29 @@ impl Cod4Client {
         if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
             self.place_own_body();
         }
-        // Out of the session while its gamestate is read.
-        let mut dynents = self.session.dynents.take();
-        let mut physics = std::mem::take(&mut self.session.physics);
-        let tags = std::mem::take(&mut self.weapon_tags);
-        self.sound_and_fx_with(cx, fired, &mut dynents, &mut physics, &tags);
-        self.play_fx_bodies(cx.fx, &mut physics);
-        if let Some(w) = self.session.world() {
-            physics.run_loops(&w.parts, self.render_time);
+        if let Some(weapons) = weapon_list_of(&self.session) {
+            self.event_sounds(cx, fired, &weapons);
+            let shots = self.trace_shots(fired, &weapons);
+            self.shot_sounds(cx, fired, &weapons, &shots);
+            if let Some(e) = &mut self.effects {
+                take_level_effects(e, cx);
+            }
+            self.struck_effects(cx, fired, &weapons, &shots);
+            self.event_effects(cx, fired, &weapons);
+            self.shot_effects(cx, fired, &weapons, &shots);
+            self.quakes(fired);
         }
-        self.play_impacts(cx, &mut dynents, &mut physics);
-        self.session.dynents = dynents;
-        self.session.physics = physics;
-        self.weapon_tags = tags;
+        self.play_fx_bodies(cx.fx);
+        if let Some(w) = self.session.world().cloned() {
+            self.session.physics.run_loops(&w.parts, self.render_time);
+        }
+        self.play_impacts(cx);
     }
 
     /// The effects with physics model elements played since the last call become world 1 bodies at
-    /// the drawn time, off the CRT's one `rand()` stream.
-    fn play_fx_bodies(
-        &mut self,
-        fx: &mut crate::fx::sim::FxSystem,
-        physics: &mut crate::play::cod4_physics::Cod4Physics,
-    ) {
+    /// the drawn time, off the CRT's one `rand()` stream. A chained effect's are made in its own
+    /// frame (`FX_SpawnEffect`, cod4-effects.md 9.1.1.1).
+    pub(crate) fn play_fx_bodies(&mut self, fx: &mut crate::fx::sim::FxSystem) {
         let plays = fx.take_phys_plays();
         let Some(w) = self.session.world().cloned() else {
             return;
@@ -1431,17 +1447,8 @@ impl Cod4Client {
             let (pos, axis) = p.at.frame();
             let frame = vcod_cod4::fx_phys::EffectFrame::of_axis(pos.into(), &axis.map(Into::into));
             let rand = &mut self.session.crt_rand;
-            physics.play_fx(&w.parts, effect, &frame, self.render_time, rand);
+            (self.session.physics).play_fx(&w.parts, effect, &frame, self.render_time, rand);
         }
-    }
-
-    /// Runs after `FxSystem::spawn_chained`: a chained effect's bodies are made in this frame, as
-    /// `FX_SpawnEffect` makes them inside the element update that raised them (0x4a3f7d, 0x4a4694,
-    /// 0x4a36e9; cod4-effects.md 9.1.1.1).
-    pub(crate) fn play_chained_fx_bodies(&mut self, fx: &mut crate::fx::sim::FxSystem) {
-        let mut physics = std::mem::take(&mut self.session.physics);
-        self.play_fx_bodies(fx, &mut physics);
-        self.session.physics = physics;
     }
 
     /// Each world's bodies count against the others' share of the one pool of 512 (0x5b6aa0):
@@ -1459,14 +1466,9 @@ impl Cod4Client {
 
     /// The impact sounds worlds 1 and 0 played, in retail's stepping order (0x5fa373, then
     /// 0x5fa38d), at most [`IMPACT_QUEUE`] a frame.
-    fn play_impacts(
-        &mut self,
-        cx: &mut ClientFrame,
-        dynents: &mut Option<vcod_cod4::dynent::DynEnts>,
-        physics: &mut crate::play::cod4_physics::Cod4Physics,
-    ) {
-        let mut impacts = std::mem::take(&mut physics.pw.impacts);
-        if let Some(d) = dynents {
+    fn play_impacts(&mut self, cx: &mut ClientFrame) {
+        let mut impacts = std::mem::take(&mut self.session.physics.pw.impacts);
+        if let Some(d) = &mut self.session.dynents {
             impacts.append(&mut d.pw.impacts);
         }
         if impacts.is_empty() || self.sounds.is_none() {
@@ -1487,289 +1489,291 @@ impl Cod4Client {
         }
     }
 
-    fn sound_and_fx_with(
+    /// The ambience, the events' sounds and the blasts' pushes on the running and sleeping ragdolls.
+    fn event_sounds(&mut self, cx: &mut ClientFrame, fired: &[Fired], weapons: &[String]) {
+        let Some(s) = &mut self.sounds else {
+            return;
+        };
+        if let Some(t) = s.take_table() {
+            cx.audio.set_cod4_aliases(t);
+        }
+        let cs = |n: u16| self.session.configstring(n);
+        cx.audio
+            .ambient_configstring(cx.fs, &cs(CS_AMBIENT), self.render_time);
+        let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
+        let flash = |e: Option<u32>| match e {
+            None => view_flash.map(|f| f.0),
+            Some(n) => self.weapon_tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
+        };
+        let at = cod4_audio::Placement {
+            own: self.session.viewed_client(),
+            flash: &flash,
+        };
+        play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, weapons, &cs, &at);
+        for f in fired {
+            if let Some(e) = crate::play::cod4_players::explosion_of(f, weapons, &s.weapons) {
+                self.players.explode(&e);
+            }
+        }
+    }
+
+    /// Our own client while its body draws: its shots flash and eject on the body's gun, as
+    /// anyone's do (cod4-client-view.md 16.4).
+    fn own_body(&self) -> Option<u32> {
+        self.view_ps
+            .filter(|_| self.third_person)
+            .map(|v| v.client_num)
+    }
+
+    fn own_view(&self) -> Option<cod4_fx::OwnView> {
+        let (eye, angles) = self.aim?;
+        let tags = self.view_tags.as_ref();
+        Some(cod4_fx::OwnView {
+            client: tags.map(|(c, _)| *c).or_else(|| self.own_body()),
+            eye,
+            angles,
+            flash: tags.and_then(|(_, t)| t.flash).map(|f| f.0),
+            third_person: self.third_person,
+        })
+    }
+
+    /// The rounds of the frame's shots, and what they, the blasts, the swings and the jitters do to
+    /// the map's dynamic entities and the launched parts.
+    fn trace_shots(&mut self, fired: &[Fired], weapons: &[String]) -> ShotFrame {
+        let own = self.own_view();
+        let (Some(w), Some(s)) = (self.session.world().cloned(), &self.sounds) else {
+            return ShotFrame::default();
+        };
+        let world = cod4_fx::ShotWorld {
+            clip: &w.clip,
+            solids: &self.session.level.shot_solids,
+        };
+        let gs = self.session.gamestate();
+        let client_side = gs.and_then(|gs| gs.systeminfo("sv_clientSideBullets"));
+        let snap = self.session.client().snapshots.last();
+        let (hits, server) = cod4_fx::frame_rounds(
+            fired,
+            weapons,
+            &s.weapons,
+            &self.weapon_tags,
+            own.as_ref(),
+            world,
+            cod4_fx::client_side_bullets(client_side.as_deref()),
+            snap.map_or(&[][..], |sn| &sn.entities),
+        );
+        let mut shots = ShotFrame {
+            hits,
+            server,
+            ..ShotFrame::default()
+        };
+        let Some(d) = &mut self.session.dynents else {
+            return shots;
+        };
+        let rounds: Vec<_> = shots
+            .hits
+            .iter()
+            .zip(&shots.server)
+            .map(|(h, r)| {
+                h.iter()
+                    .flat_map(|h| h.dyn_legs.into_iter().flatten())
+                    .chain(r.and_then(|r| r.leg))
+                    .collect()
+            })
+            .collect();
+        let done = crate::play::cod4_dynents::on_fired(
+            d,
+            &w,
+            fired,
+            weapons,
+            &rounds,
+            own.as_ref(),
+            self.render_time,
+        );
+        (shots.swung, shots.broken) = (done.swung, done.broken);
+        shots.struck.extend(done.struck.iter().map(|(i, s)| {
+            let surf = s.surface_flags >> 20 & 0x1f;
+            (*i, cod4_fx::BulletHit::at(s.at, s.normal, surf))
+        }));
+        if !d.dvars.active {
+            return shots;
+        }
+        // A round's first contact on a flying launched part pushes it, and plays its impact there
+        // once more (0x48df10's 0x48dd00), as a server round's leg does (0x48e060).
+        let ours = (shots.hits.iter().enumerate())
+            .flat_map(|(i, hits)| hits.iter().map(move |h| (i, h.entity, *h)));
+        let servers = shots.server.iter().enumerate().filter_map(|(i, r)| {
+            let (n, h) = cod4_fx::server_round_entity(world, r.as_ref()?)?;
+            Some((i, Some(n), h))
+        });
+        let (force, msec0) = (d.dvars.bullet_force, d.msec_step());
+        for (i, n, h) in ours.chain(servers) {
+            let dir = (h.end - h.start).normalize_or_zero();
+            if n.is_some_and(|n| self.session.physics.shoot(n, h.end, dir, force, msec0)) {
+                let hit = cod4_fx::BulletHit {
+                    hit: h.hit,
+                    body: h.body,
+                    entity: h.entity,
+                    ..cod4_fx::BulletHit::at(h.end, h.normal, h.surf)
+                };
+                shots.struck.push((i, hit));
+            }
+        }
+        shots
+    }
+
+    fn shot_sounds(
         &mut self,
         cx: &mut ClientFrame,
         fired: &[Fired],
-        dynents: &mut Option<vcod_cod4::dynent::DynEnts>,
-        physics: &mut crate::play::cod4_physics::Cod4Physics,
-        tags: &HashMap<u32, WeaponTags>,
+        weapons: &[String],
+        shots: &ShotFrame,
     ) {
-        let Some(gs) = self.session.gamestate() else {
+        let Some(s) = &mut self.sounds else {
             return;
         };
-        let weapons = weapon_list(gs);
-        let cs = |n: u16| gs.text(n);
-        if let Some(s) = &mut self.sounds {
-            if let Some(t) = s.take_table() {
-                cx.audio.set_cod4_aliases(t);
-            }
-            cx.audio
-                .ambient_configstring(cx.fs, &gs.text(CS_AMBIENT), self.render_time);
-            let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
-            let flash = |e: Option<u32>| match e {
-                None => view_flash.map(|f| f.0),
-                Some(n) => tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
-            };
-            let at = cod4_audio::Placement {
-                own: self.session.viewed_client(),
-                flash: &flash,
-            };
-            play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, &weapons, &cs, &at);
-        }
-        // The blasts' pushes on the running and sleeping ragdolls.
-        let mut done = crate::play::cod4_dynents::Done::default();
-        if let Some(s) = &self.sounds {
-            for f in fired {
-                if let Some(e) = crate::play::cod4_players::explosion_of(f, &weapons, &s.weapons) {
-                    self.players.explode(&e);
-                }
+        let eye = self.view.map(|(eye, _)| eye);
+        for (i, hit) in &shots.struck {
+            for c in s.bullet_cues(&fired[*i], weapons, hit, eye) {
+                cx.audio.play(cx.fs, c);
             }
         }
-        // The client-side bullets of the other players' shots.
-        let own = self.aim.map(|(eye, angles)| cod4_fx::OwnView {
-            client: self.view_tags.as_ref().map(|(c, _)| *c).or_else(|| {
-                self.view_ps
-                    .filter(|_| self.third_person)
-                    .map(|v| v.client_num)
-            }),
-            eye,
-            angles,
-            flash: self
-                .view_tags
-                .as_ref()
-                .and_then(|(_, t)| t.flash)
-                .map(|f| f.0),
-            third_person: self.third_person,
-        });
-        let client_side =
-            cod4_fx::client_side_bullets(gs.systeminfo("sv_clientSideBullets").as_deref());
-        let (hits, server) = match (self.session.world(), &self.sounds) {
-            (Some(w), Some(s)) => cod4_fx::frame_rounds(
-                fired,
-                &weapons,
-                &s.weapons,
-                tags,
-                own.as_ref(),
-                cod4_fx::ShotWorld {
-                    clip: &w.clip,
-                    solids: &self.session.level.shot_solids,
-                },
-                client_side,
-                self.session
-                    .client()
-                    .snapshots
-                    .last()
-                    .map_or(&[][..], |sn| &sn.entities),
-            ),
-            _ => (vec![Vec::new(); fired.len()], vec![None; fired.len()]),
+        for &at in &shots.swung {
+            // `DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9
+            let cue = cod4_audio::at_point("melee_knife_hit_other", at);
+            cx.audio.play(cx.fs, cue);
+        }
+        for (f, hits) in fired.iter().zip(&shots.hits) {
+            for c in hits.iter().flat_map(|h| s.bullet_cues(f, weapons, h, eye)) {
+                cx.audio.play(cx.fs, c);
+            }
+        }
+        // A server round's `whizby` (0x457f40).
+        for r in shots.server.iter().flatten() {
+            if let Some(c) = eye.and_then(|eye| cod4_audio::whizby_cue(r.muzzle, r.end, eye)) {
+                cx.audio.play(cx.fs, c);
+            }
+        }
+    }
+
+    /// As on the world (0x48dd00), and a broken one's `destroyFx` at its pose (0x48dec7).
+    fn struck_effects(
+        &mut self,
+        cx: &mut ClientFrame,
+        fired: &[Fired],
+        weapons: &[String],
+        shots: &ShotFrame,
+    ) {
+        let Some(e) = &mut self.effects else {
+            return;
         };
-        // The blasts, swings, jitters and the rounds' legs on the map's
-        // dynamic entities.
-        if let (Some(d), Some(w)) = (dynents.as_mut(), self.session.world()) {
-            let rounds: Vec<_> = hits
-                .iter()
-                .zip(&server)
-                .map(|(h, r)| {
-                    h.iter()
-                        .flat_map(|h| h.dyn_legs.into_iter().flatten())
-                        .chain(r.and_then(|r| r.leg))
-                        .collect()
-                })
-                .collect();
-            done = crate::play::cod4_dynents::on_fired(
-                d,
-                w,
-                fired,
-                &weapons,
-                &rounds,
-                own.as_ref(),
-                self.render_time,
-            );
+        for (i, hit) in &shots.struck {
+            let plays = e.bullet_plays(&fired[*i], weapons, hit);
+            play_effects(e, cx, plays);
         }
-        // A round's first contact on a flying launched part pushes it, and
-        // plays the impact there once more (0x48df10's 0x48dd00).
-        let bullet_force = dynents
-            .as_ref()
-            .filter(|d| d.dvars.active)
-            .map(|d| (d.dvars.bullet_force, d.msec_step()));
-        let mut parts_struck = Vec::new();
-        for (i, hit) in hits.iter().enumerate() {
-            for h in hit {
-                let (Some(n), Some((force, msec0))) = (h.entity, bullet_force) else {
-                    continue;
-                };
-                let dir = (h.end - h.start).normalize_or_zero();
-                if physics.shoot(n, h.end, dir, force, msec0) {
-                    parts_struck.push((i, *h));
-                }
-            }
-        }
-        // A server round's leg on one under `sv_clientSideBullets` 0
-        // (0x48e060).
-        if let (Some(w), Some((force, msec0))) = (self.session.world(), bullet_force) {
-            let world = cod4_fx::ShotWorld {
-                clip: &w.clip,
-                solids: &self.session.level.shot_solids,
+        for b in &shots.broken {
+            let Some(name) = &b.fx else { continue };
+            let at = SpawnAt::Oriented {
+                pos: b.origin,
+                axis: b.axis,
             };
-            for (i, r) in server.iter().enumerate() {
-                let Some((n, h)) = r.and_then(|r| cod4_fx::server_round_entity(world, &r)) else {
-                    continue;
-                };
-                let dir = (h.end - h.start).normalize_or_zero();
-                if physics.shoot(n, h.end, dir, force, msec0) {
-                    parts_struck.push((i, h));
-                }
+            let play = e.play_named(name, at, None);
+            play_effects(e, cx, play);
+        }
+    }
+
+    fn event_effects(&mut self, cx: &mut ClientFrame, fired: &[Fired], weapons: &[String]) {
+        for f in fired {
+            let on_body = |c| Fired {
+                entity: Some(c),
+                ..f.clone()
+            };
+            let own_shot = f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON");
+            let shot = self.own_body().filter(|_| own_shot).map(on_body);
+            let f = shot.as_ref().unwrap_or(f);
+            let Some(e) = &mut self.effects else {
+                return;
+            };
+            let cs = |n: u16| self.session.configstring(n);
+            let plays = e.plays(f, weapons, &cs, &self.weapon_tags, self.view_tags.as_ref());
+            play_effects(e, cx, plays);
+            if f.name == "EV_PLAY_FX_ON_TAG" {
+                self.effect_on_tag(cx, f);
             }
         }
-        // A struck one's impact plays as the world's would there.
-        let dyn_hits: Vec<(usize, cod4_fx::BulletHit)> = done
-            .struck
-            .iter()
-            .map(|(i, s)| {
-                let hit = cod4_fx::BulletHit {
-                    start: s.at,
-                    muzzle: s.at,
-                    end: s.at,
-                    normal: s.normal,
-                    surf: s.surface_flags >> 20 & 0x1f,
-                    hit: true,
-                    own: false,
-                    body: None,
-                    pierced: [None; cod4_fx::PIERCE_MAX],
-                    entity: None,
-                    dyn_legs: [None; cod4_fx::DYN_LEGS],
-                };
-                (*i, hit)
-            })
-            .chain(parts_struck.into_iter().map(|(i, h)| {
-                let hit = cod4_fx::BulletHit {
-                    start: h.end,
-                    muzzle: h.end,
-                    pierced: [None; cod4_fx::PIERCE_MAX],
-                    dyn_legs: [None; cod4_fx::DYN_LEGS],
-                    own: false,
-                    ..h
-                };
-                (i, hit)
-            }))
-            .collect();
-        if let Some(s) = &mut self.sounds {
-            let eye = self.view.map(|(eye, _)| eye);
-            for (i, hit) in &dyn_hits {
-                for c in s.bullet_cues(&fired[*i], &weapons, hit, eye) {
-                    cx.audio.play(cx.fs, c);
-                }
-            }
-            for &at in &done.swung {
-                // `DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9
-                let cue = cod4_audio::at_point("melee_knife_hit_other", at);
-                cx.audio.play(cx.fs, cue);
-            }
-            for (f, hit) in fired.iter().zip(&hits) {
-                for c in hit.iter().flat_map(|h| s.bullet_cues(f, &weapons, h, eye)) {
-                    cx.audio.play(cx.fs, c);
-                }
-            }
-            // A server round's `whizby` (0x457f40).
-            for r in server.iter().flatten() {
-                if let Some(c) = eye.and_then(|eye| cod4_audio::whizby_cue(r.muzzle, r.end, eye)) {
-                    cx.audio.play(cx.fs, c);
-                }
-            }
-        }
+    }
+
+    /// `CG_PlayFxOnTag`: the effect bolted to the entity's tag; nothing when its model has no such
+    /// tag.
+    fn effect_on_tag(&mut self, cx: &mut ClientFrame, f: &Fired) {
+        let cs = |n: u16| self.session.configstring(n);
+        let tag_cs = cs(cod4_fx::CS_EFFECT_TAGS + f.parm as u16);
+        let (Some((id, tag)), Some(e)) = (cod4_fx::effect_on_tag(&tag_cs), &mut self.effects)
+        else {
+            return;
+        };
+        let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
+        let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
+            let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
+            self.vehicles.bolt(n, tag).or_else(body)
+        });
+        let Some((b, pose)) = on else {
+            log::debug!("cod4: {name} on {tag}: no such tag drawn");
+            return;
+        };
+        e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
+        let play = e.play_named(&name, pose.into(), Some(b));
+        play_effects(e, cx, play);
+    }
+
+    /// The rounds' tracers and their hits on the world.
+    fn shot_effects(
+        &mut self,
+        cx: &mut ClientFrame,
+        fired: &[Fired],
+        weapons: &[String],
+        shots: &ShotFrame,
+    ) {
         let own_gun = self.own_gun();
-        // In third person our own shots flash and eject on our body's gun,
-        // as anyone's do (cod4-client-view.md 16.4).
-        let own_body = self
-            .view_ps
-            .filter(|_| self.third_person)
-            .map(|v| v.client_num);
-        if let Some(e) = &mut self.effects {
-            take_level_effects(e, cx);
-            // As on the world (0x48dd00), and a broken one's `destroyFx` at its pose (0x48dec7).
-            for (i, hit) in &dyn_hits {
-                let plays = e.bullet_plays(&fired[*i], &weapons, hit);
-                play_effects(e, cx, plays);
+        let own = self.own_view().and_then(|v| v.client);
+        let Some(e) = &mut self.effects else {
+            return;
+        };
+        let frame_ms = (cx.dt * 1000.0) as i32;
+        for (f, hits) in fired.iter().zip(&shots.hits) {
+            // The tracer test: never for the gun we man
+            // (cod4-effects.md 12.2).
+            #[cfg(test)]
+            let before = e.tracers;
+            if f.entity.is_none() || f.entity != own_gun {
+                e.tracers(cx.fx, hits, cx.time, frame_ms);
             }
-            for b in &done.broken {
-                let Some(name) = &b.fx else { continue };
-                let at = SpawnAt::Oriented {
-                    pos: b.origin,
-                    axis: b.axis,
-                };
-                let play = e.play_named(name, at, None);
-                play_effects(e, cx, play);
-            }
-            for f in fired {
-                let body_shot;
-                let f = match own_body {
-                    Some(c) if f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON") => {
-                        body_shot = Fired {
-                            entity: Some(c),
-                            ..f.clone()
-                        };
-                        &body_shot
-                    }
-                    _ => f,
-                };
-                let plays = e.plays(f, &weapons, &cs, tags, self.view_tags.as_ref());
-                play_effects(e, cx, plays);
-                // `CG_PlayFxOnTag`: the effect bolted to the entity's tag;
-                // nothing when its model has no such tag.
-                if f.name != "EV_PLAY_FX_ON_TAG" {
-                    continue;
-                }
-                let tag_cs = cs(cod4_fx::CS_EFFECT_TAGS + f.parm as u16);
-                let Some((id, tag)) = cod4_fx::effect_on_tag(&tag_cs) else {
-                    continue;
-                };
-                let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
-                    let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
-                    self.vehicles.bolt(n, tag).or_else(body)
+            #[cfg(test)]
+            if !hits.is_empty() {
+                let axis = f
+                    .entity
+                    .and_then(|n| self.weapon_tags.get(&n)?.flash)
+                    .map(|(_, q)| q * Vec3::X);
+                self.rounds_seen.push(RoundsSeen {
+                    entity: f.entity,
+                    aim: f.aim,
+                    axis,
+                    hits: hits.clone(),
+                    tracers: e.tracers - before,
                 });
-                let Some((b, pose)) = on else {
-                    log::debug!("cod4: {name} on {tag}: no such tag drawn");
-                    continue;
-                };
-                e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
-                let play = e.play_named(&name, pose.into(), Some(b));
-                play_effects(e, cx, play);
             }
-            for (f, hit) in fired.iter().zip(&hits) {
-                // The tracer test: never for the gun we man
-                // (cod4-effects.md 12.2).
-                #[cfg(test)]
-                let before = e.tracers;
-                if f.entity.is_none() || f.entity != own_gun {
-                    e.tracers(cx.fx, hit, cx.time, (cx.dt * 1000.0) as i32);
-                }
-                #[cfg(test)]
-                if !hit.is_empty() {
-                    let axis = f
-                        .entity
-                        .and_then(|n| tags.get(&n)?.flash)
-                        .map(|(_, q)| q * Vec3::X);
-                    self.rounds_seen.push(RoundsSeen {
-                        entity: f.entity,
-                        aim: f.aim,
-                        axis,
-                        hits: hit.clone(),
-                        tracers: e.tracers - before,
-                    });
-                }
-                for h in hit {
-                    let plays = e.bullet_plays(f, &weapons, h);
-                    play_effects(e, cx, plays);
-                }
-            }
-            for r in server.iter().flatten() {
-                let own = own.as_ref().is_some_and(|v| v.client == Some(r.shooter))
-                    || own_gun == Some(r.shooter);
-                e.server_tracer(cx.fx, r, own, cx.time, (cx.dt * 1000.0) as i32);
+            for h in hits {
+                let plays = e.bullet_plays(f, weapons, h);
+                play_effects(e, cx, plays);
             }
         }
+        for r in shots.server.iter().flatten() {
+            let shooter = Some(r.shooter);
+            let own = own == shooter || own_gun == shooter;
+            e.server_tracer(cx.fx, r, own, cx.time, frame_ms);
+        }
+    }
+
+    fn quakes(&mut self, fired: &[Fired]) {
         for f in fired {
             if let Some(q) = cod4_fx::earthquake(f) {
                 self.level.quakes.start(q, self.render_time);
