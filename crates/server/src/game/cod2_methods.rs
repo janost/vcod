@@ -153,6 +153,16 @@ fn named(f: &mut Fight, name: &str, word: &str) -> i32 {
     i32::from(weapon == Some(f.level.rt.level_field_str(name)))
 }
 
+/// Whether the vote's four configstrings read `want`.
+fn vote(f: &mut Fight, want: &str) -> i32 {
+    i32::from(f.level.rt.host.configstrings[15..=18].join("|") == want)
+}
+
+fn winner(f: &mut Fight) -> i32 {
+    let text = f.level.rt.host.configstrings[22].strip_prefix("\\winner\\");
+    text.unwrap().parse().unwrap()
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 const ROWS: &[Row<Fight>] = rows! {
@@ -284,6 +294,18 @@ const ROWS: &[Row<Fight>] = rows! {
     reset: "level.hud = newClientHudElem(self); level.hud.x = 9; level.hud.fontscale = 2; \
          level.hud setTimer(5);" => fresh_hud, Is(0);
     reset: "level.hud reset();" => fresh_hud, Is(1);
+    setvotestring: "setVoteString(\"again\"); setVoteString();" => |f| vote(f, "0|again|0|0"), Is(1);
+    setvotetime: "setVoteTime(12345);" => |f| vote(f, "12345|again|0|0"), Is(1);
+    setvoteyescount: "setVoteYesCount(7);" => |f| vote(f, "12345|again|7|0"), Is(1);
+    setvotenocount: "setVoteNoCount(9);" => |f| vote(f, "12345|again|7|9"), Is(1);
+    setvoteyescount: "setVoteYesCount(8);" => |f| vote(f, "12345|again|8|0"), Is(1);
+    setwinningteam: "setWinningTeam(\"allies\");" => winner, Is(-2);
+    setwinningteam: "setWinningTeam(\"axis\");" => winner, Is(-1);
+    setwinningplayer: "setWinningPlayer(self);" => winner, Is(1);
+    setwinningteam: "setWinningTeam(\"none\");" => winner, Is(0);
+    getclanid: "level.r = self getClanId() == \"0\" && self getClanName() == \"\" \
+         && self getClanDescription() == \"\" && self getClanMotto() == \"\" \
+         && self getClanURL() == \"\";" => answer, Is(1);
     // `r.clientMask` is the entity's, which a spawn leaves alone.
     hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
     show: "self show();" => shown, Is(1);

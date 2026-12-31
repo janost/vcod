@@ -4838,6 +4838,19 @@ spawn keys only while 0x83701f4 is set, else from the def (0x80b6fe4,
 instructions). CoD2 has the same two tests (cod2-turrets.md 2). vcod fails the
 script's thread on both and keeps the server up.
 
+#### 9.5.3 What no stock script calls
+
+Read off the handlers in `cod4_lnxded`; the wire and the numbers live on
+mp_crash, `cod4_probe` as the client. VERIFIED (the instructions), VERIFIED
+live where a row says so. A row that says "CoD2's" is cod2-gsc-diff.md 5.2.3's
+at another address.
+
+| builtin | handler | behaviour |
+|---|---|---|
+| `setVoteString`, `setVoteTime`, `setVoteYesCount`, `setVoteNoCount` | 0x80bb7e0, 0x80bb73e, 0x80bb360, 0x80bb320 | CoD2's, on configstrings 14, 13, 15 and 16, the time as `<ms> <sv_serverId>` (`%i %i`, 0x8217f7b). VERIFIED live |
+| `setWinningPlayer`, `setWinningTeam` | 0x80bd504, 0x80bd412 | CoD2's, on configstring 19. VERIFIED live |
+| `getClanId()`, `getClanName()` | 0x80bb2a4, 0x80bb294 | `"0"` and `""`. VERIFIED live |
+
 ## 10. Arrays are values
 
 `b = a; b[k] = v;` leaves `a` alone, and a write through `a` after the

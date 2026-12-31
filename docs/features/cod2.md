@@ -413,13 +413,10 @@ Ranked by how much a player notices, worst first.
 - Script functions a mod may call and vcod lacks: `animhasnotetrack`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
   `enableaimassist`, `getangledelta`, `getanimlength`,
-  `getbrushmodelcenter`, `getclandescription`, `getclanid`, `getclanmotto`,
-  `getclanname`, `getclanurl`, `getfractionmaxammo`, `getfractionstartammo`,
+  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
   `getmovedelta`, `getnormalhealth`, `getnorthyaw`, `getnumparts`,
   `getpartname`, `isvalidgametype`, `setbottomarc`, `setchannelvolumes`,
-  `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`,
-  `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
-  `setwinningplayer`, `setwinningteam`
+  `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

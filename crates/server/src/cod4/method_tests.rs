@@ -289,6 +289,16 @@ fn stands(t: &mut Two) -> i32 {
     up * 10_000 + ps.view_angles[1].round() as i32 * 10 + word(t, ps!("pm_type"))
 }
 
+/// Whether the vote's four configstrings read `want`.
+fn vote(t: &mut Two, want: &str) -> i32 {
+    i32::from(t.level.rt.host.configstrings[13..=16].join("|") == want)
+}
+
+fn winner(t: &mut Two) -> i32 {
+    let text = t.level.rt.host.configstrings[19].strip_prefix("\\winner\\");
+    text.unwrap().parse().unwrap()
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 /// How far the view stands off the prone body ([`off_body`]).
@@ -472,6 +482,13 @@ const ROWS: &[Row<Two>] = rows! {
          level.r = distance(v, (0, 3, -4)) < 0.01;" => answer, Is(1);
     soundexists: "level.r = soundExists(\"MP_bomb_plant\") + 2 * soundExists(\"nosuch_alias\");"
         => answer, Is(1);
+    setvotestring: "setDvar(\"sv_serverid\", 16); setVoteString(\"again\");"
+        => |t| vote(t, "0 16|again|0|0"), Is(1);
+    setvotetime: "setVoteTime(12345);" => |t| vote(t, "12345 16|again|0|0"), Is(1);
+    setvotenocount: "setVoteYesCount(7); setVoteNoCount(9);"
+        => |t| vote(t, "12345 16|again|7|9"), Is(1);
+    setwinningteam: "setWinningTeam(\"allies\");" => winner, Is(-2);
+    setwinningplayer: "setWinningPlayer(self);" => winner, Is(1);
     distance2d: "level.r = int(distance2D((0, 0, 50), (30, 40, 0)));" => answer, Is(50);
     ambientstop: "ambientStop(2);" => ambient_ends, Is(1);
     getpartname: "m = \"body_mp_usmc_assault\"; level.r = 100 * getNumParts(m) \

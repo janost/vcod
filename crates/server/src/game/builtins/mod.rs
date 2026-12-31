@@ -39,6 +39,7 @@ pub mod mover;
 pub mod objective;
 pub mod precache;
 pub mod score;
+pub mod script_mods;
 pub mod set;
 pub mod sound;
 pub mod string;

@@ -1041,6 +1041,9 @@ VERIFIED live where a row says so.
 
 | builtin | handler | behaviour |
 |---|---|---|
+| `setVoteString(text)`, `setVoteTime(ms)`, `setVoteYesCount(n)`, `setVoteNoCount(n)` | 0x8116e3a, 0x8116ee2, 0x8116f72, 0x8116fdc | nothing without an argument; else configstring 16, 15, 17 or 18. The first three then write `level`'s own vote into the later ones: `setVoteString` the time (0x864ce9c), and it and `setVoteTime` the yes count (0x864cea4), all three the no count (0x864cea8). So under a script's vote, where those are 0, `setVoteYesCount(8)` after `setVoteNoCount(9)` leaves 8 and 0. VERIFIED live |
+| `setWinningPlayer(ent)`, `setWinningTeam(team)` | 0x8115a82, 0x8115b40 | the key `winner` of configstring 22: the entity's number + 1; -2 allies, -1 axis, 0 none, each in lower case only, else `Illegal team string '%s'. Must be allies, axis, or none.` VERIFIED live |
+| `getClanId()`, `getClanName()`, `getClanDescription()`, `getClanMotto()`, `getClanURL()` | 0x81105c0, 0x81105d4, 0x81105fc, 0x81105e8, 0x8110610 | `"0"` for the first, `""` for the rest, on any entity. VERIFIED live |
 | `soundExists(alias)` | 0x8111cfa | `Com_FindSoundAlias` (0x80acc42): the rows the level's `loadspec` admits (cod2-sound.md 6), in any case. VERIFIED live. vcod reads them at the first call (`vcod_cod2::soundalias`) |
 | `disableGrenadeBounce()`, `enableGrenadeBounce()` | 0x81126e8, 0x81126ba | `ent->flags` 0x8000 on and off. `G_RunMissile` traces a grenade's move again with the struck one's contents 0 when it is set (0x810e35b..0x810e39d), the ground snap after it not |
 

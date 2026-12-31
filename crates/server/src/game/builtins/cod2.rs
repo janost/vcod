@@ -86,6 +86,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("allclientsprint", all_clients_print),
     ("clientprint", client_print),
     ("soundexists", sound_exists),
+    // Constants of the binary (0x81105fc, 0x81105e8, 0x8110610).
+    ("getclandescription", super::script_mods::empty_string),
+    ("getclanmotto", super::script_mods::empty_string),
+    ("getclanurl", super::script_mods::empty_string),
     ("enablegrenadebounce", super::entity::enable_grenade_bounce),
 ];
 

@@ -77,6 +77,7 @@ impl BuiltinSet {
                 .chain(super::cod2_fx::NAMES)
                 .chain(super::cod2_trigger::NAMES)
                 .chain(super::file::NAMES)
+                .chain(super::script_mods::NAMES)
             {
                 let e = set
                     .names
@@ -116,6 +117,7 @@ impl BuiltinSet {
                 .chain(super::cod4_script::NAMES)
                 .chain(super::cod4_vehicle::NAMES)
                 .chain(super::cod4_trace::NAMES)
+                .chain(super::script_mods::NAMES)
             {
                 let e = set
                     .names
