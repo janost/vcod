@@ -379,7 +379,7 @@ pub(crate) fn place(f: &Fired, cues: Vec<Cue>, at: &Placement) -> Vec<SoundOp> {
     }
     let shot = matches!(
         f.name,
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42"
+        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" | "EV_USE_OFFHAND"
     );
     let flash = shot.then(|| (at.flash)(f.entity)).flatten();
     cues.into_iter()
@@ -619,6 +619,19 @@ pub fn event_cues(
         "EV_WEAPON_ALT" => out.extend(pick("altSwitchSound", "altSwitchSoundPlayer").map(on_ent)),
         "EV_PULLBACK_WEAPON" => {
             out.extend(pick("pullbackSound", "pullbackSoundPlayer").map(on_ent))
+        }
+        // The pin and the swing, for the thrower's own view alone (`iw3mp.exe` 0x4367b9, 0x45a9d0).
+        "EV_PREP_OFFHAND" | "EV_USE_OFFHAND" if plr => {
+            let offhand = crate::play::cod4::weapon_name(weapons, f.parm).and_then(|w| defs.get(w));
+            let field = match f.name {
+                "EV_PREP_OFFHAND" => "pullbackSound",
+                _ => "fireSound",
+            };
+            out.extend(
+                offhand
+                    .and_then(|w| w.sound(field))
+                    .map(|a| on_ent(a.into())),
+            );
         }
         "EV_RECHAMBER_WEAPON" => {
             out.extend(pick("rechamberSound", "rechamberSoundPlayer").map(on_ent))
@@ -970,6 +983,15 @@ mod tests {
             SoundOp::Play(tagged(3, Vec3::ONE)),
             "our view's flash"
         );
+        let own_throw = Fired {
+            name: "EV_USE_OFFHAND",
+            ..own_shot.clone()
+        };
+        assert_eq!(
+            one(&own_throw, cue(0, Vec3::X)),
+            SoundOp::Play(tagged(3, Vec3::ONE)),
+            "our grenade's swing"
+        );
         let master = Fired {
             name: "EV_SOUND_ALIAS_AS_MASTER",
             entity: Some(9),
@@ -1169,38 +1191,45 @@ mod tests {
         assert!(names(&other(&remove)).is_empty());
     }
 
-    /// The stock M16 adds nothing.
+    /// The stock M16 adds nothing to the goggles.
     #[test]
-    fn night_vision_presses_play_the_item_sounds() {
+    fn the_viewers_own_presses_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let path =
-            vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-nvg-wearer.txt");
-        let mut s =
-            crate::play::cod4::Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap())
-                .unwrap();
-        let map = s.map_name().unwrap();
-        let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.home(), &map).unwrap();
-        let mut heard = Vec::new();
-        let mut ms = 0.0;
-        while !s.finished() {
-            ms += 1000.0 / 60.0;
-            s.step(ms).unwrap();
-            let fired = s.take_fired();
-            let Some(gs) = s.gamestate() else { continue };
-            let weapons = crate::play::cod4::weapon_list(gs);
-            let cs = |k: u16| gs.text(k);
-            for f in fired
-                .iter()
-                .filter(|f| f.name.starts_with("EV_NIGHTVISION"))
-            {
-                assert_eq!(f.entity, None, "{f:?}");
-                heard.extend(sounds.cues(f, &weapons, &cs).into_iter().map(|c| c.alias));
-            }
-        }
         let (on, off) = ("item_nightvision_on", "item_nightvision_off");
-        assert_eq!(heard, [on, off, on, off, on]);
+        let (pin, swing) = ("weap_fraggrenade_pin", "weap_fraggrenade_fire");
+        for (tag, kind, want) in [
+            ("nvg-wearer", "NIGHTVISION", vec![on, off, on, off, on]),
+            ("throwback-shooter", "OFFHAND", vec![pin, swing]),
+        ] {
+            let path = format!(
+                "{}/play-1.7-{tag}.txt",
+                vcod_common::manifest_path!("/../cod4/tests/fixtures/net")
+            );
+            let mut s = crate::play::cod4::Cod4Session::open_capture(
+                &std::fs::read_to_string(path).unwrap(),
+            )
+            .unwrap();
+            let map = s.map_name().unwrap();
+            let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.home(), &map).unwrap();
+            let mut heard = Vec::new();
+            let mut ms = 0.0;
+            while !s.finished() {
+                ms += 1000.0 / 60.0;
+                s.step(ms).unwrap();
+                let fired = s.take_fired();
+                let Some(gs) = s.gamestate() else { continue };
+                let weapons = crate::play::cod4::weapon_list(gs);
+                let cs = |k: u16| gs.text(k);
+                for f in fired.iter().filter(|f| f.name.contains(kind)) {
+                    let cues = sounds.cues(f, &weapons, &cs);
+                    assert!(f.entity.is_none() || cues.is_empty(), "{f:?}");
+                    heard.extend(cues.into_iter().map(|c| c.alias));
+                }
+            }
+            assert_eq!(heard, want, "{tag}");
+        }
     }
 
     /// Configstring 1342 + the index.
