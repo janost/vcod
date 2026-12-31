@@ -318,6 +318,54 @@ impl<'a> Pipeline<'a> {
     }
 }
 
+/// A depth-only pipeline over the bind group `groups`, for a shadow map's
+/// casters; `fs` as [`Pipeline::depth`]'s.
+pub(crate) fn caster_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    groups: &[Option<&wgpu::BindGroupLayout>],
+    module: &wgpu::ShaderModule,
+    (vs, vertex): (&str, wgpu::VertexBufferLayout<'_>),
+    fs: Option<&str>,
+    depth: wgpu::DepthStencilState,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: groups,
+        immediate_size: 0,
+    });
+    Pipeline {
+        vertex: Some(vertex),
+        ..Pipeline::depth(Some(label), Some(&layout), module, vs, fs, depth)
+    }
+    .build(device)
+}
+
+/// A render pass into the depth `view` alone, stored.
+pub(crate) fn depth_pass<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    label: Option<&str>,
+    view: &wgpu::TextureView,
+    load: wgpu::LoadOp<f32>,
+    timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) -> wgpu::RenderPass<'e> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label,
+        color_attachments: &[],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view,
+            depth_ops: Some(wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
 /// A render pass into `view` alone: no resolve target, no depth, stored.
 pub(crate) fn color_pass<'e>(
     encoder: &'e mut wgpu::CommandEncoder,
