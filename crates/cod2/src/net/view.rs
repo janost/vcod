@@ -112,6 +112,11 @@ impl PlayerView {
         self.raw.i32_at(ps!("deltaTime")) != 0
     }
 
+    /// Whether `entity` is the playerstate's first-person body, whose gun is the view weapon.
+    pub fn is_first_person_body(&self, entity: i32) -> bool {
+        self.pm_flags & PMF_FIRST_PERSON != 0 && entity == self.client_num
+    }
+
     /// The eye: origin plus the view height.
     pub fn eye(&self) -> [f32; 3] {
         let [x, y, z] = self.origin;

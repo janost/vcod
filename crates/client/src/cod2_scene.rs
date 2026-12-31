@@ -27,7 +27,6 @@ use crate::entities::resolve_model;
 use crate::fx::sim::{FxModel, TagBolt, TagPose};
 use crate::fx::tags::{Placed, tag_pose};
 use crate::play::cod2::Cod2Session;
-use crate::play::cod2_fx::first_person;
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{ANIM_BLEND_MS, GunAnim, GunClock, apply_controller};
@@ -596,7 +595,7 @@ impl Cod2Draw {
         mut on: impl Iterator<Item = u32>,
     ) {
         if let (Some(f), Some(origin)) = (s.frame(), s.body_origin())
-            && on.any(|n| first_person(f.snap, n))
+            && on.any(|n| f.snap.ps.is_first_person_body(n as i32))
         {
             let body = first_person_body(&f, origin);
             self.players.place_still(s.weapons(), fs, &body);

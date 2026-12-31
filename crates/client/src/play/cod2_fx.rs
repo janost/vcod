@@ -6,7 +6,7 @@ use crate::fx::cod2_tracer;
 use crate::fx::registry::{csv_cells, effect_path, fx_tag};
 use crate::fx::sim::{FxSystem, Rng, SpawnAt, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
-use crate::play::cod2_sound::{PMF_FIRST_PERSON, muzzle_point};
+use crate::play::cod2_sound::muzzle_point;
 use crate::play::cod2_weapons::LevelWeapons;
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
@@ -17,6 +17,7 @@ use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::{es, ps};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::clipmap::SURFACE_NAMES;
+use vcod_common::x87::angle_vectors;
 
 #[derive(Clone, Debug)]
 pub struct FxPlay {
@@ -525,8 +526,9 @@ impl Cod2Fx {
             .iter()
             .filter_map(|&n| {
                 let e = snap.entity(n)?;
-                let drawn =
-                    e.etype == ET_PLAYER && scene.tags.contains_key(&n) && !first_person(snap, n);
+                let drawn = e.etype == ET_PLAYER
+                    && scene.tags.contains_key(&n)
+                    && !snap.ps.is_first_person_body(n as i32);
                 (drawn && e.weapon > 0 && e.eflags & EF_TURRET_STANCE == 0).then_some((n, e.weapon))
             })
             .collect();
@@ -573,7 +575,7 @@ impl Cod2Fx {
             return;
         };
         let why = ev::event_name(e.event).unwrap_or("?").to_string();
-        let play = if first_person(snap, e.entity) {
+        let play = if snap.ps.is_first_person_body(e.entity as i32) {
             Play::View {
                 path,
                 tag: ViewTag::Brass,
@@ -668,7 +670,7 @@ impl Cod2Fx {
             // forward and up.
             ev::EV_PLAY_FX => match cs.effect(e.parm) {
                 Some(p) if (1..64).contains(&e.parm) => {
-                    let (fwd, _, up) = angle_vectors(e.angles);
+                    let [fwd, _, up] = angle_vectors(e.angles);
                     play(p, facing(pos, fwd, up));
                 }
                 _ => self.bad_id(e.parm),
@@ -726,7 +728,7 @@ impl Cod2Fx {
         let Some(muzzle) = muzzle else {
             return;
         };
-        if snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && shooter == snap.ps.client_num {
+        if snap.ps.is_first_person_body(shooter) {
             return;
         }
         let rng = self.rng.get_or_insert_with(|| Rng::new(0x7261_6365));
@@ -829,24 +831,8 @@ fn facing(pos: Vec3, fwd: Vec3, up: Vec3) -> SpawnAt {
     SpawnAt::Oriented { pos, axis }
 }
 
-/// The playerstate's first-person body (`pm_flags` 0xc00000), whose gun is the view weapon.
-pub(crate) fn first_person(snap: &SnapshotView, entity: u32) -> bool {
-    snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && entity == snap.ps.client_num as u32
-}
-
 fn cs_effect(cs: &ConfigStrings, id: i32) -> Option<&str> {
     (1..64).contains(&id).then(|| cs.effect(id)).flatten()
-}
-
-/// `AngleVectors`: forward, right, up of (pitch, yaw, roll) degrees.
-fn angle_vectors(a: Vec3) -> (Vec3, Vec3, Vec3) {
-    let (sp, cp) = a.x.to_radians().sin_cos();
-    let (sy, cy) = a.y.to_radians().sin_cos();
-    let (sr, cr) = a.z.to_radians().sin_cos();
-    let fwd = Vec3::new(cp * cy, cp * sy, -sp);
-    let right = Vec3::new(-sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp);
-    let up = Vec3::new(cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp);
-    (fwd, right, up)
 }
 
 #[cfg(test)]
@@ -856,6 +842,7 @@ mod tests {
     use crate::play::cod2_weapons::tests::{cs_weapons, level};
     use std::collections::BTreeMap;
     use vcod_cod2::net::capture::{Capture, Dir};
+    use vcod_cod2::net::flags::PMF_FIRST_PERSON;
     use vcod_cod2::net::oob::{self, Reply};
     use vcod_cod2::net::{Client, NetView};
     use vcod_common::net::Msec;

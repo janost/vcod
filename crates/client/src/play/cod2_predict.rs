@@ -8,8 +8,9 @@
 //! `commandTime` is carried over. Item pickups are not predicted.
 
 use crate::play::cmds::KEPT_CMDS;
-use crate::play::predict::{Correction, OldVelocity, angle_to_short};
+use crate::play::predict::{Correction, OldVelocity};
 use std::collections::VecDeque;
+use vcod_common::x87::angle_shorts;
 
 use glam::Vec3;
 use vcod_cod2::es;
@@ -180,7 +181,7 @@ impl Cod2Predictor {
         let step =
             |ps: &mut PlayerState, ws: &mut WeaponState, cmd: &UserCmd2, old: &mut UserCmd2| {
                 if let Some((_, _, old_time)) = last.filter(|&(t, ..)| t == ps.command_time) {
-                    let turned = angle_to_short(ride(ps, old_time).1.y);
+                    let turned = angle_shorts(ride(ps, old_time).1.y);
                     ps.delta_angles[1] = ps.delta_angles[1].wrapping_add(turned);
                 }
                 match defs {
@@ -1212,7 +1213,7 @@ mod tests {
             place_brush_models(Some(&next), world);
             let mut ps = PlayerState::spawn(spot(to), 0.0, to - 60);
             ps.ground_entity_num = 177;
-            ps.delta_angles[1] = angle_to_short(spin * at(to));
+            ps.delta_angles[1] = angle_shorts(spin * at(to));
             let snap = ps.to_wire(&PlayerState2::default());
             let v = p
                 .predict(
