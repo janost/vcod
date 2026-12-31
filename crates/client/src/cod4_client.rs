@@ -31,6 +31,7 @@ use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
     weapon_list,
 };
+use crate::play::cod4_menus::MenuPointer;
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::cod4_predict::MirrorDvars;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
@@ -206,7 +207,7 @@ pub(crate) struct Cod4Client {
     view_roll: f32,
     /// The frame draws in third person (`play::cod4_third_person`).
     third_person: bool,
-    shock_look: crate::play::cod4_shock::Look,
+    shock_look: crate::play::shock::ShockMouse,
     overhead: Vec<crate::cod4_names::Name>,
     signs: Vec<crate::cod2_world_hud::Signs>,
     turn: crate::play::shock::TurnCap,
@@ -364,7 +365,7 @@ impl Cod4Client {
             shock_kick: [0.0, 0.0],
             view_roll: 0.0,
             third_person: false,
-            shock_look: crate::play::cod4_shock::Look::NONE,
+            shock_look: crate::play::shock::ShockMouse::NONE,
             overhead: Default::default(),
             signs: Default::default(),
             turn: Default::default(),
@@ -586,26 +587,18 @@ impl Cod4Client {
                 .is_some_and(|o| o.layout.is_some())
     }
 
-    /// Raw counts `d` or a window position `at`, or with neither MOUSE1. False when no drawn menu
-    /// holds the mouse.
-    pub(crate) fn menu_mouse(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-    ) -> bool {
+    /// False when no drawn menu holds the mouse.
+    pub(crate) fn menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) -> bool {
         if !self.menu_has_mouse() {
             return false;
         }
-        self.session.menu_mouse(d, at, size);
+        self.session.menu_mouse(p, size);
         true
     }
 
     /// A demo played out: `Some` with its `timedemo` line, if any.
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
-        self.session
-            .demo_over()
-            .then(|| self.session.timedemo_report())
+        self.session.playback()?.over()
     }
 
     fn now_ms(&mut self, dt: f32) -> f64 {
@@ -643,8 +636,9 @@ impl Cod4Client {
             let menu_talks = menu_was && !self.session.menus.bypass_mouse();
             self.session.talking = cx.console_open || menu_talks || self.hud.chat_field.is_some();
         }
-        self.session
-            .set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
+        if let Some(p) = self.session.playback_mut() {
+            p.clock.freeze = cx.shell.cvar_bool("cl_freezeDemo");
+        }
         self.session.set_packet_rates(
             cx.shell.cvar_i32("cl_packetdup"),
             cx.shell.cvar_i32("cl_maxpackets"),
@@ -817,7 +811,8 @@ impl Cod4Client {
         let m = &mut self.session.menus;
         (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
         if self.menu_has_mouse() {
-            self.session.menu_mouse(None, None, cx.r.screen_size());
+            self.session
+                .menu_mouse(MenuPointer::Rests, cx.r.screen_size());
         }
     }
 
@@ -835,7 +830,7 @@ impl Cod4Client {
                 .third_person
                 .map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
             cam.pos = pos;
-            let [p, y, _] = self.level.quakes.shake(self.render_time, scene.eye);
+            let ([p, y, _], _) = self.level.quakes.shake(self.render_time, scene.eye, false);
             // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
             // own pitch clamp reads -180..180.
             cam.pitch = -angle_normalize180(angles.x + p).to_radians();
@@ -3242,7 +3237,8 @@ mod new_map_tests {
                 radius: 1e6,
                 ..Default::default()
             };
-            let shakes = |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO) != [0.0; 3];
+            let shakes =
+                |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO, false).0 != [0.0; 3];
             step += 1;
             match step {
                 1 => {

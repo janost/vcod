@@ -143,18 +143,10 @@ impl Quakes {
     /// `0x30017f00`: added to the view's pitch, yaw and roll, wire degrees. The strongest slot
     /// wins, capped at 1 and scaled once more by its fade; with none the phase is re-drawn every
     /// frame.
-    pub fn shake(&mut self, now_ms: i32, eye: Vec3) -> [f32; 3] {
-        self.shake_with(now_ms, eye, false).0
-    }
-
-    /// UO's shake (uo cgame 0x3001b550): [`Self::shake`]'s angles, and an offset to the eye of up
-    /// to 0.8 units an axis times the capped strength, three `rand()` draws a shaking frame
-    /// (coduo-diff.md 19.1.1).
-    pub fn shake_uo(&mut self, now_ms: i32, eye: Vec3) -> ([f32; 3], Vec3) {
-        self.shake_with(now_ms, eye, true)
-    }
-
-    fn shake_with(&mut self, now_ms: i32, eye: Vec3, jitter: bool) -> ([f32; 3], Vec3) {
+    ///
+    /// UO (cgame 0x3001b550) also offsets the eye by up to 0.8 units an axis times the capped
+    /// strength, three `rand()` draws a shaking frame (coduo-diff.md 19.1.1).
+    pub fn shake(&mut self, now_ms: i32, eye: Vec3, uo: bool) -> ([f32; 3], Vec3) {
         self.eye = eye;
         let (mut strength, mut fade) = (0.0f32, 0.0f32);
         for (s, stored) in self.slots.iter().zip(&mut self.stored) {
@@ -170,7 +162,7 @@ impl Quakes {
             return ([0.0; 3], Vec3::ZERO);
         }
         let strength = strength.min(1.0);
-        let offset = if jitter {
+        let offset = if uo {
             let reach = strength * 0.8;
             let mut axis = || (self.seed.unit() * 2.0 - 1.0) * reach;
             Vec3::new(axis(), axis(), axis())
@@ -227,12 +219,12 @@ mod tests {
     #[test]
     fn the_strongest_quake_shakes_within_its_amplitude() {
         let mut qs = Quakes::default();
-        assert_eq!(qs.shake(500, Vec3::ZERO), [0.0; 3]);
+        assert_eq!(qs.shake(500, Vec3::ZERO, false).0, [0.0; 3]);
         qs.start(quake(0.3, 3000.0, 850.0), 1000);
         qs.start(quake(0.05, 100.0, 100.0), 1000);
         let mut peak = [0.0f32; 3];
         for t in (1000..1150).step_by(5) {
-            let s = qs.shake(t, Vec3::ZERO);
+            let s = qs.shake(t, Vec3::ZERO, false).0;
             for (p, v) in peak.iter_mut().zip(s) {
                 *p = p.max(v.abs());
             }
@@ -241,8 +233,11 @@ mod tests {
         for (p, gain) in peak.iter().zip([18.0f32, 16.0, 10.0]) {
             assert!(*p <= 0.09 * gain + 1e-4 && *p > 0.06 * gain, "{peak:?}");
         }
-        assert_eq!(qs.shake(4000, Vec3::ZERO), [0.0; 3]);
-        assert_eq!(qs.shake(1100, Vec3::new(900.0, 0.0, 0.0)), [0.0; 3]);
+        assert_eq!(qs.shake(4000, Vec3::ZERO, false).0, [0.0; 3]);
+        assert_eq!(
+            qs.shake(1100, Vec3::new(900.0, 0.0, 0.0), false).0,
+            [0.0; 3]
+        );
     }
 
     /// `(2 rand() / 32768 - 1) * 0.8 * strength` an axis; the phase is drawn only on a frame with
@@ -252,16 +247,16 @@ mod tests {
         let mut qs = Quakes::default();
         // Strength 0.5 at the start: half the 0.8 reach.
         qs.start(quake(0.5, 1000.0, 1000.0), 0);
-        let (angles, offset) = qs.shake_uo(0, Vec3::ZERO);
+        let (angles, offset) = qs.shake(0, Vec3::ZERO, true);
         let mut seed = vcod_common::rng::MsvcRand::default();
         let mut axis = || (seed.unit() * 2.0 - 1.0) * 0.4;
         assert_eq!(offset, Vec3::new(axis(), axis(), axis()));
         assert_eq!(qs.phase, 0.0, "no phase draw on a shaking frame");
         let mut plain = Quakes::default();
         plain.start(quake(0.5, 1000.0, 1000.0), 0);
-        assert_eq!(plain.shake(0, Vec3::ZERO), angles);
+        assert_eq!(plain.shake(0, Vec3::ZERO, false).0, angles);
         // Over: no offset, and the next draw goes to the phase.
-        assert_eq!(qs.shake_uo(2000, Vec3::ZERO).1, Vec3::ZERO);
+        assert_eq!(qs.shake(2000, Vec3::ZERO, true).1, Vec3::ZERO);
         let want = (seed.unit() * 2.0 - 1.0) * std::f32::consts::PI;
         assert_eq!(qs.phase, want);
     }
@@ -270,7 +265,7 @@ mod tests {
     #[test]
     fn a_fresh_cgame_draws_its_first_phase_from_holdrand_one() {
         let mut qs = Quakes::default();
-        qs.shake(0, Vec3::ZERO);
+        qs.shake(0, Vec3::ZERO, false);
         let want = (41.0f32 * (1.0 / 32768.0) * 2.0 - 1.0) * std::f32::consts::PI;
         assert_eq!(qs.phase, want);
         // the second draw is 18467, as msvcrt's sequence from 1 goes

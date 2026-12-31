@@ -327,7 +327,7 @@ fn walk_snapshot(
             ET_GENERAL | ET_MISSILE => {
                 let launched = e.0[es_word!(ET_GENERAL, "lerp.u.anonymous.data[0]")] as i32;
                 let runs = e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & EF_EXPLOSION_RUNS != 0;
-                let old = runs && t - launched > 200;
+                let old = runs && t.wrapping_sub(launched) > 200;
                 (!old).then_some(0)
             }
             _ => None,
@@ -410,5 +410,10 @@ mod tests {
         // Back to our own predicted life: only the prediction moves its ring from here.
         assert_eq!(walk(snap(0, 1, 59), true), (0, 59));
         assert_eq!(walk(snap(0, 1, 60), true), (0, 59));
+        // Any launch time a server sends.
+        let mut s = snap(0, 1, 60);
+        s.server_time = Msec::from_raw(1000);
+        s.entities = vec![crate::cod4_fx::tests::smoke(Vec3::ZERO, i32::MIN)];
+        assert_eq!(walk(s, true), (0, 59));
     }
 }

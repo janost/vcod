@@ -253,7 +253,9 @@ impl Cod4Input {
     /// 0x457969..0x4579bd: the weapon keys live and the weapon not going down (states 3 and 4).
     fn slot_usable(&self, s: &SlotState, now_ms: i32) -> bool {
         let lowering = matches!(s.weapon_state, 3 | 4);
-        let too_soon = self.last_action_slot.is_some_and(|t| now_ms - t < 250);
+        let too_soon = self
+            .last_action_slot
+            .is_some_and(|t| now_ms.wrapping_sub(t) < 250);
         weapon_keys_live(s.pm_flags, s.weap_flags, s.other_flags) && !lowering && !too_soon
     }
 
@@ -514,6 +516,14 @@ mod tests {
             kind: slot_kind::NIGHT_VISION,
             ..base
         };
+        let mut i = Cod4Input::default();
+        let acted =
+            [i32::MIN, i32::MAX, i32::MIN + 250].map(|now| i.action_slot(&nv, &alt_of, &p, now));
+        assert_eq!(
+            acted,
+            [true, false, true],
+            "a clock that jumps, then 250 ms"
+        );
         assert_eq!(press(nv, 11, &p).1, NIGHT_VISION);
         assert_eq!(
             press(

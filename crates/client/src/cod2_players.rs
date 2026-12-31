@@ -79,8 +79,6 @@ pub struct Cod2Players {
     /// Each entity's rig as last drawn (`None` when it did not build), its key and its `tag_flash`,
     /// `j_head` and `tag_brass` bones.
     held: HashMap<u32, HeldRig>,
-    /// `bg_swingSpeed`; the caller keeps it in step with the console.
-    pub swing_speed: f32,
     /// The last [`Self::posed`]'s, in the world: where a body's tracers start
     /// (`CG_CalcMuzzlePoint`, Mac 0x1d7f72).
     pub muzzles: HashMap<u32, Vec3>,
@@ -94,13 +92,6 @@ pub struct Cod2Players {
 }
 
 impl Cod2Players {
-    pub fn new() -> Self {
-        Cod2Players {
-            swing_speed: BG_SWING_SPEED,
-            ..Default::default()
-        }
-    }
-
     /// The parsed rigs and anims stay.
     pub fn next_map(&mut self) {
         self.handles.clear();
@@ -218,7 +209,6 @@ impl Cod2Players {
                 render_time,
                 frametime_ms,
                 snapshot_ms,
-                self.swing_speed,
             );
             let mut frame = p.frame;
             let placed = p.gun.as_ref().and_then(|gun| {
@@ -407,7 +397,6 @@ pub(crate) fn step_body(
     render_time: i32,
     frametime_ms: i32,
     snapshot_ms: i32,
-    swing_speed: f32,
 ) {
     let unseen = render_time
         .wrapping_sub(frametime_ms)
@@ -421,7 +410,7 @@ pub(crate) fn step_body(
         snapshot_ms,
     };
     body.enter(frame);
-    body.advance(anims, frame, tr_base, at, frametime_ms, swing_speed);
+    body.advance(anims, frame, tr_base, at, frametime_ms, BG_SWING_SPEED);
 }
 
 /// The height stays the server's trace. `body` takes the rows its pose blends.
@@ -490,7 +479,7 @@ mod tests {
         }
         let cs = cs_weapons("mg42_bipod_stand_mp");
         let weapons = LevelWeapons::read(&fs, &cs);
-        let mut players = Cod2Players::new();
+        let mut players = Cod2Players::default();
         let (mut checked, mut moved) = (0, 0);
         for pair in rows.windows(2) {
             let (before, (ef, legs, at, _)) = (pair[0], pair[1]);
@@ -533,7 +522,7 @@ mod tests {
             return;
         };
         let weapons = LevelWeapons::read(&fs, &cs_weapons("kar98k_mp"));
-        let mut scene = Cod2Players::new();
+        let mut scene = Cod2Players::default();
         let view = |yaw: f32| Cod2PlayerView {
             number: 4,
             frame: BodyFrame {
@@ -570,7 +559,7 @@ mod tests {
         };
         let cs = cs_weapons("kar98k_mp mp40_mp bar_mp");
         let weapons = LevelWeapons::read(&fs, &cs);
-        let mut scene = Cod2Players::new();
+        let mut scene = Cod2Players::default();
         for (weapon, yaw) in [("kar98k_mp", 0.0f32), ("mp40_mp", 90.0), ("bar_mp", 200.0)] {
             let view = Cod2PlayerView {
                 number: 4,
@@ -622,7 +611,7 @@ mod tests {
             return;
         };
         let none = LevelWeapons::default();
-        let mut scene = Cod2Players::new();
+        let mut scene = Cod2Players::default();
         let frame = |legs| BodyFrame {
             legs_anim: legs,
             ..Default::default()
@@ -688,7 +677,7 @@ mod tests {
             watched.frame.legs_anim = clip;
             watched.frame.eflags = eflags;
             let him = std::slice::from_ref(&watched);
-            let [a, b] = [&mut scene, &mut Cod2Players::new()]
+            let [a, b] = [&mut scene, &mut Cod2Players::default()]
                 .map(|s| s.posed(&none, &fs, him, t, 50, t).remove(0).2.models);
             let off = (a.iter().zip(&b))
                 .flat_map(|((_, a), (_, b))| a.iter().zip(b))
@@ -700,7 +689,7 @@ mod tests {
         // His run goes by his newest place, wherever he is drawn, and his model's change leaves
         // his clip where it is.
         let ran = |by: f32, dressed_at: usize, wire: i32| {
-            let mut scene = Cod2Players::new();
+            let mut scene = Cod2Players::default();
             let mut last = Vec::new();
             for k in 0..12 {
                 let mut him = players[1].clone();
@@ -748,7 +737,7 @@ mod tests {
             gun: None,
         };
         let none = LevelWeapons::default();
-        let mut scene = Cod2Players::new();
+        let mut scene = Cod2Players::default();
         for t in 0..4 {
             let now = 1000 + t * 50;
             scene.posed(&none, &fs, &[view(2, 127, 0, 2)], now, 50, now);
@@ -770,13 +759,13 @@ mod tests {
         );
         assert_eq!(scene.bodies.len(), 2);
         assert_ne!(bones(&posed, 0), bones(&posed, 1));
-        let mut cold = Cod2Players::new();
+        let mut cold = Cod2Players::default();
         let alone = cold.posed(&none, &fs, &[view(71, 153, fresh, 5)], 1200, 50, 1200);
         assert_eq!(bones(&alone, 0), bones(&posed, 1));
 
         // Retail: cod11-movers.md 15.8.5. The second death takes the number while the first still
         // lies there.
-        let mut scene = Cod2Players::new();
+        let mut scene = Cod2Players::default();
         let mut now = 1000;
         let man = view(2, 127, 0, 2);
         for (lying, bit, still, case) in [
@@ -816,7 +805,7 @@ mod tests {
 
         // The entity's yaw turns the model alone (`CG_DObjCalcPose`, Mac 0x16403c).
         let fallen = |yaw: f32| {
-            let mut scene = Cod2Players::new();
+            let mut scene = Cod2Players::default();
             let turned = |mut v: Cod2PlayerView, corpse| {
                 v.frame.angles = [0.0, yaw, 0.0];
                 v.frame.corpse = corpse;
