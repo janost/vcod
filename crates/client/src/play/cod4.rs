@@ -764,6 +764,8 @@ impl Cod4Session {
         }
         if self.is_live() {
             self.live_frame(&new)?;
+        } else {
+            new.iter().for_each(|text| self.menus.dvar_command(text));
         }
         self.walk();
         Ok(())
