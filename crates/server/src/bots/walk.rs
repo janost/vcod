@@ -4365,8 +4365,8 @@ mod tests {
             v.waypoint = Some([-300.0, 0.0, 64.0]);
             v.whole_keys = true;
             let mut cmd = bot.think(&v);
-            cmd.forward = cmd.forward.signum() * 127;
-            cmd.right = cmd.right.signum() * 127;
+            cmd.forward = crate::nav::sent_key(cmd.forward, true);
+            cmd.right = crate::nav::sent_key(cmd.right, true);
             let (look, way) = look_and_way(&cmd);
             assert!(yaw_diff(look, off).abs() < 20.0, "on the enemy: {look}");
             let err = yaw_diff(way, 180.0).abs();

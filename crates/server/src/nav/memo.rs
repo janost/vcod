@@ -139,10 +139,10 @@ const PAD: f32 = 2.0;
 const MAX_CALLS: usize = 8_000_000;
 
 /// What one build's calls answered over the collision as it stood
-/// ([`ClipState`]), under its rules and fall heights, sorted by key.
+/// ([`ClipState`]), under its rules and game body, sorted by key.
 pub(super) struct WalkMemo {
     rules: MoveRules,
-    falls: FallHeights,
+    body: GameBody,
     state: ClipState,
     calls: Vec<Entry>,
     /// Of the build that made it: the calls taken from the last memo, and
@@ -277,10 +277,10 @@ pub(super) fn build_reusing(
     if stepped {
         return (build(), None);
     }
-    let falls = falls();
+    let body = BODY.get();
     let state = world.clip_state();
     let old = prev
-        .filter(|m| m.rules == rules && m.falls == falls)
+        .filter(|m| m.rules == rules && m.body == body)
         .map(|m| {
             let changed = m.state.changed(&state);
             (m, changed)
@@ -310,7 +310,7 @@ pub(super) fn build_reusing(
     calls.shrink_to_fit();
     let out = WalkMemo {
         rules,
-        falls,
+        body,
         state,
         calls,
         reused: memo.reused.load(Relaxed),
