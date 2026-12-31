@@ -309,7 +309,7 @@ impl DofPass {
             immediate_size: 0,
         });
         let pipeline = |entry: &str, target: wgpu::TextureFormat| {
-            gpu_util::Fullscreen::new(
+            gpu_util::Pipeline::new(
                 Some(entry),
                 Some(&pipeline_layout),
                 &shader,

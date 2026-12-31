@@ -1030,19 +1030,13 @@ impl ShadowPass {
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let clear_pipeline = gpu_util::Fullscreen::depth(
+        let clear_pipeline = gpu_util::Pipeline::depth(
             Some("shadow static clear"),
             Some(&clear_layout),
             &cast,
             "vs_clear",
             None,
-            wgpu::DepthStencilState {
-                format: MAP_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            },
+            gpu_util::depth_state(MAP_FORMAT, true, wgpu::CompareFunction::Always),
         )
         .build(device);
         let cut = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1142,9 +1136,9 @@ impl ShadowPass {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let mask_pipeline = gpu_util::Fullscreen {
+        let mask_pipeline = gpu_util::Pipeline {
             samples,
-            ..gpu_util::Fullscreen::new(
+            ..gpu_util::Pipeline::new(
                 Some("shadow mask"),
                 Some(&mask_pipeline_layout),
                 &mask,

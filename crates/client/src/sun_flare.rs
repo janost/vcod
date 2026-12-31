@@ -382,47 +382,24 @@ impl Pipelines {
         });
         // no depth test: the 2D's pass, which has no depth and one sample
         let pipeline = |label, layout, fs, blend, write_mask, depth: Option<_>| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Vert>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![
-                            0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32
-                        ],
-                    })],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: depth.map_or(SCENE_FORMAT, |_| format),
-                        blend,
-                        write_mask,
-                    })],
+            let target = wgpu::ColorTargetState {
+                format: depth.map_or(SCENE_FORMAT, |_| format),
+                blend,
+                write_mask,
+            };
+            gpu_util::Pipeline {
+                vertex: Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Vert>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Float32
+                    ],
                 }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: depth.map(|compare| wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(compare),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: depth.map_or(1, |_| scene_samples),
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview_mask: None,
-                cache: None,
-            })
+                depth: depth.map(|compare| gpu_util::depth_state(DEPTH_FORMAT, false, compare)),
+                samples: depth.map_or(1, |_| scene_samples),
+                ..gpu_util::Pipeline::new(Some(label), Some(layout), &module, "vs_main", fs, target)
+            }
+            .build(device)
         };
         let blend = |src, dst| {
             let c = wgpu::BlendComponent {

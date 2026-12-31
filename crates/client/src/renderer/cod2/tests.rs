@@ -1972,24 +1972,7 @@ fn sky_cube_reads_the_face_the_view_looks_at() {
         layout: &tex,
         entries: &[tex_entry(0, &view)],
     });
-    let size = sky::box_size(Z_FAR, Z_NEAR);
-    let mut verts = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-    for axis in 0..6 {
-        let side = sky::box_side(axis, size);
-        indices.extend(side.indices.iter().map(|&i| i + verts.len() as u32));
-        verts.extend(side.verts);
-    }
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&indices),
-        usage: wgpu::BufferUsages::INDEX,
-    });
+    let (vbuf, ibuf, sides) = sky_geometry(&device, &queue);
     // yaw and pitch in degrees, `camera::basis`'s (a positive pitch
     // looks up)
     for (yaw, pitch, face) in [
@@ -2011,7 +1994,7 @@ fn sky_cube_reads_the_face_the_view_looks_at() {
             pass.set_bind_group(1, &cube_bg, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
+            pass.draw_indexed(0..sides[5].1, 0, 0..1);
         });
         assert_eq!(px[0], face * 40, "yaw {yaw} pitch {pitch}: {px:?}");
     }

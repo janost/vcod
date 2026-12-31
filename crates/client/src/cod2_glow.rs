@@ -342,7 +342,7 @@ impl Cod2Glow {
             immediate_size: 0,
         });
         let pipeline = |entry: &str, format, blend| {
-            gpu_util::Fullscreen::new(
+            gpu_util::Pipeline::new(
                 Some(entry),
                 Some(&pipeline_layout),
                 &shader,

@@ -192,14 +192,31 @@ pub(crate) fn linear_clamp_sampler(device: &wgpu::Device, label: Option<&str>) -
     })
 }
 
-/// A pipeline with no vertex buffers whose vertex stage makes its own triangle
-/// (a full-screen pass, a blit, a depth clear). `vs` and `fs` come from one
+/// `write` and `compare` on `format`, no stencil, no bias.
+pub(crate) fn depth_state(
+    format: wgpu::TextureFormat,
+    write: bool,
+    compare: wgpu::CompareFunction,
+) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(compare),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
+/// A pipeline of triangles drawn from both sides. `vs` and `fs` come from one
 /// module.
-pub(crate) struct Fullscreen<'a> {
+pub(crate) struct Pipeline<'a> {
     pub label: Option<&'a str>,
     pub layout: Option<&'a wgpu::PipelineLayout>,
     pub module: &'a wgpu::ShaderModule,
     pub vs: &'a str,
+    /// None: the vertex stage makes its own triangle (a full-screen pass, a
+    /// blit, a depth clear).
+    pub vertex: Option<wgpu::VertexBufferLayout<'a>>,
     /// None: no fragment stage.
     pub fs: Option<&'a str>,
     /// The one colour target; None: no colour attachment.
@@ -210,8 +227,8 @@ pub(crate) struct Fullscreen<'a> {
     pub samples: u32,
 }
 
-impl<'a> Fullscreen<'a> {
-    /// `fs` into `target`, no depth, one sample, no constants.
+impl<'a> Pipeline<'a> {
+    /// `fs` into `target`, no vertex buffer, no depth, one sample, no constants.
     pub(crate) fn new(
         label: Option<&'a str>,
         layout: Option<&'a wgpu::PipelineLayout>,
@@ -220,11 +237,12 @@ impl<'a> Fullscreen<'a> {
         fs: &'a str,
         target: wgpu::ColorTargetState,
     ) -> Self {
-        Fullscreen {
+        Pipeline {
             label,
             layout,
             module,
             vs,
+            vertex: None,
             fs: Some(fs),
             target: Some(target),
             constants: &[],
@@ -243,11 +261,12 @@ impl<'a> Fullscreen<'a> {
         fs: Option<&'a str>,
         depth: wgpu::DepthStencilState,
     ) -> Self {
-        Fullscreen {
+        Pipeline {
             label,
             layout,
             module,
             vs,
+            vertex: None,
             fs,
             target: None,
             constants: &[],
@@ -257,6 +276,7 @@ impl<'a> Fullscreen<'a> {
     }
 
     pub(crate) fn build(self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        let vertex = [self.vertex];
         let one = [self.target];
         let targets: &[Option<wgpu::ColorTargetState>] = if one[0].is_some() { &one } else { &[] };
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -266,7 +286,7 @@ impl<'a> Fullscreen<'a> {
                 module: self.module,
                 entry_point: Some(self.vs),
                 compilation_options: Default::default(),
-                buffers: &[],
+                buffers: if vertex[0].is_some() { &vertex } else { &[] },
             },
             fragment: self.fs.map(|fs| wgpu::FragmentState {
                 module: self.module,

@@ -120,9 +120,9 @@ impl GammaPass {
             immediate_size: 0,
         });
         let srgb = [("SRGB", if format.has_srgb_suffix() { 1.0 } else { 0.0 })];
-        let pipeline = gpu_util::Fullscreen {
+        let pipeline = gpu_util::Pipeline {
             constants: &srgb,
-            ..gpu_util::Fullscreen::new(
+            ..gpu_util::Pipeline::new(
                 Some("gamma pipeline"),
                 Some(&pipeline_layout),
                 &shader,

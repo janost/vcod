@@ -101,10 +101,10 @@ impl SsaoPass {
             immediate_size: 0,
         });
         let pipeline = |label, vs, entry, format, blend, samples, depth| {
-            gpu_util::Fullscreen {
+            gpu_util::Pipeline {
                 depth,
                 samples,
-                ..gpu_util::Fullscreen::new(
+                ..gpu_util::Pipeline::new(
                     Some(label),
                     Some(&pipeline_layout),
                     &shader,
@@ -144,13 +144,11 @@ impl SsaoPass {
             scene_format,
             Some(multiply),
             samples,
-            Some(wgpu::DepthStencilState {
-                format: crate::renderer::DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            Some(gpu_util::depth_state(
+                crate::renderer::DEPTH_FORMAT,
+                false,
+                wgpu::CompareFunction::Less,
+            )),
         );
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ssao params"),

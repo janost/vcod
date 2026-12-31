@@ -429,13 +429,11 @@ impl Cookies {
                 targets: &[Some(ATLAS_FORMAT.into())],
             }),
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: super::DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(
+                super::DEPTH_FORMAT,
+                true,
+                wgpu::CompareFunction::LessEqual,
+            )),
             multisample: Default::default(),
             multiview_mask: None,
             cache: None,
@@ -472,7 +470,7 @@ impl Cookies {
             bind_group_layouts: &[Some(&blur_layout)],
             immediate_size: 0,
         });
-        let blur_pipeline = gpu_util::Fullscreen::new(
+        let blur_pipeline = gpu_util::Pipeline::new(
             Some("cod2 cookie blur"),
             Some(&layout),
             &module,
@@ -529,13 +527,7 @@ impl Cookies {
                     targets: &[Some(DYNAMIC_FORMAT.into())],
                 }),
                 primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: super::DEPTH_FORMAT,
-                    depth_write_enabled: Some(write),
-                    depth_compare: Some(compare),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
+                depth_stencil: Some(gpu_util::depth_state(super::DEPTH_FORMAT, write, compare)),
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,

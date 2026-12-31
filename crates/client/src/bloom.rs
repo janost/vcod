@@ -74,7 +74,7 @@ impl Bloom {
         };
         let pipeline =
             |entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
-                gpu_util::Fullscreen::new(
+                gpu_util::Pipeline::new(
                     Some(entry),
                     Some(&pipeline_layout),
                     &shader,

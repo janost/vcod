@@ -661,7 +661,7 @@ impl SunShadowPass {
                 bind_group_layouts: &[Some(&static_layout)],
                 immediate_size: 0,
             });
-            gpu_util::Fullscreen::depth(
+            gpu_util::Pipeline::depth(
                 Some("cod4 spot blit"),
                 Some(&layout),
                 &module,

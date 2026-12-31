@@ -98,7 +98,7 @@ impl PostPass {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = gpu_util::Fullscreen::new(
+        let pipeline = gpu_util::Pipeline::new(
             Some("post pipeline"),
             Some(&pipeline_layout),
             &shader,
