@@ -1583,7 +1583,7 @@ pub(crate) mod tests {
         let mips = |shell: &Shell| crate::texture_cvars(shell, t.filter).filter.0[1].mip;
         assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear));
         // Promod's texture switch, over the pair
-        let key = crate::texture_mode_key(&shell);
+        let key = crate::texture_mode_key(&shell).map(str::to_string);
         shell.server_set("r_texFilterDisable", "1");
         assert_ne!(crate::texture_mode_key(&shell), key, "seen live");
         assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear), "probe");

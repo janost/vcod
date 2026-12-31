@@ -1470,9 +1470,9 @@ fn sound_khz(shell: &console::shell::Shell) -> i32 {
     })
 }
 
-/// The cvars the samplers follow, as one key: `r_textureMode` and CoD4's
-/// mip mode, switch and anisotropy pair.
-fn texture_mode_key(shell: &console::shell::Shell) -> String {
+/// The cvars the samplers follow: `r_textureMode` and CoD4's mip mode,
+/// switch and anisotropy pair.
+fn texture_mode_key(shell: &console::shell::Shell) -> [&str; 5] {
     [
         "r_textureMode",
         "r_texFilterMipMode",
@@ -1481,7 +1481,6 @@ fn texture_mode_key(shell: &console::shell::Shell) -> String {
         "r_texFilterAnisoMax",
     ]
     .map(|n| shell.cvar(n).unwrap_or_default())
-    .join("|")
 }
 
 /// `r_textureMode`'s filters, `None` for an unknown name. On CoD4 its default leaves each texture
@@ -1642,23 +1641,32 @@ fn video_mode(shell: &console::shell::Shell) -> video::VideoMode {
     mode
 }
 
+fn monitor_modes(
+    monitor: &winit::monitor::MonitorHandle,
+) -> (
+    Vec<winit::monitor::VideoModeHandle>,
+    Vec<video::MonitorMode>,
+) {
+    monitor
+        .video_modes()
+        .map(|v| {
+            let mode = video::MonitorMode {
+                size: v.size().into(),
+                refresh_mhz: v.refresh_rate_millihertz(),
+                bit_depth: v.bit_depth(),
+            };
+            (v, mode)
+        })
+        .unzip()
+}
+
 /// `r_mode` and `r_displayRefresh` as enum dvars over the primary display's modes, for the graphics
 /// menu's `dvarEnumList` items.
 fn set_cod2_mode_lists(
     shell: &mut console::shell::Shell,
     monitor: Option<winit::monitor::MonitorHandle>,
 ) {
-    let modes: Vec<_> = monitor
-        .map(|m| {
-            m.video_modes()
-                .map(|v| video::MonitorMode {
-                    size: v.size().into(),
-                    refresh_mhz: v.refresh_rate_millihertz(),
-                    bit_depth: v.bit_depth(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let modes = monitor.map_or_else(Vec::new, |m| monitor_modes(&m).1);
     let (sizes, rates) = video::cod2_mode_lists(&modes);
     shell.set_enum_domain("r_mode", sizes);
     if shell.cvar("r_displayRefresh").is_none() {
@@ -1689,15 +1697,7 @@ fn apply_video_mode(
     let exclusive = || {
         let monitor = monitor.as_ref()?;
         let want = mode.size.unwrap_or_else(|| monitor.size().into());
-        let modes: Vec<_> = monitor.video_modes().collect();
-        let infos: Vec<_> = modes
-            .iter()
-            .map(|m| video::MonitorMode {
-                size: m.size().into(),
-                refresh_mhz: m.refresh_rate_millihertz(),
-                bit_depth: m.bit_depth(),
-            })
-            .collect();
+        let (modes, infos) = monitor_modes(monitor);
         let pick = modes
             .get(video::closest_mode_at(want, mode.refresh_hz, &infos)?)?
             .clone();
@@ -2300,11 +2300,12 @@ fn restart_live_cgame(
     fs: &Pk3Fs,
     configstrings: &[String],
 ) -> bool {
-    if !matches!(phase, Phase::Live(_)) {
-        return false;
-    }
-    let Phase::Live(live) = std::mem::replace(phase, Phase::Connecting) else {
-        unreachable!()
+    let live = match std::mem::replace(phase, Phase::Connecting) {
+        Phase::Live(live) => live,
+        other => {
+            *phase = other;
+            return false;
+        }
     };
     let weapons = live_weapons(fs, configstrings.get(7).map_or("", String::as_str));
     *phase = Phase::Live(Box::new(live.restart_cgame(weapons)));
@@ -2480,7 +2481,7 @@ struct App {
     ignore_hw_gamma: bool,
     textures: texture_settings::TextureSettings,
     /// `r_textureMode` as last seen.
-    texture_mode_seen: String,
+    texture_mode_seen: [String; 5],
     hud: Option<hud::Hud>,
     hud_ms: f32,
     /// Menu labels and localized strings, loaded off the search path.
@@ -2637,7 +2638,7 @@ impl App {
             mouse: Default::default(),
             ignore_hw_gamma: false,
             textures: texture_settings::TextureSettings::default(),
-            texture_mode_seen: String::new(),
+            texture_mode_seen: Default::default(),
             hud: None,
             hud_ms: 0.0,
             localized,
@@ -3749,7 +3750,7 @@ impl App {
 
     fn build_renderer_now(&mut self, window: Arc<Window>) -> Result<Renderer> {
         self.textures = self.texture_settings();
-        self.texture_mode_seen = texture_mode_key(&self.shell);
+        self.texture_mode_seen = texture_mode_key(&self.shell).map(str::to_string);
         let samples = renderer::aa_samples(self.shell.cvar_f32("r_aaSamples"));
         let mut r = Renderer::new(
             window,
@@ -3837,7 +3838,7 @@ impl App {
         if seen == self.texture_mode_seen {
             return;
         }
-        self.texture_mode_seen = seen;
+        self.texture_mode_seen = seen.map(str::to_string);
         match texture_filters(&self.shell) {
             None => console::log::print("bad filter name"),
             Some(f) => {
@@ -3926,16 +3927,20 @@ impl App {
         }
         log::info!("playing {}", path.display());
         let net = net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), proto, data);
+        self.enter_online(online_mode(net, None, None), None, &format!("demo {name}"));
+    }
+
+    fn enter_online(&mut self, mode: Mode, addr: Option<String>, title: &str) {
         if self.hud.is_none() {
             self.hud = load_hud(&self.fs);
             self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
-        self.mode = online_mode(net, None, None);
-        self.connect_addr = None;
+        self.mode = mode;
+        self.connect_addr = addr;
         self.timedemo = Default::default();
-        self.set_title(format!("{} — demo {name}", version_tag()));
+        self.set_title(format!("{} — {title}", version_tag()));
         if self.console.open {
             self.toggle_console();
         }
@@ -4157,18 +4162,8 @@ impl App {
         net.set_userinfo(self.shell.userinfo());
         log::info!("connecting to {addr}");
         vcod_common::laps::begin_load(format!("cod1 connect {addr}"));
-        if self.hud.is_none() {
-            self.hud = load_hud(&self.fs);
-            self.localized = load_strings(&self.fs, &self.shell);
-        }
-        self.unload_world();
-        self.ui.close_all();
-        self.mode = online_mode(net, self.team.clone(), self.weapon.clone());
-        self.connect_addr = Some(addr);
-        self.set_title(format!("{} — connecting", version_tag()));
-        if self.console.open {
-            self.toggle_console();
-        }
+        let mode = online_mode(net, self.team.clone(), self.weapon.clone());
+        self.enter_online(mode, Some(addr), "connecting");
     }
 
     /// One window or loop event's work: a panic with a game up costs that game
