@@ -1,6 +1,8 @@
 //! The quads over the world view.
 
+use vcod_cod4::es_word;
 use vcod_cod4::hud::{self as h, HudElem};
+use vcod_cod4::net::delta::cs_word;
 use vcod_cod4::scriptmenu::Layout;
 
 use super::assets::Loaded;
@@ -13,7 +15,7 @@ use crate::fx::sim::FxQuad;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::{fade, lerp, tween};
-use crate::play::cod4::{Cod4Session, ET_PLAYER, client_name, client_team, ent_u32};
+use crate::play::cod4::{Cod4Session, ET_GENERAL, ET_PLAYER, client_name, client_team};
 
 /// `cgMedia`'s night vision overlay (registered at `iw3mp.exe` 0x43fdb5).
 pub(super) const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
@@ -62,7 +64,7 @@ impl Cod4Hud {
                     .entities
                     .iter()
                     .find(|e| e.number() == ps.viewlocked_ent)?;
-                def_of(crate::play::cod4::ent_u32(e, "weapon"))
+                def_of(e.0[es_word!(ET_GENERAL, "weapon")])
             });
         static NO_WEAPON: std::sync::OnceLock<vcod_cod4::hud::WeaponHud> =
             std::sync::OnceLock::new();
@@ -112,7 +114,6 @@ impl Cod4Hud {
         dv: &crate::cod4_names::Dvars,
     ) -> Vec<HudQuad> {
         use crate::cod4_names::{Look, Relation, quads};
-        use crate::play::cod4::{client_team, client_u32};
         let mut out = Vec::new();
         let (Some(l), Some(snap), false) =
             (&self.loaded, s.client().snapshots.last(), self.hidden(s))
@@ -128,8 +129,8 @@ impl Cod4Hud {
                 continue;
             };
             let text = client_name(c);
-            let rank = client_u32(c, "rank") as i32;
-            let prestige = client_u32(c, "prestige") as i32;
+            let rank = c.0[const { cs_word("rank") }] as i32;
+            let prestige = c.0[const { cs_word("prestige") }] as i32;
             let look = Look {
                 font,
                 text: &text,
@@ -320,10 +321,10 @@ impl Cod4Hud {
                 Some(Signs {
                     head: head(e.number()),
                     origin: origin(e.number()),
-                    icon: ent_u32(e, "iHeadIcon") as i32,
-                    icon_team: ent_u32(e, "iHeadIconTeam") as i32,
-                    eflags: ent_u32(e, "lerp.eFlags") as i32,
-                    team: team(ent_u32(e, "clientNum"))?,
+                    icon: e.0[es_word!(ET_PLAYER, "iHeadIcon")] as i32,
+                    icon_team: e.0[es_word!(ET_PLAYER, "iHeadIconTeam")] as i32,
+                    eflags: e.0[es_word!(ET_GENERAL, "lerp.eFlags")] as i32,
+                    team: team(e.0[es_word!(ET_PLAYER, "clientNum")])?,
                     viewer,
                     you: in_killcam(snap) && Some(e.number()) == s.own_client(),
                 })
@@ -400,7 +401,7 @@ impl Cod4Hud {
                 };
                 let mut at = crate::play::cod4::origin_of(t);
                 if t.etype() == crate::play::cod4::ET_PLAYER {
-                    let f = crate::play::cod4::ent_u32(t, "lerp.eFlags");
+                    let f = t.0[es_word!(ET_GENERAL, "lerp.eFlags")];
                     at.z += match f {
                         f if f & 8 != 0 => PLAYER_OFFSET[0],
                         f if f & 4 != 0 => PLAYER_OFFSET[1],

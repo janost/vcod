@@ -122,11 +122,11 @@ pub(crate) fn script_volumes(s: &Cod4Session, index: usize) -> Option<[f32; 11]>
 /// and `shellshockDuration`; under an index of 0 [`command`]'s.
 pub(crate) fn of_session(s: &Cod4Session) -> (Option<ShockParms>, i32, i32) {
     let ps = s.cg_snap_ps();
-    let u = |n: &str| ps.and_then(|ps| ps.get(n)).unwrap_or(0);
+    let u = |w: usize| ps.map_or(0, |ps| ps.word(w));
     let (index, start, duration) = (
-        u("shellshockIndex"),
-        u("shellshockTime") as i32,
-        u("shellshockDuration") as i32,
+        u(vcod_cod4::ps_word!("shellshockIndex")),
+        u(vcod_cod4::ps_word!("shellshockTime")) as i32,
+        u(vcod_cod4::ps_word!("shellshockDuration")) as i32,
     );
     if index == 0
         && let Some((parms, start, duration)) = &s.level.console_shock

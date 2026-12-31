@@ -114,8 +114,16 @@ impl AudioSystem {
         }
         self.music.fade.rate = delta;
         if target == 0.0 {
-            self.stop_all();
+            self.stop_faded();
         }
+    }
+
+    /// The stop of a fade that landed on 0. The ambient stays off until its configstring changes
+    /// or a stop of another kind: retail starts it on those events alone (cod2-sound.md 7.3).
+    fn stop_faded(&mut self) {
+        let asked = self.ambient.asked.take();
+        self.stop_all();
+        self.ambient.asked = asked.map(|(key, _)| (key, None));
     }
 
     /// Linear master gain: `mss_volume` times the `soundFade` level, as
@@ -147,7 +155,7 @@ impl AudioSystem {
                 f.rate = 0.0;
             }
             if f.level == 0.0 && f.rate == 0.0 {
-                self.stop_all();
+                self.stop_faded();
             }
         }
         if let Some(Track {

@@ -22,6 +22,7 @@ use super::Cod4HostState;
 use super::clip::Cod4Clip;
 use super::combat::BULLET_RANGE;
 use super::level::{Cod4Level, ring_words, write_ring};
+use super::missile::ET_GENERAL;
 use super::turret_place::angles_to_axis;
 
 mod flight;
@@ -1205,12 +1206,7 @@ impl Cod4Level {
             }
             if let Some(e) = out.get_mut(&id.0) {
                 e.0[1] = ET_PLANE;
-                if let Some(f) = EntityState::table(ET_PLANE)
-                    .iter()
-                    .find(|f| f.name == "lerp.u.vehicle.teamAndOwnerIndex")
-                {
-                    e.0[f.word()] = *team_owner;
-                }
+                e.0[es_word!(ET_PLANE, "lerp.u.vehicle.teamAndOwnerIndex")] = *team_owner;
             }
         }
         // `physicsLaunch`: both trajectories `TR_PHYSICS` from the launch,
@@ -1219,19 +1215,13 @@ impl Cod4Level {
             let Some(e) = out.get_mut(&id.0) else {
                 continue;
             };
-            let table = EntityState::table(e.etype());
-            let mut set = |name: &str, v: u32| {
-                if let Some(f) = table.iter().find(|f| f.name == name) {
-                    e.0[f.word()] = v;
-                }
-            };
-            set("lerp.pos.trType", TR_PHYSICS);
-            set("lerp.apos.trType", TR_PHYSICS);
-            set("lerp.pos.trTime", *time as u32);
-            set("lerp.pos.trDuration", 0x7fff_ffff);
+            e.0[es_word!(ET_GENERAL, "lerp.pos.trType")] = TR_PHYSICS;
+            e.0[es_word!(ET_GENERAL, "lerp.apos.trType")] = TR_PHYSICS;
+            e.0[es_word!(ET_GENERAL, "lerp.pos.trTime")] = *time as u32;
+            e.0[es_word!(ET_GENERAL, "lerp.pos.trDuration")] = 0x7fff_ffff;
             for k in 0..3 {
-                set(&format!("lerp.pos.trDelta[{k}]"), contact[k].to_bits());
-                set(&format!("lerp.apos.trDelta[{k}]"), force[k].to_bits());
+                e.0[es_word!(ET_GENERAL, 3 "lerp.pos.trDelta")[k]] = contact[k].to_bits();
+                e.0[es_word!(ET_GENERAL, 3 "lerp.apos.trDelta")[k]] = force[k].to_bits();
             }
         }
         for h in &c4.helis {

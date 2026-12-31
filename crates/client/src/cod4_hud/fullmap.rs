@@ -252,7 +252,10 @@ impl Cod4Hud {
                     return;
                 };
                 let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
-                let team = |n: u32| snap.client(n).map_or(0, |c| client_u32(c, "team"));
+                let team = |n: u32| {
+                    snap.client(n)
+                        .map_or(0, |c| crate::play::cod4::client_team(c) as u32)
+                };
                 let mine = team(me);
                 if !matches!(mine, 1 | 2) {
                     return;

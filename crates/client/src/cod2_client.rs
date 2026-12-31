@@ -542,27 +542,7 @@ impl Cod2Client {
             [out.shock.mouse.max_pitch, out.shock.mouse.max_yaw],
         );
         let breath = out.breath.as_ref();
-        if let Some(b) = breath {
-            audio.breath_volumes(b.volumes);
-        }
-        for alias in breath.iter().flat_map(|b| &b.cues) {
-            let v = audio.play_local(cx.fs, alias);
-            if *alias == "weap_sniper_breathin" {
-                let ms = v.and_then(|v| audio.voice_ms(v));
-                self.view_fx.breath_in_ms(ms.unwrap_or(0));
-            }
-        }
-        if breath.is_some_and(|b| b.heartbeat) {
-            let pos = cam.pos;
-            audio.hold(
-                cx.fs,
-                crate::audio::BREATH_ENTITY,
-                "weap_sniper_heartbeat",
-                pos,
-            );
-        } else {
-            audio.release(crate::audio::BREATH_ENTITY);
-        }
+        self.view_fx.breath.play(audio, cx.fs, breath, cam.pos);
         let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
         cx.r.set_screen_blend(out.shock.blend_ms.map(trail));
         self.draw_gun = cx.shell.cvar_bool("cg_drawGun");

@@ -1066,10 +1066,11 @@ pub fn explosion_of(
 
 /// [`explosion_of`] with the fired weapon's `explosionRadius` given.
 pub fn explosion_at(f: &crate::play::cod4::Fired, radius: Option<f32>) -> Option<Explosion> {
+    let words = vcod_cod4::es_word!(crate::play::cod4::ET_EVENTS, 4 "lerp.u.anonymous.data");
     let word = |k: usize| {
-        f.state.as_ref().map_or(0.0, |e| {
-            crate::play::cod4::ent_f32(e, &format!("lerp.u.anonymous.data[{k}]"))
-        })
+        f.state
+            .as_ref()
+            .map_or(0.0, |e| crate::play::cod4::ent_f32(e, words[k]))
     };
     let radius = || radius.filter(|r| *r > 0.0);
     let mut e = Explosion {
