@@ -326,7 +326,7 @@ pub struct ViewFx {
     gun: GunState,
     /// The life `gun` sways in (`spawn_key`).
     spawn: Option<vcod_common::net::snapshot::ViewOwner>,
-    breath: cod2_shock::HoldBreath,
+    pub breath: cod2_shock::HoldBreath,
     /// The last frame's `cg.time`, for `cg.frametime` (Mac 0x1d4a50).
     last_ms: Option<i32>,
     /// A console `cg_shellshock`'s arguments, run on the next frame's
@@ -360,11 +360,6 @@ impl ViewFx {
             shock_command: self.shock_command.take(),
             ..ViewFx::default()
         };
-    }
-
-    /// The breath in's length once the sound system started it.
-    pub fn breath_in_ms(&mut self, ms: i32) {
-        self.breath.set_in_ms(ms);
     }
 
     /// The view weapon's sight keys.
@@ -496,6 +491,7 @@ impl ViewFx {
                 // view weapon whether or not it draws.
                 let vols = self.breath.volumes(fs);
                 breath = Some(self.breath.step(
+                    cod2_shock::BreathDvars::COD2,
                     ps.pm_flags & cod2_shock::PMF_BREATH != 0,
                     msec,
                     vols,

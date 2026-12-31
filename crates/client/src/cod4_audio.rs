@@ -1361,6 +1361,48 @@ mod tests {
         assert!(frames[stopped].iter().any(|n| n == "veh_mig29_dist_loop"));
     }
 
+    /// A scope's breath held 1.5 s, then to the end of the server's 2.5 s (cod4-sound.md 4). Needs
+    /// an adapter.
+    #[test]
+    fn cod4_live_a_held_breath_sounds_and_dulls_the_rest() {
+        let war = War {
+            sets: &[
+                ("sv_cheats", "1"),
+                ("player_breath_hold_time", "2.5"),
+                ("player_breath_snd_lerp", "10"),
+            ],
+            rig: Cod4Opts {
+                class: "sniper_mp,0",
+                ..LISTENER
+            },
+            ..WAR
+        };
+        let Some(HeardBreath { sounds, volumes }) = war.play(hear_breath, |_, _, _| true) else {
+            return;
+        };
+        let names: Vec<&str> = sounds.iter().map(|h| h.1.as_str()).collect();
+        let (first, second) = names.split_at(3);
+        assert_eq!(
+            first,
+            ["breathin", "heartbeat", "breathout"],
+            "let go early"
+        );
+        assert_eq!(second, ["breathin", "heartbeat", "breathgasp"], "held out");
+        let ms: Vec<i32> = sounds.iter().map(|h| h.0).collect();
+        assert!(
+            (7500..7600).contains(&ms[5]),
+            "the server's hold time: {ms:?}"
+        );
+        let at = |ms: i32| volumes.iter().find(|v| v.0 >= ms).unwrap().1;
+        assert!((0.3..0.9).contains(&at(550)), "not at once: {}", at(550));
+        assert!(at(1500) < 0.02, "dulled: {}", at(1500));
+        assert_eq!(
+            [at(2400), at(8500)],
+            [1.0; 2],
+            "after a breath, the key down or not"
+        );
+    }
+
     /// Under the probe gsc `sound_turn` the voice starts 100 units off its entity (iw3mp.exe
     /// 0x5c28d0; cod4-sound.md 4). Needs an adapter.
     #[test]
@@ -1464,6 +1506,53 @@ mod tests {
         });
         assert!(walked > 0, "no sound of ours outlived a step");
         frames
+    }
+
+    /// By the ms since the sight was up.
+    #[derive(Default)]
+    struct HeardBreath {
+        /// Each of the breath's sounds as it starts.
+        sounds: Vec<(i32, String)>,
+        /// The weapon channel, 0 at `hold_breath.shock`'s volume and 1 undulled.
+        volumes: Vec<(i32, f32)>,
+    }
+
+    fn hear_breath(rig: &mut Rig) -> HeardBreath {
+        use crate::play::input::Action;
+        let world = rig.cod4_mut().session.world().unwrap();
+        let record = world.shock("hold_breath").unwrap();
+        let least = crate::play::cod4_shock::channel_volumes(record)[2];
+        let mut heard = HeardBreath::default();
+        let (mut sighted, mut last): (Option<f64>, Vec<String>) = (None, Vec::new());
+        rig.play(Duration::from_secs(30), |rig| {
+            rig.key(Action::Ads, true);
+            let up = rig.cod4_mut().view_ps().is_some_and(|p| p.pos_frac == 1.0);
+            if up && !rig.frozen() {
+                sighted.get_or_insert(rig.time);
+            }
+            let ms = sighted.map_or(-1, |t| ((rig.time - t) * 1000.0) as i32);
+            let held = (500..2000).contains(&ms) || (5000..9000).contains(&ms);
+            rig.key(Action::HoldBreath, held);
+            rig.frame().unwrap();
+            heard
+                .volumes
+                .push((ms, (rig.audio.heard_levels().0[2] - least) / (1.0 - least)));
+            let mix = rig.audio.mix();
+            let names = mix
+                .iter()
+                .filter_map(|(r, _)| r.name.strip_prefix("weap_sniper_"));
+            let mut now: Vec<String> = names.map(str::to_string).collect();
+            let playing = now.clone();
+            for name in last.drain(..) {
+                if let Some(i) = now.iter().position(|n| *n == name) {
+                    now.remove(i);
+                }
+            }
+            heard.sounds.extend(now.into_iter().map(|name| (ms, name)));
+            last = playing;
+            ms < 10_000
+        });
+        heard
     }
 
     /// `loop_stop`'s looping model in one frame, `height` its loop's.
