@@ -1717,9 +1717,11 @@ p 6
 s 253 17850 commandTime=45af
 #   0:05 PROBE spawned (-299, 997, 38.9932)
 #   0:06 PROBE step weapon_frag_grenade_american_mp 1
+#   0:06 Weapon;0;0;vcodmoves;frag_grenade_american_mp
 #   0:06 PROBE trigger 0 0
 #   0:07 PROBE after 0
 #   0:07 PROBE step weapon_frag_grenade_american_mp 1
+#   0:07 Weapon;0;0;vcodmoves;frag_grenade_american_mp
 #   0:07 PROBE trigger 0 0
 #   0:08 PROBE after 0
 #   0:08 PROBE step weapon_frag_grenade_american_mp 1
@@ -1729,6 +1731,7 @@ s 253 17850 commandTime=45af
 #   0:10 PROBE step weapon_mp40_mp 1
 #   0:11 PROBE after 1
 #   0:11 PROBE step weapon_thompson_mp 1
+#   0:11 Weapon;0;0;vcodmoves;thompson_mp
 #   0:11 PROBE trigger 0 0
 #   0:12 PROBE after 0
 #   0:12 PROBE step weapon_frag_grenade_german_mp 1
@@ -1738,6 +1741,7 @@ s 253 17850 commandTime=45af
 #   0:15 PROBE step weapon_nosuch_mp 1
 #   0:16 PROBE after 1
 #   0:16 PROBE step weapon_nosuch_mp 1
+#   0:16 Weapon;0;0;vcodmoves;nosuch_mp
 #   0:16 PROBE trigger 0 1
 #   0:17 PROBE after 0
 #   0:17 PROBE done

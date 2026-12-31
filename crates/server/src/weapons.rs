@@ -132,13 +132,13 @@ impl WeaponTable {
     /// the map load.
     pub fn load(fs: &dyn AssetSource, list: &Defs) -> WeaponTable {
         let mut defs: Vec<Option<WeaponDef>> = vec![None; list.num_items()];
-        for (i, name) in list.weapons.split(' ').enumerate() {
+        for (i, name) in list.weapon_names().enumerate() {
             match vcod_common::weapon::load(fs, name) {
                 Ok(def) => defs[i + 1] = Some(def),
                 Err(e) => log::warn!("weapon table: {name}: {e:#}"),
             }
         }
-        vcod_common::weapon_table::link_alts(&mut defs, list.weapons.split(' '));
+        vcod_common::weapon_table::link_alts(&mut defs, list.weapon_names());
         WeaponTable::from_defs(defs).with_list(list)
     }
 

@@ -353,7 +353,13 @@ fn shown(ps: &PlayerState2, ents: &BTreeMap<u32, EntityState2>, commands: Vec<St
     )
 }
 
-/// The runs of equal frames as one, and the script's log without its clock.
+/// A game log line without its clock: the script's own, or the server's for a weapon taken.
+fn logged(line: &str) -> Option<String> {
+    let at = line.find("PROBE ").or_else(|| line.find("Weapon;"))?;
+    Some(line[at..].trim_end().to_string())
+}
+
+/// The runs of equal frames as one, and the log.
 fn steps(mut frames: Vec<Shown>, log: Vec<String>) -> (Vec<Shown>, Vec<String>) {
     frames.dedup();
     (frames, log)
@@ -382,9 +388,7 @@ fn touched_replays(mut level: Cod2Level, gametype: &str, capture: &str) {
         (c.snaps.iter())
             .map(|s| shown(&s.ps, &s.ents, sent(s.time).collect()))
             .collect(),
-        (capture.lines())
-            .filter_map(|l| Some(l.split_once("PROBE ")?.1.to_string()))
-            .collect(),
+        capture.lines().filter_map(logged).collect(),
     );
     for (k, v) in [("x", "-299"), ("y", "997"), ("z", "43"), ("yaw", "90")] {
         level.rt.host.cvars.set(&format!("probe_{k}"), v);
@@ -412,7 +416,7 @@ fn touched_replays(mut level: Cod2Level, gametype: &str, capture: &str) {
         ));
     }
     let log = (level.rt.host.game_log.iter())
-        .filter_map(|(_, l)| Some(l.trim_end().split_once("PROBE ")?.1.to_string()))
+        .filter_map(|(_, l)| logged(l))
         .collect();
     let ours = steps(frames, log);
     assert_eq!(ours.1, retail.1, "{gametype}");

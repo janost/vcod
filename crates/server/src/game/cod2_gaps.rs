@@ -86,6 +86,7 @@ fn a_running_level_spawns_only_what_it_has() {
         "ask() {\n\
              level.log = \"\";\n\
              thread one(\"weapon_MP40_mp\");\n\
+             thread one(\"weapon_defaultweapon_mp\");\n\
              thread one(\"weapon_nosuch_mp\");\n\
              thread one(\"weapon_none\");\n\
              thread one(\"nosuch_class\");\n\
@@ -101,7 +102,8 @@ fn a_running_level_spawns_only_what_it_has() {
     f.level.rt.start_thread_for_test(ent, "ask");
     f.frame();
     let log = f.level.rt.level_field_str("log");
-    assert_eq!(log, "weapon_MP40_mp0xmodel/weapon_MP40");
+    let two = "weapon_MP40_mp0xmodel/weapon_MP40weapon_defaultweapon_mp0xmodel/defaultweapon";
+    assert_eq!(log, two);
     let aborts = f.level.rt.aborts();
     let unable = |name: &str| format!("unable to spawn \"{name}\" entity");
     let texts = [
