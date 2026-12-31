@@ -52,12 +52,7 @@ impl Bloom {
             ],
         });
         let sampler = gpu_util::linear_clamp_sampler(device, Some("bloom sampler"));
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("bloom params"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = gpu_util::uniform_buffer(device, "bloom params", 16);
         let shader = device.create_shader_module(wgpu::include_wgsl!("bloom.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bloom pipeline layout"),
@@ -74,7 +69,7 @@ impl Bloom {
         };
         let pipeline =
             |entry: &str, format: wgpu::TextureFormat, blend: Option<wgpu::BlendState>| {
-                gpu_util::Fullscreen::new(
+                gpu_util::Pipeline::new(
                     Some(entry),
                     Some(&pipeline_layout),
                     &shader,

@@ -318,6 +318,8 @@ fn cod4_writeconfig_matches_retail() {
         console(&mut sv, "writeconfig"),
         "Usage: writeconfig <filename>\n"
     );
+    // The stock script's, on the run's level (`_globallogic.gsc`).
+    sv.set_cvar("g_deadChat", "1");
     assert_eq!(
         console(&mut sv, "writeconfig vtest.cfg"),
         "Writing vtest.cfg.\n"
@@ -520,9 +522,27 @@ fn cod4_the_console_latches_until_the_spawn() {
     console(&mut sv, "map_rotate");
     assert_eq!(gametypes(&mut sv), ["war", "war", "war"]);
 
+    // The game's own registrations as well as the engine's.
     for (line, says) in [
         ("set sv_cheats 1", "sv_cheats is write protected.\n"),
         ("set mapname x", "mapname is read only.\n"),
+        ("set g_antilag 0", "g_antilag is read only.\n"),
+        ("set timescale 2", "timescale is cheat protected.\n"),
+        (
+            "set timescale 0",
+            "'0' is not a valid value for dvar 'timescale'\n  \
+             Domain is any number from 0.001 to 1000\n",
+        ),
+        (
+            "set g_maxDroppedWeapons 33",
+            "'33' is not a valid value for dvar 'g_maxDroppedWeapons'\n  \
+             Domain is any integer from 2 to 32\n",
+        ),
+        (
+            "set g_gravity 0",
+            "'0' is not a valid value for dvar 'g_gravity'\n  \
+             Domain is any number 1 or bigger\n",
+        ),
         (
             "set sv_fps 5",
             "'5' is not a valid value for dvar 'sv_fps'\n  \

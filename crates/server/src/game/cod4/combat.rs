@@ -764,7 +764,7 @@ impl Cod4Level {
                 )
             })
             .collect();
-        let antilag = self.rt.host.cvars.get("g_antilag") != "0";
+        let antilag = self.rt.host.cvars.on("g_antilag");
         let t = if antilag { cmd_time } else { self.level_time() };
         for (e, parm) in events {
             if matches!(e, wev::FIRE_WEAPON | wev::FIRE_WEAPON_LASTSHOT) {

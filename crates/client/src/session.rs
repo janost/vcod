@@ -87,7 +87,7 @@ pub(crate) fn run_frame(
         drop(hud_span);
         lap("hud");
         let events = session.events(cx);
-        session.audio(cx, &events, cam.pos);
+        session.audio(cx, &events, cam);
         session.effects(cx, &events, cam.pos);
         cod2_fx = session.view(cx, &events, cam);
         look_zoom = session.look_zoom(cod2_fx.as_ref());
@@ -284,10 +284,10 @@ impl Session {
         }
     }
 
-    fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
+    fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam: &FlyCamera) {
         match self {
             Session::Cod2(c) => {
-                c.audio(cx, events, cam_pos);
+                c.audio(cx, events, cam);
             }
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => {}
         }

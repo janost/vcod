@@ -111,14 +111,15 @@ fn first_key(weapons: &LevelWeapons, index: i32, keys: &[&str]) -> Option<String
 }
 
 /// `CG_EntityEvent`'s sounds (Mac 0x1e4650) for `e`, heard at `view` (the whizby's eye). A fire
-/// sound and a whizby start at `muzzles`, the drawn bodies' world `tag_flash` by entity. An
-/// alias the table lacks is left for the audio system to count as a miss.
+/// sound starts at the world `tag_flash`: `muzzles`' by entity, `view_flash` for the view weapon.
+/// An alias the table lacks is left for the audio system to count as a miss.
 pub fn cues(
     e: &Event2,
     snap: &SnapshotView,
     cs: &ConfigStrings,
     weapons: &LevelWeapons,
     muzzles: &HashMap<u32, Vec3>,
+    view_flash: Option<Vec3>,
     view: Vec3,
 ) -> Vec<Cue> {
     let on_ent = |alias: String| Cue::on(alias, e.entity, e.pos);
@@ -190,12 +191,16 @@ pub fn cues(
         ev::EV_RELOAD_START => pick(&["reloadStartSound"]),
         ev::EV_RELOAD_END if plr => pick(&["reloadEndSoundPlayer", "reloadEndSound"]),
         ev::EV_RELOAD_END => pick(&["reloadEndSound"]),
-        ev::EV_RAISE_WEAPON => Some(pick(&["raiseSound"]).unwrap_or_else(|| "weap_raise".into())),
-        ev::EV_PUTAWAY_WEAPON => {
-            Some(pick(&["putawaySound"]).unwrap_or_else(|| "weap_putaway".into()))
-        }
+        // `CG_RegisterWeapon` writes the fallbacks, never into weapon 0's slots (Mac 0x1d85cc).
+        ev::EV_RAISE_WEAPON => weapons
+            .get(w)
+            .map(|_| pick(&["raiseSound"]).unwrap_or_else(|| "weap_raise".into())),
+        ev::EV_PUTAWAY_WEAPON => weapons
+            .get(w)
+            .map(|_| pick(&["putawaySound"]).unwrap_or_else(|| "weap_putaway".into())),
         ev::EV_WEAPON_ALT => pick(&["altSwitchSound"]),
         ev::EV_PULLBACK_WEAPON => pick(&["pullbackSound"]),
+        ev::EV_PREP_OFFHAND if plr => key(weapons, e.parm, "pullbackSound"),
         ev::EV_RECHAMBER_WEAPON if plr => pick(&["rechamberSoundPlayer", "rechamberSound"]),
         ev::EV_RECHAMBER_WEAPON => pick(&["rechamberSound"]),
         ev::EV_MELEE_SWIPE => pick(&["meleeSwipeSound"]),
@@ -217,18 +222,23 @@ pub fn cues(
     };
     let surf = surface_name(e.surf);
     let explosion = || pick(&["projExplosionSound"]);
-    // `CG_FireWeapon` (Mac 0x1d823c) plays from the entity's world `tag_flash`, carried with
-    // it; a body without the tag plays at the event's own position.
-    let flash = match muzzles.get(&e.entity) {
-        Some(&pos) if !plr => Source::Tag { num: e.entity, pos },
-        _ => on_ent(String::new()).source,
+    // `CG_FireWeapon` and `CG_UseOffHand` (Mac 0x1d823c, 0x1b4dd4) play from `tag_flash`, carried
+    // with the entity, and without the tag at the event's own position.
+    let flash = match plr {
+        true => view_flash,
+        false => muzzles.get(&e.entity).copied(),
     };
+    let flash = flash.map_or(on_ent(String::new()).source, |pos| Source::Tag {
+        num: e.entity,
+        pos,
+    });
     let at_flash = |alias: String| Cue::new(alias, flash);
     match e.event {
         ev::EV_FIRE_WEAPON | ev::EV_FIRE_WEAPONB | ev::EV_FIRE_WEAPON_MG42 => {
             out.extend(fire(false).map(at_flash));
         }
         ev::EV_FIRE_WEAPON_LASTSHOT => out.extend(fire(true).map(at_flash)),
+        ev::EV_USE_OFFHAND if plr => out.extend(key(weapons, e.parm, "fireSound").map(at_flash)),
         ev::EV_FIRE_QUADBARREL_1 | ev::EV_FIRE_QUADBARREL_2 => {
             for _ in 0..2 {
                 out.extend(fire(false).map(at_flash));
@@ -468,6 +478,7 @@ mod tests {
                     &view.configstrings,
                     &weapons,
                     &HashMap::new(),
+                    None,
                     Vec3::from(cur.ps.eye()),
                 ) {
                     cues.push((cur.server_time.raw(), e.entity, c.alias));
@@ -532,6 +543,7 @@ mod tests {
                 &cs,
                 &LevelWeapons::default(),
                 &HashMap::new(),
+                None,
                 Vec3::ZERO,
             );
             assert_eq!(c.len(), 1);
@@ -602,7 +614,7 @@ mod tests {
             at(ev::EV_SHOTGUN_HIT, kar, dirt),
             at(ev::EV_BULLET_HIT_CLIENT_SMALL, kar, 7),
         ] {
-            let c = super::cues(&e, cur, cs, &weapons, &HashMap::new(), Vec3::ZERO);
+            let c = super::cues(&e, cur, cs, &weapons, &HashMap::new(), None, Vec3::ZERO);
             assert!(!c.is_empty(), "{:?}", ev::event_name(e.event));
             heard.extend(c.into_iter().map(|c| c.alias));
         }
@@ -698,6 +710,7 @@ mod tests {
                 &cs,
                 &LevelWeapons::default(),
                 &HashMap::new(),
+                None,
                 Vec3::ZERO,
             )
             .into_iter()
@@ -767,13 +780,9 @@ mod tests {
                 &["player_out_of_ammo"],
                 &["player_out_of_ammo"],
             ),
-            (ev::EV_RAISE_WEAPON, 0, &["weap_raise"], &["weap_raise"]),
-            (
-                ev::EV_PUTAWAY_WEAPON,
-                0,
-                &["weap_putaway"],
-                &["weap_putaway"],
-            ),
+            // Weapon 0 is never registered, so its slots hold no fallback.
+            (ev::EV_RAISE_WEAPON, 0, &[], &[]),
+            (ev::EV_PUTAWAY_WEAPON, 0, &[], &[]),
         ];
         for &(ev_num, surf, third_names, first_names) in cases {
             let name = ev::event_name(ev_num);
@@ -847,6 +856,7 @@ mod tests {
             &cs,
             &LevelWeapons::default(),
             &HashMap::new(),
+            None,
             Vec3::new(500.0, 100.0, 0.0),
         );
         let got: Vec<_> = c
@@ -870,6 +880,7 @@ mod tests {
             &cs,
             &LevelWeapons::default(),
             &HashMap::new(),
+            None,
             Vec3::new(500.0, 100.0, 0.0),
         );
         assert_eq!(c.len(), 1);
@@ -984,7 +995,7 @@ mod tests {
             let mut e = event(3, ev_num, 6);
             e.weapon = weapon;
             e.parm = weapon;
-            cues(&e, snap, &cs, &weapons, &HashMap::new(), Vec3::ZERO)
+            cues(&e, snap, &cs, &weapons, &HashMap::new(), None, Vec3::ZERO)
                 .into_iter()
                 .map(|c| c.alias)
                 .collect()
@@ -1239,34 +1250,57 @@ mod tests {
         assert!(keys_named > 200, "{keys_named}");
     }
 
+    /// Our own `muzzles` entry is the body we do not see.
     #[test]
     fn fire_sounds_start_at_the_flash_tag() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
-        let cs = table(&[(vcod_cod2::net::protocol::CS_WEAPONS, "kar98k_mp")]);
+        let names = "kar98k_mp frag_grenade_american_mp";
+        let cs = table(&[(vcod_cod2::net::protocol::CS_WEAPONS, names)]);
         let third = snap_of(&[], 100);
         let mut first = snap_of(&[], 100);
         first.ps.pm_flags = PMF_FIRST_PERSON;
         first.ps.client_num = 3;
-        let flash = Vec3::new(10.0, 20.0, 50.0);
+        let [body, view] = [Vec3::new(10.0, 20.0, 50.0), Vec3::new(15.0, -8.0, 55.0)];
         let weapons = weapons_of(&fs, &cs);
-        let mut e = event(3, ev::EV_FIRE_WEAPON, 0);
-        e.weapon = 1;
-        e.pos = Vec3::new(10.0, 0.0, 0.0);
-        let source = |flash: Option<Vec3>, snap: &SnapshotView| {
-            let muzzles = flash.map(|f| (3, f)).into_iter().collect();
-            let c = cues(&e, snap, &cs, &weapons, &muzzles, Vec3::ZERO);
-            assert_eq!(c.len(), 1, "{c:?}");
-            c[0].source
-        };
-        let body = Source::Entity { num: 3, pos: e.pos };
-        assert_eq!(source(None, &third), body);
-        assert_eq!(
-            source(Some(flash), &third),
-            Source::Tag { num: 3, pos: flash }
-        );
-        assert_eq!(source(Some(flash), &first), body);
+        let pos = Vec3::new(10.0, 0.0, 0.0);
+        let on_ent = Source::Entity { num: 3, pos };
+        let at = |pos| Source::Tag { num: 3, pos };
+        let (fire, prep, throw) = (ev::EV_FIRE_WEAPON, ev::EV_PREP_OFFHAND, ev::EV_USE_OFFHAND);
+        let (shot, own_shot) = ("weap_kar98k_fire", "weap_kar98k_fire_plr");
+        let (pin, swing) = ("weap_fraggrenade_pin", "weap_fraggrenade_fire");
+        for (case, event, snap, tags, want) in [
+            ("no tag", fire, &third, None, Some((shot, on_ent))),
+            ("his shot", fire, &third, Some(()), Some((shot, at(body)))),
+            ("own, no tag", fire, &first, None, Some((own_shot, on_ent))),
+            ("own", fire, &first, Some(()), Some((own_shot, at(view)))),
+            ("own pin", prep, &first, Some(()), Some((pin, on_ent))),
+            (
+                "own throw",
+                throw,
+                &first,
+                Some(()),
+                Some((swing, at(view))),
+            ),
+            (
+                "own throw, no tag",
+                throw,
+                &first,
+                None,
+                Some((swing, on_ent)),
+            ),
+            ("his pin", prep, &third, Some(()), None),
+            ("his throw", throw, &third, Some(()), None),
+        ] {
+            let mut e = self::event(3, event, 0);
+            (e.weapon, e.parm, e.pos) = (1, 2, pos);
+            let muzzles = tags.map(|()| (3, body)).into_iter().collect();
+            let view = tags.map(|()| view);
+            let got = cues(&e, snap, &cs, &weapons, &muzzles, view, Vec3::ZERO);
+            let got: Vec<_> = got.iter().map(|c| (c.alias.as_str(), c.source)).collect();
+            assert_eq!(got, Vec::from_iter(want), "{case}");
+        }
     }
 
     #[test]
@@ -1282,10 +1316,18 @@ mod tests {
         let view = Vec3::new(500.0, 100.0, 0.0);
         let whiz = |muzzle: Option<Vec3>| {
             let muzzles = muzzle.map(|m| (2, m)).into_iter().collect();
-            cues(&e, &snap, &cs, &LevelWeapons::default(), &muzzles, view)
-                .into_iter()
-                .find(|c| c.alias == "whizby")
-                .map(|c| c.source.pos())
+            cues(
+                &e,
+                &snap,
+                &cs,
+                &LevelWeapons::default(),
+                &muzzles,
+                None,
+                view,
+            )
+            .into_iter()
+            .find(|c| c.alias == "whizby")
+            .map(|c| c.source.pos())
         };
         assert_eq!(whiz(None), Some(Vec3::new(484.0, 0.0, 0.0)));
         // A flash 200 units along the shot: still 16 back from the closest

@@ -23,7 +23,7 @@ use super::image_buckets::WHITE;
 use super::tables::{Table, WorldRecord};
 use super::{
     AnimFrames, BundleImage, BundleViews, Depth, EntPass, ImageRule, Renderer, STAGE_PARAMS_SIZE,
-    depth_bias, scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
+    StageKit, depth_bias, scene_pipeline, stage_animated, stage_draw_facts, stage_params,
 };
 use crate::dlight::{Dlight, DlightBlend, DlightPass};
 use crate::entity_material::{EntSkin, wgpu_blend_factor};
@@ -152,11 +152,7 @@ pub(super) struct MarkCtx<'a> {
     pub queue: &'a wgpu::Queue,
     pub fs: &'a Pk3Fs,
     pub shader_lib: &'a MaterialLib,
-    pub material_layout: &'a wgpu::BindGroupLayout,
-    pub stage_layout: &'a wgpu::BindGroupLayout,
-    pub white_view: &'a wgpu::TextureView,
-    pub white_lightmap: &'a LightmapPage,
-    pub lightmap_sampler: &'a wgpu::Sampler,
+    pub kit: &'a StageKit,
     pub image_gamma: Option<&'a [u8; 256]>,
     pub textures: crate::texture_settings::TextureSettings,
 }
@@ -655,8 +651,11 @@ impl MarkPass {
         let ms = self.shaders[&key.0].as_ref()?;
         if !self.materials.contains_key(key) {
             let lm_view = match key.1 {
-                bsp::NO_LIGHTMAP => ctx.white_lightmap,
-                i => self.lightmaps.get(i as usize).unwrap_or(ctx.white_lightmap),
+                bsp::NO_LIGHTMAP => &ctx.kit.white_lightmap,
+                i => self
+                    .lightmaps
+                    .get(i as usize)
+                    .unwrap_or(&ctx.kit.white_lightmap),
             };
             let mut bundle_views = BundleViews {
                 views: std::mem::take(&mut self.views),
@@ -684,17 +683,11 @@ impl MarkPass {
                         self.pipelines.len() - 1
                     }
                 };
-                let (mat, stage) = stage_bind_groups(
-                    ctx.device,
-                    ctx.queue,
+                let (mat, stage) = ctx.kit.stage_groups(
+                    (ctx.device, ctx.queue),
                     ctx.fs,
-                    ctx.material_layout,
-                    ctx.stage_layout,
                     &self.params_buf,
-                    STAGE_PARAMS_SIZE,
-                    ctx.white_view,
                     lm_view,
-                    ctx.lightmap_sampler,
                     &mut bundle_views,
                     ImageRule::world(&ctx.textures, &ms.shader),
                     st,
@@ -718,17 +711,11 @@ impl MarkPass {
                     );
                     continue;
                 };
-                let (mat, stage) = stage_bind_groups(
-                    ctx.device,
-                    ctx.queue,
+                let (mat, stage) = ctx.kit.stage_groups(
+                    (ctx.device, ctx.queue),
                     ctx.fs,
-                    ctx.material_layout,
-                    ctx.stage_layout,
                     &self.params_buf,
-                    STAGE_PARAMS_SIZE,
-                    ctx.white_view,
                     lm_view,
-                    ctx.lightmap_sampler,
                     &mut bundle_views,
                     ImageRule::world(&ctx.textures, sh),
                     &sh.stages[0],
@@ -1144,6 +1131,19 @@ impl Renderer {
         drawn
     }
 
+    fn mark_ctx<'a>(&'a mut self, fs: &'a Pk3Fs) -> (MarkCtx<'a>, &'a mut MarkPass) {
+        let ctx = MarkCtx {
+            device: &self.device,
+            queue: &self.queue,
+            fs,
+            shader_lib: &self.shader_lib,
+            kit: &self.kit,
+            image_gamma: self.image_gamma.as_ref(),
+            textures: self.textures,
+        };
+        (ctx, &mut self.marks)
+    }
+
     /// `time` is the fx clock in seconds, `temporary` this frame's own marks
     /// (`crate::blob_shadow`), `enabled` `cg_marks`.
     pub fn set_marks(
@@ -1155,23 +1155,12 @@ impl Renderer {
         enabled: bool,
     ) {
         let now_ms = (time * 1000.0) as i32;
-        let ctx = MarkCtx {
-            device: &self.device,
-            queue: &self.queue,
-            fs,
-            shader_lib: &self.shader_lib,
-            material_layout: &self.material_layout,
-            stage_layout: &self.stage_layout,
-            white_view: &self.white_view,
-            white_lightmap: &self.white_lightmap,
-            lightmap_sampler: &self.lightmap_sampler,
-            image_gamma: self.image_gamma.as_ref(),
-            textures: self.textures,
-        };
-        if !self.level.coronas.is_empty() {
-            self.marks.prepare_sprites(&ctx, crate::corona::SHADER);
+        let coronas = !self.level.coronas.is_empty();
+        let (ctx, marks) = self.mark_ctx(fs);
+        if coronas {
+            marks.prepare_sprites(&ctx, crate::corona::SHADER);
         }
-        self.marks.update(
+        marks.update(
             &ctx,
             requests,
             temporary,
@@ -1188,20 +1177,8 @@ impl Renderer {
         let shaders: Vec<&str> = shaders.into_iter().collect();
         let built = &mut self.level.prewarmed.marks;
         built.extend(shaders.iter().map(|s| s.to_string()));
-        let ctx = MarkCtx {
-            device: &self.device,
-            queue: &self.queue,
-            fs,
-            shader_lib: &self.shader_lib,
-            material_layout: &self.material_layout,
-            stage_layout: &self.stage_layout,
-            white_view: &self.white_view,
-            white_lightmap: &self.white_lightmap,
-            lightmap_sampler: &self.lightmap_sampler,
-            image_gamma: self.image_gamma.as_ref(),
-            textures: self.textures,
-        };
-        self.marks.prewarm(&ctx, shaders.iter().copied());
+        let (ctx, marks) = self.mark_ctx(fs);
+        marks.prewarm(&ctx, shaders.iter().copied());
         for shader in shaders {
             self.mark_skin(fs, shader);
         }

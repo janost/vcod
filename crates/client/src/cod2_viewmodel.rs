@@ -347,6 +347,7 @@ pub struct Cod2View {
     last_ms: Option<i32>,
     /// The drawn rig's tags as the last frame posed them.
     tags: Option<ViewTags>,
+    last_flash: Option<(Vec3, Quat)>,
     /// The notetrack sounds the last frame's clip crossed.
     sounds: Vec<String>,
 }
@@ -384,6 +385,12 @@ impl Cod2View {
     /// As the last [`Self::frame`] posed them; `None` while no view weapon draws.
     pub fn tags(&self) -> Option<ViewTags> {
         self.tags
+    }
+
+    /// `tag_flash` a frame before [`Self::tags`]: events play before `CG_UpdateViewWeaponAnim`
+    /// poses the gun (`CG_DrawActiveFrame`, Mac 0x1d4a50).
+    pub fn last_flash(&self) -> Option<(Vec3, Quat)> {
+        self.last_flash
     }
 
     /// The notetrack sounds the last [`Self::frame`]'s clip crossed, once.
@@ -463,7 +470,7 @@ impl Cod2View {
             .last_ms
             .map_or(0, |l| (frame.time_ms - l).clamp(0, 1000));
         self.last_ms = Some(frame.time_ms);
-        self.tags = None;
+        self.last_flash = self.tags.take().and_then(|t| t.flash);
         self.sounds.clear();
         let ps = &frame.snap.ps;
         let weapon = weapons.in_view(ps);
@@ -795,9 +802,11 @@ mod tests {
         // The shot, then 10 ms frames past the note.
         let mut heard = Vec::new();
         for i in 0..20 {
+            let posed = view.tags().unwrap().flash;
             ps_frame(&cs, 2, 2, 1010 + i * 10, |f| {
                 view.frame(f, &weapons, &fs, true).unwrap();
             });
+            assert_eq!(view.last_flash(), posed, "the frame before's, {i}");
             for a in view.take_sounds() {
                 heard.push((i, a));
             }

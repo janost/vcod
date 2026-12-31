@@ -585,6 +585,11 @@ pub(crate) struct SunShadowPass {
     picks: Vec<Option<u8>>,
 }
 
+/// Every stock caster's state draws both faces (`Cull::None`).
+fn caster_depth() -> wgpu::DepthStencilState {
+    gpu_util::depth_state(ATLAS_FORMAT, true, wgpu::CompareFunction::Less)
+}
+
 impl SunShadowPass {
     /// `tables_layout` is the tables group's.
     pub fn new(
@@ -613,12 +618,11 @@ impl SunShadowPass {
         });
         // a partition's or spot tile's uniform and its group
         let part_uniform = |label, group_label| {
-            let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: std::mem::size_of::<PartitionUniform>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buf = gpu_util::uniform_buffer(
+                device,
+                label,
+                std::mem::size_of::<PartitionUniform>() as u64,
+            );
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(group_label),
                 layout: &part_layout,
@@ -661,19 +665,13 @@ impl SunShadowPass {
                 bind_group_layouts: &[Some(&static_layout)],
                 immediate_size: 0,
             });
-            gpu_util::Fullscreen::depth(
+            gpu_util::Pipeline::depth(
                 Some("cod4 spot blit"),
                 Some(&layout),
                 &module,
                 "vs_blit",
                 Some(entry),
-                wgpu::DepthStencilState {
-                    format: ATLAS_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                },
+                gpu_util::depth_state(ATLAS_FORMAT, true, wgpu::CompareFunction::Always),
             )
             .build(device)
         };
@@ -694,54 +692,21 @@ impl SunShadowPass {
             source: wgpu::ShaderSource::Wgsl(cast_source(device.features()).into()),
         });
         let pipeline = |cut: bool, fs: &str| {
-            let groups = if cut {
-                vec![Some(&part_layout), Some(tables_layout)]
-            } else {
-                vec![Some(&part_layout)]
+            let groups = [Some(&part_layout), Some(tables_layout)];
+            let (label, groups) = match cut {
+                true => ("cod4 sun shadow cut caster", &groups[..]),
+                false => ("cod4 sun shadow caster", &groups[..1]),
             };
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("cod4 sun shadow caster"),
-                bind_group_layouts: &groups,
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if cut {
-                    "cod4 sun shadow cut caster"
-                } else {
-                    "cod4 sun shadow caster"
-                }),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_cast"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(gpu_util::world_vertex_layout(
-                        &gpu_util::WORLD_VERTEX_ATTRS,
-                    ))],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[],
-                }),
-                // every stock caster's state draws both faces (`Cull::None`)
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: ATLAS_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            let vertex = gpu_util::world_vertex_layout(&gpu_util::WORLD_VERTEX_ATTRS);
+            gpu_util::caster_pipeline(
+                device,
+                label,
+                groups,
+                &module,
+                ("vs_cast", vertex),
+                Some(fs),
+                caster_depth(),
+            )
         };
         SunShadowPass {
             atlas,
@@ -777,55 +742,6 @@ impl SunShadowPass {
         }
     }
 
-    /// The `cut` one alpha-tests its records' colour maps.
-    fn entity_pipeline(
-        &self,
-        device: &wgpu::Device,
-        bones: &wgpu::BindGroupLayout,
-        cut: bool,
-    ) -> wgpu::RenderPipeline {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("cod4 sun shadow entity caster"),
-            bind_group_layouts: &[
-                Some(&self.part_layout),
-                Some(&self.tables_layout),
-                Some(bones),
-            ],
-            immediate_size: 0,
-        });
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cod4 sun shadow entity caster"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &self.module,
-                entry_point: Some("vs_cast_entity"),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::entity_material::vertex_layout())],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.module,
-                entry_point: Some(if cut { "fs_cast_cut" } else { "fs_cast" }),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: ATLAS_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        })
-    }
-
     /// The camera group's three entries.
     pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
         entries(&self.atlas_view, &self.uniform, &self.receive_sampler)
@@ -833,12 +749,22 @@ impl SunShadowPass {
 
     /// The entity caster pipelines, made the first frame an entity casts.
     fn ensure_entity(&mut self, device: &wgpu::Device, e: &Entities<'_>) {
-        if self.entity.is_none() {
-            self.entity = Some([
-                self.entity_pipeline(device, e.bone_layout, false),
-                self.entity_pipeline(device, e.bone_layout, true),
-            ]);
+        if self.entity.is_some() {
+            return;
         }
+        let groups = [&self.part_layout, &self.tables_layout, e.bone_layout].map(Some);
+        // the second one alpha-tests its records' colour maps
+        self.entity = Some(["fs_cast", "fs_cast_cut"].map(|fs| {
+            gpu_util::caster_pipeline(
+                device,
+                "cod4 sun shadow entity caster",
+                &groups,
+                &self.module,
+                ("vs_cast_entity", crate::entity_material::vertex_layout()),
+                Some(fs),
+                caster_depth(),
+            )
+        }));
     }
 
     /// The soups (`soup_model` 0) whose material casts, `None` on a map with no caster list (not
@@ -1042,21 +968,13 @@ impl SunShadowPass {
             let (smodel_runs, picked) = picked_smodels(c, &self.picks, in_part);
             self.sun_static_key[p] = Some((key, picked));
             self.sun_redraws += 1;
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("cod4 sun static"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.sun_static[p].0,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = gpu_util::depth_pass(
+                encoder,
+                Some("cod4 sun static"),
+                &self.sun_static[p].0,
+                wgpu::LoadOp::Clear(1.0),
+                None,
+            );
             let [vx, vy, vw, vh] = part.viewport;
             if vw == 0 || vh == 0 {
                 continue;
@@ -1081,29 +999,21 @@ impl SunShadowPass {
             );
         }
         for (p, part) in sh.partitions.iter().enumerate() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("cod4 sun shadow"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.atlas_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: if p == 0 {
-                            wgpu::LoadOp::Clear(1.0)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: timer.map(|t| wgpu::RenderPassTimestampWrites {
+            let mut pass = gpu_util::depth_pass(
+                encoder,
+                Some("cod4 sun shadow"),
+                &self.atlas_view,
+                if p == 0 {
+                    wgpu::LoadOp::Clear(1.0)
+                } else {
+                    wgpu::LoadOp::Load
+                },
+                timer.map(|t| wgpu::RenderPassTimestampWrites {
                     query_set: &t.queries.set,
                     beginning_of_pass_write_index: (p == 0).then_some(0),
                     end_of_pass_write_index: (p == 1).then_some(1),
                 }),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            );
             let y = p as u32 * PARTITION;
             pass.set_viewport(0.0, y as f32, PARTITION as f32, PARTITION as f32, 0.0, 1.0);
             let [vx, vy, vw, vh] = part.viewport;
@@ -1246,21 +1156,13 @@ impl SunShadowPass {
                     picked_smodels(c, &self.picks, placed.filter(|_| settings.smodels));
                 self.spot_static_key[t] = Some((key, picked));
                 self.spot_redraws += 1;
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("cod4 spot static"),
-                    color_attachments: &[],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.spot_static[t].0,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
+                let mut pass = gpu_util::depth_pass(
+                    encoder,
+                    Some("cod4 spot static"),
+                    &self.spot_static[t].0,
+                    wgpu::LoadOp::Clear(1.0),
+                    None,
+                );
                 pass.set_bind_group(0, &self.spot_parts[t].1, &[]);
                 drawn += draw_casters(
                     &mut pass,
@@ -1271,21 +1173,13 @@ impl SunShadowPass {
                     &smodel_runs,
                 );
             }
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("cod4 spot shadow"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.atlas_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+            let mut pass = gpu_util::depth_pass(
+                encoder,
+                Some("cod4 spot shadow"),
+                &self.atlas_view,
+                wgpu::LoadOp::Load,
+                None,
+            );
             let y = t as u32 * size;
             pass.set_viewport(SPOT_X as f32, y as f32, size as f32, size as f32, 0.0, 1.0);
             pass.set_scissor_rect(SPOT_X, y, size, size);
@@ -1457,28 +1351,6 @@ pub(crate) mod tests {
         )
     }
 
-    /// A depth-only pass over `view`, cleared to 1.
-    pub(crate) fn cut_pass<'e>(
-        enc: &'e mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-    ) -> wgpu::RenderPass<'e> {
-        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        })
-    }
-
     /// `target` (32-bit float depth) once `enc` has run, row by row.
     pub(crate) fn read_cut_depth(
         device: &wgpu::Device,
@@ -1611,7 +1483,9 @@ pub(crate) mod tests {
         };
         let mut enc = device.create_command_encoder(&Default::default());
         {
-            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            let view = target.create_view(&Default::default());
+            let clear = wgpu::LoadOp::Clear(1.0);
+            let mut rp = gpu_util::depth_pass(&mut enc, None, &view, clear, None);
             rp.set_bind_group(0, &pass.parts[0].1, &[]);
             let pipes = (&pass.solid, &pass.cut);
             let tris = draw_casters(
@@ -1750,7 +1624,9 @@ pub(crate) mod tests {
         };
         let mut enc = device.create_command_encoder(&Default::default());
         {
-            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            let view = target.create_view(&Default::default());
+            let clear = wgpu::LoadOp::Clear(1.0);
+            let mut rp = gpu_util::depth_pass(&mut enc, None, &view, clear, None);
             rp.set_bind_group(0, &pass.parts[0].1, &[]);
             let pipes = pass.entity.as_ref().expect("made above");
             let calls = draw_entities(&mut rp, (&entities, &cf), pipes, |_| true);

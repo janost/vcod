@@ -4,6 +4,7 @@
 
 use super::cod4::Cod4Session;
 use super::shock::ShockMix;
+use crate::audio::alias::ChannelVolumes;
 use vcod_cod4::shock::{ScreenType, ShockParms};
 use vcod_common::fguard;
 
@@ -79,23 +80,45 @@ impl Frame {
     }
 }
 
-/// vcod's channels (`audio::alias::Channel`'s order) by the CoD4
-/// `channels.def` name whose `bg_shock_volume_*` each takes.
-const CHANNELS: [&str; 11] = [
+/// `soundaliases/channels.def`'s rows, whose `bg_shock_volume_*` each a voice takes
+/// (`iw3mp.exe` 0x4094a0 loops over the channels).
+const CHANNELS: [&str; 33] = [
+    "physics",
     "auto",
+    "auto2",
+    "autodog",
+    "bulletimpact",
+    "bulletwhizby",
+    "element",
+    "auto2d",
+    "vehicle",
+    "vehiclelimited",
     "menu",
-    "weapon",
-    "voice",
-    "item",
     "body",
+    "body2d",
+    "reload",
+    "reload2d",
+    "item",
+    "effects1",
+    "effects2",
+    "weapon",
+    "weapon2d",
+    "nonshock",
+    "voice",
     "local",
+    "local2",
+    "ambient",
+    "hurt",
+    "player1",
+    "player2",
     "music",
+    "musicnopause",
+    "mission",
     "announcer",
     "shellshock",
-    "auto2d",
 ];
 
-pub(crate) fn channel_volumes(p: &ShockParms) -> [f32; 11] {
+pub(crate) fn channel_volumes(p: &ShockParms) -> ChannelVolumes {
     CHANNELS.map(|c| p.volume(c))
 }
 
@@ -110,7 +133,7 @@ fn record(s: &Cod4Session, index: u32) -> Option<ShockParms> {
 }
 
 /// The channel volumes `setChannelVolumes` takes off record `index`, 0 the console's.
-pub(crate) fn script_volumes(s: &Cod4Session, index: usize) -> Option<[f32; 11]> {
+pub(crate) fn script_volumes(s: &Cod4Session, index: usize) -> Option<ChannelVolumes> {
     match index {
         0 => s.level.console_shock.as_ref().map(|c| c.0.clone()),
         i => record(s, i as u32),

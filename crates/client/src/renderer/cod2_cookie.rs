@@ -385,14 +385,7 @@ impl Cookies {
         let uniform = gpu_util::uniform_sized;
         let tex = gpu_util::texture_2d;
         let samp = gpu_util::filtering_sampler;
-        let buffer = |label, size| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
+        let buffer = |label, size| gpu_util::uniform_buffer(device, label, size);
 
         let caster_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod2 cookie caster layout"),
@@ -413,33 +406,23 @@ impl Cookies {
             bind_group_layouts: &[Some(&caster_layout), Some(tables), Some(bones)],
             immediate_size: 0,
         });
-        let caster_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cod2 cookie casters"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_caster"),
-                compilation_options: Default::default(),
-                buffers: &[Some(crate::entity_material::vertex_layout())],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_caster"),
-                compilation_options: Default::default(),
-                targets: &[Some(ATLAS_FORMAT.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: super::DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let caster_pipeline = gpu_util::Pipeline {
+            vertex: Some(crate::entity_material::vertex_layout()),
+            depth: Some(gpu_util::depth_state(
+                super::DEPTH_FORMAT,
+                true,
+                wgpu::CompareFunction::LessEqual,
+            )),
+            ..gpu_util::Pipeline::new(
+                Some("cod2 cookie casters"),
+                Some(&layout),
+                &module,
+                "vs_caster",
+                "fs_caster",
+                ATLAS_FORMAT.into(),
+            )
+        }
+        .build(device);
 
         let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod2 cookie blur layout"),
@@ -472,7 +455,7 @@ impl Cookies {
             bind_group_layouts: &[Some(&blur_layout)],
             immediate_size: 0,
         });
-        let blur_pipeline = gpu_util::Fullscreen::new(
+        let blur_pipeline = gpu_util::Pipeline::new(
             Some("cod2 cookie blur"),
             Some(&layout),
             &module,
@@ -511,35 +494,21 @@ impl Cookies {
             immediate_size: 0,
         });
         let recv = |write: bool, compare| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("cod2 cookie receivers"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_receive"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(gpu_util::world_vertex_layout(
-                        &gpu_util::WORLD_VERTEX_ATTRS[..1],
-                    ))],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_receive"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(DYNAMIC_FORMAT.into())],
-                }),
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: super::DEPTH_FORMAT,
-                    depth_write_enabled: Some(write),
-                    depth_compare: Some(compare),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            gpu_util::Pipeline {
+                vertex: Some(gpu_util::world_vertex_layout(
+                    &gpu_util::WORLD_VERTEX_ATTRS[..1],
+                )),
+                depth: Some(gpu_util::depth_state(super::DEPTH_FORMAT, write, compare)),
+                ..gpu_util::Pipeline::new(
+                    Some("cod2 cookie receivers"),
+                    Some(&layout),
+                    &module,
+                    "vs_receive",
+                    "fs_receive",
+                    DYNAMIC_FORMAT.into(),
+                )
+            }
+            .build(device)
         };
         // on its own depth, the nearest receiver's keep
         let recv_pipeline = recv(true, wgpu::CompareFunction::Less);
@@ -753,12 +722,8 @@ impl Cookies {
         }
         if self.view_buf.as_ref().is_none_or(|v| v.2 < views.len()) {
             let n = views.len().next_power_of_two().max(8);
-            let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("cod2 cookie receiver views"),
-                size: SLOT * n as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buf =
+                gpu_util::uniform_buffer(device, "cod2 cookie receiver views", SLOT * n as u64);
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cod2 cookie receiver views"),
                 layout: &self.view_layout,

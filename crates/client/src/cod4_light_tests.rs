@@ -80,7 +80,7 @@ pub(crate) fn draw_harness_probes(
     });
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let pipeline =
-        gpu_util::Fullscreen::new(None, None, &module, "vs", "fs", format.into()).build(device);
+        gpu_util::Pipeline::new(None, None, &module, "vs", "fs", format.into()).build(device);
     let set_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(sets),
