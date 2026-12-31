@@ -108,19 +108,6 @@ impl Cod4Source {
 }
 
 impl Cod4Source {
-    /// Material `name`'s colour map image (its 2D or colour texture, else its first), off the first
-    /// zone that holds the material with its textures: `$levelbriefing` names a map's loading
-    /// screen out of its `_load` zone.
-    pub fn material_image(&self, name: &str) -> Option<String> {
-        self.zones().find_map(|z| {
-            let m = z
-                .materials
-                .iter()
-                .find(|m| !m.textures.is_empty() && m.name.eq_ignore_ascii_case(name))?;
-            crate::hud::colour_image(z, m).map(|c| c.image)
-        })
-    }
-
     /// Cube `name`'s faces and levels out of a zone that carries them
     /// ([`crate::image::decode_zone_cube`]): a map's reflection probes.
     pub fn zone_cube(&self, name: &str) -> Result<Vec<Vec<Image>>> {

@@ -22,6 +22,8 @@ use vcod_common::pk3::Pk3Fs;
 
 use crate::cod4_audio::Cod4Sounds;
 use crate::cod4_fx::Cod4Effects;
+#[cfg(test)]
+pub(crate) use testing::{Bodies, load_av, load_bodies, load_world};
 
 /// A watched session's sounds and effects.
 pub type Av = (Cod4Sounds, Cod4Effects);
@@ -166,6 +168,16 @@ impl ServerPath {
     }
 }
 
+fn install_at(home: &Home) -> Result<Install> {
+    Install::at(home.clone()).with_context(|| {
+        format!(
+            "{} has no zone/ directory: {}",
+            home.install().display(),
+            vcod_common::game_dir::INSTALL_HINT
+        )
+    })
+}
+
 /// The install's `main/*.iwd`, and under `fs_game` (`mods/<name>`) the level's `usermaps/<map>/`
 /// and the mod's over them ([`Install::iwd_dirs`]).
 pub fn open_fs(home: &Home, fs_game: Option<&str>, map: Option<&str>) -> Result<Pk3Fs> {
@@ -244,13 +256,7 @@ pub fn walk_stock(home: &Home) -> Result<StockZones> {
 
 /// [`walk_stock`] through `cache`.
 fn walk_stock_in(cache: &ZoneCache, home: &Home) -> Result<StockZones> {
-    let install = Install::at(home.clone()).with_context(|| {
-        format!(
-            "{} has no zone/ directory: {}",
-            home.install().display(),
-            vcod_common::game_dir::INSTALL_HINT
-        )
-    })?;
+    let install = install_at(home)?;
     let names: Vec<&str> = std::iter::once("common_mp").chain(sound_zones()).collect();
     let mut walked = vcod_common::laps::par_map(&names, |name| {
         let path = install.zone("english", name);
@@ -369,15 +375,7 @@ fn walk_level(
     stock: Option<StockZones>,
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<(Install, Map, LevelZones)> {
-    let install = at
-        .over(Install::at(home.clone()).with_context(|| {
-            format!(
-                "{} has no zone/ directory: {}",
-                home.install().display(),
-                vcod_common::game_dir::INSTALL_HINT
-            )
-        })?)
-        .with_map(Some(map));
+    let install = at.over(install_at(home)?).with_map(Some(map));
     report_load(0.05)?;
     let (map_zone, stock) = std::thread::scope(|s| {
         let stock = match stock {
@@ -539,9 +537,10 @@ fn build_level(
     if let Some(z) = zones.mod_zone {
         src.add_zone_flagged(z, vcod_cod4::install::zone_flags::MOD);
     }
-    // Only the zone's assets are kept; the connect screen read its image
-    // off the walk (`walk_load_zone`).
-    load_zone(install, map, src, load);
+    // Over every other zone (cod4-fastfile.md 13).
+    if let Some(z) = load.or_else(|| walk_load_zone(install.home(), install.fs_game(), map)) {
+        src.add_zone_flagged(z.walked.assets, vcod_cod4::install::zone_flags::LOAD);
+    }
     laps.lap("load zone");
     let bsp = build_world(map, m, src, blocked, &light_def_images, laps)?;
     let spawn = m
@@ -688,31 +687,6 @@ fn report_load(f: f32) -> Result<()> {
         true => Ok(()),
         false => Err(vcod_cod4::net::conn::Cancelled.into()),
     }
-}
-
-/// `<map>_load.ff` walked into `src` with the load flags, over every other zone (cod4-fastfile.md
-/// 13). Returns its `$levelbriefing` image name once that decodes.
-fn load_zone(
-    install: &Install,
-    map: &str,
-    src: &mut Cod4Source,
-    walked: Option<LoadZone>,
-) -> Option<String> {
-    let walked = match walked {
-        Some(z) => z.walked,
-        None => {
-            let f = install.zone_file("english", &format!("{map}_load"))?;
-            walk_file(&f.path, Keep::None)
-                .inspect_err(|e| log::warn!("cod4: {}: {e:#}", f.path.display()))
-                .ok()?
-        }
-    };
-    src.add_zone_flagged(walked.assets, vcod_cod4::install::zone_flags::LOAD);
-    let name = src.material_image("$levelbriefing")?;
-    src.image(&name)
-        .inspect_err(|e| log::warn!("cod4: {map}'s loading screen {name}: {e:#}"))
-        .ok()?;
-    Some(name)
 }
 
 /// A light def's attenuation image's first row, RGBA (cod4-world.md 3.5).
@@ -931,91 +905,6 @@ fn sound_and_fx(
     Ok(((sounds, effects), files))
 }
 
-/// [`load_bodies`]' entity models, weapons and bodies.
-#[cfg(test)]
-pub(crate) type Bodies = (
-    HashMap<String, vcod_common::model::Model>,
-    HashMap<String, WeaponModels>,
-    vcod_cod4::anim::BodySource,
-);
-
-/// A session's entity models, weapons and bodies without the world, for the replay gate.
-#[cfg(test)]
-pub fn load_bodies(home: &Home, map: &str, ents: &EntityAssets) -> Result<Bodies> {
-    let install = Install::at(home.clone()).with_context(|| {
-        format!(
-            "{} has no zone/ directory: {}",
-            home.install().display(),
-            vcod_common::game_dir::INSTALL_HINT
-        )
-    })?;
-    let (mut m, walked) = Map::load(&install, "english", map)?;
-    let path = install.zone("english", "common_mp");
-    let common = walk_file(&path, Keep::All)?;
-    let zones: [&Assets; 2] = [&walked.assets, &common.assets];
-    let (models, weapons, _) = entity_models(&mut m, &zones, &[], ents);
-    let src = vcod_cod4::anim::BodySource::from_zones(&zones, models.clone())?;
-    Ok((models, weapons, src))
-}
-
-/// As [`load`] builds them, without the world, for the replay gate.
-#[cfg(test)]
-pub fn load_av(home: &Home, map: &str) -> Result<(Av, OverlayFiles)> {
-    let install = Install::at(home.clone()).with_context(|| {
-        format!(
-            "{} has no zone/ directory: {}",
-            home.install().display(),
-            vcod_common::game_dir::INSTALL_HINT
-        )
-    })?;
-    let (mut m, walked) = Map::load(&install, "english", map)?;
-    let StockZones { common, sound } = walk_stock(home)?;
-    sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound, &[])
-}
-
-/// As [`load`] builds them, without the world, for the gate.
-#[cfg(test)]
-pub fn load_fly_av(home: &Home, map: &str) -> Result<(FlyAv, OverlayFiles)> {
-    let install = Install::at(home.clone()).with_context(|| {
-        format!(
-            "{} has no zone/ directory: {}",
-            home.install().display(),
-            vcod_common::game_dir::INSTALL_HINT
-        )
-    })?;
-    let (mut m, walked) = Map::load(&install, "english", map)?;
-    let StockZones { common, sound } = walk_stock(home)?;
-    let (av, files) = sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound, &[])?;
-    let look = crate::cod4_look::Cod4Look::default();
-    Ok((
-        FlyAv::new(av, map_ambient(&walked.assets, map), look),
-        files,
-    ))
-}
-
-/// The prediction world alone, for the replay gate.
-#[cfg(test)]
-pub fn load_world(home: &Home, map: &str) -> Result<crate::play::cod4_predict::Cod4World> {
-    let install = Install::at(home.clone()).with_context(|| {
-        format!(
-            "{} has no zone/ directory: {}",
-            home.install().display(),
-            vcod_common::game_dir::INSTALL_HINT
-        )
-    })?;
-    let (_, walked) = Map::load(&install, "english", map)?;
-    let path = install.zone("english", "common_mp");
-    let common = walk_file(&path, Keep::None)?;
-    let mut w = crate::play::cod4_predict::Cod4World::from_assets(
-        &walked.assets,
-        &[&walked.assets, &common.assets],
-    )?;
-    if let Ok(fs) = open_fs(home, None, Some(map)) {
-        w.read_ragdoll(&fs);
-    }
-    Ok(w)
-}
-
 /// A mod's `files` (cod4-fastfile.md 13) with every model, clip and effect they name spelled as the
 /// first of `zones` holding it spells it. A name no zone holds stays the zone weapon's, or nothing
 /// without one, and is logged for a weapon of `listed`. The zone's gun keeps its `hideTags`.
@@ -1214,11 +1103,7 @@ fn entity_models(
         if name.is_empty() || models.contains_key(&name) {
             continue;
         }
-        let found = zones.iter().find_map(|a| {
-            let x = a.xmodels.iter().find(|x| x.name == name)?;
-            Some((*a, x))
-        });
-        let Some((a, x)) = found else {
+        let Some((a, x)) = vcod_cod4::map::whole_xmodel(zones, &name) else {
             log::debug!("cod4: no zone holds xmodel {name}");
             continue;
         };
@@ -1753,12 +1638,7 @@ mod tests {
         assert_ne!(stock.read(logo), mod_iwd.read(logo));
         let m = super::load(install.home(), g, "mp_crash", &Default::default()).unwrap();
         assert!(!m.bsp.soups.is_empty());
-        // `mp_crash_load.ff`'s `$levelbriefing` decodes off the iwds.
         let walked = super::walk_load_zone(install.home(), g, "mp_crash").unwrap();
-        let mut src = vcod_cod4::source::Cod4Source::open(&install).unwrap();
-        let shot = super::load_zone(&install, "mp_crash", &mut src, None);
-        assert_eq!(shot.as_deref(), Some("loadscreen_mp_crash"));
-
         assert_eq!(walked.levelshot.as_deref(), Some("loadscreen_mp_crash"));
     }
 
@@ -1797,7 +1677,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let (mut av, files) = super::load_fly_av(install.home(), "mp_crash").unwrap();
+        let (mut av, files) = super::testing::load_fly_av(install.home(), "mp_crash").unwrap();
         assert_eq!(av.ambient.as_deref(), Some("ambient_crash"));
         let mut fs = super::open_fs(install.home(), None, None).unwrap();
         for (p, w) in files {
@@ -1834,5 +1714,57 @@ mod tests {
         assert!(heard.contains("ambient_crash"), "{heard:?}");
         assert!(av.effects.loopers() > 50, "{}", av.effects.loopers());
         assert!(parts.iter().all(|&p| p > 300), "{parts:?}");
+    }
+}
+
+/// A level's parts without the rest of its load, for the tests.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+
+    /// The entity models, weapons and bodies.
+    pub(crate) type Bodies = (
+        HashMap<String, vcod_common::model::Model>,
+        HashMap<String, WeaponModels>,
+        vcod_cod4::anim::BodySource,
+    );
+
+    /// The map with its zone and `common_mp`.
+    fn walked(home: &Home, map: &str) -> Result<(Map, [Arc<Assets>; 2])> {
+        let install = install_at(home)?;
+        let (m, walked) = Map::load(&install, "english", map)?;
+        let common = walk_file(&install.zone("english", "common_mp"), Keep::All)?;
+        Ok((m, [walked.assets, common.assets]))
+    }
+
+    pub fn load_bodies(home: &Home, map: &str, ents: &EntityAssets) -> Result<Bodies> {
+        let (mut m, [zone, common]) = walked(home, map)?;
+        let zones: [&Assets; 2] = [&zone, &common];
+        let (models, weapons, _) = entity_models(&mut m, &zones, &[], ents);
+        let src = vcod_cod4::anim::BodySource::from_zones(&zones, models.clone())?;
+        Ok((models, weapons, src))
+    }
+
+    pub fn load_av(home: &Home, map: &str) -> Result<(Av, OverlayFiles)> {
+        let (mut m, [zone, common]) = walked(home, map)?;
+        let sound = walk_stock(home)?.sound;
+        sound_and_fx(&mut m, &[&zone, &common], map, &sound, &[])
+    }
+
+    pub fn load_fly_av(home: &Home, map: &str) -> Result<(FlyAv, OverlayFiles)> {
+        let (av, files) = load_av(home, map)?;
+        let zone = walk_file(&install_at(home)?.zone("english", map), Keep::All)?.assets;
+        let look = crate::cod4_look::Cod4Look::default();
+        Ok((FlyAv::new(av, map_ambient(&zone, map), look), files))
+    }
+
+    /// The prediction world.
+    pub fn load_world(home: &Home, map: &str) -> Result<crate::play::cod4_predict::Cod4World> {
+        let (_, [zone, common]) = walked(home, map)?;
+        let mut w = crate::play::cod4_predict::Cod4World::from_assets(&zone, &[&zone, &common])?;
+        if let Ok(fs) = open_fs(home, None, Some(map)) {
+            w.read_ragdoll(&fs);
+        }
+        Ok(w)
     }
 }
