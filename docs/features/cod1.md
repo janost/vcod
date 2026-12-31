@@ -466,6 +466,9 @@ Client:
   ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md) 3, 7, 8 and 8.1).
 - Audio has had little checking by ear. If something sounds wrong, it
   probably is: [report it](../../README.md#reporting-bugs).
+- A mod's `setReverb` is not heard, and its `ambientStop` stops the ambient,
+  which retail's client plays on
+  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 23.10).
 
 Server:
 

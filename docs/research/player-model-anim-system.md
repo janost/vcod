@@ -96,7 +96,7 @@ Flag 0x3 is both rules composed, with no third layout.
 
 Player-anim coverage: 254 `pb_`/`pl_`/`pt_` files. `pb_*` splits 1/78/116 across flags 1/2/3, `pl_*` is 2 files at flag 1, `pt_*` is 43 at flag 0 and 14 at flag 1.
 
-Notetracks: vcod parses them into `XAnim::notes`, but nothing on the CoD1 path reads them. CoD4's view weapon reads its own clips' notes (`cod4_viewmodel.rs`).
+Notetracks: vcod parses them into `XAnim::notes`; on the CoD1 path only the script's `animHasNotetrack` reads them. CoD4's view weapon reads its own clips' notes (`cod4_viewmodel.rs`).
 
 ## 5. Legs/torso split and aim layer
 

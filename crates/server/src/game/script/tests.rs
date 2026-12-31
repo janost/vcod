@@ -625,6 +625,164 @@ fn what_mods_call_beyond_the_stock_scripts_answers() {
     }
 }
 
+/// What `modfunctions_ab` cannot show without a client: cod11-gsc-object-model.md 23.10,
+/// coduo-diff.md 13.1.
+#[test]
+fn a_mods_functions_on_a_player_and_their_errors() {
+    use crate::game::profile::{COD1_11, COD1_15, COD1_UO};
+    let run = |profile, body: &str| {
+        let src = format!("main() {{}} ask() {{ gun = getEntByNum(level.gun); {body} }}");
+        let mut rt = ScriptRuntime::for_test_as(profile, "test", &src);
+        Rc::make_mut(&mut rt.host.defs).weapons = crate::defs::V1.weapons.clone();
+        let layout = &rt.host.defs.proto.cs;
+        rt.host.allocators = crate::configstrings::Allocators::seeded(&[], layout);
+        rt.host.weapons = Rc::new(crate::game::pickup::tests_table());
+        for (slot, team) in [(0, "axis"), (1, "axis"), (2, "allies")] {
+            rt.spawn_client_for_test(slot, [0.0; 3]);
+            rt.set_client_team_for_test(slot, team);
+            rt.set_client_state_for_test(slot, "playing");
+            rt.set_client_health_for_test(slot, 100);
+            rt.host.clients[slot].vitals.max_health = 200;
+            rt.host.clients[slot].squad = 1 + slot as u8;
+            rt.host.clients[slot].roster = Some(crate::game::scoreboard::RosterSlot {
+                active: true,
+                ..Default::default()
+            });
+        }
+        let fg42 = crate::defs::V1.weapon_index("fg42_mp").unwrap();
+        let ammo = rt.host.weapons.get(fg42).unwrap().ammo_index;
+        rt.host.clients[1].weapons.give(fg42, 1);
+        rt.host.clients[1].ammo.ammo[ammo] = 40;
+        let gun = rt.spawn_map_entity_for_test([0.0; 3]);
+        rt.host.turrets.insert(gun, turret_record());
+        rt.set_level_field_for_test("gun", Value::Int(gun.0 as i32));
+        rt.host.client_commands.clear();
+        rt.host.level_time_ms = 5000;
+        let me = rt.client_entity(1).unwrap();
+        rt.start_script_thread_for_test("test", "ask", Some(me), |_| vec![]);
+        rt
+    };
+    for (body, answer) in [
+        ("self getFractionStartAmmo(\"FG42_mp\")", "0.25"),
+        ("self getFractionMaxAmmo(\"fg42_mp\")", "0.125"),
+        ("self getFractionMaxAmmo(\"colt_mp\")", "1"),
+        ("self getFractionMaxAmmo(\"nosuch\")", "1"),
+        ("self getNormalHealth()", "0.5"),
+    ] {
+        let mut rt = run(&COD1_11, &format!("level.r = {body};"));
+        assert_eq!(rt.level_field_str("r"), answer, "{body} {:?}", rt.aborts());
+    }
+    for (share, health) in [("0.25", 50), ("3", 200), ("0.001", 100)] {
+        let rt = run(&COD1_11, &format!("self setNormalHealth({share});"));
+        assert_eq!(rt.host.clients[1].vitals.health, health, "{share}");
+    }
+    for (body, sent) in [
+        ("self setReverb(\"hall\");", "r \"hall\" 0.5 0"),
+        ("self setReverb(\"hall\", 1);", "r \"hall\" 1 0"),
+        ("self setReverb(\"hall\", 0.25, 2);", "r \"hall\" 0.25 2"),
+    ] {
+        let rt = run(&COD1_11, body);
+        assert_eq!(rt.host.client_commands, [(one(1), sent.to_string())]);
+    }
+    for (profile, body, slot, value) in [
+        (&COD1_11, "setWinningPlayer(self);", 20, "\\winner\\2"),
+        (&COD1_15, "setWinningTeam(\"allies\");", 20, "\\winner\\-2"),
+        (&COD1_UO, "setWinningTeam(\"axis\");", 21, "\\winner\\-1"),
+        (&COD1_UO, "setWinningTeam(\"none\");", 21, "\\winner\\0"),
+        (&COD1_11, "ambientStop();", 3, "t\\5000"),
+        (&COD1_11, "ambientStop(1.5);", 3, "t\\6500"),
+        (
+            &COD1_UO,
+            "setWind((1, -2.346, 0), 7);",
+            12,
+            "1.00 -2.35 0.00 7.00",
+        ),
+    ] {
+        let rt = run(profile, body);
+        let aborts = rt.aborts();
+        assert_eq!(rt.host.configstrings[slot], *value, "{body} {aborts:?}");
+    }
+    let bounce = "self disableGrenadeBounce(); self enableGrenadeBounce(); self setEnterTime(5);";
+    let rt = run(&COD1_11, bounce);
+    let me = rt.client_entity(1).unwrap();
+    assert!(!rt.host.ents.get(me).unwrap().grenades_pass);
+    assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+
+    let arcs = "gun setRightArc(10); gun setLeftArc(20); gun setTopArc(30); gun setBottomArc(-5);
+        prof_begin(\"a\"); prof_end(\"a\");";
+    let rt = run(&COD1_15, arcs);
+    let gun = rt.host.turrets.values().next().unwrap();
+    assert_eq!(gun.yaw_range, [-10.0, 20.0], "{:?}", rt.aborts());
+    assert_eq!(gun.pitch_range, [-30.0, 0.0]);
+    let rt = run(&COD1_15, "self saySquad(&\"QUICK\");");
+    let to: Vec<_> = rt.host.client_commands.iter().map(|c| c.0).collect();
+    assert_eq!(to, [one(1)], "a mate in another squad hears nothing");
+    let line = &rt.host.client_commands[0].1;
+    assert!(line.contains("SQUADBRAVO") && line.contains("\u{14}QUICK"));
+
+    let rt = run(
+        &COD1_UO,
+        "self giveClipAmmo(\"fg42_mp\", 5); playFxOnPlayer(79);",
+    );
+    let def = rt
+        .host
+        .weapons
+        .get(crate::defs::V1.weapon_index("fg42_mp").unwrap());
+    let def = def.unwrap();
+    let ammo = &rt.host.clients[1].ammo;
+    let rounds = (ammo.ammo[def.ammo_index], ammo.clip[def.clip_index]);
+    assert_eq!(rounds, (80, 20), "five clips, one of them loaded");
+    assert_eq!(rt.host.cvars.get("cg_atmos"), "79");
+
+    for (profile, body, error) in [
+        (&COD1_11, "gun setReverb(\"a\");", "not a player"),
+        (&COD1_11, "self setReverb();", "USAGE: player setReverb"),
+        (&COD1_11, "gun getFractionMaxAmmo(\"a\");", "not a player"),
+        (
+            &COD1_11,
+            "setWinningTeam(\"x\");",
+            "Illegal team string 'x'",
+        ),
+        (
+            &COD1_11,
+            "setWinningPlayer(5);",
+            "cannot cast int to entity",
+        ),
+        (
+            &COD1_11,
+            "getBrushModelCenter(level);",
+            "cannot cast struct to entity",
+        ),
+        (&COD1_11, "ambientStop(1, 2);", "USAGE: ambientStop"),
+        (&COD1_11, "ambientStop(-1);", "fade time must be >= 0"),
+        (
+            &COD1_11,
+            "getAnimLength(\"a\");",
+            "cannot cast string to anim",
+        ),
+        (&COD1_11, "getAnimLength(%legs);", "no concept of length"),
+        (&COD1_11, "getMoveDelta(%legs, 0, 1.5);", "end time must be"),
+        (&COD1_11, "getAngleDelta(%legs, -1);", "start time must be"),
+        (&COD1_11, "getNumParts(\"a\");", "bad model name 'a'"),
+        (&COD1_11, "getPartName(\"xmodel/a\", 0);", "bad model"),
+        (
+            &COD1_11,
+            "getPartName(\"xmodel/a\", 1);",
+            "out of range (0 - 0)",
+        ),
+        (&COD1_15, "self setLeftArc(5);", "entity is not a turret"),
+        (&COD1_15, "self saySquad(gun);", "Entity is not a player"),
+        (&COD1_UO, "playFxOnPlayer(80);", "effect id 80 is invalid"),
+        (&COD1_UO, "setWind();", "USAGE: SetWind"),
+        (&COD1_UO, "setWind((1, 1, 1), 1, 1);", "USAGE: SetWind"),
+    ] {
+        let rt = run(profile, body);
+        let aborts = rt.aborts();
+        let found = aborts.iter().any(|a| a.contains(error));
+        assert!(found, "{body} {error:?} {aborts:?}");
+    }
+}
+
 /// `probe_mf1` on 1.1d, 1.5b and UO: 12.3264 13.1233 64.7456 off the model (object model doc 23.2.1).
 #[test]
 fn a_players_link_takes_the_tag_and_the_offset() {
@@ -2069,6 +2227,14 @@ fn the_use_key_swaps_and_the_trigger_notify_names_the_drop() {
     );
 }
 
+fn turret_record() -> crate::game::turret::TurretRecord {
+    let def = crate::game::turret::TurretDef::parse(
+        "WEAPONFILE\\weaponClass\\turret\\leftArc\\45\\rightArc\\45\\topArc\\40\\bottomArc\\40\\useHintString\\CGAME_USEMG42",
+    )
+    .unwrap();
+    crate::game::turret::TurretRecord::new("mg42_bipod_stand_mp", def, Default::default(), 0.0)
+}
+
 /// A stock stand turret at (40, 0, 0) facing +x, and `pickup_rig`'s
 /// client plus a second one, both on the ground behind it.
 fn turret_rig() -> (ScriptRuntime, EntId) {
@@ -2092,14 +2258,7 @@ fn turret_rig() -> (ScriptRuntime, EntId) {
             .unwrap();
         id
     });
-    let def = crate::game::turret::TurretDef::parse(
-        "WEAPONFILE\\weaponClass\\turret\\leftArc\\45\\rightArc\\45\\topArc\\40\\bottomArc\\40\\useHintString\\CGAME_USEMG42",
-    )
-    .unwrap();
-    rt.host.turrets.insert(
-        gun,
-        crate::game::turret::TurretRecord::new("mg42_bipod_stand_mp", def, Default::default(), 0.0),
-    );
+    rt.host.turrets.insert(gun, turret_record());
     // `G_SpawnTurret`'s link: the use key's walk lists it off the tree.
     let host = &mut rt.host;
     rt.vm.with_cx(|cx| host.link_turret(cx, gun));

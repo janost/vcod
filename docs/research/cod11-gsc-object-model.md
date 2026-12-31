@@ -3283,6 +3283,100 @@ The number sits in the entity state (`dmgFlags`; CoD4 sends no such field).
 named hint each retail client draws; the first name draws no icon, on CoD4
 its text alone (cod11-hud-protocol.md "Cursor hint", cod4-hud.md 20).
 
+### 23.10 The rest of the tables
+
+What no stock script calls and 23.8 leaves out. VERIFIED (the
+instructions) on the three modules, `PlayerCmd_`, `GScr_` and `Scr_` names off
+their symbols; the errors in quotes are the script's error text. None is an
+error on a multiplayer server, none is single player only.
+
+| Function | 1.1d | 1.5b | UO | Answer |
+|---|---|---|---|---|
+| `getWeaponModel(name)` | 0x5d0dc | 0x5c627 | 0x67523 | the file's `worldModel`; "" for a name no file has, which the console names unless it is empty or `none` |
+| `getWeaponClassName(name)` | 0x59acc | 0x5c6cc | 0x675c8 | `radiantName`, of the alt weapons in turn when empty; undefined for an unknown name |
+| `getFractionStartAmmo(name)` | `PlayerCmd_getFractionStartAmmo` | same | same | the reserve over `startAmmo`; 1 for a weapon not held or with `startAmmo` below 1, 0 for a reserve below 1 |
+| `getFractionMaxAmmo(name)` | `PlayerCmd_getFractionMaxAmmo` | same | same | the same over `BG_GetAmmoTypeMax` |
+| `getNormalHealth()` | 0x5db24 | 0x5da6a | 0x68cef | a client's `health` over his `maxhealth`; any other entity's `health` as a float |
+| `setNormalHealth(f)` | 0x5dbc0 | 0x5daeb | 0x68d70 | `f`, at most 1, times a client's `maxhealth` or an entity's `+0x234`, truncated; without a maximum `f` itself; below 1 the console says so and nothing changes |
+| `lockDoor()`, `unlockDoor()` | 0x5d7f4, 0x5d848 | 0x5d6fa, 0x5d75b | 0x6897f, 0x689e0 | `+0x2a8` (movers doc 26) of a `func_door` or `func_door_rotating`; nothing on another entity, and not the door's team |
+| `isDoorLocked()` | 0x5d89c | 0x5d7bc | 0x68a41 | 1 or 0, 0 on another entity |
+| `getBrushModelCenter(ent)` | 0x5d1fc | 0x5c897 | 0x67793 | the middle of `r.absmin` and `r.absmax`, any entity's |
+| `enableGrenadeBounce()` | `GScr_EnableGrenadeBounce` | same | 0x69c9e | clears the flag `disableGrenadeBounce` sets (cod11-combat.md 12.1) |
+| `getAnimLength(anim)` | 0x5d164 | 0x5c7ca | 0x676c6 | frames over frame rate, in seconds; "non-primitive animation has no concept of length" for a blend node |
+| `animHasNotetrack(anim, name)` | 0x5d1bc | 0x5c837 | 0x67733 | by exact case; the loader ends each clip's list with `end` (`cod_lnxded` 0x80b820f). A blend node crashes the server |
+| `getMoveDelta(anim [, start [, end]])` | 0x5af70 | 0x60632 | 0x6c37a | the root's move between two times, 23.10.1; "end time must be between 0 and 1", then the same for the start |
+| `getAngleDelta(anim [, start [, end]])` | 0x5b054 | 0x60751 | 0x6c499 | its turn in degrees |
+| `getNumParts(model)` | `GScr_GetNumParts` | same | same | the bones of `xmodel/<name>`; 1 for a model no pak has. A name without `xmodel/` ends the level: `bad model name '%s'` |
+| `getPartName(model, i)` | `GScr_GetPartName` | same | same | "index out of range (0 - %d)"; "bad model" for the bone of a missing model |
+| `ambientStop([fade])` | 0x5ee40 | 0x60364 | 0x6c053 | configstring 3 `t\\%i` (cod11-sound-system.md, "Per gsc call") |
+| `setReverb(room [, wet [, fade]])` | 0x44800 | 0x40a26 | 0x4922c | the command `r "%s" %g %g`: room, wet (0.5), fade in seconds (0, though the usage text says 1) |
+| `setWinningPlayer(ent)` | 0x5f064 | 0x611b0 | 0x6d094 | `winner` in configstring 20, UO's 21: the entity's number + 1. No cgame reads it |
+| `setWinningTeam(team)` | 0x5b900 | 0x61286 | 0x6d16a | the same: `allies` -2, `axis` -1, `none` 0; "Illegal team string '%s'. Must be allies, axis, or none." |
+| `setEnterTime(n)` | 0x45660 | 0x40327 | 0x48aef | the client's `+0x2154` (UO `+0x458c`); no other instruction of the module names the offset on a client |
+| `saySquad(...)` | | 0x40ea8 | 0x4977a | `sayAll`'s with `G_Say` mode 3 |
+| `setRightArc(d)`, `setLeftArc(d)` | | 0x61e36, 0x61ebc | 0x6dd1a, 0x6dda0 | the turret's yaw low as `-d` and yaw high, at least 0 wide; "entity is not a turret" |
+| `setTopArc(d)`, `setBottomArc(d)` | | 0x61f35, 0x61fbb | 0x6de19, 0x6de9f | the pitch low as `-d` and pitch high, the same |
+| `prof_begin`, `prof_end` | | `Scr_Prof_Begin`, `Scr_Prof_End` | same | empty |
+
+UO's own three are in coduo-diff.md 13.1.
+
+VERIFIED (the instructions): `Scr_SetHealth` (1.5b 0x62776, UO 0x6e892; 1.1d
+0x5c6b8 is its store, the module's only one) writes a value a script gives a
+non-client's `health` to `+0x234` too: a hit lowers `+0x230` alone.
+`BG_GetWeaponIndexForName` compares with `Q_stricmp` (1.1d 0x3ade5), so every
+builtin that takes a weapon name takes it in any case.
+
+A changed arc reaches the clients with the gun's next manned frame, where
+1.5b's 0x620d3 writes the four into its entity state (cod11-turrets.md 14.3).
+INFERRED, from that store being the only one.
+
+#### 23.10.1 The root's delta, measured
+
+VERIFIED (the instructions): `XAnimGetRelDelta` (`cod_lnxded` 0x80bf268, 1.5b
+0x80ca3b6) calls `XAnimCalcRelDeltaParts` (0x80b96b0, 1.5b 0x80c6076) with
+weight 1. It samples the root track at both times (0x80b903c), takes the
+translations' difference and the later rotation times the earlier one's
+inverse, over 32767 squared, and turns the difference back by the later yaw.
+What the ports got from the instructions:
+
+- 1.1d keeps `time * frames`, the fraction between two keys and the turn's
+  terms on the x87 stack. 1.5b and UO store each as a float (0x80c587e,
+  0x80c5fc8). The products under a stored sum stay unrounded on both.
+- A looping clip whose end lies before its start adds the last key's
+  translation. CoD2 takes the first key off it (`cod2_lnxded` 0x80bdec5),
+  CoD1 does not: a clip with one key answers that key.
+- CoD2's turn (0x80bdd54) is 1.5b's, instruction for instruction.
+- `RotationToYaw` (1.1d 0x3e644, 1.5b 0x36500): `atan2(2zw / l, 1 - 2zz / l)`
+  of the half quaternion, `l` its squared length, stored steps on 1.5b.
+
+VERIFIED (capture, `client-probes/probe_mod_functions` on mp_carentan,
+1.1d, 1.5b and UO on loopback; 1.5b and UO print the same lines). The number
+after the bar is what `%g` leaves out: the rest past the thousandths, times a
+million. `modfunctions_ab` replays the probe on vcod, all 94 lines equal.
+
+| Call | 1.1d | 1.5b, UO |
+|---|---|---|
+| `pb_prone_crawl_left move 0.9 0.2` | 1.75185 7.2527 0.524287 &#124; 851.989 699.997 287.473 | 1.75185 7.2527 0.524287 &#124; 851.989 699.997 287.473 |
+| `pb_prone_crawl_left turn 0.5` | -3.53714 &#124; -137.568 | -3.53714 &#124; -137.568 |
+| `pb_prone_crawl_left turn 0.9 0.2` | 3.28234 &#124; 342.131 | 3.28234 &#124; 341.892 |
+| `pb_crouchrun_death_drop length` | 1.16667 &#124; 666.618 | 1.16667 &#124; 666.618 |
+| `pb_crouchrun_death_drop move` | 115.754 35.3538 0 &#124; 198.364 820.16 0 | 115.754 35.3538 0 &#124; 198.364 820.16 0 |
+| `pb_crouchrun_death_drop move 0.13 0.77` | 67.1234 7.47265 0 &#124; 366.211 654.697 0 | 67.1234 7.47265 0 &#124; 373.84 654.221 0 |
+| `pb_crouchrun_death_drop turn` | -9.65652 &#124; -520.706 | -9.65652 &#124; -520.706 |
+| `pb_stand_death_lowertorso move 0.13 0.77` | 6.24014 8.90439 -9.85462e-06 &#124; 142.574 386.238 -9.85462 | 6.24015 8.9044 -9.85463e-06 &#124; 147.82 394.821 -9.85463 |
+| `pb_stand_death_lowertorso turn` | 132.499 &#124; 350.952 | 132.499 &#124; 350.952 |
+| `pb_stand_death_lowertorso turn 0.13 0.77` | 73.0577 &#124; 701.904 | 73.0577 &#124; 709.534 |
+| `pb_standjump_takeoff move 0.13 0.77` | -0.0905096 -0.00158266 2.27878 &#124; -509.62 -582.659 775.099 | -0.0905097 -0.00158266 2.27877 &#124; -509.65 -582.659 770.33 |
+| `pb_proneMG42gunner_fire_40left_level move 0.9 0.2` | -1.44081 18.8945 -10.6181 &#124; -811.577 524.521 -120.163 | -1.44081 18.8945 -10.6181 &#124; -810.742 524.521 -120.163 |
+| `pt_reload_stand_rifle length` | 2.1 &#124; 0 | 2.1 &#124; 0 |
+
+The blend node `legs` answers a zero move and turn. The other lines of the
+capture: `thompson_semi_mp` and `bar_slow_mp` answer `mpweapon_thompson` and
+`mpweapon_bar`, `mg42_bipod_stand_mp` has neither model nor class name,
+`playerbody_american_airborne` has 80 parts, 0 is `tag_origin`; a
+`script_origin` whose `health` was set to 200 takes `setNormalHealth(0.5)` as
+100 and refuses 0.001; a `script_brushmodel`'s center moves with its origin.
+
 ## 24. `attach` and `detach`
 
 VERIFIED, `G_EntAttach` (0x66190), `G_EntDetach` (0x67ed0) and the builtins

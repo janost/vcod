@@ -988,6 +988,29 @@ replays the probe.
   precedence, and `^` on a string is a runtime error (VERIFIED,
   `probe_bitops` on 1.1d and UO; cod11-gsc-language.md 4).
 
+### 13.1 `giveClipAmmo`, `playFxOnPlayer`, `setWind`
+
+VERIFIED (the instructions), `game.mp.uo.i386.so`; no stock script calls one.
+
+- `giveClipAmmo(weapon, clips)` (`PlayerCmd_giveClipAmmo`): for a weapon the
+  player holds, `clips` times the file's `clipSize` (`+0x1f8`) less his
+  reserve; above 0 it goes through `Add_Ammo` with the fill flag, so the clip
+  is loaded out of it.
+- `playFxOnPlayer(id)` (0x6c9a4): above 79 the error `effect id %i is
+  invalid`, else the server's cvar `cg_atmos` takes the number.
+  `ClientConnect`, the level's start and `GScr_LoadScripts` (0x66628) set it
+  back to -1. `coduo_lnxded` does not name the cvar, so it goes to no client
+  (INFERRED), and the cgame reads nothing of its own `cg_atmos` (19). vcod's
+  server sets the cvar and leaves out the resets.
+- `setWind(angles, strength)` (0x6ca27): configstring 12, `%.2f %.2f %.2f
+  %.2f`. "USAGE: SetWind <vector angles> <strength>" for none or more than
+  two arguments.
+- The client: `uo_cgame_mp_x86.dll`'s configstring handler scans index 12 and
+  calls syscall 0xf1 (0x3003f2d0). `CoDUOMP.exe` 0x4a04f0 keeps
+  `forward(pitch, yaw) * strength` at 0x38b5094, and the particle spawn adds
+  it to the velocity of an emitter with the flag 0x10000 (0x4a7edb). vcod's
+  client does not read it.
+
 ## 14. Asset formats
 
 - **BSP.** All 37 `.bsp` entries in the UO paks are `IBSP` version 59 with
