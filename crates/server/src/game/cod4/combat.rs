@@ -694,8 +694,12 @@ use vcod_cod4::bullet::{bullet_end, shots_and_range, spread_amount, spread_for_w
 /// `G_GetPlayerViewOrigin` (`cod4_lnxded` 0x80a7778) for a body off a
 /// turret: `BG_GetPlayerViewOrigin` at `time` (`level.time` on retail),
 /// the eye with its walk bob and lean (cod4-combat.md 3.2).
-pub fn view_origin(ps: &vcod_cod4::pmove::PlayerState, time: i32) -> Vec3 {
-    vcod_cod4::pmove::aim::view_origin(ps, time)
+pub fn view_origin(
+    ps: &vcod_cod4::pmove::PlayerState,
+    bob: &vcod_cod4::pmove::Bob,
+    time: i32,
+) -> Vec3 {
+    vcod_cod4::pmove::aim::view_origin(ps, bob, time)
 }
 
 /// The melee's contact, the point it was met at and the entity met past
@@ -862,7 +866,7 @@ impl Cod4Level {
             return self.fire_rocket(slot, ps.weapon, &d, spread);
         }
         let axis = self.muzzle_axis(slot, &ps);
-        let start = view_origin(&ps, self.level_time());
+        let start = view_origin(&ps, &self.rules.bob, self.level_time());
         let origins = self.rewound(game_time);
         self.rt.host.cod4_mut().antilag = origins.clone();
         let (shots, range) = shots_and_range(&d);
@@ -992,7 +996,7 @@ impl Cod4Level {
         let Some(d) = self.combat.defs.get(ps.weapon as usize).cloned() else {
             return;
         };
-        let eye = view_origin(&ps, self.level_time());
+        let eye = view_origin(&ps, &self.rules.bob, self.level_time());
         let view = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
         let bodies = self.rewound(game_time);
         let Some((contact, at, entity)) = self.melee_contact(slot, eye, view, &bodies) else {

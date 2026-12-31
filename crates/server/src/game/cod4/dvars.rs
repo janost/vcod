@@ -1,10 +1,11 @@
-//! The game's int, float and bool dvars vcod reads or mirrors, as 1.7's
+//! The game's int, float, two-float and bool dvars vcod reads or mirrors, as 1.7's
 //! `G_InitGame` registers them (`tools/re/cod4_dvars.py` on `cod4_lnxded`,
 //! cod4-pmove.md 12): name, default, domain, flags. 0x80 is cheat
 //! protected, 0x100 mirrored to the clients (`cod4::oob::MIRRORED` holds
 //! that set).
 
-use crate::cvars::{Cvars, Domain, dvar_flag};
+use crate::cvars::{Cvars, Domain, atof2, dvar_flag};
+use vcod_cod4::pmove::Rules;
 
 pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
     ("jump_height", "39", Domain::Float(0.0, 1000.0), 0x180),
@@ -137,6 +138,30 @@ pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
     ("inertiaAngle", "0", Domain::Float(-1.0, 1.0), 0x180),
     ("friction", "5.5", Domain::Float(0.0, 100.0), 0x180),
     ("stopspeed", "100", Domain::Float(0.0, 1000.0), 0x180),
+    (
+        "bg_bobAmplitudeSprinting",
+        "0.02 0.014",
+        Domain::Vec2(0.0, 1.0),
+        0x180,
+    ),
+    (
+        "bg_bobAmplitudeStanding",
+        "0.007 0.007",
+        Domain::Vec2(0.0, 1.0),
+        0x1180,
+    ),
+    (
+        "bg_bobAmplitudeDucked",
+        "0.0075 0.0075",
+        Domain::Vec2(0.0, 1.0),
+        0x180,
+    ),
+    (
+        "bg_bobAmplitudeProne",
+        "0.02 0.005",
+        Domain::Vec2(0.0, 1.0),
+        0x180,
+    ),
     ("bg_bobMax", "8", Domain::Float(0.0, 36.0), 0x180),
     (
         "bg_aimSpreadMoveSpeedThreshold",
@@ -327,6 +352,7 @@ pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
         Domain::Float(0.0, 1.0),
         0x80,
     ),
+    ("perk_extraBreath", "5", Domain::Float(0.0, f32::MAX), 0x80),
     (
         "perk_bulletPenetrationMultiplier",
         "2",
@@ -405,47 +431,60 @@ pub fn register(cvars: &mut Cvars) {
     }
 }
 
+/// What pmove reads off `cvars`.
+pub(crate) fn rules(cvars: &Cvars) -> Rules {
+    let mut rules = Rules::default();
+    for name in Rules::names() {
+        let v = cvars.get(name);
+        if !v.is_empty() {
+            rules.set(name, atof2(v));
+        }
+    }
+    rules
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_registered_defaults_are_the_rules() {
-        use vcod_cod4::pmove::Rules;
         let mut cv = Cvars::new();
         register(&mut cv);
         for name in Rules::names() {
             let (_, default, domain, _) = DVARS.iter().find(|d| d.0 == name).expect(name);
             let mut r = Rules::default();
-            r.set(name, vcod_common::text::atof(default) as f32);
+            r.set(name, atof2(default));
             assert_eq!(r, Rules::default(), "{name}");
-            if let Domain::Float(lo, hi) = *domain {
-                let held = [lo, hi].map(|v| {
-                    let mut r = Rules::default();
-                    r.set(name, v);
-                    r
-                });
-                let past = [f32::MIN, f32::MAX].map(|v| {
-                    let mut r = Rules::default();
-                    r.set(name, v);
-                    r
-                });
-                assert_eq!(past, held, "{name}");
-            }
+            let (lo, hi) = match *domain {
+                Domain::Float(lo, hi) | Domain::Vec2(lo, hi) => (lo, hi),
+                Domain::Int(lo, hi) => (lo as f32, hi as f32),
+                Domain::Bool | Domain::Color => continue,
+            };
+            let of = |v: f32| {
+                let mut r = Rules::default();
+                r.set(name, [v; 2]);
+                r
+            };
+            let held = [lo, hi].map(of);
+            let past = [f32::MIN, f32::MAX].map(of);
+            assert_eq!(past, held, "{name}");
         }
     }
 
     /// The registration puts it back while `sv_cheats` is 0.
     #[test]
     fn a_level_puts_the_cheat_dvars_back() {
-        for (cheats, kept) in [("0", "39"), ("1", "64")] {
+        for (cheats, kept, bob) in [("0", "39", "0.007 0.007"), ("1", "64", "0.05 0.05")] {
             let mut cv = Cvars::new();
             cv.set("sv_cheats", cheats);
             register(&mut cv);
             cv.set("jump_height", "64");
+            cv.set("bg_bobAmplitudeStanding", "0.05 0.05");
             cv.set("player_sprintForwardMinimum", "50");
             register(&mut cv);
             assert_eq!(cv.get("jump_height"), kept);
+            assert_eq!(cv.get("bg_bobAmplitudeStanding"), bob);
             assert_eq!(cv.get("player_sprintForwardMinimum"), "50");
         }
     }

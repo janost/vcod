@@ -408,11 +408,19 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
 /// Strafing, then with the breath held.
 #[test]
 fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
+    scoped_rounds(None);
+    scoped_rounds(Some("0.05 0.05"));
+}
+
+/// `bob` is the server's `bg_bobAmplitudeStanding`, 0.007 on a stock one.
+fn scoped_rounds(bob: Option<&'static str>) {
     use crate::play::input::Action;
-    let sets = [
+    let mut sets = vec![
+        ("sv_cheats", "1"),
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
+    sets.extend(bob.map(|v| ("bg_bobAmplitudeStanding", v)));
     let class = "sniper_mp,0";
     let Some((drawn, shots)) =
         live_join_as("mp_crash", crash_world(), &sets, class, |s, _, t0, tx| {
@@ -420,7 +428,15 @@ fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
             let mut frame = |s: &mut Cod4Session| {
                 let scene = super::live_play::kick_frame(s, t0)?;
                 let ps = &s.level.last_frame.as_ref()?.ps;
-                drawn.push((ps.command_time, scene.eye, scene.drawn_angles, scene.angles));
+                let level_eye = ps.origin + Vec3::Z * ps.view_height_current;
+                let bobbed = scene.eye.distance(level_eye);
+                drawn.push((
+                    ps.command_time,
+                    scene.eye,
+                    scene.drawn_angles,
+                    scene.angles,
+                    bobbed,
+                ));
                 Some(ps.weapon_pos_frac)
             };
             let end = since(t0) + Duration::from_secs(30);
@@ -453,11 +469,12 @@ fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
     };
     assert!(shots.len() >= 3, "{shots:?}");
     let forward = |a: Vec3| vcod_common::x87::angle_vectors(a)[0];
-    let mut swayed = 0.0f32;
+    let (mut swayed, mut bobbed) = (0.0f32, 0.0f32);
     for (t, start, aimed, _) in &shots {
         let k = drawn.partition_point(|d| d.0 < *t);
-        let (_, _, view, still) = drawn[k - 1];
+        let (_, _, view, still, _) = drawn[k - 1];
         let eye = drawn[k].1;
+        bobbed = bobbed.max(drawn[k].4);
         let aim = (*aimed - *start).normalize();
         let off = aim.cross(forward(view)).length().to_degrees();
         let unswayed = aim.cross(forward(still)).length().to_degrees();
@@ -469,6 +486,10 @@ fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
         swayed = swayed.max(unswayed);
     }
     assert!(swayed > 0.1, "no round swayed: {swayed}");
+    // The view's kick and the eye's, 0.46 each on a stock server.
+    let changed = bob.is_some();
+    assert_eq!(swayed > 1.5, changed, "bob {bob:?} turns by {swayed}");
+    assert_eq!(bobbed > 1.5, changed, "bob {bob:?} moves the eye {bobbed}");
 }
 
 fn rounds_on_the_bot(sighted: bool, hurt: bool) {

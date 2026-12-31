@@ -619,14 +619,22 @@ impl Cod4Session {
             let hit = self.damage_kick;
             let (shock, start, duration) = cod4_shock::of_session(self);
             let shock_left = cod4_shock::left_ms(shock.as_ref(), start, duration, render_time);
-            swayed = (self.level.kick).sway(&ps, defs, aim, hit, shock_left, render_time);
+            swayed = (self.level.kick).sway(
+                &ps,
+                &mirror.rules.bob,
+                defs,
+                aim,
+                hit,
+                shock_left,
+                render_time,
+            );
             drawn_angles += Vec3::from(swayed.view);
             let raised = pm::PlayerState {
                 view_height_current: view_height + cod4_kick::eye_dip(land),
                 view_angles: drawn_angles.to_array(),
                 ..ps.clone()
             };
-            eye = pm::aim::view_origin(&raised, render_time);
+            eye = pm::aim::view_origin(&raised, &mirror.rules.bob, render_time);
         }
         let held = self.level_def(ps.weapon);
         let gun = held.map_or([drawn_angles.x, drawn_angles.y], |d| {

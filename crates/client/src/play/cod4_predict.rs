@@ -23,7 +23,7 @@ use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::wire::PROTOCOL_17;
 use vcod_cod4::pmove::weapon::{WeaponDef, WeaponDefs};
 use vcod_cod4::pmove::{
-    self, CONTENTS_BODY, Cmd, PlayerState, PmWorld, Pmove, Rules, Tr, WeaponMove,
+    self, Bob, CONTENTS_BODY, Cmd, PlayerState, PmWorld, Pmove, Rules, Tr, WeaponMove,
 };
 use vcod_common::net::snapshot::ViewOwner;
 use vcod_common::playerpose::LeanDvars;
@@ -328,7 +328,7 @@ impl MirrorDvars {
     }
 }
 
-fn each_mirrored<'a>(cs: impl Fn(u16) -> &'a [u8], f: impl FnMut(&str, f32)) {
+fn each_mirrored<'a>(cs: impl Fn(u16) -> &'a [u8], f: impl FnMut(&str, [f32; 2])) {
     super::mirror::each_float(&PROTOCOL_17.cs, |i| cs(i as u16), f);
 }
 
@@ -352,7 +352,7 @@ fn from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> (Rules, LeanDvars) {
                 return;
             }
         };
-        *slot = v;
+        *slot = v[0];
     });
     (r, lean)
 }
@@ -688,10 +688,10 @@ struct Raised {
 
 impl Raised {
     /// The events `ps` raised from sequence `from` on, at the cmd stamped `t`.
-    fn note(&mut self, ps: &PlayerState, from: i32, t: i32, gun: [f32; 2]) {
+    fn note(&mut self, ps: &PlayerState, bob: &Bob, from: i32, t: i32, gun: [f32; 2]) {
         for q in from..ps.event_sequence {
             self.times[(q & 3) as usize] = t;
-            let eye = vcod_cod4::pmove::aim::view_origin(ps, t);
+            let eye = vcod_cod4::pmove::aim::view_origin(ps, bob, t);
             self.aims[(q & 3) as usize] = Some(ShotAim { eye, gun });
         }
     }
@@ -743,6 +743,7 @@ impl Cod4Predictor {
     fn shot_aim(
         &mut self,
         ps: &PlayerState,
+        bob: &Bob,
         cmd: &Cmd,
         defs: Option<&dyn WeaponDefs>,
         keep: bool,
@@ -767,7 +768,7 @@ impl Cod4Predictor {
         let held = keys(ps.weapon);
         let mut state = self.aim;
         let level_time = self.level_at(sent.max(t)).unwrap_or(ps.command_time);
-        let gun = state.fire_angles(ps, &view, &held, level_time, msec);
+        let gun = state.fire_angles(ps, bob, &view, &held, level_time, msec);
         if keep && t > self.aim_time {
             self.aim = state;
             self.aim_time = t;
@@ -917,7 +918,7 @@ impl Cod4Predictor {
             }
             let w = weapon(ps.weapon);
             let seq = ps.event_sequence;
-            let (gun, _) = self.shot_aim(&ps, cmd, defs, true, sent);
+            let (gun, _) = self.shot_aim(&ps, &rules.bob, cmd, defs, true, sent);
             let steps = step(&mut ps, cmd, &mut old, &reached, rules, w, defs);
             let t = cmd.server_time;
             if !self.views.iter().any(|(at, _)| *at == t) {
@@ -926,7 +927,7 @@ impl Cod4Predictor {
                     self.views.pop_front();
                 }
             }
-            raised.note(&ps, seq, cmd.server_time, gun);
+            raised.note(&ps, &rules.bob, seq, cmd.server_time, gun);
             for (t, dz) in steps {
                 if self.view_change_time < t {
                     view_change += dz;
@@ -969,10 +970,10 @@ impl Cod4Predictor {
             Some(f) => {
                 let w = weapon(ps.weapon);
                 let seq = ps.event_sequence;
-                let (gun, state) = self.shot_aim(&ps, f, defs, false, f.server_time);
+                let (gun, state) = self.shot_aim(&ps, &rules.bob, f, defs, false, f.server_time);
                 drawn_aim = state;
                 let steps = step(&mut ps, f, &mut old, world, rules, w, defs);
-                raised.note(&ps, seq, f.server_time, gun);
+                raised.note(&ps, &rules.bob, seq, f.server_time, gun);
                 provisional = steps.iter().map(|s| s.1).sum();
             }
             // No cmd past the snapshot: the view stays last frame's.
@@ -1160,6 +1161,10 @@ mod tests {
             ("friction", "nan"),
             ("stopspeed", "inf"),
             ("jump_height", "45"),
+            ("bg_bobAmplitudeStanding", "0.05 7"),
+            ("bg_bobAmplitudeDucked", "0.5"),
+            ("bg_bobAmplitudeProne", "nan 0.1"),
+            ("bg_bobAmplitudeSprinting", "0.1 0.1 0.1"),
         ];
         let (r, _) = from_mirror(mirror(&pairs));
         let d = Rules::default();
@@ -1167,6 +1172,12 @@ mod tests {
         assert_eq!(r.prone_yawcap, 360.0);
         assert_eq!((r.friction, r.stopspeed), (d.friction, d.stopspeed));
         assert_eq!(r.jump_height, 45.0);
+        let bob = Bob {
+            standing: [0.05, 1.0],
+            ducked: [0.5, 0.0],
+            ..d.bob
+        };
+        assert_eq!(r.bob, bob, "two floats, one, a NaN, three");
     }
 
     /// The 8-bit wrap included.
@@ -1413,7 +1424,7 @@ mod tests {
     }
 
     /// A run in circles over a snapshot each 50 ms, one of them 5 units off, beside a predictor
-    /// that replays every cmd each frame.
+    /// that replays every cmd each frame. The server's bob changes at 1708.
     #[test]
     fn a_frame_runs_only_the_new_cmds_and_draws_a_full_replays_view() {
         let bounds = |r: f32| vcod_cod4::collision::Submodel {
@@ -1463,8 +1474,8 @@ mod tests {
             ads_move_speed_scale: 0.5,
             sprint_duration_scale: 1.0,
         };
-        let rules = Rules::default();
         for (name, keeps, stand) in cases {
+            let mut rules = Rules::default();
             let (mut p, mut full) = (Cod4Predictor::default(), Cod4Predictor::default());
             let mut server = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
             server.ground_entity_num = pmove::ENTITYNUM_WORLD;
@@ -1495,6 +1506,10 @@ mod tests {
                 let new_cmd = t % 8 == 0;
                 if new_cmd {
                     cmds.push(own);
+                }
+                let new_rules = t == 1708;
+                if new_rules {
+                    rules.bob.standing = [0.05, 0.05];
                 }
                 let new_snap = t % 50 == 0;
                 if new_snap {
@@ -1555,7 +1570,7 @@ mod tests {
                 });
                 assert_eq!(ran[0].1, ran[1].1, "{name} at {t}");
                 let want = match keeps {
-                    Some(true) if !new_snap => u64::from(new_cmd),
+                    Some(true) if !new_snap && !new_rules => u64::from(new_cmd),
                     Some(_) => ran[1].0,
                     None => continue,
                 };

@@ -96,7 +96,7 @@ impl Cod2Predictor {
             mantle_anims: self.rules.mantle_anims,
             ..Rules::default()
         };
-        super::mirror::each_float(&CS_LAYOUT_118, cs, |name, v| {
+        super::mirror::each_float(&CS_LAYOUT_118, cs, |name, [v, _]| {
             rules.set(name, v);
         });
         self.rules = rules;

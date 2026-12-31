@@ -31,7 +31,7 @@ use vcod_common::clipmap::ClipTrace;
 
 use crate::collision::ClipMap;
 
-pub use rules::Rules;
+pub use rules::{Bob, Rules};
 pub use slide::clip_velocity;
 pub use stance::{lerp_duration as view_height_lerp_duration, prone_view_angle};
 pub use vcod_common::pmove::Stance;
@@ -1427,35 +1427,31 @@ pub fn sprint_ready(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove, now: i
         && sprint_enough(sprint_left(ps, rules, weapon, now), rules)
 }
 
-/// The `bg_foliagesnd_*` dvars' defaults (`minspeed`, `maxspeed`,
-/// `slowinterval`, `fastinterval`, `resetinterval`).
-const FOLIAGE_MIN_SPEED: f32 = 40.0;
-const FOLIAGE_MAX_SPEED: f32 = 180.0;
-const FOLIAGE_SLOW_MS: i32 = 1500;
-const FOLIAGE_FAST_MS: i32 = 500;
-const FOLIAGE_RESET_MS: i32 = 500;
 /// The probe box: the body's scaled by 0.75 across (0x820a328) and 0.9
 /// tall (0x820df28).
 const FOLIAGE_BOX_SCALE: f32 = 0.75;
 const FOLIAGE_BOX_HEIGHT: f32 = f32::from_bits(0x3f66_6666);
 use vcod_common::clipmap::CONTENTS_FOLIAGE;
 
-/// `PM_FoliageSounds` (inlined at 0x805d05e): from speed 40 up, an interval of 1.5 s down to 0.5 s
-/// at 180; a slower body clears the timer once it is half a second old.
+/// `PM_FoliageSounds` (inlined at 0x805d05e): the interval goes from the slow to the fast one with
+/// the speed; a body under the least speed clears the timer once it is the reset time old.
 fn foliage_sound(pm: &mut Pmove) {
+    let r = &pm.rules;
     let now = pm.cmd.server_time;
     let last = pm.ps.foliage_sound_time;
-    if pm.xyspeed < FOLIAGE_MIN_SPEED {
-        if last + FOLIAGE_RESET_MS < now {
+    if pm.xyspeed < r.foliage_min_speed {
+        if last.wrapping_add(r.foliage_reset_ms) < now {
             pm.ps.foliage_sound_time = 0;
         }
         return;
     }
-    let span = f64::from(FOLIAGE_MAX_SPEED) - f64::from(FOLIAGE_MIN_SPEED);
-    let t = ((f64::from(pm.xyspeed) - f64::from(FOLIAGE_MIN_SPEED)) / span).min(1.0);
-    let interval =
-        (f64::from(FOLIAGE_SLOW_MS) + f64::from(FOLIAGE_FAST_MS - FOLIAGE_SLOW_MS) * t) as f32;
-    if last + interval as i32 >= now {
+    let min = f64::from(r.foliage_min_speed);
+    let t = (f64::from(pm.xyspeed) - min) / (f64::from(r.foliage_max_speed) - min);
+    // With both speeds equal to the body's, 0 / 0 stays NaN (0x805d4d2) and always rustles.
+    let t = if t > 1.0 { 1.0 } else { t };
+    let (slow, fast) = (r.foliage_slow_ms, r.foliage_fast_ms);
+    let interval = crate::net::delta::cvtt((f64::from(slow) + f64::from(fast - slow) * t) as f32);
+    if last.wrapping_add(interval) >= now {
         return;
     }
     let mins = fpu::scale(pm.mins, FOLIAGE_BOX_SCALE);
