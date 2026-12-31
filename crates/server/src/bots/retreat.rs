@@ -511,7 +511,8 @@ pub(crate) fn cover_spot(
         }
         let p = g.nodes[n as usize];
         if far(p) && p.distance(from) < p.distance(threat) {
-            if hidden(p) {
+            // The follower ends beside a perch, never in its cover.
+            if !g.perches.contains(&n) && hidden(p) {
                 return Some(p.into());
             }
             tests += 1;
@@ -546,6 +547,25 @@ mod tests {
         v.survive.clip_size = 8;
         v.survive.enemy_eye = Some([100.0, 0.0, 144.0]);
         (bot, v)
+    }
+
+    /// Behind a wall from the threat: the node beside a perch, not the perch nearest the bot.
+    #[test]
+    fn no_cover_is_on_a_perch() {
+        let world = vcod_common::collision::test_world(&[
+            (
+                Vec3::new(-400.0, -400.0, -16.0),
+                Vec3::new(900.0, 400.0, 0.0),
+            ),
+            (Vec3::new(100.0, 0.0, 0.0), Vec3::new(110.0, 400.0, 200.0)),
+        ]);
+        let nodes = [0.0, 48.0, 96.0].map(|y| Vec3::new(0.0, y - 32.0, 0.125));
+        let mut g = NavGraph::from_parts(nodes.to_vec(), vec![vec![1], vec![0, 2], vec![1]]);
+        let from = nodes[0].to_array();
+        let cover = |g: &NavGraph| cover_spot(g, &world, from, [800.0, -32.0, 60.0], None);
+        assert_eq!(cover(&g), Some(nodes[1].to_array()));
+        g.perches.insert(1);
+        assert_eq!(cover(&g), Some(nodes[2].to_array()));
     }
 
     /// One behind him he runs on from, or sprints with `Bot::ctf_sprint`.

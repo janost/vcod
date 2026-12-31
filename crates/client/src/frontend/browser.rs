@@ -1458,7 +1458,7 @@ mod tests {
         answer(&b_sock, "\\hostname\\stale\\clients\\0\\sv_maxclients\\8");
         let mut buf = [0u8; 64];
         assert!(a.recv_from(&mut buf).is_ok() && b_sock.recv_from(&mut buf).is_ok());
-        std::thread::sleep(Duration::from_millis(20));
+        vcod_common::testing::loopback_delivered();
         let t1 = t0 + Duration::from_millis(100);
         b.poll(t1);
         assert_eq!(b.list().len(), 2);

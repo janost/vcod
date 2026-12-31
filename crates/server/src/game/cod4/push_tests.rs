@@ -2,6 +2,7 @@
 //! slab, 32 by 32 by 16 units, 206 to 190 under its origin. All need `COD4_DIR`.
 
 use glam::Vec3;
+use vcod_cod4::pmove::button;
 use vcod_common::net::msg::EsField;
 use vcod_gsc::{EntId, Target, Value};
 
@@ -241,6 +242,32 @@ fn a_corpse_lies_on_a_brush_model_and_rides_it() {
     assert!(went.z < 0.0 && went.z > -80.0, "the head stops it: {went}");
     let now = corpse(&mut s).0;
     assert!((now - at - went).length() < 0.01, "{now}, {went} of {at}");
+}
+
+/// `ps.eFlags`, `legsAnim` and `torsoAnim` of the call (0x80acfcc, 0x80ad1b6, 0x80ad1c2).
+#[test]
+fn a_living_players_clone_has_the_anims_his_last_cmd_left() {
+    let Some(mut s) = Slab::start(1) else { return };
+    s.put(0, SPOT + Vec3::X * 200.0);
+    s.ticks(4);
+    let words = |s: &mut Slab| {
+        let ps = s.run.level().pm_state(0).unwrap();
+        (ps.e_flags | 0xa_0000, ps.legs_anim, ps.torso_anim)
+    };
+    let stood = words(&mut s);
+    s.run.think(0, [0.0; 2], button::CROUCH);
+    let crouched = words(&mut s);
+    assert!(stood.0 != crouched.0 && stood.1 != crouched.1, "{stood:x?}");
+    let rt = &mut s.run.level().rt;
+    rt.install_for_test("clone() { self clonePlayer(1000); }");
+    let ent = rt.client_entity(0).unwrap();
+    rt.start_thread_for_test(ent, "clone");
+    let p = &super::COD4_HOST_PROTO;
+    let (n, _) = rt.host.bodies.corpses().next().expect("a corpse");
+    let e = &rt.host.bodies.body(n).unwrap().state;
+    let clone =
+        [EsField::EFlags, EsField::LegsAnim, EsField::TorsoAnim].map(|f| e.get(p, f) as u32);
+    assert_eq!(clone, [crouched.0, crouched.1, crouched.2]);
 }
 
 /// `r.contents` stays 0x2000000 while he crawls (0x80a6fbd): a mover takes him along, a script's
