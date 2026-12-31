@@ -232,7 +232,9 @@ a name that no cvar, stock config or script has, with the nearest one that
 exists (`g_pasword`: `g_password`), and a cvar that vcod keeps for queries
 and does not act on. A `set` of the latter from the console or rcon gets
 the same line, and one of `sv_fps` on CoD1, UO and CoD2, whose servers always
-run 20 frames a second, is refused with it.
+run 20 frames a second, is refused with it. Under `fs_game`, whose scripts
+may build cvar names, an unknown name is warned of only when it is close to a
+cvar of the engine.
 
 Common ones:
 

@@ -413,10 +413,10 @@ impl Cod2Client {
                 Sc::Local(a) => {
                     audio.play_local(cx.fs, &a);
                 }
-                Sc::Music(a) => audio.music_play(cx.fs, &a),
-                Sc::MusicStop(ms) => audio.music_stop(ms),
-                Sc::Fade(v, ms) => audio.sound_fade(v, ms),
-                Sc::Mix(m) => audio.mix_command(m, |i| self.view_fx.shock_volumes(cs, cx.fs, i)),
+                Sc::Mix(m) => {
+                    let volumes = |i| self.view_fx.shock_volumes(cs, cx.fs, i);
+                    audio.mix_command(cx.fs, m, volumes);
+                }
             }
         }
         let (loops, missiles) = s.loop_sounds();
