@@ -636,7 +636,7 @@ Client cvars:
 | `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist`, `r_lodViewDist` | CoD1, cheat-protected: `r_highLodDist` 0 or more replaces every model's LOD distances with the three; `r_lodViewDist` above 0 reads every model's LOD at that distance |
 | `cg_thirdPerson`, `cg_thirdPersonRange`, `cg_thirdPersonAngle` | CoD4, cheat-protected: 1 draws the third-person view, the camera `cg_thirdPersonRange` (120) behind and turned `cg_thirdPersonAngle` (0) degrees about the eye |
 | `rate`, `snaps` | `rate` defaults to 25000; retail's first-run 5000 starves snapshots |
-| `com_maxfps` | Retail's frame cap, `timedemo` included (`1000 / com_maxfps` whole ms a frame). vcod's default is 0, no cap past vsync; retail's is 85 |
+| `com_maxfps` | Retail's frame cap, `timedemo` included (`1000 / com_maxfps` whole ms a frame). vcod's default is 0, no cap past vsync; retail's is 85. A minimised window (not on Wayland, which does not report it) is drawn only for a `screenshot` or `cl_avidemo` picture and runs at 60 at most |
 | `cl_avidemo`, `cl_forceavidemo` | `cl_avidemo <fps>` moves the clock `1000 / fps` ms a frame, whatever the frame takes, and writes each frame in a game or demo as `screenshot silent` (UO: a negative count writes JPEGs). `cl_forceavidemo 1` writes outside a game too |
 | `cg_autoscreenshot` | 1.5, UO: 1 writes `<date-time>-<name>.jpg` when the server's script calls `autoScreenshot` |
 | `scr_conspeed`, `mss_volume` | Console slide speed, master volume |
