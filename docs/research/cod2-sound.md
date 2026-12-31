@@ -159,6 +159,30 @@ stream volume product reads +0x24 (`SND_Update2DChannel` 0x56f64 and its 3D
 and stream twins). So CoD2's 0.75 stands where 1.1's 0.8 (`FUN_0044d5c0`)
 does; vcod's `COD2_VOLUME_SCALE`.
 
+### 3.1 The sides
+
+The Windows client (`CoD2MP_s.exe`, md5 `6183be2d1ab494a480423eb9af3d358b`)
+plays through 1.1's Miles, the same `mss32.dll` and `msssoft.m3d`
+(cod11-sound-system.md 3, "What Miles makes of the volume and the pan").
+
+- A 3D sample: the exe takes the volume to the power 0.6 first (0x4b6f09,
+  0x4b76c4 and 0x4b85cb, the double at 0x5c41b0), which undoes the 5/3 of
+  the provider. VERIFIED (the instructions). So the amplitude is linear in
+  the volume, and the provider's 0.75 behind and its arc pan stay: half on
+  each side ahead, full on the near side at 90 degrees.
+- A 2D sample and every stream take a level for each side, and those are
+  linear in the volume. A mono file plays at `v * (1 - pan)` and `v * pan`
+  (0x4b760a, 0x4b77cd, 0x4b7857), a 2D one at pan 0.5, so at half on each
+  side. A stereo file on a 2D channel plays at `v` on both (0x4b75f4,
+  0x4b77b7), and on a 3D channel as a mono one (the table by channel at
+  0x4b7797..0x4b77cd). VERIFIED (the instructions).
+
+A recording of a ring of eight directions, five distances, a 2D stream and the
+stereo ambient fits this within 0.5 dB. VERIFIED (the recording). That a
+positional stream's pan is 1.1's cosine `(1 - u . left) / 2` is INFERRED (no
+stock stream on a 3D channel was recorded). vcod: `audio::spatial::Miles::sides`,
+row `Cod2`.
+
 ## 4. Volume mod groups
 
 `Com_LoadSoundAliasFile`'s first call reads

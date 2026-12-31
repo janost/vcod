@@ -14,8 +14,8 @@ pub(super) enum Handle {
     Stream(StreamingSoundHandle<FromFileError>),
 }
 
-/// A loaded sound whose file still decodes: how it starts once that is done. Its gain and pan
-/// come from the voice table then.
+/// A loaded sound whose file still decodes: how it starts once that is done. Its gains come
+/// from the voice table then.
 pub(super) struct Waiting {
     pub(super) file: String,
     pub(super) pitch: f64,
@@ -33,20 +33,18 @@ impl Handle {
         }
     }
 
-    pub(super) fn set_volume(&mut self, db: f32) {
-        let db = gain_db(db);
+    pub(super) fn set_sides(&mut self, sides: (f32, f32)) {
+        let (volume, pan) = kira_place(sides);
         match self {
             Handle::Waiting(_) => {}
-            Handle::Static(h) => h.set_volume(Decibels(db), Tween::default()),
-            Handle::Stream(h) => h.set_volume(Decibels(db), Tween::default()),
-        }
-    }
-
-    pub(super) fn set_panning(&mut self, p: f32) {
-        match self {
-            Handle::Waiting(_) => {}
-            Handle::Static(h) => h.set_panning(Panning(p), Tween::default()),
-            Handle::Stream(h) => h.set_panning(Panning(p), Tween::default()),
+            Handle::Static(h) => {
+                h.set_volume(volume, Tween::default());
+                h.set_panning(pan, Tween::default());
+            }
+            Handle::Stream(h) => {
+                h.set_volume(volume, Tween::default());
+                h.set_panning(pan, Tween::default());
+            }
         }
     }
 
@@ -84,20 +82,19 @@ impl Handle {
     }
 }
 
-/// Loudest a voice plays at: room for `q 2 0` doubling a loud alias
-/// (retail leaves the fade level unclamped), none for a hostile `q 1000 0`.
-pub(super) const MAX_DB: f32 = 12.0;
 /// Fastest playback rate a voice takes, three octaves up; csv pitches and
 /// UO's packed blend pitch are otherwise unbounded.
 pub(super) const MAX_RATE: f64 = 8.0;
 
-/// `db` as kira takes it: -60 (silence) up to [`MAX_DB`], NaN silent.
-pub(crate) fn gain_db(db: f32) -> f32 {
-    if db.is_nan() {
-        -60.0
-    } else {
-        fguard::clamp(db, -60.0, MAX_DB)
+/// The volume and pan at which kira plays the gains `l` and `r`: a pan `p` takes the sides by
+/// `sqrt(1 - p)` and `sqrt(1 + p)`.
+pub(super) fn kira_place((l, r): (f32, f32)) -> (Decibels, Panning) {
+    let power = l * l + r * r;
+    if power == 0.0 {
+        return (Decibels::SILENCE, Panning::CENTER);
     }
+    let db = (10.0 * (power / 2.0).log10()).max(Decibels::SILENCE.0);
+    (Decibels(db), Panning((r * r - l * l) / power))
 }
 
 /// `rate` held to 0..=[`MAX_RATE`]; a non-finite one plays at 1.
@@ -112,10 +109,11 @@ pub(crate) fn playback_rate(rate: f64) -> f64 {
 /// `$start` is the start time, `$from_s` the position in seconds. The error is
 /// stringified so both kinds share a type.
 macro_rules! start_sound {
-    ($manager:expr, $data:expr, $variant:ident, $db:expr, $pan:expr, $pitch:expr, $start:expr, $from_s:expr, $looping:expr) => {{
+    ($manager:expr, $data:expr, $variant:ident, $sides:expr, $pitch:expr, $start:expr, $from_s:expr, $looping:expr) => {{
+        let (volume, pan) = $crate::audio::handle::kira_place($sides);
         let mut data = $data
-            .volume(::kira::Decibels($crate::audio::handle::gain_db($db)))
-            .panning(::kira::Panning($pan))
+            .volume(volume)
+            .panning(pan)
             .playback_rate($crate::audio::handle::playback_rate($pitch))
             .start_time($start)
             .start_position($from_s);

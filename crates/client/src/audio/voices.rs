@@ -10,7 +10,7 @@ use glam::{Mat3, Vec3};
 use crate::audio::alias::{Channel, MasterSlave};
 use crate::audio::cod2::VfCurve;
 use crate::audio::cues::Source;
-use crate::audio::spatial::{Listener, falloff, pan};
+use crate::audio::spatial::{Listener, Toward, falloff, toward};
 
 pub type VoiceId = u64;
 
@@ -82,14 +82,19 @@ struct Voice {
     /// A `Source::Tag`'s start in its entity's drawn frame (forward, left,
     /// up), taken on the first update that knows the entity.
     offset: Option<Vec3>,
+    /// The file's, known once it is open; mono before.
+    stereo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VoiceUpdate {
     pub id: VoiceId,
-    /// Linear gain, may exceed 1.0 (alias volumes go to 1.5).
+    /// The volume handed to Miles, may exceed 1.0 (alias volumes go to 1.5).
     pub gain: f32,
-    pub pan: f32,
+    /// `None` for a 2D voice.
+    pub toward: Option<Toward>,
+    pub streamed: bool,
+    pub stereo: bool,
 }
 
 #[derive(Default)]
@@ -184,6 +189,7 @@ impl VoiceTable {
             new: v,
             ends_at,
             offset: None,
+            stereo: false,
         });
         Some(Admitted {
             id,
@@ -247,6 +253,12 @@ impl VoiceTable {
     pub fn set_volume(&mut self, id: VoiceId, volume: f32) {
         if let Some(v) = self.voice_mut(id) {
             v.new.volume = volume;
+        }
+    }
+
+    pub fn set_stereo(&mut self, id: VoiceId, stereo: bool) {
+        if let Some(v) = self.voice_mut(id) {
+            v.stereo = stereo;
         }
     }
 
@@ -384,18 +396,18 @@ struct Mix<'a> {
 impl Mix<'_> {
     fn gain(&self, v: &Voice) -> VoiceUpdate {
         let listener = self.listener;
-        let id = v.id;
+        let (id, stereo) = (v.id, v.stereo);
         let v = &v.new;
-        let (spatial_scale, pan_v) = if v.channel.is_spatial() {
+        let (spatial_scale, toward) = if v.channel.is_spatial() {
             let p = v.source.pos();
             let d = p.distance(listener.pos);
             let fall = match &v.curve {
                 Some(c) => c.attenuate(d, v.dist.0, v.dist.1),
                 None => falloff(d, v.dist.0, v.dist.1),
             };
-            (fall, pan(listener, p))
+            (fall, Some(toward(listener, p)))
         } else {
-            (1.0, 0.0)
+            (1.0, None)
         };
         let scaled = v.volume * spatial_scale;
         let capped = match (v.master_slave, self.slave_lerp) {
@@ -412,7 +424,9 @@ impl Mix<'_> {
         VoiceUpdate {
             id,
             gain: capped * self.master_volume * channel,
-            pan: pan_v,
+            toward,
+            streamed: v.streamed,
+            stereo,
         }
     }
 }
@@ -505,13 +519,14 @@ mod tests {
         let ups = t.update(&l, &|n| pos.get(&n).copied(), &|_| None, 1.0);
         let get = |id| ups.iter().find(|u| u.id == id).unwrap();
         assert!((get(p).gain - 0.5).abs() < 1e-5); // 600 into a 100..1100 range
-        assert!((get(p).pan - 1.0).abs() < 1e-5);
+        let right = |u: &VoiceUpdate| u.toward.unwrap().right;
+        assert!((right(get(p)) - 1.0).abs() < 1e-5);
         assert_eq!(get(e).gain, 1.0);
-        assert!((get(e).pan + 1.0).abs() < 1e-5);
-        assert_eq!((get(loc).gain, get(loc).pan), (1.0, 0.0));
+        assert!((right(get(e)) + 1.0).abs() < 1e-5);
+        assert_eq!((get(loc).gain, get(loc).toward), (1.0, None));
         // Entity gone from the map: keeps its last position.
         let ups = t.update(&l, &|_| None, &|_| None, 1.0);
-        assert!((get_from(&ups, e).pan + 1.0).abs() < 1e-5);
+        assert!((right(get_from(&ups, e)) + 1.0).abs() < 1e-5);
     }
 
     #[test]
