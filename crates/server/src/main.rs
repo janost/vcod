@@ -757,6 +757,7 @@ fn finish<G: GameModule>(
         server.push_console(line);
     }
     server.set_again(&args.after_map);
+    server.core.net_now = Some(net_now(&sock)?);
     let net = listen(sock)?;
     log::info!("vcod-server: {game}{} on udp/{}", args.map, args.port);
     master_hint(&args.set);
@@ -764,9 +765,9 @@ fn finish<G: GameModule>(
 }
 
 /// The socket and the wait for a command that blocks the loop.
-fn net_now(sock: &UdpSocket) -> Result<vcod_server::cod2::NetNow> {
+fn net_now(sock: &UdpSocket) -> Result<vcod_server::engine::NetNow> {
     let out = sock.try_clone().context("cloning the socket")?;
-    Ok(vcod_server::cod2::NetNow {
+    Ok(vcod_server::engine::NetNow {
         send: Box::new(move |to, pkt| {
             if let Err(e) = out.send_to(pkt, to) {
                 log::debug!("send to {to}: {e}");
@@ -840,7 +841,6 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
     if args.bots > 0 {
         server.add_bots(args.bots);
     }
-    server.set_net_now(net_now(&sock)?);
     if let Some(w) = vcod_common::game_dir::patch_warning(&args.game_dir, Game::Cod2) {
         log::warn!("{w}");
     }
@@ -884,7 +884,6 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     if args.bots > 0 {
         server.add_bots(args.bots);
     }
-    server.set_net_now(net_now(&sock)?);
     let net = finish(&mut server, &args, "CoD4 1.7 ", sock)?;
     Ok((server, net))
 }

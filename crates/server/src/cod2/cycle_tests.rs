@@ -1007,7 +1007,7 @@ fn a_map_change_sends_loadingnewmap_then_sleeps() {
     rig.run(4.0);
     let events = Rc::new(RefCell::new(Vec::<String>::new()));
     let (sent, slept) = (events.clone(), events.clone());
-    rig.sv.set_net_now(NetNow {
+    rig.sv.core.net_now = Some(crate::engine::NetNow {
         send: Box::new(move |_, pkt| {
             let text = latin1(oob::payload(pkt).unwrap_or_default());
             sent.borrow_mut().push(text.replace('\n', " "));

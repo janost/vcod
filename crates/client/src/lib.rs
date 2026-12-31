@@ -863,6 +863,7 @@ fn hud_lines(
 
 /// The client binary's entry point (`src/main.rs`).
 pub fn main() -> Result<()> {
+    vcod_common::laps::steady_heap();
     match std::panic::catch_unwind(run) {
         Ok(ran) => ran.inspect_err(|e| fatal::end(&format!("Error: {e:?}"), &format!("{e:#}"))),
         // The hook logged it, and vcod could not go on.
@@ -3722,7 +3723,7 @@ impl App {
     /// no retail counterpart and keeps its ambient.
     fn vid_restart_stop_sounds(&mut self) {
         if !self.mode.keeps_sounds_on_vid_restart() {
-            self.audio.stop_all_but_room();
+            self.audio.stop_for_vid_restart();
         }
     }
 

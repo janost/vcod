@@ -552,6 +552,7 @@ impl Cod4Hud {
             h::COMPASS_MENU,
             h::WEAPON_INFO_MENU,
             TALKERS_MENU,
+            menus::STANCE_MENU,
         ];
         let whole = menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS);
         for m in plain.into_iter().chain(whole) {

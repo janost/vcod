@@ -757,6 +757,16 @@ before its split until after the shadow mask, which must not darken them.
   (its sort past 5.0, its 0x80 flag, 3.1.3), projected on the world axes.
   0x4ff690 overwrites the colours, so the light's stage draws at the
   light's colour and alpha 255, without the mark's fade.
+- VERIFIED (the instructions), UO 1.51: CoDUOMP.exe's type 2 surface
+  (0x4f1850, table 0x5ce970) picks a poly's lights as 0x5105b0 does
+  (0x4f1944..0x4f1a12), and the passes 0x4ecd80 and 0x51d360 draw its
+  `perLight` stages, 0x4ecc10 with GL_State (0x4bdcf0) on the stage's own
+  state word (0x4ecd1b), so with the script's blend.
+- VERIFIED (live, retail UO beside vcod on llvmpipe, one demo with an efx
+  light by a wall): `impact/bullet_fabric_a` and `_b`, whose `perlight`
+  stage says `blendfunc blend`, are dark in a light: the stage covers the
+  hole's orange glow. `impact/scorch_fabric_a` and `_b` blend alike, and no
+  stock effect names them.
 
 #### 3.1.6 The light list branch and models
 

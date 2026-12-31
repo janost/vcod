@@ -129,16 +129,12 @@ impl Defs {
     /// every weapon-shaped index on the wire and in the item table means.
     /// Case-sensitive, matching retail's `strcmp` (`BG_FindItem` 0x2e214).
     pub fn weapon_index(&self, name: &str) -> Option<usize> {
-        self.weapons
-            .split(' ')
-            .position(|w| w == name)
-            .map(|i| i + 1)
+        self.weapon_names().position(|w| w == name).map(|i| i + 1)
     }
 
     /// `BG_GetWeaponIndexForName` (1.1 0x3adc0): the weapon a script names, in any case.
     pub fn weapon_named(&self, name: &str) -> Option<usize> {
-        self.weapons
-            .split(' ')
+        self.weapon_names()
             .position(|w| w.eq_ignore_ascii_case(name))
             .map(|i| i + 1)
     }
@@ -165,7 +161,12 @@ impl Defs {
 
     /// The weapon at a 1-based index.
     pub fn weapon_name(&self, index: usize) -> Option<&str> {
-        self.weapons.split(' ').nth(index.checked_sub(1)?)
+        self.weapon_names().nth(index.checked_sub(1)?)
+    }
+
+    /// The list's names in order, none for [`COD2`]'s empty one.
+    pub fn weapon_names(&self) -> impl Iterator<Item = &str> + Clone {
+        self.weapons.split(' ').filter(|w| !w.is_empty())
     }
 
     /// `bg_numItems`: row 0, the weapon rows, then the compiled-in ammo and

@@ -327,7 +327,8 @@ retail captures in section 9):
 Use mounts and lets go; the barrel follows the view inside its arcs; the
 trigger fires a round a frame. Stand, duck and prone guns (mg42 and
 30cal) and the script's `spawnTurret` ones. A manned gun refuses a second
-player; a gunner killed on the gun lets it go.
+player; a gunner killed on the gun lets it go. Rounds meet him in the pose
+he has on the gun.
 
 **Map cycle** ([cod2-map-cycle.md](../research/cod2-map-cycle.md)).
 `map`, `devmap`, `map_restart`, `fast_restart` and `map_rotate` over

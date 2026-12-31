@@ -990,6 +990,8 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ),
         // cod4-world.md 9.11
         ("r_texFilterDisable", "0", CHEAT, Domain::Bool),
+        // 0x4408b1
+        ("hud_fade_stance", "1.7", ARCHIVE, Domain::Float(0.0, 30.0)),
     ]
 };
 

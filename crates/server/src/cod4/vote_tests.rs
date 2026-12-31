@@ -353,7 +353,7 @@ fn cod4_a_map_change_sends_loadingnewmap_then_sleeps() {
     };
     let events = Rc::new(RefCell::new(Vec::<String>::new()));
     let (sent, slept) = (events.clone(), events.clone());
-    sv.set_net_now(crate::cod2::NetNow {
+    sv.core.net_now = Some(crate::engine::NetNow {
         send: Box::new(move |_, pkt| {
             let text = vcod_common::text::latin1(&pkt[4..]).replace('\n', " ");
             sent.borrow_mut().push(text);

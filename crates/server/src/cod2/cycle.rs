@@ -12,9 +12,6 @@ use super::{Cod2Server, State};
 use crate::game::cod2::{Cod2Init, Cod2Level};
 use crate::rcon::Redirect;
 
-/// `SV_SpawnServer`'s `NET_Sleep(0xfa)` after `loadingnewmap`. VERIFIED.
-pub const SPAWN_SLEEP_MS: u64 = 250;
-
 impl Cod2Server {
     /// `default_mp.cfg`'s `set` lines into the dvars, ahead of the command
     /// line's: the stock `scr_*` values (cod2-map-cycle.md 2). Its `g_gametype
@@ -60,14 +57,7 @@ impl Cod2Server {
         let gametype = self.game.cvars().get("g_gametype").to_string();
         let line = format!("loadingnewmap\n{map}\n{gametype}");
         self.send_oob_all(State::Primed, &line);
-        // `NET_Sleep(250)` past the loop, with or without a client to tell
-        // (0x8093520). The lines go out first.
-        if let Some(net) = self.game.net_now.as_mut() {
-            for (to, pkt) in self.core.outbox.drain(..) {
-                (net.send)(to, &pkt);
-            }
-            (net.sleep)(std::time::Duration::from_millis(SPAWN_SLEEP_MS));
-        }
+        self.send_before_load();
         let new_map = self.game.cfg.map != map;
         self.game.cfg.map = map.to_string();
         self.game.cvars_mut().set("mapname", map);

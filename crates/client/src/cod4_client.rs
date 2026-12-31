@@ -1022,7 +1022,7 @@ impl Cod4Client {
         }
         for m in self.hud.take_mix_commands() {
             let volumes = |i| crate::play::cod4_shock::script_volumes(&self.session, i);
-            cx.audio.mix_command(m, volumes);
+            cx.audio.mix_command(cx.fs, m, volumes);
         }
         // The script menus' `play` (cod4-hud.md 20).
         for alias in self.session.menus.take_sounds() {

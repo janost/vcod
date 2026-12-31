@@ -817,7 +817,18 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
     jb.reset_menus();
     sv.push_console(&format!("map {NEXT}"));
     let mut gamestates = [0usize; 2];
-    let mut loading = Vec::new();
+    // What left while the command still blocked the loop, a sleep as `None`.
+    let ahead = Rc::new(RefCell::new(Vec::new()));
+    let (sent, slept) = (ahead.clone(), ahead.clone());
+    sv.core.net_now = Some(vcod_server::engine::NetNow {
+        send: Box::new(move |to, pkt| {
+            if let Some((word, rest)) = vcod_common::net::connectionless::parse_oob(pkt) {
+                let line = format!("{word}\n{}", vcod_common::text::latin1(rest));
+                sent.borrow_mut().push(Some((to, line)));
+            }
+        }),
+        sleep: Box::new(move |_| slept.borrow_mut().push(None)),
+    });
     for frame in 0..600 {
         now += Duration::from_millis(50);
         // The level is new by now, and 200 of A's messages are lost.
@@ -830,14 +841,7 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
         }
         ca.send_frame(&common::holding(&ca));
         cb.send_frame(&common::holding(&cb));
-        let (ea, eb, sent) =
-            common::step_pair_joining(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        for (to, pkt) in &sent {
-            if let Some(("loadingnewmap", rest)) = vcod_common::net::connectionless::parse_oob(pkt)
-            {
-                loading.push((*to, vcod_common::text::latin1(rest)));
-            }
-        }
+        let (ea, eb, _) = common::step_pair_joining(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
         for (i, (events, join, cl)) in [(ea, &mut ja, &mut ca), (eb, &mut jb, &mut cb)]
             .into_iter()
             .enumerate()
@@ -864,15 +868,12 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
     }
 
     assert_eq!(gamestates, [1, 1], "one new gamestate per client");
-    // The only thing a map change puts on the wire itself: one out-of-band
+    // The only thing a map change puts on the wire itself, ahead of the load: one out-of-band
     // line to each client past `CS_CONNECTED`, and nothing reliable.
-    assert_eq!(loading.len(), 2, "loadingnewmap went to {loading:?}");
-    let mut told: Vec<std::net::SocketAddr> = loading.iter().map(|(to, _)| *to).collect();
-    told.sort();
-    assert_eq!(told, vec![common::ADDR, common::ADDR_B]);
-    for (_, body) in &loading {
-        assert_eq!(body.trim_end_matches(['\n', '\0']), format!("{NEXT}\ndm"));
-    }
+    let line = format!("loadingnewmap\n{NEXT}\ndm");
+    let told = [common::ADDR, common::ADDR_B].map(|to| Some((to, line.clone())));
+    let ahead = ahead.borrow();
+    assert_eq!(ahead[..], [told.as_slice(), &[None]].concat());
     assert_eq!(
         sv.server_id(),
         vcod_server::console::next_map_id(id_before),

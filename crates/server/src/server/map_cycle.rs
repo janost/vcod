@@ -128,6 +128,8 @@ impl Server {
         for addr in told {
             self.send_oob(addr, &text);
         }
+        // Step 4.
+        self.send_before_load();
         // Step 5: the game module is unloaded, its object table with it, and
         // step 8's `memset(&sv, 0, ...)` takes everything the level queued.
         self.shutdown_game_log();

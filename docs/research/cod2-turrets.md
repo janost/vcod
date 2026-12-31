@@ -239,6 +239,42 @@ client): the loop sound and the walk home at 200 degrees a second
 does. VERIFIED (capture): from the frame after the release the barrel steps
 10 degrees a frame on each axis back to (-63, 0).
 
+### 7.1 The rows on his body
+
+The placement 0x810aa50 works on the tree the hit pose reads, the
+`clientInfo_t`'s (+0x4a4). It clears the group's children at once
+(0x80c1a5a, time 0: the setter 0x80c20de stores the goal), sets the rows its
+search walks at time 1, clears them again and sets the row pair and each
+row's column pair with their goals `g`, each over
+`1 / (1000 / level.frametime * |weight - g|)` seconds. The weight is 0 after
+the clear, so that is `0.05 / g`. VERIFIED (the instructions). CoD2's setter
+starts a node at `0.001 g` and its goal time is the whole time over
+(cod2-player-anims.md 7), where 1.5's and UO's shrinks with the distance
+(cod11-turrets.md 13.9): a step of 50 ms adds `g * g`, not all of `g`.
+
+- After the end frame, where a client's round finds him, each weight is
+  `0.001 g`. The walk divides by the sum, so the pose is the goals' own blend.
+- Inside the next frame, where a link reads a tag, it is `0.001 g + g * g`:
+  the nearer row and column count for more than their share.
+- Nothing clears the group when he changes from aim to fire or lets go. Its
+  weights step on, `0.001 g + n g * g` up to `g`, while the legs node fades
+  it out: 150 ms between aim and fire, 350 ms off the gun.
+
+VERIFIED live, gdb on `cod2_lnxded` (`tools/re/cod2_skel_gdb.py`) with
+`script_origin`s linked to a gunner on mp_carentan's mg42: at 15 to 30
+degrees the leaves read 0.6957 and 0.0279, the goals 0.8336 and 0.1664; a
+build in the frame of a round reads 0.0008 and 0.0002; 250 ms past the last
+placement they stand at 0.8336 and 0.1664. The group's own weight in the legs
+node rises 0.126, 0.251, .. to 1 over 400 ms from the mount.
+
+vcod: `cod2_combat::gunner_weight` over the goals `Combat::place_rows` keeps
+for each group, two of which blend (`PlayerBody::turret`, `turret_left`).
+Before, his legs played one clip of the group, picked by the torso's pitch,
+and his bones stood 10 units off on average, up to 17.8. The recapture of
+section 10 has his knee, head and wrist each frame: ours stand within 0.1 of
+retail's on the gun, mostly 0.01, and within 0.2 over the fades on and off
+it. VERIFIED, the gate.
+
 ## 8. Release
 
 VERIFIED, `G_ClientStopUsingTurret` 0x810b9a4, in order: the loop timer and
@@ -289,7 +325,8 @@ the player 40 units behind the gun nearest the given spot (recipe in the
 fixture's header). The script taps use, looks inside the arcs and past
 them each way, holds the trigger a second, taps it, fires while turning,
 taps use again and looks about. Each snapshot logs the playerstate and
-the gun's entity (`e` lines).
+the gun's entity (`e` lines). `probe_marks 1` has the gametype log three of
+his bones each frame (7.1).
 
 `game::cod2_turret_ab` replays it through `Cod2Level` (each snapshot's
 cmds, then its frame) and compares every snapshot: the gunner flags,
@@ -297,14 +334,8 @@ cmds, then its frame) and compares every snapshot: the gunner flags,
 string, the view (worst 0.004 degrees), the origin (worst 1e-5), the
 barrel (exact), the gun's firing bit, loop sound and event ids, the
 gunner's `legsAnim` (toggle aside), the gun's `weapon` and `loopSound`,
-and the release's stance event. Left out: `delta_angles`, which
-`SetClientViewAngle` leaves unmasked on retail.
-
-The gate's level is unseeded, so the script's `random*` draw from
-`holdrand`'s static 0x89abcdef (cod2-combat.md 2.6.1). The mg42 capture's
-gunner keeps the firing bit in retail's frames under that start and
-under `Rand_Init(2)` or `(3)`, not under `Rand_Init(1)`. VERIFIED, the
-gate. Which script's draws reach the gun was not traced.
+the release's stance event, and the three bones. Left out: `delta_angles`,
+which `SetClientViewAngle` leaves unmasked on retail.
 
 Sections 13, 14 and 16 add six captures under the same gate: a prone
 and a duck mg42 and a prone 30cal, a gunner killed on the gun, one shot

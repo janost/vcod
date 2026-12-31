@@ -30,10 +30,38 @@ const RETAIL: [(&str, Named, Named); 10] = [
 /// Where retail sends a player the health of one not on his team, which vcod does not.
 const WITHHELD: [&str; 3] = ["enemy", "target_none", "dead"];
 
+/// A client who picked no team, 256 units in front of a player and looking at his chest: retail's
+/// words by the end of each phase, on the three wires (`client-probes/probe_identify_free`).
+fn a_free_spectator_is_told(fs: Rc<vcod_common::pk3::Pk3Fs>) {
+    let src = common::client_probe("probe_identify_free");
+    let (sv, now) = common::Boot {
+        script: Some(&src),
+        ..common::Boot::new("mp_carentan", "probe_identify_free")
+    }
+    .start(fs);
+    let mut l = common::Lobby::new(sv, now);
+    l.add("allies", "m1garand_mp");
+    let spectator = l.add_spectator();
+    let mut seen = Vec::new();
+    l.run_until_done(800, |l| {
+        for p in &mut l.peers {
+            p.cl.send_frame(&common::holding(&p.cl));
+        }
+        l.step(None);
+        if l.sv.script_log().iter().any(|x| x.contains("PROBE phase")) {
+            let stats = l.snap(spectator).ps.arrays.stats;
+            seen.push((stats[3], stats[4]));
+        }
+    });
+    seen.dedup();
+    assert_eq!(seen, [(0, 100), (0, 40)], "a free spectator");
+}
+
 fn check(fs: Option<vcod_common::pk3::Pk3Fs>) {
-    let Some(fs) = fs else {
+    let Some(fs) = fs.map(Rc::new) else {
         return;
     };
+    a_free_spectator_is_told(fs.clone());
     let src = common::client_probe("probe_identify");
     let (mut sv, mut now) = common::Boot {
         script: Some(&src),

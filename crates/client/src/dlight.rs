@@ -162,13 +162,14 @@ impl DlightUniform {
     }
 }
 
-/// The `perLight` stages and the automatic copy add onto `GL_ONE`,
-/// `dlightshader` is `GL_DST_COLOR GL_ONE` under `depthFunc equal` (shader doc
-/// 3).
+/// The automatic copy and all `perLight` stages but UO's `Over` add onto `GL_ONE`, `dlightshader`
+/// is `GL_DST_COLOR GL_ONE` under `depthFunc equal` (shader doc 3, 3.1.5).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum DlightBlend {
     One,
     SrcAlpha,
+    /// `GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA`.
+    Over,
     DstColor,
 }
 
@@ -177,6 +178,7 @@ impl DlightBlend {
         match st.blend {
             Some((BlendFactor::One, BlendFactor::One)) => Some(Self::One),
             Some((BlendFactor::SrcAlpha, BlendFactor::One)) => Some(Self::SrcAlpha),
+            Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)) => Some(Self::Over),
             Some((BlendFactor::DstColor, BlendFactor::One)) => Some(Self::DstColor),
             _ => None,
         }
@@ -190,7 +192,7 @@ const UNIFORM_SIZE: u64 = std::mem::size_of::<DlightUniform>() as u64;
 /// `depthFunc equal` relies on `@invariant` positions.
 pub struct DlightPass {
     /// `[blend][two_sided][bias]`
-    pipelines: [[[wgpu::RenderPipeline; 2]; 2]; 3],
+    pipelines: [[[wgpu::RenderPipeline; 2]; 2]; 4],
     pub buf: wgpu::Buffer,
     pub bg: wgpu::BindGroup,
     pub stride: u64,
@@ -265,9 +267,10 @@ impl DlightPass {
         let blends = [
             DlightBlend::One,
             DlightBlend::SrcAlpha,
+            DlightBlend::Over,
             DlightBlend::DstColor,
         ];
-        let mut built = crate::renderer::par_build(12, |i| {
+        let mut built = crate::renderer::par_build(4 * blends.len(), |i| {
             let blend = blends[i / 4];
             let (two_sided, want_bias) = (i & 2 != 0, i & 1 != 0);
             let (state, compare) = match blend {
@@ -277,6 +280,10 @@ impl DlightPass {
                 ),
                 DlightBlend::SrcAlpha => (
                     onto_one(wgpu::BlendFactor::SrcAlpha, wgpu::BlendFactor::SrcAlpha),
+                    wgpu::CompareFunction::LessEqual,
+                ),
+                DlightBlend::Over => (
+                    wgpu::BlendState::ALPHA_BLENDING,
                     wgpu::CompareFunction::LessEqual,
                 ),
                 DlightBlend::DstColor => (

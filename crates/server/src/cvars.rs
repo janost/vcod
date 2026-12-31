@@ -127,6 +127,8 @@ struct Cvar {
     /// A registration or a config of the game names it: a set by hand is
     /// no misspelling.
     known: bool,
+    /// A script's `makeCvarServerInfo` named it first: not the engine's.
+    by_script: bool,
     flags: u16,
     /// `latchedString`: a console write to a `LATCH` cvar, taken at the
     /// next level load by [`Cvars::apply_latched`].
@@ -487,6 +489,7 @@ impl Cvars {
                 user_created: true,
                 set_by_hand: false,
                 known: false,
+                by_script: false,
                 flags: 0,
                 latched: None,
                 mirrored: false,
@@ -502,9 +505,9 @@ impl Cvars {
         entry.set_by_hand = true;
     }
 
-    /// What to tell an admin whose `--set` of `name` does nothing on
-    /// `game`: a cvar without effect, or a name that no script (`scripted`)
-    /// and nothing else knows, with the nearest one that is known.
+    /// The warning for a `--set` of `name` that does nothing on `game`: no effect, or a name
+    /// no script (`scripted`) or cvar knows. Under a mod, whose scripts build names, only one
+    /// near an engine cvar.
     pub fn idle_set(&self, game: Game, name: &str, scripted: bool) -> Option<String> {
         if let Some(line) = no_effect(game, name) {
             return Some(format!("set {line}"));
@@ -513,11 +516,18 @@ impl Cvars {
         if scripted || self.var(name).is_none_or(shown) {
             return None;
         }
-        let near = (self.vars.values().filter(|c| c.known))
+        let modded = !self.get("fs_game").is_empty();
+        let engines = |c: &Cvar| !c.user_created && !c.by_script;
+        let near = (self.vars.values())
+            .filter(|c| c.known && (!modded || engines(c)))
             .map(|c| (vcod_common::text::edit_distance(name, &c.name), &c.name))
             .min()
             .filter(|(d, _)| *d <= 2)
-            .map_or(String::new(), |(_, n)| format!(" (did you mean {n}?)"));
+            .map(|(_, n)| format!(" (did you mean {n}?)"));
+        if modded && near.is_none() {
+            return None;
+        }
+        let near = near.unwrap_or_default();
         Some(format!("set {name}: no cvar of that name is known{near}"))
     }
 
@@ -853,6 +863,7 @@ impl Cvars {
                 user_created: false,
                 set_by_hand: false,
                 known: true,
+                by_script: false,
                 flags: 0,
                 latched: None,
                 mirrored: false,
@@ -924,6 +935,15 @@ impl Cvars {
         self.register(name, default);
         if let Some(c) = self.var_mut(name) {
             c.mirrored = true;
+        }
+    }
+
+    /// A script's [`Cvars::make_server_info`].
+    pub fn script_server_info(&mut self, name: &str, default: &str) {
+        let engines = self.var(name).is_some_and(|c| !c.user_created);
+        self.make_server_info(name, default);
+        if !engines && let Some(c) = self.var_mut(name) {
+            c.by_script = true;
         }
     }
 
@@ -1308,6 +1328,32 @@ mod tests {
         assert_eq!(
             idle("SV_FPS").as_deref(),
             Some("set sv_fps has no effect: the server always runs 20 frames a second")
+        );
+
+        cv.script_server_info("g_password", "");
+        cv.script_server_info("dr_damage_ak47", "1");
+        // Near a config's cvar only, and near a script's only.
+        let near_scripts = ["scr_tdm_timelimitxx", "dr_damage_ak74"];
+        for name in near_scripts {
+            cv.set(name, "1");
+        }
+        let idle = |cv: &Cvars, name| cv.idle_set(Game::Cod2, name, false);
+        for name in near_scripts {
+            assert!(idle(&cv, name).is_some(), "{name} without a mod");
+        }
+        cv.set("fs_game", "mod");
+        for name in near_scripts {
+            assert_eq!(idle(&cv, name), None, "{name} near only a script's cvar");
+        }
+        assert_eq!(
+            idle(&cv, "unlike"),
+            None,
+            "far from every cvar, under a mod"
+        );
+        assert_eq!(
+            idle(&cv, "g_pasword").as_deref(),
+            Some("set g_pasword: no cvar of that name is known (did you mean g_password?)"),
+            "a misspelt engine cvar under a mod"
         );
     }
 

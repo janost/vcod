@@ -1292,8 +1292,9 @@ vcod:
 - `pickup::can_grab` and `pickup::pickup_weapon` are all games' one rule;
   `WeaponTable::needs_slot` and the room asked for a gun are CoD2's part. Gate
   `retail_touched_items_replay_on_the_cod2_server` (`game::cod2_pickup_ab`)
-  replays `toujane-takes.txt`: the hands, the rounds, the hint, the events and the
-  commands.
+  replays `toujane-takes.txt`: the hands, the rounds, the hint, the events, the
+  commands and the game log. `Weapon;0;0;<player>;thompson_mp` names the weapon's
+  file, `nosuch_mp` for one that has none. VERIFIED (that run's `games_mp.log`).
 - Open: the clear of contents 0x200000.
 
 #### 6.3.1 The drop ring
@@ -1438,6 +1439,7 @@ VERIFIED live:
 | flags 1 | stays, angles (0, 0, 0) |
 | `weapon_MP40_mp` | the same item, the classname as written |
 | `weapon_ppsh_mp` not precached, `weapon_nosuch_mp`, `weapon_none`, `Weapon_mp40_mp` once the level runs | `unable to spawn` |
+| `weapon_defaultweapon_mp` once the level runs, flags 1 | an item with `xmodel/defaultweapon`: every level has registered it, as weapon 1 |
 | the first in `startGameType` | loads the ppsh and falls the same |
 | the second there | an item with `xmodel/defaultweapon` |
 | 40 under the floor | gone within a frame |
