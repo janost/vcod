@@ -20,7 +20,7 @@ use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::view::{Frame, SnapshotView};
 use vcod_cod2::net::{PlayerState2, UserCmd2};
 use vcod_cod2::pmove::weapon::{self, WeaponState, Weapons};
-use vcod_cod2::pmove::{self, Bob, PlayerState, Rules, ev, pm_type};
+use vcod_cod2::pmove::{Bob, PlayerState, Rules, ev, pm_type};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 use vcod_common::pmove::movers::place_models;
@@ -66,7 +66,19 @@ pub struct PredictStats {
     pub missed: u64,
     /// The longest correction since [`Cod2Predictor::take_max`].
     pub max_correction: f32,
-    pub cmds_run: u64,
+}
+
+impl PredictStats {
+    /// The counts past `last`'s; `max_correction` is already the span's.
+    pub fn since(self, last: PredictStats) -> PredictStats {
+        PredictStats {
+            frames: self.frames - last.frames,
+            misses: self.misses - last.misses,
+            corrected: self.corrected - last.corrected,
+            missed: self.missed - last.missed,
+            max_correction: self.max_correction,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -103,9 +115,8 @@ impl Cod2Predictor {
         self.rules = rules;
     }
 
-    /// `cmds` is oldest first, `pending` the cmd being built (drawn, never kept). Without the
-    /// weapon table `defs` only the move runs, at `move_scale` (0 for none). `frame` is the one drawn,
-    /// whose movers carry the body, with `snap`'s server time. `None` for a state the cgame
+    /// `cmds` is oldest first, `pending` the cmd being built (drawn, never kept). `frame` is the one
+    /// drawn, whose movers carry the body, with `snap`'s server time. `None` for a state the cgame
     /// interpolates (followed, intermission) or without a cmd.
     pub fn predict(
         &mut self,
@@ -115,8 +126,7 @@ impl Cod2Predictor {
         world: &CollisionWorld,
         bodies: &[Body],
         frame: Option<(&Frame, i32)>,
-        defs: Option<&dyn Weapons>,
-        move_scale: f32,
+        defs: &dyn Weapons,
         now_ms: f64,
     ) -> Option<Predicted2> {
         let old_ms = self.last_ms.replace(now_ms);
@@ -184,17 +194,11 @@ impl Cod2Predictor {
                     let turned = angle_shorts(ride(ps, old_time).1.y);
                     ps.delta_angles[1] = ps.delta_angles[1].wrapping_add(turned);
                 }
-                match defs {
-                    Some(d) => weapon::armed_step(ps, ws, cmd, old, world_of(), rules, d),
-                    None => {
-                        pmove::player_step(ps, cmd, old, world_of(), rules, move_scale);
-                    }
-                }
+                weapon::armed_step(ps, ws, cmd, old, world_of(), rules, defs);
             };
         for cmd in cmds.iter().filter(|c| c.server_time > ct) {
             let seq = ps.event_sequence;
             step(&mut ps, &mut ws, cmd, &mut old);
-            self.stats.cmds_run += 1;
             let t = cmd.server_time;
             for i in seq.max(ps.event_sequence - 4)..ps.event_sequence {
                 let k = (i & 3) as usize;
@@ -389,6 +393,10 @@ pub fn interpolated(f: &Frame) -> PlayerState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use vcod_cod2::pmove;
+
+    const NO_WEAPONS: Vec<Option<vcod_cod2::pmove::weapon::WeaponParams>> = Vec::new();
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::events::ET_SCRIPTMOVER;
     use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
@@ -600,8 +608,7 @@ mod tests {
                     &world,
                     &[],
                     None,
-                    None,
-                    0.0,
+                    &NO_WEAPONS,
                     f64::from(k) * 50.0,
                 );
             }
@@ -632,7 +639,7 @@ mod tests {
                 })
                 .collect();
             let mut p = Cod2Predictor::default();
-            let v = p.predict(&snap, &cmds, None, &world, &[], None, None, 0.0, 0.0);
+            let v = p.predict(&snap, &cmds, None, &world, &[], None, &NO_WEAPONS, 0.0);
             (cmds.len(), v.unwrap().ps.origin.x, p.stats.misses)
         };
         let (_, full, misses) = run(1008, 8);
@@ -881,7 +888,7 @@ mod tests {
                 );
                 let ms = f64::from(k as i32 * 50);
                 let pred = p
-                    .predict(snap, &ring, None, world, &[], None, Some(&defs), 0.0, ms)
+                    .predict(snap, &ring, None, world, &[], None, &defs, ms)
                     .unwrap();
                 rows += 1;
                 assert_eq!(pred.ps.command_time, ct(next));
@@ -911,7 +918,7 @@ mod tests {
                     ..Default::default()
                 };
                 let pz = q
-                    .predict(snap, &ring, None, world, &[], None, Some(&defs), 0.0, 0.0)
+                    .predict(snap, &ring, None, world, &[], None, &defs, 0.0)
                     .unwrap();
                 let origin = |ps: &PlayerState2| {
                     [0, 1, 2]
@@ -973,17 +980,7 @@ mod tests {
             let mut built = *cmd;
             built.server_time = (ring.back().unwrap().server_time + cmd.server_time) / 2;
             let half = p
-                .predict(
-                    snap,
-                    &ring,
-                    Some(&built),
-                    &world,
-                    &[],
-                    None,
-                    Some(&defs),
-                    0.0,
-                    0.0,
-                )
+                .predict(snap, &ring, Some(&built), &world, &[], None, &defs, 0.0)
                 .unwrap();
             assert!(
                 half.drawn_ws.pos_frac > last,
@@ -992,7 +989,7 @@ mod tests {
             );
             ring.push_back(*cmd);
             let pred = p
-                .predict(snap, &ring, None, &world, &[], None, Some(&defs), 0.0, 0.0)
+                .predict(snap, &ring, None, &world, &[], None, &defs, 0.0)
                 .unwrap();
             assert!(
                 pred.ws.pos_frac > half.drawn_ws.pos_frac,
@@ -1006,11 +1003,6 @@ mod tests {
             pos(next).to_bits(),
             "lands on the next snapshot's"
         );
-        // Without the table the sight holds the snapshot's.
-        let held = p
-            .predict(snap, &ring, None, &world, &[], None, None, 0.0, 0.0)
-            .unwrap();
-        assert_eq!(held.ws.pos_frac, pos(snap));
     }
 
     /// 0x66010f: x 15, `1 - mins.z` 1, `32 + maxs.z` 102 (cod2-protocol.md 15.6), from the server's
@@ -1084,17 +1076,7 @@ mod tests {
             .collect();
         let run = |bodies: &[Body]| {
             Cod2Predictor::default()
-                .predict(
-                    snap,
-                    &ring,
-                    None,
-                    &world,
-                    bodies,
-                    None,
-                    Some(&defs),
-                    0.0,
-                    0.0,
-                )
+                .predict(snap, &ring, None, &world, bodies, None, &defs, 0.0)
                 .unwrap()
                 .ps
                 .origin
@@ -1223,8 +1205,7 @@ mod tests {
                     world,
                     &[],
                     Some((&f, to)),
-                    None,
-                    0.0,
+                    &NO_WEAPONS,
                     f64::from(t),
                 )
                 .unwrap();
