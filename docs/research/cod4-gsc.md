@@ -4859,6 +4859,9 @@ at another address.
 | `setLeftArc(d)`, `setRightArc(d)` | 0x80c59ba, 0x80c5a32 | `pTurretInfo` (+0x160): d at +0x18, -d at +0x10, a negative d 0 |
 | `enableAimAssist()`, `disableAimAssist()` | 0x80c5ed6, 0x80c5e78 | CoD2's. `iw3mp.exe` 0x4036a6 takes a brush model with the bit as a screen target, which on a PC only the melee charge's pick reads (cod4-pmove.md, "The client's pick"). INFERRED (the pick reads the same target list). vcod's client picks players alone |
 | `setReverb`, `setChannelVolumes`, `deactivateReverb`, `deactivateChannelVolumes` | 0x80aa95e, 0x80aaafe, 0x80aa848, 0x80aa726 | CoD2's, the crash included. VERIFIED live. The client's arms are 0x44b8a0, 0x44bab0, 0x44b9f0, 0x44bbb0 |
+| `setSpreadOverride(n)` | 0x80a9318 | one argument, 1 to 63 (`setspreadoverride: spread must be > 0`, `must be < 64`): `ps.spreadOverride` (+0xfc) and `spreadOverrideState` (+0x100) 2, which pins the least and the most spread to n degrees (cod4-combat.md 2.3) |
+| `resetSpreadOverride()` | 0x80a8bbe | the state 1 and `aimSpreadScale` (+0x628) 255, before its argument count is checked. `PM_AdjustAimSpreadScale` puts the state to 0 once the spread is back at the weapon's (0x8060798) |
+| `setViewModelDepthOfField(start, end)` | 0x80c4636 | `ps.dofViewmodelStart` (+0x650) and `dofViewmodelEnd` (+0x654), both 0 unless the start is under the end; `start must be >= 0`, `end must be >= 0` |
 | `setVehicleTeam(team)` | 0x809cb72 | a `script_vehicle` only, `axis`, `allies` or `none` in any case, else `setVehicleTeam: invalid team used must be 'axis', 'allies', or 'none'`: 1, 2 or 0 at `scr_vehicle_t` +0x1c4, which no code reads back as a team. INFERRED (a scan of the offset) |
 | `setEnterTime(ms)` | 0x80a8a46 | `gclient+0x2fec`, which nothing reads |
 

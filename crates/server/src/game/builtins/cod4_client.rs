@@ -58,6 +58,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("weaponisboltaction", weapon_is_bolt_action),
     ("weaponissemiauto", weapon_is_semi_auto),
     ("isweapondetonationtimed", is_weapon_detonation_timed),
+    ("setspreadoverride", set_spread_override),
+    ("resetspreadoverride", reset_spread_override),
     ("weaponclipsize", weapon_clip_size),
     ("weaponmaxammo", weapon_max_ammo),
     ("weaponstartammo", weapon_start_ammo),
@@ -201,6 +203,36 @@ fn set_normal_health(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -
     Ok(Value::Undefined)
 }
 
+/// `self setSpreadOverride(spread)` (0x80a9318): the hip spread's least and most, in degrees.
+fn set_spread_override(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    const USAGE: &str = "USAGE: <player> setspreadoverride( <spread> )\n";
+    let slot = client_receiver(host, recv)?.index();
+    let [spread] = a else {
+        return Err(ErrorKind::BadType(USAGE));
+    };
+    let spread = int(cx, Some(spread), USAGE)?;
+    if spread <= 0 {
+        return Err(ErrorKind::BadType("setspreadoverride: spread must be > 0"));
+    }
+    if spread > 63 {
+        return Err(ErrorKind::BadType("setspreadoverride: spread must be < 64"));
+    }
+    host.cod4_mut().clients[slot].spread_override = Some(SpreadOverride::Set(spread as u32));
+    Ok(Value::Undefined)
+}
+
+/// `self resetSpreadOverride()` (0x80a8bbe), whose count check comes last.
+fn reset_spread_override(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    host.cod4_mut().clients[slot].spread_override = Some(SpreadOverride::Reset);
+    if !a.is_empty() {
+        return Err(ErrorKind::BadType(
+            "USAGE: <player> resetspreadoverride()\n",
+        ));
+    }
+    Ok(Value::Undefined)
+}
+
 /// `self setStableMissile(on)` (0x80c2c9e): his rockets fly without a wobble from the next shot on.
 fn set_stable_missile(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)
@@ -220,6 +252,7 @@ fn stop_shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -
     Ok(Value::Undefined)
 }
 
+use crate::game::cod4::SpreadOverride;
 use crate::game::cod4::weapons::{self as w4, Loadout};
 
 /// A weapon name argument's number; `None` for a name never registered

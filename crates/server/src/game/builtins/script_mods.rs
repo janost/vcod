@@ -551,8 +551,21 @@ mod tests {
                 "index out of range (0 - 0)",
             ),
         ];
-        const COD4_ONLY: &[(&str, &str)] =
-            &[("self setVehicleTeam(\"axis\");", "is not a vehicle")];
+        const COD4_ONLY: &[(&str, &str)] = &[
+            ("self setSpreadOverride(0);", "spread must be > 0"),
+            ("self setSpreadOverride(64);", "spread must be < 64"),
+            ("self setSpreadOverride();", "USAGE: <player> setspread"),
+            (
+                "self resetSpreadOverride(1);",
+                "USAGE: <player> resetspread",
+            ),
+            (
+                "self setViewModelDepthOfField(-1, 2);",
+                "start must be >= 0",
+            ),
+            ("self setViewModelDepthOfField(1, -2);", "end must be >= 0"),
+            ("self setVehicleTeam(\"axis\");", "is not a vehicle"),
+        ];
         for (profile, own) in [(&COD2, COD2_ONLY), (&COD4, COD4_ONLY)] {
             for (call, error) in BOTH.iter().chain(own) {
                 let mut vm = Vm::new();

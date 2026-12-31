@@ -299,6 +299,11 @@ fn winner(t: &mut Two) -> i32 {
     text.unwrap().parse().unwrap()
 }
 
+/// `spreadOverrideState` and `spreadOverride`, two digits.
+fn spread(t: &mut Two) -> i32 {
+    word(t, ps!("spreadOverrideState")) * 100 + word(t, ps!("spreadOverride"))
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 /// How far the view stands off the prone body ([`off_body`]).
@@ -402,6 +407,16 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| word(t, ps!("locationSelectionInfo")), Is(0);
     setdepthoffield: "self setDepthOfField(0, 128, 512, 4000, 6, 1.8);"
         => |t| float(t, ps!("dofFarEnd")) as i32, Is(4000);
+    setviewmodeldepthoffield: "self setViewModelDepthOfField(2, 9);"
+        => |t| (float(t, ps!("dofViewmodelStart")) * 10.0 + float(t, ps!("dofViewmodelEnd"))) as i32,
+        Is(29);
+    setviewmodeldepthoffield: "self setViewModelDepthOfField(9, 9);"
+        => |t| (float(t, ps!("dofViewmodelStart")) * 10.0 + float(t, ps!("dofViewmodelEnd"))) as i32,
+        Is(0);
+    setspreadoverride: "self setSpreadOverride(63);" => spread, Is(263);
+    // The next cmds close the spread and end the state.
+    resetspreadoverride: "self resetSpreadOverride();"
+        => |t| i32::from(float(t, ps!("aimSpreadScale")) > 200.0 && spread(t) == 163), Is(1);
     setmovespeedscale: "self setMoveSpeedScale(0.5);"
         => |t| (float(t, ps!("moveSpeedScaleMultiplier")) * 100.0) as i32, Is(50);
     setactionslot: "self setActionSlot(4, \"weapon\", level.gun);"

@@ -889,6 +889,16 @@ impl Cod4HostState {
     }
 }
 
+/// What a script last did to `ps.spreadOverride`, for the end frame to write.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SpreadOverride {
+    /// `setSpreadOverride`: state 2.
+    Set(u32),
+    /// `resetSpreadOverride`: state 1 and `aimSpreadScale` 255, from which the spread closes to the
+    /// weapon's own.
+    Reset,
+}
+
 /// One client's fields beside the shared tables, made anew at his connect.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cod4ClientState {
@@ -914,6 +924,9 @@ pub struct Cod4ClientState {
     /// left it, for the end frame to write.
     pub shock_pmf: Option<bool>,
     pub dof: Option<[f32; 6]>,
+    /// `setViewModelDepthOfField`'s start and end, for the end frame to write.
+    pub viewmodel_dof: Option<[f32; 2]>,
+    pub spread_override: Option<SpreadOverride>,
     /// `ps.locationSelectionInfo` as `beginLocationSelection` (or 0, the
     /// end) left it, for the end frame to write.
     pub location_selection: Option<u32>,

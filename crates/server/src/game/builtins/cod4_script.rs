@@ -80,6 +80,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playfxontag", play_fx_on_tag),
     ("gettagangles", get_tag_angles),
     ("setdepthoffield", set_depth_of_field),
+    ("setviewmodeldepthoffield", set_view_model_depth_of_field),
     ("usebuttonpressed", use_button_pressed),
     ("attackbuttonpressed", attack_button_pressed),
     ("adsbuttonpressed", ads_button_pressed),
@@ -1010,6 +1011,27 @@ fn set_depth_of_field(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
         *x = float(cx, a.get(i), "setDepthOfField takes six numbers")?;
     }
     host.cod4_mut().clients[slot].dof = Some(v);
+    Ok(Value::Undefined)
+}
+
+/// `player setViewModelDepthOfField(start, end)` (0x80c4636): both 0 unless the start is under the
+/// end.
+fn set_view_model_depth_of_field(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let mut range = [0.0f32; 2];
+    for (i, x) in range.iter_mut().enumerate() {
+        *x = float(cx, a.get(i), "setViewModelDepthOfField takes two numbers")?;
+    }
+    if range[0] < 0.0 {
+        return Err(ErrorKind::BadType("start must be >= 0"));
+    }
+    if range[1] < 0.0 {
+        return Err(ErrorKind::BadType("end must be >= 0"));
+    }
+    if range[0] >= range[1] {
+        range = [0.0; 2];
+    }
+    host.cod4_mut().clients[slot].viewmodel_dof = Some(range);
     Ok(Value::Undefined)
 }
 
