@@ -26,7 +26,7 @@ pub mod ratelimit;
 pub mod rotation;
 pub mod slot;
 
-pub use core::EngineCore;
+pub use core::{EngineCore, NetNow};
 pub use game::{
     Arrival, Engine, GameModule, HeadOrder, StatusQuery, ThinkTiming, answer_status, packet, tick,
 };

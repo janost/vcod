@@ -1244,16 +1244,18 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
         Value::Int(n) => n,
         _ => 0,
     };
-    let classname_atom = cx.intern_folded("classname");
-    let classname = match host.get_field(cx, id, classname_atom) {
-        Value::String(s) => cx.resolve(s).to_string(),
-        _ => String::new(),
-    };
     let mut counts = ItemCounts {
         count,
         clip: state.clip,
     };
     let index = usize::from(state.index);
+    let name = host.weapon_name(index).unwrap_or_else(|| {
+        let atom = cx.intern_folded("classname");
+        match host.get_field(cx, id, atom) {
+            Value::String(s) => cx.resolve(s).to_string(),
+            _ => String::new(),
+        }
+    });
     let before = inventory(host, slot);
     let mut inv = before;
     let pools = host.cvars.on("g_weaponAmmoPools");
@@ -1263,7 +1265,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
         &ItemView {
             index,
             owner: state.owner.map(usize::from),
-            classname: &classname,
+            name: &name,
         },
         &mut counts,
         slot,

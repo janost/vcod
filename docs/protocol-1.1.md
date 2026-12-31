@@ -644,6 +644,14 @@ the end of each phase:
 A spectator following the target read a change one snapshot after him: his copy
 is made in `ClientEndFrame`, ahead of the pass.
 
+A free spectator has `viewHeightCurrent` 0, not a player's 60: `PM_CheckDuck`
+stores 0 to it and to the target for his `pm_type` (1.1d 0x31789 and 0x31795,
+1.5b 0x2341f and 0x23433, UO 0x27f71 and 0x27f85). His ray starts 8 over his
+origin. VERIFIED, retail 1.1d, 1.5b and UO alike, `client-probes/probe_identify_free`:
+a client who picked no team, held at z 10 and 256 units in front of a player at
+z -23, was sent 63, 0 before he was put there, then 0, 100, and 0, 40 once the
+player's health was 40.
+
 The recipe, with `COD_VERSION=1.5` and `uo` (and `--mod-dir uo`) for the others:
 
 ```
@@ -654,10 +662,13 @@ $P --probe-team axis --probe-uo-weapon direct --capture-tag b     # 1.5 s later
 $P --probe-follow --capture-tag f                                 # 1.5 s later
 ```
 
+`probe_identify_free` takes the first client and, 1.5 s after him, a plain
+`$P --capture-tag s`.
+
 vcod's servers run the pass in `game::identify` and withhold what the cgame
 does not draw: a viewer on the spectators' team is told of anyone, any other of
 his own team alone. `identify_ab` replays the phases on the three wires and
-lists the rows that differ.
+lists the rows that differ. It plays the free spectator on all three too.
 
 ##### A decoded frame
 

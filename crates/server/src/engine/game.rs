@@ -109,6 +109,18 @@ impl<G: GameModule> Engine<G> {
         std::mem::take(&mut self.core.outbox)
     }
 
+    /// `SV_SpawnServer`'s `NET_Sleep(0xfa)` past its `loadingnewmap` loop, with or without a
+    /// client to tell (1.1d 0x808a324, 1.5b 0x8090e61, UO 0x8091cc4, CoD2 0x8093520, CoD4
+    /// 0x817525a), the queued lines out first: the load holds the loop for seconds.
+    pub(crate) fn send_before_load(&mut self) {
+        if let Some(net) = self.core.net_now.as_mut() {
+            for (to, pkt) in self.core.outbox.drain(..) {
+                (net.send)(to, &pkt);
+            }
+            (net.sleep)(std::time::Duration::from_millis(250));
+        }
+    }
+
     /// Whether `quit` ran or [`Self::fatal`] shut the server down; the
     /// binary flushes the outbox and exits.
     pub fn quit_requested(&self) -> bool {

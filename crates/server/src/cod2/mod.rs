@@ -132,9 +132,6 @@ pub struct Cod2Game {
     /// test client added after a map change is `bot1` (VERIFIED live, tdm
     /// past its score limit).
     bot_port: u32,
-    /// The socket and the wait `SV_SpawnServer` uses mid-command; without
-    /// it (a test) its OOB lines wait in the core's `outbox`.
-    net_now: Option<NetNow>,
     /// `games_mp.log` while a level runs with `g_log` set.
     game_log: crate::engine::gamelog::LevelLog,
     /// `SV_Shutdown` ran: no level, no packet read, no frame run until a
@@ -450,16 +447,6 @@ impl conn::ConnGame for Cod2Game {
     }
 }
 
-pub type NetSend = Box<dyn FnMut(SocketAddr, &[u8])>;
-
-/// What a command that blocks the frame loop sends through and waits on:
-/// `NET_OutOfBandPrint` at once, and `NET_Sleep(ms)` (cod2_lnxded
-/// 0x80d5cc4: a `select` on the socket, so a packet ends it early).
-pub struct NetNow {
-    pub send: NetSend,
-    pub sleep: Box<dyn FnMut(std::time::Duration)>,
-}
-
 impl Cod2Server {
     /// A server with no level: [`Self::load`] brings one up.
     pub fn new(mut cfg: Cod2Config, seed: u64, now: Instant) -> Self {
@@ -532,7 +519,6 @@ impl Cod2Server {
                 frame_clock: false,
                 bot_port: 0,
                 bots: None,
-                net_now: None,
                 killed: false,
                 game_log: Default::default(),
                 game_seed: None,
@@ -831,11 +817,6 @@ impl Cod2Server {
             Some(s) => s,
             None => self.rand() as u32,
         }
-    }
-
-    /// The loop's socket and wait for `SV_SpawnServer`'s send and sleep.
-    pub fn set_net_now(&mut self, net: NetNow) {
-        self.game.net_now = Some(net);
     }
 
     /// `SV_MasterHeartbeat(text)` at `dedicated 2`; the flatline ignores

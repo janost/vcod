@@ -9,10 +9,6 @@ use anyhow::Context;
 use vcod_cod4::install::Install;
 use vcod_cod4::net::stats::Stats;
 
-/// `SV_SpawnServer`'s `NET_Sleep(0xfa)` after `loadingnewmap`
-/// (0x8175253). VERIFIED.
-const SPAWN_SLEEP_MS: u64 = 250;
-
 impl Cod4Server {
     /// `SV_SpawnServer` over the running server (cod4-map-cycle.md 1): `loadingnewmap` to
     /// every client past `CS_CONNECTED` (0x81751f0), the load, every client back to it
@@ -76,14 +72,7 @@ impl Cod4Server {
         let gametype = self.game.cvars().get("g_gametype").to_string();
         let line = format!("loadingnewmap\n{map}\n{gametype}");
         self.send_oob_all(State::Primed, &line);
-        // `NET_Sleep(250)` past the loop, with or without a client to tell
-        // (0x817525a). The lines go out first (0x813d066).
-        if let Some(net) = self.game.net_now.as_mut() {
-            for (to, pkt) in self.core.outbox.drain(..) {
-                (net.send)(to, &pkt);
-            }
-            (net.sleep)(std::time::Duration::from_millis(SPAWN_SLEEP_MS));
-        }
+        self.send_before_load();
         log::info!("cod4: spawning {map} {gametype}");
         self.game.cfg.map = map.to_string();
         self.game.cvars_mut().set("mapname", map);

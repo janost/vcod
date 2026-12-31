@@ -71,5 +71,5 @@ raster is not counted: it says nothing about a GPU.
   messages, inside the 28 the server deltas across. The client then refuses
   them (cod4-netfields.md 14.4).
 - A level load holds the server's frame for seconds, so `loadingnewmap` has
-  to go out before the load (`Cod4Server::set_net_now`), in the harness as
+  to go out before the load (`EngineCore::net_now`), in the harness as
   in the binary.

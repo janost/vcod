@@ -20,6 +20,8 @@
 // gun raised probe_aimz from its own eye (origin + 60); its rounds on the
 // gunner go through finishPlayerDamage, the gunner's on it do nothing, and
 // a gunner it kills spawns again behind the gun two seconds later.
+// probe_marks 1: each frame logs where three bones of the client stand, off
+// script_origins linked to them: PROBE marks <time> <knee> <head> <wrist>.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -125,7 +127,8 @@ spawnBehind(gun)
 	self spawn(origin, (0, gun.angles[1], 0));
 	// A player with no model has no server DObj, and `player_die` returns
 	// at once without one (lnxded 0x810175a).
-	if(getCvarInt("probe_die") > 0 || getCvar("probe_shooter") != "")
+	marks = getCvarInt("probe_marks") > 0;
+	if(marks || getCvarInt("probe_die") > 0 || getCvar("probe_shooter") != "")
 	{
 		self detachAll();
 		self setModel("xmodel/playerbody_german_africa01");
@@ -135,6 +138,29 @@ spawnBehind(gun)
 	self giveWeapon("kar98k_mp");
 	self setSpawnWeapon("kar98k_mp");
 	logPrint("PROBE spawned " + self.origin + "\n");
+	if(marks)
+		self thread logMarks();
+}
+
+logMarks()
+{
+	self endon("disconnect");
+	wait 0.1;
+	knee = self mark("J_Knee_LE");
+	head = self mark("J_Head");
+	wrist = self mark("J_Wrist_RI");
+	for(;;)
+	{
+		wait 0.05;
+		logPrint("PROBE marks " + getTime() + " " + knee.origin + " " + head.origin + " " + wrist.origin + "\n");
+	}
+}
+
+mark(tag)
+{
+	at = spawn("script_origin", self.origin);
+	at linkTo(self, tag, (0, 0, 0), (0, 0, 0));
+	return at;
 }
 
 vectorScale(v, s)

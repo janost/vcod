@@ -608,7 +608,8 @@ fn a_dropped_rifle_hands_its_ammo_over() {
     assert!(after.iter().sum::<i32>() > before.unwrap().iter().sum::<i32>());
 }
 
-/// `gl_m16_mp`, the M16's alt (cod4-combat.md 10.3).
+/// `gl_m16_mp`, the M16's alt (cod4-combat.md 10.3), and where a script finds its grenade ahead of
+/// the first move (10.2).
 #[test]
 fn the_grenade_launcher_fires_its_grenade() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -617,14 +618,26 @@ fn the_grenade_launcher_fires_its_grenade() {
     let rt = side(&kill("target"));
     let cs0 = latin1(rt.gs.configstring(0));
     let mut seen = Vec::new();
+    let mut eye = glam::Vec3::ZERO;
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         if !(47_450..49_000).contains(&svs) {
             return;
         }
         let level = sv.game.level.as_mut().unwrap();
+        if svs == 47_450 {
+            level.rt.install_for_test(
+                "watch() {\n\
+                     while (getEntArray(\"grenade\", \"classname\").size == 0) wait 0.05;\n\
+                     level.thrown_at = getEntArray(\"grenade\", \"classname\")[0].origin;\n\
+                 }\n",
+            );
+            let ent = level.rt.client_entity(1).unwrap();
+            level.rt.start_thread_for_test(ent, "watch");
+        }
         let Some(ps) = level.pm_state(1) else {
             return;
         };
+        eye = ps.origin + glam::Vec3::Z * ps.view_height_current;
         let alt = level.rt.host.cod4().table.defs[27].alt as u8;
         for m in &level.rt.host.cod4().missiles {
             seen.push((m.weapon, m.pos.delta.length()));
@@ -647,7 +660,9 @@ fn the_grenade_launcher_fires_its_grenade() {
         probes[1].replay.clear();
         probes[1].replay.push_back((svs, vec![c]));
     };
-    let (_, _, sv) = ours_hooked(&install, &cs0, None, &[], &mut hook);
+    let (_, _, mut sv) = ours_hooked(&install, &cs0, None, &[], &mut hook);
+    let read = sv.game.level.as_mut().unwrap().rt.level_field("thrown_at");
+    assert_eq!(read, vcod_gsc::Value::Vector(eye.to_array()));
     let alt = sv.game.level.as_ref().unwrap().rt.host.cod4().table.defs[27].alt as u32;
     assert!(alt != 0);
     // It strikes inside its 375-unit arming distance and bounces on as a

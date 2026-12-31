@@ -9,6 +9,16 @@ use std::rc::Rc;
 use vcod_common::net::huffman::Huffman;
 use vcod_common::net::wire::Transport;
 
+type NetSend = Box<dyn FnMut(SocketAddr, &[u8])>;
+
+/// What a command that blocks the frame loop sends through and waits on:
+/// `NET_OutOfBandPrint` at once, and `NET_Sleep(ms)` (cod2_lnxded
+/// 0x80d5cc4: a `select` on the socket, so a packet ends it early).
+pub struct NetNow {
+    pub send: NetSend,
+    pub sleep: Box<dyn FnMut(std::time::Duration)>,
+}
+
 pub struct EngineCore<C> {
     /// The wire's transport: version, netchan framing, codec, paks. CoD1
     /// keeps it in step with its `Cod1Wire` (`Server::set_protocol`).
@@ -16,6 +26,9 @@ pub struct EngineCore<C> {
     pub huff: Huffman,
     /// The datagrams this frame or packet produced, drained by the binary.
     pub outbox: Vec<(SocketAddr, Vec<u8>)>,
+    /// The socket and the wait `SV_SpawnServer` uses mid-command; without
+    /// it (a test) its OOB lines wait in the `outbox`.
+    pub net_now: Option<NetNow>,
     /// The process's `rand()` stream: the challenges, the checksum feed and every draw the
     /// game borrows. CoD1's is glibc's, shared with its game host (map-cycle doc 4.8.1);
     /// CoD2's and CoD4's keep vcod's xorshift until a level's own is up.
@@ -145,6 +158,7 @@ impl<C> EngineCore<C> {
             transport,
             huff: Huffman::new(),
             outbox: Vec::new(),
+            net_now: None,
             rng: LibcRand::xorshift(seed),
             checksum_feed: 0,
             configstrings: Vec::new(),

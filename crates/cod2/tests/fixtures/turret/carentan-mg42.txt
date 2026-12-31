@@ -1,1677 +1,2133 @@
 # map mp_carentan
-# made by: PROBE_GSC=crates/cod2/tests/fixtures/turret/probe_turret.gsc tools/run_probe_cod2.sh turret mp_carentan 1718 1824 5 0 <out> (retail cod2_lnxded 1.3, defaults); the gun is entity 295, mg42_bipod_stand_mp at (1718 1824 5) yaw 233.1
+# made by: PROBE_GSC=crates/cod2/tests/fixtures/turret/probe_turret.gsc tools/run_probe_cod2.sh turret mp_carentan 1718 1824 5 0 <out> (retail cod2_lnxded 1.3, pure, defaults, +set probe_marks 1)
 # move_probe --script turret: com_maxfps 85, cl_maxpackets 30, cl_packetdup 1
+# weapons defaultweapon_mp mg42_bipod_stand_mp 30cal_stand_mp kar98k_mp
+# cmd 5750 I "1"
 # spawn (1742.0168 1855.9874 -22.553658) view (0 -126.903076)
-s 2 4900 commandTime=1324 origin[1]=44e7ff99 origin[0]=44d9c08a viewangles[1]=c2fdce60 origin[2]=c1b46de4 legsAnim=28a pm_flags=800000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3fe weapon=4 weapons[0]=10 weaponslots[0]=400 delta_angles[1]=a5c2 viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 cursorHint=6
+s 4 5750 commandTime=1676 origin[1]=44e7ff99 origin[0]=44d9c08a viewangles[1]=c2fdce60 origin[2]=c1b46de4 legsAnim=28a pm_flags=800000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3fe weapon=4 weapons[0]=10 weaponslots[0]=400 delta_angles[1]=a5c2 viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 cursorHint=6 S[0]=64 S[2]=64 S[3]=3f S[5]=1 A[2]=37 C[2]=5
+e 202 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
+e 207 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
+e 238 pos.trBase[1]=44df4000 pos.trBase[0]=c44a8000 angles2[1]=43960000 pos.trBase[2]=42d00000 eType=8 scale=5 origin2[2]=3f800000
+e 239 pos.trBase[1]=44cf2000 pos.trBase[0]=43e80000 angles2[1]=43960000 pos.trBase[2]=43280000 eType=8 scale=5 origin2[2]=3f800000
+e 240 pos.trBase[1]=44f90000 pos.trBase[0]=c400c000 angles2[1]=43960000 pos.trBase[2]=42400000 eType=8 scale=5 origin2[2]=3f800000
+e 241 pos.trBase[1]=450ae000 pos.trBase[0]=c4514000 angles2[1]=43960000 pos.trBase[2]=42440000 eType=8 scale=5 origin2[2]=3f800000
+e 242 pos.trBase[1]=44c48000 pos.trBase[0]=447c0000 angles2[1]=43960000 pos.trBase[2]=420c0000 eType=8 scale=5 origin2[2]=3f800000
+e 243 pos.trBase[1]=44c96000 pos.trBase[0]=4493a000 angles2[1]=43960000 pos.trBase[2]=436b0000 eType=8 scale=5 origin2[2]=3f800000
+e 244 pos.trBase[1]=44fd8000 pos.trBase[0]=43e90000 angles2[1]=43960000 pos.trBase[2]=c2a00000 eType=8 scale=5 origin2[2]=3f800000
+e 245 pos.trBase[1]=44e36000 pos.trBase[0]=42d60000 angles2[1]=43960000 pos.trBase[2]=c2ba0000 eType=8 scale=5 origin2[2]=3f800000
+e 246 pos.trBase[1]=43f28000 pos.trBase[0]=c3720000 angles2[1]=447a0000 pos.trBase[2]=c1000000 eType=8 scale=2 origin2[2]=3f800000
+e 247 pos.trBase[1]=c4284000 pos.trBase[0]=43ba0000 angles2[1]=447a0000 pos.trBase[2]=42380000 eType=8 scale=2 origin2[2]=3f800000
+e 248 pos.trBase[1]=c34a0000 pos.trBase[0]=43b50000 angles2[1]=447a0000 pos.trBase[2]=42380000 eType=8 scale=2 origin2[2]=3f800000
+e 249 pos.trBase[1]=436e0000 pos.trBase[0]=43eb0000 angles2[1]=447a0000 pos.trBase[2]=40000000 eType=8 scale=2 origin2[2]=3f800000
+e 250 pos.trBase[1]=45131000 pos.trBase[0]=c3640000 angles2[1]=447a0000 pos.trBase[2]=c1700000 eType=8 scale=2 origin2[2]=3f800000
+e 251 pos.trBase[1]=45209000 pos.trBase[0]=4469c000 angles2[1]=447a0000 pos.trBase[2]=c2440000 eType=8 scale=2 origin2[2]=3f800000
+e 252 pos.trBase[1]=43ae8000 pos.trBase[0]=44aec000 angles2[1]=447a0000 pos.trBase[2]=c1800000 eType=8 scale=2 origin2[2]=3f800000
+e 253 pos.trBase[1]=4486c000 pos.trBase[0]=44bce000 angles2[1]=447a0000 pos.trBase[2]=c21c0000 eType=8 scale=2 origin2[2]=3f800000
+e 254 pos.trBase[1]=44fa6000 pos.trBase[0]=44c14000 angles2[1]=447a0000 pos.trBase[2]=c2280000 eType=8 scale=2 origin2[2]=3f800000
+e 255 pos.trBase[1]=44718000 pos.trBase[0]=43ec8000 angles2[1]=447a0000 pos.trBase[2]=c0000000 eType=8 scale=2 origin2[2]=3f800000
+e 256 pos.trBase[1]=448ac000 pos.trBase[0]=c3700000 angles2[1]=447a0000 pos.trBase[2]=c1b80000 eType=8 scale=2 origin2[2]=3f800000
+e 257 pos.trBase[1]=44c4c000 pos.trBase[0]=c3700000 angles2[1]=447a0000 pos.trBase[2]=c1b80000 eType=8 scale=2 origin2[2]=3f800000
+e 293 pos.trBase[1]=441b0000 pos.trBase[0]=43850000 angles2[1]=447a0000 pos.trBase[2]=438c0000 eType=8 scale=4 origin2[2]=3f800000
+e 294 pos.trBase[1]=45569000 pos.trBase[0]=440dc000 angles2[1]=44fa0000 pos.trBase[2]=c2500000 eType=8 scale=3 origin2[2]=3f800000
 e 295 pos.trBase[1]=44e40000 pos.trBase[0]=44d6c000 apos.trBase[1]=c2fdce60 pos.trBase[2]=40a00000 eType=9 angles2[0]=c27c0000 apos.trType=3 weapon=2 index=19
-c 4902 0 4 0 0 0 0 0 0
-c 4914 0 4 0 0 0 0 0 0
-c 4926 0 4 0 0 0 0 0 0
-p 3
-c 4938 0 4 0 0 0 0 0 0
-s 3 4950 commandTime=133e legsAnim=99 holdBreathScale=3f1746dd
-c 4952 0 4 0 0 0 0 0 0
-c 4963 0 4 0 0 0 0 0 0
-p 6
-c 4977 0 4 0 0 0 0 0 0
-c 4990 0 4 0 0 0 0 0 0
-s 4 5000 commandTime=1363 holdBreathScale=3f2cdb06
-c 5001 0 4 0 0 0 0 0 0
-p 6
-c 5016 0 4 0 0 0 0 0 0
-c 5029 0 4 0 0 0 0 0 0
-c 5043 0 4 0 0 0 0 0 0
-p 6
-s 5 5050 commandTime=13b3 holdBreathScale=3f4d984d
-c 5057 0 4 0 0 0 0 0 0
-c 5071 0 4 0 0 0 0 0 0
-c 5082 0 4 0 0 0 0 0 0
-p 6
-c 5094 0 4 0 0 0 0 0 0
-s 6 5100 commandTime=13da holdBreathScale=3f587fa7
-c 5107 0 4 0 0 0 0 0 0
-c 5120 0 4 0 0 0 0 0 0
-p 6
-c 5131 0 4 0 0 0 0 0 0
-c 5144 0 4 0 0 0 0 0 0
-s 7 5150 commandTime=1400 holdBreathScale=3f60d698
-c 5156 0 4 0 0 0 0 0 0
-p 6
-c 5168 0 4 0 0 0 0 0 0
-c 5180 0 4 0 0 0 0 0 0
-c 5193 0 4 0 0 0 0 0 0
-p 6
-s 8 5200 commandTime=1449 holdBreathScale=3f6c3a18
-c 5205 0 4 0 0 0 0 0 0
-c 5217 0 4 0 0 0 0 0 0
-c 5228 0 4 0 0 0 0 0 0
-p 6
-c 5240 0 4 0 0 0 0 0 0
-s 9 5250 commandTime=146c holdBreathScale=3f70187a
-c 5252 0 4 0 0 0 0 0 0
-c 5272 0 4 0 0 0 0 0 0
-p 6
-c 5284 0 4 0 0 0 0 0 0
-c 5296 0 4 0 0 0 0 0 0
-s 10 5300 commandTime=1498 holdBreathScale=3f73f26e
-c 5309 0 4 0 0 0 0 0 0
-p 6
-c 5322 0 4 0 0 0 0 0 0
-c 5335 0 4 0 0 0 0 0 0
-c 5346 0 4 0 0 0 0 0 0
-p 6
-s 11 5350 commandTime=14e2 holdBreathScale=3f7866c4
-c 5359 0 4 0 0 0 0 0 0
-c 5372 0 4 0 0 0 0 0 0
-c 5383 0 4 0 0 0 0 0 0
-p 6
-c 5398 0 4 0 0 0 0 0 0
-s 12 5400 commandTime=1507 holdBreathScale=3f79f786
-c 5409 0 4 0 0 0 0 0 0
-c 5423 0 4 0 0 0 0 0 0
-p 6
-c 5434 0 4 0 0 0 0 0 0
-s 13 5450 commandTime=152f holdBreathScale=3f7b4d8f
-c 5447 0 4 0 0 0 0 0 0
-c 5458 0 4 0 0 0 0 0 0
-p 6
-c 5470 0 4 0 0 0 0 0 0
-c 5481 0 4 0 0 0 0 0 0
-c 5495 0 4 0 0 0 0 0 0
-p 6
-s 14 5500 commandTime=1577 holdBreathScale=3f7d0024
-c 5507 0 4 0 0 0 0 0 0
-c 5519 0 4 0 0 0 0 0 0
-c 5530 0 4 0 0 0 0 0 0
-p 6
-c 5543 0 4 0 0 0 0 0 0
-s 15 5550 commandTime=159a holdBreathScale=3f7d9660
-c 5554 0 4 0 0 0 0 0 0
-c 5565 0 4 0 0 0 0 0 0
-p 6
-c 5579 0 4 0 0 0 0 0 0
-c 5591 0 4 0 0 0 0 0 0
-s 16 5600 commandTime=15bd holdBreathScale=3f7e0f3c
-c 5604 0 4 0 0 0 0 0 0
-p 6
-c 5616 0 4 0 0 0 0 0 0
-c 5630 0 4 0 0 0 0 0 0
-c 5641 0 4 0 0 0 0 0 0
-p 6
-s 17 5650 commandTime=1609 holdBreathScale=3f7ecae3
-c 5653 0 4 0 0 0 0 0 0
-c 5665 0 4 0 0 0 0 0 0
-c 5680 0 4 0 0 0 0 0 0
-p 6
-c 5692 0 4 0 0 0 0 0 0
-s 18 5700 commandTime=1630 holdBreathScale=3f7f0dc1
-c 5704 0 4 0 0 0 0 0 0
-c 5720 0 4 0 0 0 0 0 0
-p 6
-c 5735 0 4 0 0 0 0 0 0
-c 5747 0 4 0 0 0 0 0 0
-s 19 5750 commandTime=1658 holdBreathScale=3f7f4369
-c 5759 0 4 0 0 0 0 0 0
-p 6
-c 5772 0 4 0 0 0 0 0 0
-c 5784 0 4 0 0 0 0 0 0
-c 5795 0 4 0 0 0 0 0 0
-p 6
-s 20 5800 commandTime=16a3 holdBreathScale=3f7f89e5
-c 5807 0 4 0 0 0 0 0 0
-c 5819 0 4 0 0 0 0 0 0
-c 5832 0 4 0 0 0 0 0 0
-p 6
+e 296 pos.trBase[1]=44d7a000 pos.trBase[0]=c489c000 angles2[1]=44fa0000 pos.trBase[2]=c1d80000 eType=8 scale=3 origin2[2]=3f800000
+e 297 pos.trBase[1]=45298000 pos.trBase[0]=44c40000 angles2[1]=44fa0000 pos.trBase[2]=c23c0000 eType=8 scale=3 origin2[2]=3f800000
+e 599 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
+e 600 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
+e 601 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
+e 617 pos.trBase[1]=451ec000 pos.trBase[0]=c2d80000 apos.trBase[1]=c3040030 pos.trBase[2]=c1f00000 eType=6 index=3c
+e 619 eType=6 solid=ffffff index=3
+e 620 eType=6 solid=ffffff index=4
+e 623 pos.trBase[1]=44ffc000 pos.trBase[0]=44e2c000 apos.trBase[1]=c32800c0 pos.trBase[2]=c1d00000 eType=6 index=3f
+e 625 eType=6 solid=ffffff index=6
+e 626 eType=6 solid=ffffff index=7
+r 0 name[0]=646f6376 name[4]=65766f6d modelindex=4d attachModelIndex[1]=4f attachModelIndex[0]=4e name[8]=73
+c 5751 0 4 0 0 0 0 0 0
+c 5762 0 4 0 0 0 0 0 0
+c 5773 0 4 0 0 0 0 0 0
+c 5785 0 4 0 0 0 0 0 0
+p 4
+c 5798 0 4 0 0 0 0 0 0
+s 5 5800 commandTime=1699 legsAnim=99 holdBreathScale=3f1cf553
+c 5810 0 4 0 0 0 0 0 0
+c 5822 0 4 0 0 0 0 0 0
+p 7
+c 5833 0 4 0 0 0 0 0 0
 c 5845 0 4 0 0 0 0 0 0
-s 21 5850 commandTime=16c8 holdBreathScale=3f7fa239
-c 5857 0 4 0 0 0 0 0 0
-c 5868 0 4 0 0 0 0 0 0
+s 6 5850 commandTime=16be holdBreathScale=3f315c17
+c 5856 0 4 0 0 0 0 0 0
 p 6
-c 5880 0 4 0 0 0 0 0 0
-c 5892 0 4 0 0 0 0 0 0
-s 22 5900 commandTime=16ec holdBreathScale=3f7fb510
-c 5903 20 4 0 0 0 0 0 0
+c 5867 0 4 0 0 0 0 0 0
+c 5879 0 4 0 0 0 0 0 0
+c 5891 0 4 0 0 0 0 0 0
 p 6
-c 5917 20 4 0 0 0 0 0 0
-c 5929 20 4 0 0 0 0 0 0
-c 5940 20 4 0 0 0 0 0 0
+s 7 5900 commandTime=1703 holdBreathScale=3f4ccb01
+c 5903 0 4 0 0 0 0 0 0
+c 5914 0 4 0 0 0 0 0 0
+c 5927 0 4 0 0 0 0 0 0
 p 6
-s 23 5950 commandTime=1734 origin[1]=44e8008a origin[0]=44da966b origin[2]=c1b0841f legsAnim=234 aimSpreadScale=3eb42c2f weapAnim=200 eFlags=302 holdBreathScale=3f800000 groundEntityNum=3ff cursorHintString=1 viewlocked_entNum=127 viewlocked=1 viewAngleClampRange[1]=42340000 viewAngleClampRange[0]=41700000 viewAngleClampBase[1]=4369199a
-e 295 angles2[1]=bb4a0000 eFlags=2 angles2[0]=0
-c 5952 20 4 0 0 0 0 0 0
-c 5964 20 4 0 0 0 0 0 0
-c 5976 20 4 0 0 0 0 0 0
+c 5940 0 4 0 0 0 0 0 0
+s 8 5950 commandTime=1727 holdBreathScale=3f571401
+c 5951 0 4 0 0 0 0 0 0
+c 5963 0 4 0 0 0 0 0 0
 p 6
-c 5988 20 4 0 0 0 0 0 0
-s 24 6000 commandTime=1758 origin[1]=44e8027f origin[0]=44da97e3 origin[2]=c1b07a0c aimSpreadScale=3f671738 weapAnim=0
-c 6002 0 4 0 0 0 0 0 0
-c 6015 0 4 0 0 0 0 0 0
+c 5975 0 4 0 0 0 0 0 0
+c 5987 0 4 0 0 0 0 0 0
+c 5999 0 4 0 0 0 0 0 0
 p 6
-c 6027 0 4 0 0 0 0 0 0
-c 6039 0 4 0 0 0 0 0 0
-s 25 6050 commandTime=177f origin[1]=44e80284 origin[0]=44da97e7 origin[2]=c1b079f2 aimSpreadScale=3fbfec47 weapAnim=200
-c 6050 0 4 0 0 0 0 0 0
+s 9 6000 commandTime=176f holdBreathScale=3f65dd67
+c 6011 0 4 0 0 0 0 0 0
+c 6023 0 4 0 0 0 0 0 0
+c 6035 0 4 0 0 0 0 0 0
 p 6
-c 6062 0 4 0 0 0 0 0 0
-c 6075 0 4 0 0 0 0 0 0
-c 6087 0 4 0 0 0 0 0 0
+c 6047 0 4 0 0 0 0 0 0
+s 10 6050 commandTime=1793 holdBreathScale=3f6b1d04
+c 6058 0 4 0 0 0 0 0 0
+c 6070 0 4 0 0 0 0 0 0
 p 6
-s 26 6100 commandTime=17c7 origin[2]=c1b079f1 aimSpreadScale=402676b9
-c 6099 0 4 0 0 0 0 0 0
-c 6112 0 4 0 0 0 0 0 0
-c 6123 0 4 0 0 0 0 0 0
+c 6082 0 4 0 0 0 0 0 0
+c 6095 0 4 0 0 0 0 0 0
+s 11 6100 commandTime=17b6 holdBreathScale=3f6f332d
+c 6107 0 4 0 0 0 0 0 0
 p 6
+c 6119 0 4 0 0 0 0 0 0
+c 6131 0 4 0 0 0 0 0 0
 c 6144 0 4 0 0 0 0 0 0
-s 27 6150 commandTime=17eb origin[2]=c1b079f0 aimSpreadScale=4049b707 weapAnim=0
-c 6157 0 4 0 0 0 0 0 0
-p 5
-c 6168 0 4 0 0 0 0 0 0
+p 6
+s 12 6150 commandTime=1800 holdBreathScale=3f756887
+c 6156 0 4 0 0 0 0 0 0
+c 6167 0 4 0 0 0 0 0 0
 c 6179 0 4 0 0 0 0 0 0
-c 6192 0 4 0 0 0 0 0 0
-p 5
-s 28 6200 commandTime=1830 aimSpreadScale=4086a3d1 weapAnim=200
-c 6204 0 4 0 0 0 0 0 0
-c 6217 0 4 0 0 0 0 0 0
-c 6232 0 4 0 0 0 0 0 0
 p 6
-c 6245 0 4 0 0 0 0 0 0
-s 29 6250 commandTime=1858 aimSpreadScale=409a3952 weapAnim=0
-c 6257 0 4 0 0 0 0 0 0
-c 6269 0 4 0 0 0 0 0 0
+c 6190 0 4 0 0 0 0 0 0
+s 13 6200 commandTime=1823 holdBreathScale=3f777b09
+c 6203 0 4 0 0 0 0 0 0
+c 6215 0 4 0 0 0 0 0 0
 p 6
-c 6281 0 4 0 0 0 0 0 0
-c 6293 0 4 0 0 0 0 0 0
-s 30 6300 commandTime=187d aimSpreadScale=40ac56ce weapAnim=200
-c 6306 0 4 0 0 0 0 0 0
+c 6227 0 4 0 0 0 0 0 0
+c 6239 0 4 0 0 0 0 0 0
+s 14 6250 commandTime=1847 holdBreathScale=3f793118
+c 6250 0 4 0 0 0 0 0 0
 p 6
-c 6317 0 4 0 0 0 0 0 0
-c 6329 0 4 0 0 0 0 0 0
-c 6342 0 4 0 0 0 0 0 0
+c 6262 0 4 0 0 0 0 0 0
+c 6274 0 4 0 0 0 0 0 0
+c 6286 0 4 0 0 0 0 0 0
 p 6
-s 31 6350 commandTime=18c6 aimSpreadScale=40d01471
-c 6355 0 4 0 0 0 0 0 0
-c 6368 0 4 0 0 0 0 0 0
-c 6381 0 4 0 0 0 0 0 0
+c 6298 0 4 0 0 0 0 0 0
+s 15 6300 commandTime=188e holdBreathScale=3f7b9fa1
+c 6310 0 4 0 0 0 0 0 0
+c 6324 0 4 0 0 0 0 0 0
 p 6
-c 6393 0 4 0 0 0 0 0 0
-s 32 6400 commandTime=18ed aimSpreadScale=40e32c9d weapAnim=0
-c 6405 0 4 0 0 0 0 0 0
-c 6417 0 4 0 0 0 0 0 0
+c 6336 0 4 0 0 0 0 0 0
+c 6349 0 4 0 0 0 0 0 0
+s 16 6350 commandTime=18b4 holdBreathScale=3f7c8c34
+c 6363 0 4 0 0 0 0 0 0
 p 6
-c 6431 0 4 0 0 0 0 0 0
-c 6442 0 4 0 0 0 0 0 0
-s 33 6450 commandTime=1911 aimSpreadScale=40f4ccc1 weapAnim=200
-c 6454 0 4 0 0 0 0 0 0
+c 6375 0 4 0 0 0 0 0 0
+c 6389 0 4 0 0 0 0 0 0
+c 6402 0 4 0 0 0 0 0 0
 p 6
-c 6468 0 4 0 0 0 0 0 0
-c 6480 0 4 0 0 0 0 0 0
-c 6492 0 4 0 0 0 0 0 0
+s 17 6400 commandTime=1902 holdBreathScale=3f7de11f
+c 6414 0 4 0 0 0 0 0 0
+c 6426 0 4 0 0 0 0 0 0
+c 6438 0 4 0 0 0 0 0 0
 p 6
-s 34 6500 commandTime=195c aimSpreadScale=410cc288
-c 6506 0 4 0 0 0 0 0 0
-c 6519 0 4 0 0 0 0 0 0
-c 6533 0 4 0 0 0 0 0 0
+s 18 6450 commandTime=1926 holdBreathScale=3f7e4e24
+c 6451 0 4 0 0 0 0 0 0
+c 6463 0 4 0 0 0 0 0 0
+c 6475 0 4 0 0 0 0 0 0
 p 6
-c 6544 0 4 0 0 0 0 0 0
-s 35 6550 commandTime=1985 aimSpreadScale=4116cbf4 weapAnim=0
-c 6560 0 4 0 0 0 0 0 0
-c 6572 0 4 0 0 0 0 0 0
+c 6487 0 4 0 0 0 0 0 0
+c 6499 0 4 0 0 0 0 0 0
+s 19 6500 commandTime=194b holdBreathScale=3f7ea782
+c 6512 0 4 0 0 0 0 0 0
 p 6
-c 6584 0 4 0 0 0 0 0 0
+c 6524 0 4 0 0 0 0 0 0
+c 6536 0 4 0 0 0 0 0 0
+c 6548 0 4 0 0 0 0 0 0
+p 6
+s 20 6550 commandTime=1994 holdBreathScale=3f7f2567
+c 6561 0 4 0 0 0 0 0 0
+c 6573 0 4 0 0 0 0 0 0
+c 6585 0 4 0 0 0 0 0 0
+p 6
 c 6597 0 4 0 0 0 0 0 0
-s 36 6600 commandTime=19ac aimSpreadScale=41205808 weapAnim=200
-c 6611 0 4 0 0 0 0 0 0
+s 21 6600 commandTime=19b9 holdBreathScale=3f7f526e
+c 6610 0 4 0 0 0 0 0 0
+c 6622 0 4 0 0 0 0 0 0
 p 6
-c 6623 0 4 0 0 0 0 0 0
-c 6637 0 4 0 0 0 0 0 0
-s 37 6650 commandTime=19d3 aimSpreadScale=4129e41d weapAnim=0
-c 6652 0 4 0 0 0 0 0 0
+c 6634 0 4 0 0 0 0 0 0
+c 6646 0 4 0 0 0 0 0 0
+s 22 6650 commandTime=19de holdBreathScale=3f7f762e
+c 6659 0 4 0 0 0 0 0 0
 p 6
-c 6665 0 4 0 0 0 0 0 0
-c 6676 0 4 0 0 0 0 0 0
-c 6688 0 4 0 0 0 0 0 0
+c 6670 0 4 0 0 0 0 0 0
+c 6683 0 4 0 0 0 0 0 0
+c 6696 0 4 0 0 0 0 0 0
 p 6
-s 38 6700 commandTime=1a20 aimSpreadScale=413cbd9b
-c 6704 0 4 0 0 0 0 0 0
-c 6716 0 4 0 0 0 0 0 0
-c 6729 0 4 0 0 0 0 0 0
+s 23 6700 commandTime=1a28 holdBreathScale=3f7fa91d
+c 6708 0 4 0 0 0 0 0 0
+c 6719 0 4 0 0 0 0 0 0
+c 6732 0 4 0 0 0 0 0 0
 p 6
-c 6741 0 4 0 0 0 0 0 0
-s 39 6750 commandTime=1a49 aimSpreadScale=4146c706 weapAnim=200
-c 6752 0 4 0 0 0 0 0 0
-c 6764 0 4 0 0 0 0 0 0
+c 6745 0 4 0 0 0 0 0 0
+s 24 6750 commandTime=1a4c holdBreathScale=3f7fba90
+c 6757 20 4 0 0 0 0 0 0
+c 6769 20 4 0 0 0 0 0 0
 p 6
-c 6776 0 4 0 0 0 0 0 0
-c 6788 0 4 0 0 0 0 0 0
-s 40 6800 commandTime=1a6c aimSpreadScale=414f586d weapAnim=0
-c 6802 0 4 0 0 0 0 0 0
+c 6781 20 4 0 0 0 0 0 0
+c 6794 20 4 0 0 0 0 0 0
+s 25 6800 commandTime=1a71 origin[1]=44e8008a origin[0]=44da966b origin[2]=c1b0841f legsAnim=234 weapAnim=200 eFlags=302 holdBreathScale=3f800000 groundEntityNum=3ff cursorHintString=1 viewlocked_entNum=127 viewlocked=1 viewAngleClampRange[1]=42340000 viewAngleClampRange[0]=41700000 viewAngleClampBase[1]=4369199a
+e 295 angles2[1]=bb4a0000 eFlags=2 angles2[0]=0
+c 6806 20 4 0 0 0 0 0 0
 p 6
-c 6815 0 4 0 0 0 0 0 0
-c 6827 0 4 0 0 0 0 0 0
-c 6839 0 4 0 0 0 0 0 0
+c 6818 20 4 0 0 0 0 0 0
+c 6830 20 4 0 0 0 0 0 0
+c 6841 20 4 0 0 0 0 0 0
 p 6
-s 41 6850 commandTime=1ab7 aimSpreadScale=4161b494
-c 6850 0 4 0 0 0 0 0 0
-c 6862 0 4 0 0 0 0 0 0
-c 6878 0 4 0 0 0 0 0 0
+s 26 6850 commandTime=1ab9 origin[1]=44e80285 origin[0]=44da97e8 origin[2]=c1b079ea aimSpreadScale=3f8d012d
+c 6853 0 4 0 0 0 0 0 0
+c 6865 0 4 0 0 0 0 0 0
+c 6877 0 4 0 0 0 0 0 0
 p 6
-c 6891 0 4 0 0 0 0 0 0
-s 42 6900 commandTime=1ade aimSpreadScale=416b40a8 weapAnim=200
-c 6902 0 4 0 0 3640 0 0 0
-c 6915 0 4 0 0 3640 0 0 0
+c 6889 0 4 0 0 0 0 0 0
+c 6900 0 4 0 0 0 0 0 0
+s 27 6900 commandTime=1add origin[1]=44e8028a origin[0]=44da97ec origin[2]=c1b079d1 aimSpreadScale=3fd381bd weapAnim=0
+c 6911 0 4 0 0 0 0 0 0
 p 6
-c 6927 0 4 0 0 3640 0 0 0
-c 6939 0 4 0 0 3640 0 0 0
-c 6951 0 4 0 0 3640 0 0 0
+c 6924 0 4 0 0 0 0 0 0
+c 6937 0 4 0 0 0 0 0 0
+c 6949 0 4 0 0 0 0 0 0
 p 6
-s 43 6950 commandTime=1b27 viewangles[1]=c2d5d0e0 aimSpreadScale=417d1f79
+s 28 6950 commandTime=1b25 origin[2]=c1b079ce aimSpreadScale=4030417a
+c 6962 0 4 0 0 0 0 0 0
+c 6975 0 4 0 0 0 0 0 0
+c 6986 0 4 0 0 0 0 0 0
+p 6
+c 6998 0 4 0 0 0 0 0 0
+s 29 7000 commandTime=1b4a origin[2]=c1b079cf aimSpreadScale=40547c78 weapAnim=200
+c 7010 0 4 0 0 0 0 0 0
+c 7022 0 4 0 0 0 0 0 0
+p 6
+c 7035 0 4 0 0 0 0 0 0
+c 7047 0 4 0 0 0 0 0 0
+s 30 7050 commandTime=1b6e origin[2]=c1b079ce aimSpreadScale=4077bcc0 weapAnim=0
+c 7059 0 4 0 0 0 0 0 0
+p 6
+c 7071 0 4 0 0 0 0 0 0
+c 7085 0 4 0 0 0 0 0 0
+c 7096 0 4 0 0 0 0 0 0
+p 6
+s 31 7100 commandTime=1bb8 origin[2]=c1b079cf aimSpreadScale=40a01959
+c 7107 0 4 0 0 0 0 0 0
+c 7119 0 4 0 0 0 0 0 0
+c 7131 0 4 0 0 0 0 0 0
+p 6
+c 7143 0 4 0 0 0 0 0 0
+s 32 7150 commandTime=1bdb origin[2]=c1b079ce aimSpreadScale=40b13c28 weapAnim=200
+c 7154 0 4 0 0 0 0 0 0
+c 7167 0 4 0 0 0 0 0 0
+p 6
+c 7180 0 4 0 0 0 0 0 0
+c 7192 0 4 0 0 0 0 0 0
+s 33 7200 commandTime=1bff origin[2]=c1b079cf aimSpreadScale=40c2dc4f weapAnim=0
+c 7203 0 4 0 0 0 0 0 0
+p 6
+c 7216 0 4 0 0 0 0 0 0
+c 7228 0 4 0 0 0 0 0 0
+c 7240 0 4 0 0 0 0 0 0
+p 6
+s 34 7250 commandTime=1c48 origin[2]=c1b079ce aimSpreadScale=40e699f2
+c 7251 0 4 0 0 0 0 0 0
+c 7263 0 4 0 0 0 0 0 0
+c 7275 0 4 0 0 0 0 0 0
+p 6
+c 7287 0 4 0 0 0 0 0 0
+c 7299 0 4 0 0 0 0 0 0
+s 35 7300 commandTime=1c6b origin[2]=c1b079cf aimSpreadScale=40f7bcc1 weapAnim=200
+c 7312 0 4 0 0 0 0 0 0
+p 6
+c 7324 0 4 0 0 0 0 0 0
+c 7336 0 4 0 0 0 0 0 0
+c 7348 0 4 0 0 0 0 0 0
+p 6
+s 36 7350 commandTime=1cb4 origin[2]=c1b079ce aimSpreadScale=410dbd31
+c 7360 0 4 0 0 0 0 0 0
+c 7372 0 4 0 0 0 0 0 0
+c 7385 0 4 0 0 0 0 0 0
+p 6
+c 7397 0 4 0 0 0 0 0 0
+s 37 7400 commandTime=1cd9 origin[2]=c1b079cf aimSpreadScale=4116cbef weapAnim=0
+c 7409 0 4 0 0 0 0 0 0
+c 7421 0 4 0 0 0 0 0 0
+p 6
+c 7433 0 4 0 0 0 0 0 0
+c 7445 0 4 0 0 0 0 0 0
+s 38 7450 commandTime=1cfd origin[2]=c1b079ce aimSpreadScale=411f9c01 weapAnim=200
+c 7457 0 4 0 0 0 0 0 0
+p 6
+c 7469 0 4 0 0 0 0 0 0
+c 7481 0 4 0 0 0 0 0 0
+c 7492 0 4 0 0 0 0 0 0
+p 6
+s 39 7500 commandTime=1d44 origin[2]=c1b079cf aimSpreadScale=4130fd7a
+c 7504 0 4 0 0 0 0 0 0
+c 7516 0 4 0 0 0 0 0 0
+c 7527 0 4 0 0 0 0 0 0
+p 6
+c 7539 0 4 0 0 0 0 0 0
+c 7551 0 4 0 0 0 0 0 0
+s 40 7550 commandTime=1d67 origin[2]=c1b079ce aimSpreadScale=41398ee1 weapAnim=0
+c 7562 0 4 0 0 0 0 0 0
+p 6
+c 7574 0 4 0 0 0 0 0 0
+c 7586 0 4 0 0 0 0 0 0
+c 7598 0 4 0 0 0 0 0 0
+p 6
+s 41 7600 commandTime=1d8a origin[2]=c1b079cf aimSpreadScale=41422048 weapAnim=200
+c 7612 0 4 0 0 0 0 0 0
+c 7625 0 4 0 0 0 0 0 0
+c 7637 0 4 0 0 0 0 0 0
+p 6
+c 7649 0 4 0 0 0 0 0 0
+s 42 7650 commandTime=1dd5 origin[2]=c1b079ce aimSpreadScale=41547c6f
+c 7661 0 4 0 0 0 0 0 0
+c 7673 0 4 0 0 0 0 0 0
+p 6
+c 7685 0 4 0 0 0 0 0 0
+c 7697 0 4 0 0 0 0 0 0
+s 43 7700 commandTime=1df9 origin[2]=c1b079cf aimSpreadScale=415d4c81 weapAnim=0
+c 7709 0 4 0 0 0 0 0 0
+p 6
+c 7721 0 4 0 0 0 0 0 0
+c 7733 0 4 0 0 0 0 0 0
+c 7745 0 4 0 0 0 0 0 0
+p 6
+s 44 7750 commandTime=1e41 origin[2]=c1b079ce aimSpreadScale=416eeca5
+c 7756 0 4 0 0 3640 0 0 0
+c 7768 0 4 0 0 3640 0 0 0
+c 7780 0 4 0 0 3640 0 0 0
+p 6
+c 7792 0 4 0 0 3640 0 0 0
+s 45 7800 commandTime=1e64 viewangles[1]=c2d5d0e0 origin[2]=c1b079cf aimSpreadScale=41777e0c weapAnim=200
 e 295 angles2[1]=419fefb0
-c 6963 0 4 0 0 3640 0 0 0
-c 6975 0 4 0 0 3640 0 0 0
-c 6986 0 4 0 0 3640 0 0 0
+c 7804 0 4 0 0 3640 0 0 0
+c 7816 0 4 0 0 3640 0 0 0
 p 6
-c 6999 0 4 0 0 3640 0 0 0
-s 44 7000 commandTime=1b4a origin[1]=44e95acc origin[0]=44d8e2ae origin[2]=c1ba5ed4 aimSpreadScale=4182d871 weapAnim=0
-c 7012 0 4 0 0 3640 0 0 0
-c 7024 0 4 0 0 3640 0 0 0
+c 7828 0 4 0 0 3640 0 0 0
+c 7840 0 4 0 0 3640 0 0 0
+s 46 7850 commandTime=1e88 origin[1]=44e95ace origin[0]=44d8e2af origin[2]=c1ba5f06 aimSpreadScale=4180270f weapAnim=0
+c 7851 0 4 0 0 3640 0 0 0
 p 6
-c 7037 0 4 0 0 3640 0 0 0
-s 45 7050 commandTime=1b70 origin[1]=44e954dd origin[0]=44d8e0e1 origin[2]=c1b9d1f2 aimSpreadScale=41877f26 weapAnim=200
-c 7049 0 4 0 0 3640 0 0 0
-c 7063 0 4 0 0 3640 0 0 0
+c 7863 0 4 0 0 3640 0 0 0
+c 7875 0 4 0 0 3640 0 0 0
+c 7887 0 4 0 0 3640 0 0 0
 p 6
-c 7075 0 4 0 0 3640 0 0 0
-c 7086 0 4 0 0 3640 0 0 0
-c 7097 0 4 0 0 3640 0 0 0
+c 7900 0 4 0 0 3640 0 0 0
+s 47 7900 commandTime=1ecf origin[1]=44e954dd origin[0]=44d8e0e1 origin[2]=c1b9d1f3 aimSpreadScale=4188d7cc
+c 7912 0 4 0 0 3640 0 0 0
+c 7923 0 4 0 0 3640 0 0 0
 p 6
-s 46 7100 commandTime=1bb9 origin[1]=44e95531 origin[0]=44d8e0fa origin[2]=c1b9d9b8 aimSpreadScale=41906e90
-c 7111 0 4 0 0 3640 0 0 0
-c 7122 0 4 0 0 3640 0 0 0
-c 7133 0 4 0 0 3640 0 0 0
+c 7936 0 4 0 0 3640 0 0 0
+c 7949 0 4 0 0 3640 0 0 0
+s 48 7950 commandTime=1ef3 origin[1]=44e95532 origin[0]=44d8e0fb origin[2]=c1b9d9d6 aimSpreadScale=418d3fd6 weapAnim=200
+c 7961 0 4 0 0 3640 0 0 0
 p 6
-c 7146 0 4 0 0 3640 0 0 0
-s 47 7150 commandTime=1bdd origin[1]=44e9552c origin[0]=44d8e0f9 origin[2]=c1b9d946 aimSpreadScale=4194d69b weapAnim=0
-c 7157 0 4 0 0 3640 0 0 0
-c 7169 0 4 0 0 3640 0 0 0
+c 7973 0 4 0 0 3640 0 0 0
+c 7986 0 4 0 0 3640 0 0 0
+c 7998 0 4 0 0 3640 0 0 0
 p 6
-c 7181 0 4 0 0 3640 0 0 0
-c 7194 0 4 0 0 3640 0 0 0
-s 48 7200 commandTime=1c01 origin[1]=44e9552d origin[2]=c1b9d95e aimSpreadScale=41993ea5 weapAnim=200
-c 7206 0 4 0 0 3640 0 0 0
+s 49 8000 commandTime=1f3e origin[1]=44e9552d origin[0]=44d8e0f9 origin[2]=c1b9d95b aimSpreadScale=41966dea
+c 8010 0 4 0 0 3640 0 0 0
+c 8022 0 4 0 0 3640 0 0 0
+c 8033 0 4 0 0 3640 0 0 0
 p 6
-c 7217 0 4 0 0 3640 0 0 0
-c 7228 0 4 0 0 3640 0 0 0
-c 7241 0 4 0 0 3640 0 0 0
+c 8045 0 4 0 0 3640 0 0 0
+s 50 8050 commandTime=1f61 origin[2]=c1b9d95c aimSpreadScale=419ab69e weapAnim=0
+c 8057 0 4 0 0 3640 0 0 0
+c 8069 0 4 0 0 3640 0 0 0
 p 6
-s 49 7250 commandTime=1c49 origin[2]=c1b9d95b aimSpreadScale=41a20eb9
-c 7254 0 4 0 0 3640 0 0 0
-c 7266 0 4 0 0 3640 0 0 0
-c 7277 0 4 0 0 3640 0 0 0
+c 8081 0 4 0 0 3640 0 0 0
+c 8093 0 4 0 0 3640 0 0 0
+s 51 8100 commandTime=1f85 aimSpreadScale=419f1ea7 weapAnim=200
+c 8105 0 4 0 0 3640 0 0 0
 p 6
-c 7289 0 4 0 0 3640 0 0 0
-s 50 7300 commandTime=1c6d origin[2]=c1b9d95c aimSpreadScale=41a676c3 weapAnim=0
-c 7303 0 4 0 0 3640 0 0 0
-c 7317 0 4 0 0 3640 0 0 0
+c 8117 0 4 0 0 3640 0 0 0
+c 8129 0 4 0 0 3640 0 0 0
+c 8141 0 4 0 0 3640 0 0 0
 p 6
-c 7330 0 4 0 0 3640 0 0 0
-c 7342 0 4 0 0 3640 0 0 0
-s 51 7350 commandTime=1c95 aimSpreadScale=41ab5c24 weapAnim=200
-c 7355 0 4 0 0 3640 0 0 0
+s 52 8150 commandTime=1fcd aimSpreadScale=41a7eeb9
+c 8154 0 4 0 0 3640 0 0 0
+c 8166 0 4 0 0 3640 0 0 0
+c 8178 0 4 0 0 3640 0 0 0
 p 6
-c 7366 0 4 0 0 3640 0 0 0
-c 7377 0 4 0 0 3640 0 0 0
-c 7389 0 4 0 0 3640 0 0 0
+c 8189 0 4 0 0 3640 0 0 0
+s 53 8200 commandTime=1ff2 aimSpreadScale=41ac7618 weapAnim=0
+c 8200 0 4 0 0 3640 0 0 0
+c 8212 0 4 0 0 3640 0 0 0
 p 6
-s 52 7400 commandTime=1cdd aimSpreadScale=41b42c38
-c 7401 0 4 0 0 3640 0 0 0
-c 7413 0 4 0 0 3640 0 0 0
-c 7426 0 4 0 0 3640 0 0 0
+c 8224 0 4 0 0 3640 0 0 0
+c 8236 0 4 0 0 3640 0 0 0
+c 8248 0 4 0 0 3640 0 0 0
 p 6
-c 7438 0 4 0 0 3640 0 0 0
-s 53 7450 commandTime=1d02 aimSpreadScale=41b8b397 weapAnim=0
-c 7449 0 4 0 0 3640 0 0 0
-c 7461 0 4 0 0 3640 0 0 0
+s 54 8250 commandTime=2038 aimSpreadScale=41b50780
+c 8260 0 4 0 0 3640 0 0 0
+c 8273 0 4 0 0 3640 0 0 0
+c 8286 0 4 0 0 3640 0 0 0
 p 6
-c 7474 0 4 0 0 3640 0 0 0
-c 7485 0 4 0 0 3640 0 0 0
-s 54 7500 commandTime=1d25 aimSpreadScale=41bcfc4b weapAnim=200
-c 7497 0 4 0 0 3640 0 0 0
+c 8299 0 4 0 0 3640 0 0 0
+s 55 8300 commandTime=205e aimSpreadScale=41b9ae35 weapAnim=200
+c 8311 0 4 0 0 3640 0 0 0
+c 8323 0 4 0 0 3640 0 0 0
 p 6
-c 7509 0 4 0 1820 3640 0 0 0
-c 7520 0 4 0 1820 3640 0 0 0
-c 7531 0 4 0 1820 3640 0 0 0
+c 8335 0 4 0 0 3640 0 0 0
+c 8347 0 4 0 0 3640 0 0 0
+s 56 8350 commandTime=2083 aimSpreadScale=41be3594 weapAnim=0
+c 8359 0 4 0 1820 3640 0 0 0
 p 6
-c 7545 0 4 0 1820 3640 0 0 0
-s 55 7550 commandTime=1d6b viewangles[0]=411ff600 aimSpreadScale=41c58db4
+c 8372 0 4 0 1820 3640 0 0 0
+c 8384 0 4 0 1820 3640 0 0 0
+c 8396 0 4 0 1820 3640 0 0 0
+p 6
+s 57 8400 commandTime=20cc viewangles[0]=411ff600 aimSpreadScale=41c724fc
 e 295 angles2[0]=411ff600
-c 7557 0 4 0 1820 3640 0 0 0
-c 7569 0 4 0 1820 3640 0 0 0
+c 8409 0 4 0 1820 3640 0 0 0
+c 8420 0 4 0 1820 3640 0 0 0
+c 8432 0 4 0 1820 3640 0 0 0
 p 6
-c 7581 0 4 0 1820 3640 0 0 0
-c 7593 0 4 0 1820 3640 0 0 0
-s 56 7600 commandTime=1d91 origin[1]=44e958fe origin[0]=44d8e222 origin[2]=c1ba33fd aimSpreadScale=41ca3469 weapAnim=0
-c 7606 0 4 0 1820 3640 0 0 0
+c 8444 0 4 0 1820 3640 0 0 0
+s 58 8450 commandTime=20f0 origin[1]=44e958fe origin[0]=44d8e222 origin[2]=c1ba33fd aimSpreadScale=41cb8d06 weapAnim=200
+c 8457 0 4 0 1820 3640 0 0 0
+c 8469 0 4 0 1820 3640 0 0 0
 p 6
-c 7621 0 4 0 1820 3640 0 0 0
-c 7635 0 4 0 1820 3640 0 0 0
-s 57 7650 commandTime=1db6 origin[1]=44e95923 origin[0]=44d8e22d origin[2]=c1ba376a aimSpreadScale=41cebbc8 weapAnim=200
-c 7649 0 4 0 1820 3640 0 0 0
+c 8483 0 4 0 1820 3640 0 0 0
+c 8495 0 4 0 1820 3640 0 0 0
+s 59 8500 commandTime=2115 origin[1]=44e95942 origin[0]=44d8e237 origin[2]=c1ba3a4c aimSpreadScale=41d01465 weapAnim=0
+c 8506 0 4 0 1820 3640 0 0 0
 p 6
-c 7661 0 4 0 1820 3640 0 0 0
-c 7673 0 4 0 1820 3640 0 0 0
-c 7684 0 4 0 1820 3640 0 0 0
+c 8519 0 4 0 1820 3640 0 0 0
+c 8531 0 4 0 1820 3640 0 0 0
+c 8543 0 4 0 1820 3640 0 0 0
 p 6
-c 7697 0 4 0 1820 3640 0 0 0
-s 58 7700 commandTime=1e04 origin[1]=44e95924 origin[0]=44d8e22e origin[2]=c1ba3787 aimSpreadScale=41d847de
-c 7709 0 4 0 1820 3640 0 0 0
-c 7724 0 4 0 1820 3640 0 0 0
+s 60 8550 commandTime=215f origin[1]=44e95945 origin[0]=44d8e238 origin[2]=c1ba3a97 aimSpreadScale=41d92324
+c 8556 0 4 0 1820 3640 0 0 0
+c 8568 0 4 0 1820 3640 0 0 0
+c 8579 0 4 0 1820 3640 0 0 0
 p 6
-c 7736 0 4 0 1820 3640 0 0 0
-s 59 7750 commandTime=1e2c origin[2]=c1ba3786 aimSpreadScale=41dd2d3e weapAnim=0
-c 7748 0 4 0 1820 3640 0 0 0
-c 7761 0 4 0 1820 3640 0 0 0
+c 8592 0 4 0 1820 3640 0 0 0
+s 61 8600 commandTime=2183 origin[2]=c1ba3a96 aimSpreadScale=41dd8b2e weapAnim=200
+c 8604 0 4 0 1820 3640 0 0 0
+c 8616 0 4 0 1820 3640 0 0 0
 p 6
-c 7772 0 4 0 1820 3640 0 0 0
-c 7784 0 4 0 1820 3640 0 0 0
-c 7798 0 4 0 1820 3640 0 0 0
+c 8628 0 4 0 1820 3640 0 0 0
+c 8640 0 4 0 1820 3640 0 0 0
+s 62 8650 commandTime=21a8 origin[2]=c1ba3a95 aimSpreadScale=41e2128d weapAnim=0
+c 8653 0 4 0 1820 3640 0 0 0
 p 6
-s 60 7800 commandTime=1e76 origin[2]=c1ba3787 aimSpreadScale=41e63bfd
-c 7810 0 4 0 1820 3640 0 0 0
-c 7822 0 4 0 1820 3640 0 0 0
-c 7835 0 4 0 1820 3640 0 0 0
+c 8665 0 4 0 1820 3640 0 0 0
+c 8677 0 4 0 1820 3640 0 0 0
+c 8689 0 4 0 1820 3640 0 0 0
 p 6
-c 7846 0 4 0 1820 3640 0 0 0
-s 61 7850 commandTime=1e9b origin[2]=c1ba3786 aimSpreadScale=41eac35c weapAnim=200
-c 7858 0 4 0 1820 3640 0 0 0
-c 7871 0 4 0 1820 3640 0 0 0
+s 63 8700 commandTime=21f1 origin[2]=c1ba3a98 aimSpreadScale=41eb01f5
+c 8702 0 4 0 1820 3640 0 0 0
+c 8714 0 4 0 1820 3640 0 0 0
+c 8726 0 4 0 1820 3640 0 0 0
 p 6
-c 7885 0 4 0 1820 3640 0 0 0
-c 7898 0 4 0 1820 3640 0 0 0
-s 62 7900 commandTime=1ebf origin[2]=c1ba3787 aimSpreadScale=41ef2b66 weapAnim=0
-c 7910 0 4 0 1820 3640 0 0 0
+c 8738 0 4 0 1820 3640 0 0 0
+c 8750 0 4 0 1820 3640 0 0 0
+s 64 8750 commandTime=2216 origin[2]=c1ba3a96 aimSpreadScale=41ef8954 weapAnim=200
+c 8761 0 4 0 1820 3640 0 0 0
 p 6
-c 7923 0 4 0 1820 3640 0 0 0
-c 7936 0 4 0 1820 3640 0 0 0
-c 7947 0 4 0 1820 3640 0 0 0
+c 8773 0 4 0 1820 3640 0 0 0
+c 8785 0 4 0 1820 3640 0 0 0
+c 8797 0 4 0 1820 3640 0 0 0
 p 6
-s 63 7950 commandTime=1f0b origin[2]=c1ba3786 aimSpreadScale=41f878d1
-c 7961 0 4 0 1820 3640 0 0 0
-c 7973 0 4 0 1820 3640 0 0 0
-c 7985 0 4 0 1820 3640 0 0 0
+s 65 8800 commandTime=225d origin[2]=c1ba3a95 aimSpreadScale=41f83a11
+c 8810 0 4 0 1820 3640 0 0 0
+c 8821 0 4 0 1820 3640 0 0 0
+c 8833 0 4 0 1820 3640 0 0 0
 p 6
-c 7997 0 4 0 1820 3640 0 0 0
-s 64 8000 commandTime=1f31 origin[2]=c1ba3787 aimSpreadScale=41fd1f86 weapAnim=200
-c 8010 0 4 0 1820 3640 0 0 0
-c 8022 0 4 0 1820 3640 0 0 0
+c 8844 0 4 0 1820 3640 0 0 0
+s 66 8850 commandTime=2281 origin[2]=c1ba3a98 aimSpreadScale=41fca21b weapAnim=0
+c 8857 0 4 0 1820 3640 0 0 0
+c 8870 0 4 0 1820 3640 0 0 0
 p 6
-c 8035 0 4 0 1820 3640 0 0 0
-c 8047 0 4 0 1820 3640 0 0 0
-s 65 8050 commandTime=1f56 origin[2]=c1ba3786 aimSpreadScale=4200d373 weapAnim=0
-c 8059 0 4 0 1820 3640 0 0 0
+c 8884 0 4 0 1820 3640 0 0 0
+c 8896 0 4 0 1820 3640 0 0 0
+s 67 8900 commandTime=22a6 origin[2]=c1ba3a96 aimSpreadScale=420094be weapAnim=200
+c 8908 0 4 0 1820 3640 0 0 0
 p 6
-c 8072 0 4 0 1820 3640 0 0 0
-c 8085 0 4 0 1820 3640 0 0 0
-s 66 8100 commandTime=1f7b origin[2]=c1ba3787 aimSpreadScale=42031724 weapAnim=200
-c 8099 0 4 0 1820 3640 0 0 0
+c 8920 0 4 0 1820 3640 0 0 0
+c 8932 0 4 0 1820 3640 0 0 0
+c 8944 0 4 0 1820 3640 0 0 0
 p 6
-c 8111 0 4 0 0 12743 0 0 0
-c 8124 0 4 0 0 12743 0 0 0
-c 8136 0 4 0 0 12743 0 0 0
+s 68 8950 commandTime=22f0 origin[2]=c1ba3a95 aimSpreadScale=42051c1f
+c 8955 0 4 0 0 12743 0 0 0
+c 8967 0 4 0 0 12743 0 0 0
+c 8980 0 4 0 0 12743 0 0 0
 p 6
-c 8148 0 4 0 0 12743 0 0 0
-s 67 8150 commandTime=1fc8 viewangles[1]=c2a3ce60 origin[2]=c1ba3786 viewangles[0]=0 aimSpreadScale=4207cd86 delta_angles[1]=93fb
+c 8991 0 4 0 0 12743 0 0 0
+s 69 9000 commandTime=2314 viewangles[1]=c2a3ce60 origin[2]=c1ba3a98 viewangles[0]=0 aimSpreadScale=42075025 weapAnim=0 delta_angles[1]=93fb
 e 295 angles2[1]=4233fcd8 angles2[0]=0
-c 8160 0 4 0 0 12743 0 0 0
-c 8173 0 4 0 0 12743 0 0 0
+c 9004 0 4 0 0 12743 0 0 0
+c 9017 0 4 0 0 12743 0 0 0
 p 6
-c 8185 0 4 0 0 12743 0 0 0
-s 68 8200 commandTime=1fed origin[1]=44e99f18 origin[0]=44d6a0cd origin[2]=c1bf0001 aimSpreadScale=420a1137 weapAnim=0
-c 8198 0 4 0 0 12743 0 0 0
-c 8211 0 4 0 0 12743 0 0 0
+c 9029 0 4 0 0 12743 0 0 0
+c 9041 0 4 0 0 12743 0 0 0
+s 70 9050 commandTime=2339 origin[1]=44e99f16 origin[0]=44d6a0cd origin[2]=c1beffff aimSpreadScale=420993d6 weapAnim=200
+c 9053 0 4 0 0 12743 0 0 0
 p 6
-c 8222 0 4 0 0 12743 0 0 0
-c 8235 0 4 0 0 12743 0 0 0
-c 8247 0 4 0 0 12743 0 0 0
+c 9066 0 4 0 0 12743 0 0 0
+c 9080 0 4 0 0 12743 0 0 0
+c 9092 0 4 0 0 12743 0 0 0
 p 6
-s 69 8250 commandTime=2037 origin[1]=44e99e27 origin[0]=44d6a0ef origin[2]=c1bf0000 aimSpreadScale=420e9899
-c 8261 0 4 0 0 12743 0 0 0
-c 8273 0 4 0 0 12743 0 0 0
-c 8287 0 4 0 0 12743 0 0 0
+s 71 9100 commandTime=2384 origin[1]=44e99e27 origin[0]=44d6a0ef origin[2]=c1bf0000 aimSpreadScale=420e2ae2
+c 9104 0 4 0 0 12743 0 0 0
+c 9115 0 4 0 0 12743 0 0 0
+c 9127 0 4 0 0 12743 0 0 0
 p 6
-s 70 8300 commandTime=205f aimSpreadScale=42110b49 weapAnim=200
-c 8300 0 4 0 0 12743 0 0 0
-c 8312 0 4 0 0 12743 0 0 0
-c 8323 0 4 0 0 12743 0 0 0
+c 9139 0 4 0 0 12743 0 0 0
+c 9151 0 4 0 0 12743 0 0 0
+s 72 9150 commandTime=23a7 aimSpreadScale=42104f3d weapAnim=0
+c 9164 0 4 0 0 12743 0 0 0
 p 6
-c 8334 0 4 0 0 12743 0 0 0
-c 8347 0 4 0 0 12743 0 0 0
-s 71 8350 commandTime=2083 aimSpreadScale=42133f4f weapAnim=0
-c 8359 0 4 0 0 12743 0 0 0
+c 9176 0 4 0 0 12743 0 0 0
+c 9188 0 4 0 0 12743 0 0 0
+s 73 9200 commandTime=23cc aimSpreadScale=421292ee weapAnim=200
+c 9200 0 4 0 0 12743 0 0 0
 p 6
-c 8371 0 4 0 0 12743 0 0 0
-c 8385 0 4 0 0 12743 0 0 0
-s 72 8400 commandTime=20a7 aimSpreadScale=42157355 weapAnim=200
-c 8399 0 4 0 0 12743 0 0 0
+c 9212 0 4 0 0 12743 0 0 0
+c 9224 0 4 0 0 12743 0 0 0
+c 9236 0 4 0 0 12743 0 0 0
 p 6
-c 8412 0 4 0 0 12743 0 0 0
-c 8425 0 4 0 0 12743 0 0 0
-c 8438 0 4 0 0 12743 0 0 0
+c 9248 0 4 0 0 12743 0 0 0
+s 74 9250 commandTime=2414 aimSpreadScale=4216fafa
+c 9260 0 4 0 0 12743 0 0 0
+c 9272 0 4 0 0 12743 0 0 0
 p 6
-s 73 8450 commandTime=20f6 aimSpreadScale=421a490c
-c 8452 0 4 0 0 12743 0 0 0
-c 8463 0 4 0 0 12743 0 0 0
-c 8476 0 4 0 0 12743 0 0 0
+c 9284 0 4 0 0 12743 0 0 0
+c 9296 0 4 0 0 12743 0 0 0
+s 75 9300 commandTime=2438 aimSpreadScale=42192f00 weapAnim=0
+c 9307 0 4 0 0 12743 0 0 0
 p 6
-c 8490 0 4 0 0 12743 0 0 0
-s 74 8500 commandTime=211c aimSpreadScale=421c9c67 weapAnim=0
-c 8502 0 4 0 0 12743 0 0 0
-c 8515 0 4 0 0 12743 0 0 0
+c 9319 0 4 0 0 12743 0 0 0
+c 9331 0 4 0 0 12743 0 0 0
+c 9343 0 4 0 0 12743 0 0 0
 p 6
-c 8526 0 4 0 0 12743 0 0 0
-c 8538 0 4 0 0 12743 0 0 0
-s 75 8550 commandTime=2143 aimSpreadScale=421eff6d weapAnim=200
-c 8554 0 4 0 0 12743 0 0 0
+s 76 9350 commandTime=247f aimSpreadScale=421d8761
+c 9354 0 4 0 0 12743 0 0 0
+c 9366 0 4 0 0 12743 0 0 0
+c 9378 0 4 0 0 12743 0 0 0
 p 6
-c 8568 0 4 0 0 12743 0 0 0
-c 8579 0 4 0 0 12743 0 0 0
-c 8593 0 4 0 0 12743 0 0 0
+c 9390 0 4 0 0 12743 0 0 0
+s 77 9400 commandTime=24a2 aimSpreadScale=421fabbc weapAnim=200
+c 9402 0 4 0 0 12743 0 0 0
+c 9414 0 4 0 0 12743 0 0 0
 p 6
-s 76 8600 commandTime=2191 aimSpreadScale=4223c578
-c 8605 0 4 0 0 12743 0 0 0
-c 8618 0 4 0 0 12743 0 0 0
-c 8630 0 4 0 0 12743 0 0 0
+c 9426 0 4 0 0 12743 0 0 0
+c 9438 0 4 0 0 12743 0 0 0
+s 78 9450 commandTime=24c6 aimSpreadScale=4221dfc2 weapAnim=0
+c 9451 0 4 0 0 12743 0 0 0
 p 6
-c 8644 0 4 0 0 12743 0 0 0
-s 77 8650 commandTime=21b6 aimSpreadScale=42260929 weapAnim=0
-c 8658 0 4 0 0 12743 0 0 0
-c 8672 0 4 0 0 12743 0 0 0
+c 9463 0 4 0 0 12743 0 0 0
+c 9475 0 4 0 0 12743 0 0 0
+c 9487 0 4 0 0 12743 0 0 0
 p 6
-c 8684 0 4 0 0 12743 0 0 0
-s 78 8700 commandTime=21e0 aimSpreadScale=42289b2e weapAnim=200
-c 8698 0 4 0 0 12743 0 0 0
-c 8711 0 4 0 0 52793 0 0 0
+c 9499 0 4 0 0 12743 0 0 0
+s 79 9500 commandTime=250f aimSpreadScale=42265779
+c 9511 0 4 0 0 12743 0 0 0
+c 9523 0 4 0 0 12743 0 0 0
 p 6
-c 8722 0 4 0 0 52793 0 0 0
-c 8734 0 4 0 0 52793 0 0 0
-c 8745 0 4 0 0 52793 0 0 0
+c 9535 0 4 0 0 12743 0 0 0
+c 9547 0 4 0 0 12743 0 0 0
+s 80 9550 commandTime=2533 aimSpreadScale=42288b7f weapAnim=200
+c 9558 0 4 0 0 52793 0 0 0
 p 6
-s 79 8750 commandTime=2229 viewangles[1]=c32be730 aimSpreadScale=422d12e4 delta_angles[1]=b789
+c 9570 0 4 0 0 52793 0 0 0
+c 9582 0 4 0 0 52793 0 0 0
+c 9594 0 4 0 0 52793 0 0 0
+p 6
+s 81 9600 commandTime=257a viewangles[1]=c32be730 aimSpreadScale=422ce3e0 delta_angles[1]=b789
 e 295 angles2[1]=c2340000
-c 8756 0 4 0 0 52793 0 0 0
-c 8768 0 4 0 0 52793 0 0 0
-c 8782 0 4 0 0 52793 0 0 0
+c 9606 0 4 0 0 52793 0 0 0
+c 9618 0 4 0 0 52793 0 0 0
+c 9629 0 4 0 0 52793 0 0 0
 p 6
-c 8793 0 4 0 0 52793 0 0 0
-s 80 8800 commandTime=224e origin[1]=44e454fc origin[0]=44dca8ec origin[2]=c1a708e8 aimSpreadScale=422f5694 weapAnim=0
-c 8806 0 4 0 0 52793 0 0 0
-c 8818 0 4 0 0 52793 0 0 0
+c 9641 0 4 0 0 52793 0 0 0
+s 82 9650 commandTime=259d origin[1]=44e454fc origin[0]=44dca8ec origin[2]=c1a708e8 aimSpreadScale=422f083b weapAnim=0
+c 9652 0 4 0 0 52793 0 0 0
+c 9664 0 4 0 0 52793 0 0 0
 p 6
-c 8829 0 4 0 0 52793 0 0 0
-c 8841 0 4 0 0 52793 0 0 0
-s 81 8850 commandTime=2272 origin[1]=44e456d0 origin[0]=44dcb5c9 origin[2]=c1a6bbf3 aimSpreadScale=42318a9a weapAnim=200
-c 8853 0 4 0 0 52793 0 0 0
+c 9676 0 4 0 0 52793 0 0 0
+c 9688 0 4 0 0 52793 0 0 0
+c 9700 0 4 0 0 52793 0 0 0
 p 6
-c 8867 0 4 0 0 52793 0 0 0
-c 8879 0 4 0 0 52793 0 0 0
-c 8891 0 4 0 0 52793 0 0 0
+s 83 9700 commandTime=25e4 origin[1]=44e456d0 origin[0]=44dcb5c9 origin[2]=c1a6bbf3 aimSpreadScale=4233609c
+c 9712 0 4 0 0 52793 0 0 0
+c 9723 0 4 0 0 52793 0 0 0
+c 9736 0 4 0 0 52793 0 0 0
 p 6
-s 82 8900 commandTime=22bb origin[1]=44e456d7 origin[0]=44dcb5f9 origin[2]=c1a6bad5 aimSpreadScale=42360250
-c 8905 0 4 0 0 52793 0 0 0
-c 8918 0 4 0 0 52793 0 0 0
-c 8930 0 4 0 0 52793 0 0 0
+c 9749 0 4 0 0 52793 0 0 0
+s 84 9750 commandTime=2608 origin[1]=44e456d7 origin[0]=44dcb5f9 origin[2]=c1a6bad5 aimSpreadScale=423594a2 weapAnim=200
+c 9762 0 4 0 0 52793 0 0 0
+c 9775 0 4 0 0 52793 0 0 0
 p 6
-c 8943 0 4 0 0 52793 0 0 0
-s 83 8950 commandTime=22e2 origin[2]=c1a6bad4 aimSpreadScale=42386556 weapAnim=0
-c 8955 0 4 0 0 52793 0 0 0
-c 8970 0 4 0 0 52793 0 0 0
+c 9787 0 4 0 0 52793 0 0 0
+s 85 9800 commandTime=262f origin[2]=c1a6bad4 aimSpreadScale=4237f7a9 weapAnim=0
+c 9800 0 4 0 0 52793 0 0 0
+c 9813 0 4 0 0 52793 0 0 0
 p 6
-c 8981 0 4 0 0 52793 0 0 0
-c 8992 0 4 0 0 52793 0 0 0
-s 84 9000 commandTime=230a aimSpreadScale=423ad807 weapAnim=200
-c 9005 0 4 0 0 52793 0 0 0
+c 9825 0 4 0 0 52793 0 0 0
+c 9837 0 4 0 0 52793 0 0 0
+c 9849 0 4 0 0 52793 0 0 0
 p 6
-c 9018 0 4 0 0 52793 0 0 0
-c 9030 0 4 0 0 52793 0 0 0
-c 9043 0 4 0 0 52793 0 0 0
+s 86 9850 commandTime=2679 aimSpreadScale=423c7f0b
+c 9860 0 4 0 0 52793 0 0 0
+c 9872 0 4 0 0 52793 0 0 0
+c 9884 0 4 0 0 52793 0 0 0
 p 6
-s 85 9050 commandTime=2353 aimSpreadScale=423f4fbe
-c 9055 0 4 0 0 52793 0 0 0
-c 9067 0 4 0 0 52793 0 0 0
-c 9080 0 4 0 0 52793 0 0 0
+c 9896 0 4 0 0 52793 0 0 0
+s 87 9900 commandTime=269c aimSpreadScale=423ea366 weapAnim=200
+c 9907 0 4 0 0 52793 0 0 0
+c 9919 0 4 0 0 52793 0 0 0
 p 6
-c 9093 0 4 0 0 52793 0 0 0
-s 86 9100 commandTime=2378 aimSpreadScale=4241936f weapAnim=0
-c 9105 0 4 0 0 52793 0 0 0
-c 9117 0 4 0 0 52793 0 0 0
+c 9931 0 4 0 0 52793 0 0 0
+c 9942 0 4 0 0 52793 0 0 0
+s 88 9950 commandTime=26bf aimSpreadScale=4240c7c1 weapAnim=0
+c 9954 0 4 0 0 52793 0 0 0
 p 6
-c 9130 0 4 0 0 52793 0 0 0
-c 9141 0 4 0 0 52793 0 0 0
-s 87 9150 commandTime=239d aimSpreadScale=4243d720 weapAnim=200
-c 9154 0 4 0 0 52793 0 0 0
+c 9965 0 4 0 0 52793 0 0 0
+c 9977 0 4 0 0 52793 0 0 0
+c 9989 0 4 0 0 52793 0 0 0
 p 6
-c 9166 0 4 0 0 52793 0 0 0
-c 9179 0 4 0 0 52793 0 0 0
-c 9193 0 4 0 0 52793 0 0 0
+s 89 10000 commandTime=2705 aimSpreadScale=42451077
+c 10000 0 4 0 0 52793 0 0 0
+c 10012 0 4 0 0 52793 0 0 0
+c 10024 0 4 0 0 52793 0 0 0
 p 6
-s 88 9200 commandTime=23e9 aimSpreadScale=42487dd7
-c 9207 0 4 0 0 52793 0 0 0
-c 9219 0 4 0 0 52793 0 0 0
-c 9232 0 4 0 0 52793 0 0 0
+c 10036 0 4 0 0 52793 0 0 0
+c 10047 0 4 0 0 52793 0 0 0
+s 90 10050 commandTime=2728 aimSpreadScale=424734d2 weapAnim=200
+c 10060 0 4 0 0 52793 0 0 0
 p 6
-c 9244 0 4 0 0 52793 0 0 0
-s 89 9250 commandTime=2410 aimSpreadScale=424ae0dd weapAnim=0
-c 9258 0 4 0 0 52793 0 0 0
-c 9271 0 4 0 0 52793 0 0 0
+c 10071 0 4 0 0 52793 0 0 0
+c 10084 0 4 0 0 52793 0 0 0
+c 10095 0 4 0 0 52793 0 0 0
 p 6
-c 9283 0 4 0 0 52793 0 0 0
-c 9294 0 4 0 0 52793 0 0 0
-s 90 9300 commandTime=2437 aimSpreadScale=424d43e3 weapAnim=200
-c 9305 0 4 0 7281 0 0 0 0
+s 91 10100 commandTime=276f aimSpreadScale=424b8d33
+c 10107 0 4 0 0 52793 0 0 0
+c 10119 0 4 0 0 52793 0 0 0
+c 10131 0 4 0 0 52793 0 0 0
 p 6
-c 9317 0 4 0 7281 0 0 0 0
-c 9328 0 4 0 7281 0 0 0 0
-c 9340 0 4 0 7281 0 0 0 0
+c 10143 0 4 0 0 52793 0 0 0
+s 92 10150 commandTime=2793 aimSpreadScale=424dc139 weapAnim=0
+c 10156 0 4 0 7281 0 0 0 0
+c 10168 0 4 0 7281 0 0 0 0
 p 6
-s 91 9350 commandTime=247c viewangles[1]=c2cbceb0 viewangles[0]=416ff100 aimSpreadScale=42517cee delta_angles[0]=ee3a
+c 10181 0 4 0 7281 0 0 0 0
+c 10192 0 4 0 7281 0 0 0 0
+s 93 10200 commandTime=27b8 viewangles[1]=c2cbceb0 viewangles[0]=416ff100 aimSpreadScale=425004ea weapAnim=200 delta_angles[0]=ee3a
 e 295 angles2[1]=41c7f870 angles2[0]=41700000
-c 9352 0 4 0 7281 0 0 0 0
-c 9364 0 4 0 7281 0 0 0 0
-c 9376 0 4 0 7281 0 0 0 0
+c 10204 0 4 0 7281 0 0 0 0
 p 6
-c 9389 0 4 0 7281 0 0 0 0
-s 92 9400 commandTime=24a0 origin[1]=44e97612 origin[0]=44d86289 origin[2]=c1bc63b7 aimSpreadScale=4253b0f4 weapAnim=0
-c 9402 0 4 0 7281 0 0 0 0
-c 9414 0 4 0 7281 0 0 0 0
+c 10216 0 4 0 7281 0 0 0 0
+c 10228 0 4 0 7281 0 0 0 0
+c 10240 0 4 0 7281 0 0 0 0
 p 6
-c 9426 0 4 0 7281 0 0 0 0
-c 9437 0 4 0 7281 0 0 0 0
-s 93 9450 commandTime=24c6 origin[1]=44e97f1b origin[0]=44d86471 origin[2]=c1bc51df aimSpreadScale=42560450 weapAnim=200
-c 9451 0 4 0 7281 0 0 0 0
+s 94 10250 commandTime=2800 origin[1]=44e97612 origin[0]=44d86289 origin[2]=c1bc63b7 aimSpreadScale=42546cf6
+c 10252 0 4 0 7281 0 0 0 0
+c 10264 0 4 0 7281 0 0 0 0
+c 10276 0 4 0 7281 0 0 0 0
 p 6
-c 9463 0 4 0 7281 0 0 0 0
-c 9474 0 4 0 7281 0 0 0 0
-c 9486 0 4 0 7281 0 0 0 0
+c 10288 0 4 0 7281 0 0 0 0
+c 10300 0 4 0 7281 0 0 0 0
+s 95 10300 commandTime=2824 origin[1]=44e97f1b origin[0]=44d86471 origin[2]=c1bc51df aimSpreadScale=4256a0fc weapAnim=0
+c 10313 0 4 0 7281 0 0 0 0
 p 6
-c 9498 0 4 0 7281 0 0 0 0
-s 94 9500 commandTime=250e origin[1]=44e97f13 origin[0]=44d8646f origin[2]=c1bc51f3 aimSpreadScale=425a6c5b
-c 9513 0 4 0 7281 0 0 0 0
-c 9525 0 4 0 7281 0 0 0 0
+c 10326 0 4 0 7281 0 0 0 0
+c 10337 0 4 0 7281 0 0 0 0
+c 10349 0 4 0 7281 0 0 0 0
 p 6
-c 9536 0 4 0 7281 0 0 0 0
-c 9547 0 4 0 7281 0 0 0 0
-s 95 9550 commandTime=2535 origin[2]=c1bc51f0 aimSpreadScale=425ccf61 weapAnim=0
-c 9559 0 4 0 7281 0 0 0 0
+s 96 10350 commandTime=286d origin[1]=44e97f13 origin[0]=44d8646f origin[2]=c1bc51f3 aimSpreadScale=425b18b3
+c 10360 0 4 0 7281 0 0 0 0
+c 10372 0 4 0 7281 0 0 0 0
+c 10385 0 4 0 7281 0 0 0 0
 p 6
-c 9572 0 4 0 7281 0 0 0 0
-c 9585 0 4 0 7281 0 0 0 0
-s 96 9600 commandTime=2557 aimSpreadScale=425ee411 weapAnim=200
-c 9597 0 4 0 7281 0 0 0 0
+c 10398 0 4 0 7281 0 0 0 0
+s 97 10400 commandTime=2891 origin[2]=c1bc51f0 aimSpreadScale=425d4cb9 weapAnim=200
+c 10410 0 4 0 7281 0 0 0 0
+c 10422 0 4 0 7281 0 0 0 0
 p 6
-c 9608 0 4 0 7281 0 0 0 0
-c 9619 0 4 0 7281 0 0 0 0
-c 9632 0 4 0 7281 0 0 0 0
+c 10435 0 4 0 7281 0 0 0 0
+c 10448 0 4 0 7281 0 0 0 0
+s 98 10450 commandTime=28b6 aimSpreadScale=425f906a weapAnim=0
+c 10459 0 4 0 7281 0 0 0 0
 p 6
-c 9643 0 4 0 7281 0 0 0 0
-s 97 9650 commandTime=25a0 aimSpreadScale=42635bc8
-c 9656 0 4 0 7281 0 0 0 0
-c 9668 0 4 0 7281 0 0 0 0
+c 10472 0 4 0 7281 0 0 0 0
+c 10485 0 4 0 7281 0 0 0 0
+c 10497 0 4 0 7281 0 0 0 0
 p 6
-c 9679 0 4 0 7281 0 0 0 0
-c 9693 0 4 0 7281 0 0 0 0
-s 98 9700 commandTime=25c4 aimSpreadScale=42658fce weapAnim=0
-c 9706 0 4 0 7281 0 0 0 0
+s 99 10500 commandTime=2901 aimSpreadScale=42642777
+c 10510 0 4 0 7281 0 0 0 0
+c 10522 0 4 0 7281 0 0 0 0
+c 10534 0 4 0 7281 0 0 0 0
 p 6
-c 9719 0 4 0 7281 0 0 0 0
-c 9731 0 4 0 7281 0 0 0 0
-c 9742 0 4 0 7281 0 0 0 0
+c 10546 0 4 0 7281 0 0 0 0
+s 100 10550 commandTime=2926 aimSpreadScale=42666b28 weapAnim=200
+c 10558 0 4 0 7281 0 0 0 0
+c 10570 0 4 0 7281 0 0 0 0
 p 6
-s 99 9750 commandTime=260e aimSpreadScale=426a172f
-c 9754 0 4 0 7281 0 0 0 0
-c 9766 0 4 0 7281 0 0 0 0
-c 9777 0 4 0 7281 0 0 0 0
+c 10582 0 4 0 7281 0 0 0 0
+c 10594 0 4 0 7281 0 0 0 0
+s 101 10600 commandTime=294a aimSpreadScale=42689f2e weapAnim=0
+c 10606 0 4 0 7281 0 0 0 0
 p 6
-c 9789 0 4 0 7281 0 0 0 0
-c 9800 0 4 0 7281 0 0 0 0
-s 100 9800 commandTime=2631 aimSpreadScale=426c3b8a weapAnim=200
-c 9812 0 4 0 7281 0 0 0 0
+c 10618 0 4 0 7281 0 0 0 0
+c 10630 0 4 0 7281 0 0 0 0
+c 10642 0 4 0 7281 0 0 0 0
 p 6
-c 9823 0 4 0 7281 0 0 0 0
-c 9837 0 4 0 7281 0 0 0 0
-c 9849 0 4 0 7281 0 0 0 0
+s 102 10650 commandTime=2992 aimSpreadScale=426d073a
+c 10653 0 4 0 7281 0 0 0 0
+c 10665 0 4 0 7281 0 0 0 0
+c 10677 0 4 0 7281 0 0 0 0
 p 6
-s 101 9850 commandTime=2679 aimSpreadScale=4270a395
-c 9861 0 4 0 7281 0 0 0 0
-c 9874 0 4 0 7281 0 0 0 0
-c 9885 0 4 0 7281 0 0 0 0
+c 10689 0 4 0 7281 0 0 0 0
+s 103 10700 commandTime=29b5 aimSpreadScale=426f2b95 weapAnim=200
+c 10702 0 4 0 7281 0 0 0 0
+c 10714 0 4 0 7281 0 0 0 0
 p 6
-s 102 9900 commandTime=269d aimSpreadScale=4272d79b weapAnim=0
-c 9898 0 4 0 7281 0 0 0 0
-c 9909 0 4 0 58255 0 0 0 0
-c 9921 0 4 0 58255 0 0 0 0
+c 10726 0 4 0 7281 0 0 0 0
+c 10738 0 4 0 7281 0 0 0 0
+c 10750 0 4 0 58255 0 0 0 0
 p 6
-c 9934 0 4 0 58255 0 0 0 0
-s 103 9950 commandTime=26c1 viewangles[0]=c1700780 aimSpreadScale=42750ba1 weapAnim=200 delta_angles[0]=11c6
+s 104 10750 commandTime=29fe viewangles[0]=c1700780 aimSpreadScale=4273a34c delta_angles[0]=11c6
 e 295 angles2[0]=c1700000
-c 9947 0 4 0 58255 0 0 0 0
-c 9959 0 4 0 58255 0 0 0 0
+c 10762 0 4 0 58255 0 0 0 0
+c 10774 0 4 0 58255 0 0 0 0
+c 10786 0 4 0 58255 0 0 0 0
 p 6
-c 9971 0 4 0 58255 0 0 0 0
-c 9983 0 4 0 58255 0 0 0 0
-c 9995 0 4 0 58255 0 0 0 0
+c 10798 0 4 0 58255 0 0 0 0
+s 105 10800 commandTime=2a22 origin[1]=44e97f62 origin[0]=44d8647f origin[2]=c1bc5158 aimSpreadScale=4275d752 weapAnim=0
+c 10810 0 4 0 58255 0 0 0 0
+c 10822 0 4 0 58255 0 0 0 0
 p 6
-s 104 10000 commandTime=270b origin[1]=44e97f62 origin[0]=44d8647f origin[2]=c1bc5158 aimSpreadScale=42799303
-c 10007 0 4 0 58255 0 0 0 0
-c 10020 0 4 0 58255 0 0 0 0
-c 10032 0 4 0 58255 0 0 0 0
+c 10834 0 4 0 58255 0 0 0 0
+c 10846 0 4 0 58255 0 0 0 0
+s 106 10850 commandTime=2a46 aimSpreadScale=42780b58 weapAnim=200
+c 10857 0 4 0 58255 0 0 0 0
 p 6
-c 10044 0 4 0 58255 0 0 0 0
-s 105 10050 commandTime=2730 aimSpreadScale=427bd6b4 weapAnim=0
-c 10057 0 4 0 58255 0 0 0 0
-c 10069 0 4 0 58255 0 0 0 0
+c 10869 0 4 0 58255 0 0 0 0
+c 10881 0 4 0 58255 0 0 0 0
+c 10893 0 4 0 58255 0 0 0 0
 p 6
-c 10081 0 4 0 58255 0 0 0 0
-c 10093 0 4 0 58255 0 0 0 0
-s 106 10100 commandTime=2755 aimSpreadScale=427e1a65 weapAnim=200
-c 10104 0 4 0 58255 0 0 0 0
+s 107 10900 commandTime=2a8d aimSpreadScale=427c63b9
+c 10906 0 4 0 58255 0 0 0 0
+c 10918 0 4 0 58255 0 0 0 0
+c 10929 0 4 0 58255 0 0 0 0
 p 6
-c 10117 0 4 0 58255 0 0 0 0
-c 10129 0 4 0 58255 0 0 0 0
-c 10141 0 4 0 58255 0 0 0 0
+c 10941 0 4 0 58255 0 0 0 0
+s 108 10950 commandTime=2ab1 aimSpreadScale=427e97bf weapAnim=0
+c 10953 0 4 0 58255 0 0 0 0
+c 10965 0 4 0 58255 0 0 0 0
 p 6
-s 107 10150 commandTime=279d aimSpreadScale=42814138
-c 10153 0 4 0 58255 0 0 0 0
-c 10166 0 4 0 58255 0 0 0 0
-c 10178 0 4 0 58255 0 0 0 0
+c 10976 0 4 0 58255 0 0 0 0
+c 10988 0 4 0 58255 0 0 0 0
+s 109 11000 commandTime=2ad5 aimSpreadScale=428065e2 weapAnim=200
+c 11000 0 4 0 58255 0 0 0 0
 p 6
-c 10191 0 4 0 58255 0 0 0 0
-s 108 10200 commandTime=27c2 aimSpreadScale=42826310 weapAnim=0
-c 10204 0 4 0 58255 0 0 0 0
-c 10216 0 4 0 58255 0 0 0 0
+c 11012 0 4 0 58255 0 0 0 0
+c 11024 0 4 0 58255 0 0 0 0
+c 11036 0 4 0 58255 0 0 0 0
 p 6
-c 10231 0 4 0 58255 0 0 0 0
-c 10243 0 4 0 58255 0 0 0 0
-s 109 10250 commandTime=27e8 aimSpreadScale=42838cbd weapAnim=200
-c 10257 0 4 0 58255 0 0 0 0
+c 11048 0 4 0 58255 0 0 0 0
+s 110 11050 commandTime=2b1c aimSpreadScale=42829212
+c 11059 0 4 0 58255 0 0 0 0
+c 11071 0 4 0 58255 0 0 0 0
 p 6
-c 10269 0 4 0 58255 0 0 0 0
-c 10280 0 4 0 58255 0 0 0 0
-c 10294 0 4 0 58255 0 0 0 0
+c 11083 0 4 0 58255 0 0 0 0
+c 11095 0 4 0 58255 0 0 0 0
+s 111 11100 commandTime=2b3f aimSpreadScale=4283a43f weapAnim=0
+c 11106 0 4 0 58255 0 0 0 0
 p 6
-s 110 10300 commandTime=2836 aimSpreadScale=4285efc3
-c 10307 0 4 0 58255 0 0 0 0
-c 10319 0 4 0 58255 0 0 0 0
-c 10333 0 4 0 58255 0 0 0 0
+c 11118 0 4 0 58255 0 0 0 0
+c 11130 0 4 0 58255 0 0 0 0
+c 11142 0 4 0 58255 0 0 0 0
 p 6
-c 10344 0 4 0 58255 0 0 0 0
-s 111 10350 commandTime=285d aimSpreadScale=42872146 weapAnim=0
-c 10357 0 4 0 58255 0 0 0 0
-c 10369 0 4 0 58255 0 0 0 0
+s 112 11150 commandTime=2b86 aimSpreadScale=4285d06f
+c 11153 0 4 0 58255 0 0 0 0
+c 11165 0 4 0 58255 0 0 0 0
+c 11177 0 4 0 58255 0 0 0 0
 p 6
-c 10381 0 4 0 58255 0 0 0 0
-c 10393 0 4 0 58255 0 0 0 0
-s 112 10400 commandTime=2881 aimSpreadScale=42883b48 weapAnim=200
-c 10404 0 4 0 58255 0 0 0 0
+c 11189 0 4 0 58255 0 0 0 0
+s 113 11200 commandTime=2ba9 aimSpreadScale=4286e29c weapAnim=200
+c 11200 0 4 0 58255 0 0 0 0
+c 11212 0 4 0 58255 0 0 0 0
 p 6
-c 10416 0 4 0 58255 0 0 0 0
-c 10427 0 4 0 58255 0 0 0 0
-c 10439 0 4 0 58255 0 0 0 0
+c 11224 0 4 0 58255 0 0 0 0
+c 11236 0 4 0 58255 0 0 0 0
+c 11248 0 4 0 58255 0 0 0 0
 p 6
-s 113 10450 commandTime=28c7 aimSpreadScale=428a5fa2
-c 10452 0 4 0 58255 0 0 0 0
-c 10464 0 4 0 58255 0 0 0 0
-c 10476 0 4 0 58255 0 0 0 0
+s 114 11250 commandTime=2bf0 aimSpreadScale=42890ecc
+c 11259 0 4 0 58255 0 0 0 0
+c 11271 0 4 0 58255 0 0 0 0
+c 11283 0 4 0 58255 0 0 0 0
 p 6
-c 10487 0 4 0 58255 0 0 0 0
-c 10499 0 4 0 58255 0 0 0 0
-s 114 10500 commandTime=28ec aimSpreadScale=428b817a weapAnim=0
-c 10511 0 4 0 0 0 0 0 0
+c 11295 0 4 0 58255 0 0 0 0
+s 115 11300 commandTime=2c13 aimSpreadScale=428a20f9 weapAnim=0
+c 11306 0 4 0 58255 0 0 0 0
+c 11319 0 4 0 58255 0 0 0 0
 p 6
-c 10523 0 4 0 0 0 0 0 0
-c 10534 0 4 0 0 0 0 0 0
-c 10545 0 4 0 0 0 0 0 0
+c 11331 0 4 0 58255 0 0 0 0
+c 11343 0 4 0 58255 0 0 0 0
+s 116 11350 commandTime=2c37 aimSpreadScale=428b3afb weapAnim=200
+c 11354 0 4 0 0 0 0 0 0
 p 6
-s 115 10550 commandTime=2931 viewangles[0]=416ff100 aimSpreadScale=428d9dfe delta_angles[0]=aab
+c 11367 0 4 0 0 0 0 0 0
+c 11379 0 4 0 0 0 0 0 0
+c 11391 0 4 0 0 0 0 0 0
+p 6
+s 117 11400 commandTime=2c7f viewangles[0]=416ff100 aimSpreadScale=428d6f00 delta_angles[0]=aab
 e 295 angles2[0]=41700000
-c 10557 0 4 0 0 0 0 0 0
-c 10569 0 4 0 0 0 0 0 0
-c 10582 0 4 0 0 0 0 0 0
+c 11404 0 4 0 0 0 0 0 0
+c 11417 0 4 0 0 0 0 0 0
+c 11429 0 4 0 0 0 0 0 0
 p 6
-c 10595 0 4 0 0 0 0 0 0
-s 116 10600 commandTime=2956 origin[1]=44e97f13 origin[0]=44d8646f origin[2]=c1bc51ee aimSpreadScale=428ebfd6 weapAnim=200
-c 10606 0 4 0 0 0 0 0 0
-c 10618 0 4 0 0 0 0 0 0
+c 11441 0 4 0 0 0 0 0 0
+s 118 11450 commandTime=2ca5 origin[1]=44e97f13 origin[0]=44d8646f origin[2]=c1bc51ee aimSpreadScale=428e98ad weapAnim=0
+c 11453 0 4 0 0 0 0 0 0
+c 11466 0 4 0 0 0 0 0 0
 p 6
-c 10630 0 4 0 0 0 0 0 0
-c 10644 0 4 0 0 0 0 0 0
-s 117 10650 commandTime=297a origin[2]=c1bc51f3 aimSpreadScale=428fd9d8 weapAnim=0
-c 10655 0 4 0 0 0 0 0 0
+c 11477 0 4 0 0 0 0 0 0
+c 11491 0 4 0 0 0 0 0 0
+s 119 11500 commandTime=2cca origin[2]=c1bc51f3 aimSpreadScale=428fba85 weapAnim=200
+c 11502 0 4 0 0 0 0 0 0
 p 6
-c 10667 0 4 0 0 0 0 0 0
-c 10679 0 4 0 0 0 0 0 0
-c 10690 0 4 0 0 0 0 0 0
+c 11514 0 4 0 0 0 0 0 0
+c 11526 0 4 0 0 0 0 0 0
+c 11539 0 4 0 0 0 0 0 0
 p 6
-s 118 10700 commandTime=29c2 origin[2]=c1bc51f0 aimSpreadScale=42920ddd
-c 10704 0 4 0 0 0 0 0 0
-c 10717 0 4 0 0 0 0 0 0
-c 10729 0 4 0 0 0 0 0 0
+c 11552 0 4 0 0 0 0 0 0
+s 120 11550 commandTime=2d13 origin[2]=c1bc51f0 aimSpreadScale=4291f65f
+c 11565 0 4 0 0 0 0 0 0
+c 11579 0 4 0 0 0 0 0 0
 p 6
-c 10741 0 4 0 0 0 0 0 0
-s 119 10750 commandTime=29e9 aimSpreadScale=42933f60 weapAnim=200
-c 10755 0 4 0 0 0 0 0 0
-c 10766 0 4 0 0 0 0 0 0
+c 11592 0 4 0 0 0 0 0 0
+s 121 11600 commandTime=2d3b aimSpreadScale=42932fb7 weapAnim=0
+c 11603 0 4 0 0 0 0 0 0
+c 11615 0 4 0 0 0 0 0 0
 p 6
-c 10777 0 4 0 0 0 0 0 0
-c 10789 0 4 0 0 0 0 0 0
-s 120 10800 commandTime=2a0e aimSpreadScale=42946138 weapAnim=0
-c 10800 0 4 0 0 0 0 0 0
+c 11627 0 4 0 0 0 0 0 0
+c 11638 0 4 0 0 0 0 0 0
+s 122 11650 commandTime=2d5f aimSpreadScale=429449b9 weapAnim=200
+c 11651 0 4 0 0 0 0 0 0
 p 6
-c 10814 0 4 0 0 0 0 0 0
-c 10826 0 4 0 0 0 0 0 0
-c 10838 0 4 0 0 0 0 0 0
+c 11664 0 4 0 0 0 0 0 0
+c 11676 0 4 0 0 0 0 0 0
+c 11688 0 4 0 0 0 0 0 0
 p 6
-c 10849 0 4 0 0 0 0 0 0
-s 121 10850 commandTime=2a56 aimSpreadScale=4296953d
-c 10862 0 4 0 0 0 0 0 0
-c 10875 0 4 0 0 0 0 0 0
+c 11700 0 4 0 0 0 0 0 0
+s 123 11700 commandTime=2da8 aimSpreadScale=42968593
+c 11712 0 4 0 0 0 0 0 0
+c 11724 0 4 0 0 0 0 0 0
 p 6
-c 10888 0 4 0 0 0 0 0 0
-s 122 10900 commandTime=2a7b aimSpreadScale=4297b714 weapAnim=200
-c 10902 0 4 0 0 0 0 0 0
-c 10913 0 4 0 0 0 0 0 0
+c 11736 0 4 0 0 0 0 0 0
+c 11748 0 4 0 0 0 0 0 0
+s 124 11750 commandTime=2dcc aimSpreadScale=42979f96 weapAnim=0
+c 11759 0 4 0 0 0 0 0 0
 p 6
-c 10925 0 4 0 0 0 0 0 0
-c 10937 0 4 0 0 0 0 0 0
-s 123 10950 commandTime=2aa1 aimSpreadScale=4298e0c1 weapAnim=0
-c 10951 0 4 0 0 0 0 0 0
+c 11771 0 4 0 0 0 0 0 0
+c 11783 0 4 0 0 0 0 0 0
+c 11795 0 4 0 0 0 0 0 0
 p 6
-c 10965 0 4 0 0 0 0 0 0
-c 10976 0 4 0 0 0 0 0 0
-c 10988 0 4 0 0 0 0 0 0
+s 125 11800 commandTime=2e13 aimSpreadScale=4299cbc6
+c 11808 0 4 0 0 0 0 0 0
+c 11820 0 4 0 0 0 0 0 0
+c 11832 0 4 0 0 0 0 0 0
 p 6
-s 124 11000 commandTime=2aec aimSpreadScale=429b2c47
-c 11001 0 4 0 0 0 0 0 0
-c 11013 0 4 0 0 0 0 0 0
-c 11026 0 4 0 0 0 0 0 0
+c 11844 0 4 0 0 0 0 0 0
+s 126 11850 commandTime=2e38 aimSpreadScale=429aed9e weapAnim=200
+c 11856 0 4 0 0 0 0 0 0
+c 11869 0 4 0 0 0 0 0 0
 p 6
-c 11039 0 4 0 0 0 0 0 0
-s 125 11050 commandTime=2b12 aimSpreadScale=429c55f4 weapAnim=200
-c 11051 0 4 0 0 0 0 0 0
-c 11063 0 4 0 0 0 0 0 0
+c 11880 0 4 0 0 0 0 0 0
+c 11893 0 4 0 0 0 0 0 0
+s 127 11900 commandTime=2e5d aimSpreadScale=429c0f76 weapAnim=0
+c 11905 0 4 0 0 0 0 0 0
 p 6
-c 11074 0 4 0 0 0 0 0 0
-c 11086 0 4 0 0 0 0 0 0
-c 11098 0 4 0 0 0 0 0 0
+c 11916 0 4 0 0 0 0 0 0
+c 11930 0 4 0 0 0 0 0 0
+c 11942 0 4 0 0 0 0 0 0
 p 6
-s 126 11100 commandTime=2b5a aimSpreadScale=429e89f9
-c 11112 1 4 0 0 0 0 0 0
-c 11126 1 4 0 0 0 0 0 0
-c 11140 1 4 0 0 0 0 0 0
+s 128 11950 commandTime=2ea6 aimSpreadScale=429e4b50
+c 11954 1 4 0 0 0 0 0 0
+c 11965 1 4 0 0 0 0 0 0
+c 11978 1 4 0 0 0 0 0 0
 p 6
-s 127 11150 commandTime=2b84 legsAnim=35 aimSpreadScale=429fd2fd weapAnim=0 eFlags=342 viewlocked=2
+c 11989 1 4 0 0 0 0 0 0
+s 129 12000 commandTime=2eca legsAnim=35 aimSpreadScale=429f6552 weapAnim=200 eFlags=342 viewlocked=2
 e 295 eventSequence=1 eFlags=42 events[0]=af loopSound=1
-c 11151 1 4 0 0 0 0 0 0
-c 11163 1 4 0 0 0 0 0 0
-c 11175 1 4 0 0 0 0 0 0
+e 301 pos.trBase[1]=44cda000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12003 1 4 0 0 0 0 0 0
+c 12015 1 4 0 0 0 0 0 0
 p 6
-c 11189 1 4 0 0 0 0 0 0
-s 128 11200 commandTime=2ba7 aimSpreadScale=42a0e52a weapAnim=200
+c 12027 1 4 0 0 0 0 0 0
+c 12038 1 4 0 0 0 0 0 0
+s 130 12050 commandTime=2eef aimSpreadScale=42a0872a weapAnim=0
 e 295 eventSequence=2 events[1]=af
-c 11201 1 4 0 0 0 0 0 0
-c 11214 1 4 0 0 0 0 0 0
+e 302 pos.trBase[1]=44cda000 pos.trBase[0]=44d24000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12050 1 4 0 0 0 0 0 0
 p 6
-c 11228 1 4 0 0 0 0 0 0
-c 11244 1 4 0 0 0 0 0 0
-s 129 11250 commandTime=2bce aimSpreadScale=42a216ad weapAnim=0
+c 12062 1 4 0 0 0 0 0 0
+c 12074 1 4 0 0 0 0 0 0
+c 12086 1 4 0 0 0 0 0 0
+p 6
+c 12098 1 4 0 0 0 0 0 0
+s 131 12100 commandTime=2f36 aimSpreadScale=42a2b35a
 e 295 eventSequence=3 events[2]=af
-c 11255 1 4 0 0 0 0 0 0
+e 303 pos.trBase[1]=44cd4000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12109 1 4 0 0 0 0 0 0
+c 12121 1 4 0 0 0 0 0 0
 p 6
-c 11267 1 4 0 0 0 0 0 0
-c 11279 1 4 0 0 0 0 0 0
-c 11291 1 4 0 0 0 0 0 0
-p 6
-s 130 11300 commandTime=2c1b aimSpreadScale=42a471dd
+c 12134 1 4 0 0 0 0 0 0
+c 12146 1 4 0 0 0 0 0 0
+s 132 12150 commandTime=2f59 aimSpreadScale=42a3c587 weapAnim=200
 e 295 eventSequence=4 events[3]=af
-c 11307 1 4 0 0 0 0 0 0
-c 11319 1 4 0 0 0 0 0 0
-c 11330 1 4 0 0 0 0 0 0
+e 304 pos.trBase[1]=44cda000 pos.trBase[0]=44d20000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12159 1 4 0 0 0 0 0 0
 p 6
-c 11343 1 4 0 0 0 0 0 0
-s 131 11350 commandTime=2c42 aimSpreadScale=42a5a35f weapAnim=200
+c 12170 1 4 0 0 0 0 0 0
+c 12182 1 4 0 0 0 0 0 0
+c 12194 1 4 0 0 0 0 0 0
+p 6
+s 133 12200 commandTime=2fa2 aimSpreadScale=42a60161
 e 295 eventSequence=5
-c 11355 1 4 0 0 0 0 0 0
-c 11367 1 4 0 0 0 0 0 0
+e 305 pos.trBase[1]=44cd8000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12206 1 4 0 0 0 0 0 0
+c 12218 1 4 0 0 0 0 0 0
+c 12230 1 4 0 0 0 0 0 0
 p 6
-c 11380 1 4 0 0 0 0 0 0
-c 11392 1 4 0 0 0 0 0 0
-s 132 11400 commandTime=2c67 aimSpreadScale=42a6c537 weapAnim=0
+c 12242 1 4 0 0 0 0 0 0
+c 12253 1 4 0 0 0 0 0 0
+s 134 12250 commandTime=2fc6 aimSpreadScale=42a71b64 weapAnim=0
 e 295 eventSequence=6
-c 11406 1 4 0 0 0 0 0 0
+e 306 pos.trBase[1]=44cd8000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12266 1 4 0 0 0 0 0 0
 p 6
-c 11417 1 4 0 0 0 0 0 0
-c 11429 1 4 0 0 0 0 0 0
-c 11441 1 4 0 0 0 0 0 0
-p 6
-s 133 11450 commandTime=2cb1 aimSpreadScale=42a908e7
+c 12279 1 4 0 0 0 0 0 0
+c 12291 1 4 0 0 0 0 0 0
+s 135 12300 commandTime=2fea aimSpreadScale=42a83566 weapAnim=200
 e 295 eventSequence=7
-c 11452 1 4 0 0 0 0 0 0
-c 11465 1 4 0 0 0 0 0 0
-c 11476 1 4 0 0 0 0 0 0
+e 307 pos.trBase[1]=44cd8000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 12304 1 4 0 0 0 0 0 0
 p 6
-c 11488 1 4 0 0 0 0 0 0
-s 134 11500 commandTime=2cd4 aimSpreadScale=42aa1b13 weapAnim=200
+c 12316 1 4 0 0 0 0 0 0
+c 12328 1 4 0 0 0 0 0 0
+c 12340 1 4 0 0 0 0 0 0
+p 6
+s 136 12350 commandTime=3034 aimSpreadScale=42aa7916
 e 295 eventSequence=8
-c 11501 1 4 0 0 0 0 0 0
-c 11514 1 4 0 0 0 0 0 0
+e 308 pos.trBase[1]=44cde000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 301
+c 12353 1 4 0 0 0 0 0 0
+c 12365 1 4 0 0 0 0 0 0
+c 12377 1 4 0 0 0 0 0 0
 p 6
-c 11526 1 4 0 0 0 0 0 0
-c 11539 1 4 0 0 0 0 0 0
-s 135 11550 commandTime=2cfa aimSpreadScale=42ab44c0 weapAnim=0
+c 12389 1 4 0 0 0 0 0 0
+c 12402 1 4 0 0 0 0 0 0
+s 137 12400 commandTime=3059 aimSpreadScale=42ab9aee weapAnim=0
 e 295 eventSequence=9
-c 11552 1 4 0 0 0 0 0 0
+e 309 pos.trBase[1]=44ccc000 pos.trBase[0]=44d1e000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 302
+c 12414 1 4 0 0 0 0 0 0
 p 6
-c 11563 1 4 0 0 0 0 0 0
-c 11577 1 4 0 0 0 0 0 0
-c 11588 1 4 0 0 0 0 0 0
-p 6
-s 136 11600 commandTime=2d44 aimSpreadScale=42ad886f
+c 12426 1 4 0 0 0 0 0 0
+c 12437 1 4 0 0 0 0 0 0
+s 138 12450 commandTime=307e aimSpreadScale=42acbcc6 weapAnim=200
 e 295 eventSequence=a
-c 11599 1 4 0 0 0 0 0 0
-c 11613 1 4 0 0 0 0 0 0
-c 11624 1 4 0 0 0 0 0 0
+e 310 pos.trBase[1]=44cde000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 303
+c 12450 1 4 0 0 0 0 0 0
 p 6
-c 11636 1 4 0 0 0 0 0 0
-c 11648 1 4 0 0 0 0 0 0
-s 137 11650 commandTime=2d68 aimSpreadScale=42aea271 weapAnim=200
+c 12462 1 4 0 0 0 0 0 0
+c 12474 1 4 0 0 0 0 0 0
+c 12486 1 4 0 0 0 0 0 0
+p 6
+c 12498 1 4 0 0 0 0 0 0
+s 139 12500 commandTime=30c6 aimSpreadScale=42aef0cb
 e 295 eventSequence=b
-c 11660 1 4 0 0 0 0 0 0
+e 311 pos.trBase[1]=44cd8000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 304
+c 12509 1 4 0 0 0 0 0 0
+c 12521 1 4 0 0 0 0 0 0
 p 6
-c 11673 1 4 0 0 0 0 0 0
-c 11687 1 4 0 0 0 0 0 0
-s 138 11700 commandTime=2d8c aimSpreadScale=42afbc74 weapAnim=0
+c 12534 1 4 0 0 0 0 0 0
+c 12546 1 4 0 0 0 0 0 0
+s 140 12550 commandTime=30e9 aimSpreadScale=42b002f8 weapAnim=0
 e 295 eventSequence=c
-c 11699 1 4 0 0 0 0 0 0
+e 312 pos.trBase[1]=44cda000 pos.trBase[0]=44d24000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 305
+c 12558 1 4 0 0 0 0 0 0
 p 6
-c 11711 1 4 0 0 0 0 0 0
-c 11724 1 4 0 0 0 0 0 0
-c 11737 1 4 0 0 0 0 0 0
+c 12570 1 4 0 0 0 0 0 0
+c 12582 1 4 0 0 0 0 0 0
+c 12594 1 4 0 0 0 0 0 0
 p 6
-s 139 11750 commandTime=2dd9 aimSpreadScale=42b217a4
+s 141 12600 commandTime=3132 aimSpreadScale=42b23ed3
 e 295 eventSequence=d
-c 11751 1 4 0 0 0 0 0 0
-c 11763 1 4 0 0 0 0 0 0
-c 11776 1 4 0 0 0 0 0 0
+e 313 pos.trBase[1]=44cce000 pos.trBase[0]=44d20000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 306
+c 12607 1 4 0 0 0 0 0 0
+c 12619 1 4 0 0 0 0 0 0
+c 12630 1 4 0 0 0 0 0 0
 p 6
-c 11788 1 4 0 0 0 0 0 0
-s 140 11800 commandTime=2e00 aimSpreadScale=42b34927 weapAnim=200
-e 295 eventSequence=e
-c 11801 1 4 0 0 0 0 0 0
-c 11812 1 4 0 0 0 0 0 0
-p 6
-c 11826 1 4 0 0 0 0 0 0
-c 11838 1 4 0 0 0 0 0 0
-c 11850 1 4 0 0 0 0 0 0
-p 6
-s 141 11850 commandTime=2e24 aimSpreadScale=42b46329 weapAnim=0
-e 295 eventSequence=f
-c 11863 1 4 0 0 0 0 0 0
-c 11874 1 4 0 0 0 0 0 0
-c 11887 1 4 0 0 0 0 0 0
-p 6
-s 142 11900 commandTime=2e6f aimSpreadScale=42b6aeae
-e 295 eventSequence=10
-c 11899 1 4 0 0 0 0 0 0
-c 11911 1 4 0 0 0 0 0 0
-c 11924 1 4 0 0 0 0 0 0
-p 6
-c 11936 1 4 0 0 0 0 0 0
-c 11948 1 4 0 0 0 0 0 0
-s 143 11950 commandTime=2e94 aimSpreadScale=42b7d086 weapAnim=200
-e 295 eventSequence=11
-c 11959 1 4 0 0 0 0 0 0
-p 6
-c 11971 1 4 0 0 0 0 0 0
-c 11983 1 4 0 0 0 0 0 0
-c 11995 1 4 0 0 0 0 0 0
-p 6
-s 144 12000 commandTime=2edb aimSpreadScale=42b9fcb6
-e 295 eventSequence=12
-c 12007 1 4 0 0 0 0 0 0
-c 12019 1 4 0 0 0 0 0 0
-c 12030 1 4 0 0 0 0 0 0
-p 6
-c 12042 1 4 0 0 0 0 0 0
-s 145 12050 commandTime=2efe aimSpreadScale=42bb0ee3 weapAnim=0
-e 295 eventSequence=13
-c 12054 1 4 0 0 0 0 0 0
-c 12067 1 4 0 0 0 0 0 0
-p 6
-c 12080 1 4 0 0 0 0 0 0
-c 12092 1 4 0 0 0 0 0 0
-s 146 12100 commandTime=2f23 aimSpreadScale=42bc30bb weapAnim=200
-e 295 eventSequence=14
-c 12104 0 4 0 0 0 0 0 0
-p 6
-c 12116 0 4 0 0 0 0 0 0
-c 12128 0 4 0 0 0 0 0 0
-c 12140 0 4 0 0 0 0 0 0
-p 6
-s 147 12150 commandTime=2f6c legsAnim=234 aimSpreadScale=42be6c96 eFlags=302 viewlocked=1
-e 295 eFlags=2
-c 12152 0 4 0 0 0 0 0 0
-c 12166 0 4 0 0 0 0 0 0
-c 12180 0 4 0 0 0 0 0 0
-p 6
-c 12192 0 4 0 0 0 0 0 0
-s 148 12200 commandTime=2f94 aimSpreadScale=42bfa5ef weapAnim=0
-e 295 eventSequence=15 events[0]=b3 eventParms[0]=3 loopSound=0
-c 12204 0 4 0 0 0 0 0 0
-c 12216 0 4 0 0 0 0 0 0
-p 6
-c 12229 0 4 0 0 0 0 0 0
-c 12240 0 4 0 0 0 0 0 0
-s 149 12250 commandTime=2fb8 aimSpreadScale=42c0bff2 weapAnim=200
-c 12252 0 4 0 0 0 0 0 0
-p 6
-c 12265 0 4 0 0 0 0 0 0
-c 12277 0 4 0 0 0 0 0 0
-c 12292 0 4 0 0 0 0 0 0
-p 6
-s 150 12300 commandTime=3004 aimSpreadScale=42c3134c
-c 12305 0 4 0 0 0 0 0 0
-c 12317 0 4 0 0 0 0 0 0
-c 12329 0 4 0 0 0 0 0 0
-p 6
-c 12342 0 4 0 0 0 0 0 0
-s 151 12350 commandTime=3029 aimSpreadScale=42c43524 weapAnim=0
-c 12354 0 4 0 0 0 0 0 0
-c 12367 0 4 0 0 0 0 0 0
-p 6
-c 12380 0 4 0 0 0 0 0 0
-c 12392 0 4 0 0 0 0 0 0
-s 152 12400 commandTime=304f aimSpreadScale=42c55ed1 weapAnim=200
-c 12405 0 4 0 0 0 0 0 0
-p 6
-c 12418 0 4 0 0 0 0 0 0
-c 12429 0 4 0 0 0 0 0 0
-c 12440 0 4 0 0 0 0 0 0
-p 6
-s 153 12450 commandTime=3098 aimSpreadScale=42c79aaa
-c 12452 0 4 0 0 0 0 0 0
-c 12464 0 4 0 0 0 0 0 0
-c 12475 0 4 0 0 0 0 0 0
-p 6
-c 12487 0 4 0 0 0 0 0 0
-c 12499 0 4 0 0 0 0 0 0
-s 154 12500 commandTime=30bb aimSpreadScale=42c8acd7 weapAnim=0
-c 12511 0 4 0 0 0 0 0 0
-p 6
-c 12523 0 4 0 0 0 0 0 0
-c 12535 0 4 0 0 0 0 0 0
-s 155 12550 commandTime=30df aimSpreadScale=42c9c6da weapAnim=200
-c 12547 0 4 0 0 0 0 0 0
-p 6
-c 12560 0 4 0 0 0 0 0 0
-c 12572 0 4 0 0 0 0 0 0
-c 12583 0 4 0 0 0 0 0 0
-p 6
-c 12595 0 4 0 0 0 0 0 0
-s 156 12600 commandTime=3127 aimSpreadScale=42cbfadf
-c 12608 1 4 0 0 0 0 0 0
-c 12620 1 4 0 0 0 0 0 0
-p 6
-c 12632 1 4 0 0 0 0 0 0
 c 12643 1 4 0 0 0 0 0 0
-s 157 12650 commandTime=314c legsAnim=35 aimSpreadScale=42cd1cb7 weapAnim=0 eFlags=342 viewlocked=2
-e 295 eventSequence=16 eFlags=42 loopSound=1
-c 12655 1 4 0 0 0 0 0 0
+s 142 12650 commandTime=3156 aimSpreadScale=42b358d5 weapAnim=200
+e 295 eventSequence=e
+e 314 pos.trBase[1]=44cdc000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 307
+c 12654 1 4 0 0 0 0 0 0
+c 12665 1 4 0 0 0 0 0 0
 p 6
-c 12667 0 4 0 0 0 0 0 0
-c 12679 0 4 0 0 0 0 0 0
-c 12692 0 4 0 0 0 0 0 0
+c 12677 1 4 0 0 0 0 0 0
+c 12689 1 4 0 0 0 0 0 0
+c 12702 1 4 0 0 0 0 0 0
 p 6
-s 158 12700 commandTime=3194 legsAnim=234 aimSpreadScale=42cf50bc eFlags=302 viewlocked=1
+s 143 12700 commandTime=3179 aimSpreadScale=42b46b01 weapAnim=0
+e 295 eventSequence=f
+e 315 pos.trBase[1]=44cd6000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 308
+c 12713 1 4 0 0 0 0 0 0
+c 12724 1 4 0 0 0 0 0 0
+c 12736 1 4 0 0 0 0 0 0
+p 6
+c 12749 1 4 0 0 0 0 0 0
+s 144 12750 commandTime=31c0 aimSpreadScale=42b69730
+e 295 eventSequence=10
+e 316 pos.trBase[1]=44cda000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 309
+c 12761 1 4 0 0 0 0 0 0
+c 12773 1 4 0 0 0 0 0 0
+p 6
+c 12785 1 4 0 0 0 0 0 0
+c 12797 1 4 0 0 0 0 0 0
+s 145 12800 commandTime=31e5 aimSpreadScale=42b7b908 weapAnim=200
+e 295 eventSequence=11
+e 317 pos.trBase[1]=44cd6000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 310
+c 12808 1 4 0 0 0 0 0 0
+p 6
+c 12820 1 4 0 0 0 0 0 0
+c 12832 1 4 0 0 0 0 0 0
+c 12844 1 4 0 0 0 0 0 0
+p 6
+s 146 12850 commandTime=322c aimSpreadScale=42b9e538
+e 295 eventSequence=12
+e 318 pos.trBase[1]=44cdc000 pos.trBase[0]=44d20000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 311
+c 12857 1 4 0 0 0 0 0 0
+c 12869 1 4 0 0 0 0 0 0
+c 12881 1 4 0 0 0 0 0 0
+p 6
+c 12893 1 4 0 0 0 0 0 0
+s 147 12900 commandTime=3251 aimSpreadScale=42bb0710 weapAnim=0
+e 295 eventSequence=13
+e 319 pos.trBase[1]=44cd8000 pos.trBase[0]=44d24000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 312
+c 12906 1 4 0 0 0 0 0 0
+c 12918 1 4 0 0 0 0 0 0
+p 6
+c 12930 1 4 0 0 0 0 0 0
+c 12942 1 4 0 0 0 0 0 0
+s 148 12950 commandTime=3276 aimSpreadScale=42bc28e8 weapAnim=200
+e 295 eventSequence=14
+e 320 pos.trBase[1]=44cd4000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+e- 313
+c 12954 0 4 0 0 0 0 0 0
+p 6
+c 12966 0 4 0 0 0 0 0 0
+c 12978 0 4 0 0 0 0 0 0
+c 12990 0 4 0 0 0 0 0 0
+p 6
+s 149 13000 commandTime=32be legsAnim=234 aimSpreadScale=42be5cee eFlags=302 viewlocked=1
 e 295 eFlags=2
-c 12704 0 4 0 0 0 0 0 0
-c 12716 0 4 0 0 0 0 0 0
-c 12728 0 4 0 0 0 0 0 0
+e- 314
+c 13001 0 4 0 0 0 0 0 0
+c 13013 0 4 0 0 0 0 0 0
+c 13025 0 4 0 0 0 0 0 0
 p 6
-c 12740 0 4 0 0 0 0 0 0
-s 159 12750 commandTime=31b8 aimSpreadScale=42d06abf weapAnim=200
-e 295 eventSequence=17 events[2]=b3 eventParms[2]=3 loopSound=0
-c 12753 0 4 0 0 0 0 0 0
-c 12765 0 4 0 0 0 0 0 0
+c 13039 0 4 0 0 0 0 0 0
+s 150 13050 commandTime=32e1 aimSpreadScale=42bf6f1b weapAnim=0
+e 295 eventSequence=15 events[0]=b3 eventParms[0]=3 loopSound=0
+e- 315
+c 13052 0 4 0 0 0 0 0 0
+c 13065 0 4 0 0 0 0 0 0
 p 6
-c 12777 0 4 0 0 0 0 0 0
-c 12789 0 4 0 0 0 0 0 0
-s 160 12800 commandTime=31dd aimSpreadScale=42d18c97 weapAnim=0
-c 12801 0 4 0 0 0 0 0 0
+c 13076 0 4 0 0 0 0 0 0
+c 13088 0 4 0 0 0 0 0 0
+s 151 13100 commandTime=3309 aimSpreadScale=42c0a873 weapAnim=200
+e- 316
+c 13100 0 4 0 0 0 0 0 0
 p 6
-c 12813 0 4 0 0 0 0 0 0
-c 12825 0 4 0 0 0 0 0 0
-c 12836 0 4 0 0 0 0 0 0
+c 13112 0 4 0 0 0 0 0 0
+c 13124 0 4 0 0 0 0 0 0
+c 13135 0 4 0 0 0 0 0 0
 p 6
-c 12848 0 4 0 0 0 0 0 0
-s 161 12850 commandTime=3224 aimSpreadScale=42d3b8c7
-c 12861 0 4 0 0 0 0 0 0
-c 12873 0 4 0 0 0 0 0 0
+c 13147 0 4 0 0 0 0 0 0
+s 152 13150 commandTime=334f aimSpreadScale=42c2cccd
+e- 317
+c 13160 0 4 0 0 0 0 0 0
+c 13173 0 4 0 0 0 0 0 0
 p 6
-c 12886 0 4 0 0 0 0 0 0
-c 12898 0 4 0 0 0 0 0 0
-s 162 12900 commandTime=3249 aimSpreadScale=42d4da9f weapAnim=200
-c 12910 0 4 0 0 0 0 0 0
+c 13185 0 4 0 0 0 0 0 0
+c 13197 0 4 0 0 0 0 0 0
+s 153 13200 commandTime=3375 aimSpreadScale=42c3f67a weapAnim=0
+e- 318
+c 13210 0 4 0 0 0 0 0 0
 p 6
-c 12922 0 4 0 0 0 0 0 0
-c 12935 0 4 0 0 0 0 0 0
-s 163 12950 commandTime=326e aimSpreadScale=42d5fc77 weapAnim=0
-c 12948 0 4 0 0 0 0 0 0
+c 13222 0 4 0 0 0 0 0 0
+c 13234 0 4 0 0 0 0 0 0
+c 13246 0 4 0 0 0 0 0 0
 p 6
-c 12960 0 4 0 0 0 0 0 0
-c 12972 0 4 0 0 0 0 0 0
-c 12983 0 4 0 0 0 0 0 0
+s 154 13250 commandTime=33be aimSpreadScale=42c63255
+e- 319
+c 13258 0 4 0 0 0 0 0 0
+c 13270 0 4 0 0 0 0 0 0
+c 13282 0 4 0 0 0 0 0 0
 p 6
-c 12995 0 4 0 0 0 0 0 0
-s 164 13000 commandTime=32b7 aimSpreadScale=42d83851
-c 13007 0 4 0 0 0 0 0 0
-c 13019 0 4 0 0 0 0 0 0
+c 13294 0 4 0 0 0 0 0 0
+s 155 13300 commandTime=33e2 aimSpreadScale=42c74c58 weapAnim=200
+e- 320
+c 13306 0 4 0 0 0 0 0 0
+c 13318 0 4 0 0 0 0 0 0
 p 6
-c 13031 0 4 0 0 0 0 0 0
-c 13043 0 4 0 0 0 0 0 0
-s 165 13050 commandTime=32db aimSpreadScale=42d95254 weapAnim=200
-c 13054 0 4 0 0 0 0 0 0
-p 6
-c 13066 0 4 0 0 0 0 0 0
-c 13077 0 4 0 0 0 0 0 0
-c 13089 0 4 0 0 0 0 0 0
-p 6
-s 166 13100 commandTime=3321 aimSpreadScale=42db76ae
-c 13101 0 4 0 0 0 0 0 0
-c 13113 0 4 0 0 0 0 0 0
-c 13126 0 4 0 0 0 0 0 0
-p 6
-c 13138 0 4 0 0 0 0 0 0
-s 167 13150 commandTime=3346 aimSpreadScale=42dc9886 weapAnim=0
-c 13151 0 4 0 0 0 0 0 0
-c 13164 0 4 0 0 0 0 0 0
-p 6
-c 13178 0 4 0 0 0 0 0 0
-c 13190 0 4 0 0 0 0 0 0
-s 168 13200 commandTime=336c aimSpreadScale=42ddc233 weapAnim=200
-c 13204 0 4 0 0 0 0 0 0
-p 6
-c 13215 0 4 0 0 0 0 0 0
-c 13226 0 4 0 0 0 0 0 0
-c 13238 0 4 0 0 0 0 0 0
-p 6
-s 169 13250 commandTime=33b6 aimSpreadScale=42e005e3
-c 13252 0 4 0 0 0 0 0 0
-c 13263 0 4 0 0 0 0 0 0
-c 13276 0 4 0 0 0 0 0 0
-p 6
-c 13288 0 4 0 0 0 0 0 0
-s 170 13300 commandTime=33dc aimSpreadScale=42e12f90 weapAnim=0
-c 13302 0 4 0 0 0 0 0 0
-c 13314 0 4 0 0 0 0 0 0
-p 6
-c 13327 0 4 0 0 0 0 0 0
-c 13339 0 4 0 0 0 0 0 0
-s 171 13350 commandTime=3402 aimSpreadScale=42e2593e weapAnim=200
-c 13352 0 4 0 0 0 0 0 0
+c 13330 0 4 0 0 0 0 0 0
+c 13342 0 4 0 0 0 0 0 0
+s 156 13350 commandTime=3406 aimSpreadScale=42c8665b weapAnim=0
+c 13353 0 4 0 0 0 0 0 0
 p 6
 c 13365 0 4 0 0 0 0 0 0
 c 13377 0 4 0 0 0 0 0 0
 c 13389 0 4 0 0 0 0 0 0
 p 6
-s 172 13400 commandTime=344d aimSpreadScale=42e4a4c3
-c 13401 0 4 0 0 0 0 0 0
-c 13413 0 4 0 0 0 0 0 0
-c 13425 0 4 0 0 0 0 0 0
+s 157 13400 commandTime=344d aimSpreadScale=42ca928b
+c 13400 0 4 0 0 0 0 0 0
+c 13412 0 4 0 0 0 0 0 0
+c 13424 0 4 0 0 0 0 0 0
 p 6
-c 13437 0 4 0 0 0 0 0 0
-s 173 13450 commandTime=3471 aimSpreadScale=42e5bec6 weapAnim=0
-c 13449 0 4 0 0 0 0 0 0
-c 13462 1 4 0 0 5461 0 0 0
+c 13436 0 4 0 0 0 0 0 0
+c 13448 0 4 0 0 0 0 0 0
+s 158 13450 commandTime=3470 aimSpreadScale=42cba4b8 weapAnim=200
+c 13460 1 4 0 0 0 0 0 0
 p 6
-c 13474 1 4 0 0 5461 0 0 0
-c 13486 1 4 0 0 5461 0 0 0
-c 13498 1 4 0 0 5461 0 0 0
+c 13472 1 4 0 0 0 0 0 0
+c 13484 1 4 0 0 0 0 0 0
+c 13496 1 4 0 0 0 0 0 0
 p 6
-s 174 13500 commandTime=34ba viewangles[1]=c2a3ce60 legsAnim=35 aimSpreadScale=42e7faa1 eFlags=342 delta_angles[1]=b06d viewlocked=2
-e 295 angles2[1]=4233fcd8 eventSequence=18 eFlags=42 loopSound=1
-c 13512 1 4 0 0 5461 0 0 0
-c 13524 1 4 0 0 5461 0 0 0
-c 13536 1 4 0 0 5461 0 0 0
+s 159 13500 commandTime=34b8 legsAnim=35 aimSpreadScale=42cdd8be eFlags=342 viewlocked=2
+e 295 eventSequence=16 eFlags=42 loopSound=1
+e 321 pos.trBase[1]=44cd6000 pos.trBase[0]=44d22000 pos.trBase[2]=c1b80000 eType=c1 otherEntityNum=127 surfType=5 eventParm=5 scale=7a
+c 13507 1 4 0 0 0 0 0 0
+c 13519 0 4 0 0 0 0 0 0
+c 13531 0 4 0 0 0 0 0 0
 p 6
-s 175 13550 commandTime=34e0 origin[1]=44e99d05 origin[0]=44d6a119 origin[2]=c1beffff aimSpreadScale=42e9244f weapAnim=200
-e 295 eventSequence=19 events[0]=af eventParms[0]=0
-c 13549 1 4 0 0 5461 0 0 0
-c 13561 1 4 0 0 5461 0 0 0
-c 13573 1 4 0 0 5461 0 0 0
-p 6
-c 13586 1 4 0 0 5461 0 0 0
-c 13598 1 4 0 0 5461 0 0 0
-s 176 13600 commandTime=3505 origin[1]=44e99d55 origin[0]=44d6a10d origin[2]=c1bf0000 aimSpreadScale=42ea4627 weapAnim=0
-e 295 eventSequence=1a
-c 13610 1 4 0 0 5461 0 0 0
-p 6
-c 13622 1 4 0 0 5461 0 0 0
-c 13634 1 4 0 0 5461 0 0 0
-c 13646 1 4 0 0 5461 0 0 0
-p 6
-s 177 13650 commandTime=354e aimSpreadScale=42ec8202
-e 295 eventSequence=1b events[2]=af eventParms[2]=0
-c 13657 1 4 0 0 5461 0 0 0
-c 13670 1 4 0 0 5461 0 0 0
-c 13682 1 4 0 0 5461 0 0 0
-p 6
-c 13695 1 4 0 0 5461 0 0 0
-s 178 13700 commandTime=3572 aimSpreadScale=42ed9c04 weapAnim=200
-e 295 eventSequence=1c
-c 13706 1 4 0 0 5461 0 0 0
-c 13718 1 4 0 0 5461 0 0 0
-p 6
-c 13730 1 4 0 0 5461 0 0 0
-c 13742 1 4 0 0 5461 0 0 0
-s 179 13750 commandTime=3596 aimSpreadScale=42eeb606 weapAnim=0
-e 295 eventSequence=1d
-c 13753 1 4 0 0 5461 0 0 0
-p 6
-c 13765 1 4 0 0 5461 0 0 0
-c 13776 1 4 0 0 5461 0 0 0
-c 13788 1 4 0 0 5461 0 0 0
-p 6
-c 13802 1 4 0 0 5461 0 0 0
-s 180 13800 commandTime=35dc aimSpreadScale=42f0da60
-e 295 eventSequence=1e
-c 13814 1 4 0 0 5461 0 0 0
-c 13826 1 4 0 0 5461 0 0 0
-p 6
-c 13839 1 4 0 0 5461 0 0 0
-s 181 13850 commandTime=3602 aimSpreadScale=42f2040e weapAnim=200
-e 295 eventSequence=1f
-c 13851 1 4 0 0 5461 0 0 0
-c 13863 1 4 0 0 5461 0 0 0
-p 6
-c 13875 1 4 0 0 5461 0 0 0
-c 13887 1 4 0 0 5461 0 0 0
-s 182 13900 commandTime=3627 aimSpreadScale=42f325e6 weapAnim=0
-e 295 eventSequence=20
-c 13898 1 4 0 0 5461 0 0 0
-p 6
-c 13910 1 4 0 0 5461 0 0 0
-c 13922 1 4 0 0 5461 0 0 0
-c 13934 1 4 0 0 5461 0 0 0
-p 6
-c 13946 1 4 0 0 5461 0 0 0
-s 183 13950 commandTime=366e aimSpreadScale=42f55216
-e 295 eventSequence=21
-c 13958 1 4 0 0 5461 0 0 0
-c 13970 1 4 0 0 5461 0 0 0
-p 6
-c 13982 1 4 0 0 5461 0 0 0
-c 13994 1 4 0 0 5461 0 0 0
-s 184 14000 commandTime=3692 aimSpreadScale=42f66c19 weapAnim=200
-e 295 eventSequence=22
-c 14005 1 4 0 0 5461 0 0 0
-p 6
-c 14017 1 4 0 0 5461 0 0 0
-c 14029 1 4 0 0 5461 0 0 0
-c 14043 1 4 0 0 5461 0 0 0
-p 6
-s 185 14050 commandTime=36db aimSpreadScale=42f8a7f4
-e 295 eventSequence=23
-c 14054 1 4 0 0 5461 0 0 0
-c 14066 0 4 0 0 5461 0 0 0
-c 14077 0 4 0 0 5461 0 0 0
-p 6
-c 14089 0 4 0 0 5461 0 0 0
-s 186 14100 commandTime=36fd legsAnim=234 aimSpreadScale=42f9b24b weapAnim=0 eFlags=302 viewlocked=1
+c 13543 0 4 0 0 0 0 0 0
+s 160 13550 commandTime=34db legsAnim=234 aimSpreadScale=42ceeaeb weapAnim=0 eFlags=302 viewlocked=1
 e 295 eFlags=2
-c 14100 0 4 0 0 5461 0 0 0
-c 14112 0 4 0 0 5461 0 0 0
+c 13555 0 4 0 0 0 0 0 0
+c 13567 0 4 0 0 0 0 0 0
 p 6
-c 14123 0 4 0 0 5461 0 0 0
-c 14135 0 4 0 0 5461 0 0 0
-c 14148 0 4 0 0 5461 0 0 0
+c 13579 0 4 0 0 0 0 0 0
+c 13591 0 4 0 0 0 0 0 0
+s 161 13600 commandTime=34ff aimSpreadScale=42d004ee weapAnim=200
+e 295 eventSequence=17 events[2]=b3 eventParms[2]=3 loopSound=0
+c 13604 0 4 0 0 0 0 0 0
 p 6
-s 187 14150 commandTime=3744 aimSpreadScale=42fbde7a
+c 13615 0 4 0 0 0 0 0 0
+c 13627 0 4 0 0 0 0 0 0
+c 13639 0 4 0 0 0 0 0 0
+p 6
+s 162 13650 commandTime=3547 aimSpreadScale=42d238f3
+c 13652 0 4 0 0 0 0 0 0
+c 13664 0 4 0 0 0 0 0 0
+c 13676 0 4 0 0 0 0 0 0
+p 6
+c 13688 0 4 0 0 0 0 0 0
+c 13700 0 4 0 0 0 0 0 0
+s 163 13700 commandTime=356c aimSpreadScale=42d35acb weapAnim=0
+c 13711 0 4 0 0 0 0 0 0
+p 6
+c 13723 0 4 0 0 0 0 0 0
+c 13735 0 4 0 0 0 0 0 0
+c 13747 0 4 0 0 0 0 0 0
+p 6
+s 164 13750 commandTime=35b3 aimSpreadScale=42d586fb
+c 13758 0 4 0 0 0 0 0 0
+c 13770 0 4 0 0 0 0 0 0
+c 13782 0 4 0 0 0 0 0 0
+p 6
+c 13794 0 4 0 0 0 0 0 0
+s 165 13800 commandTime=35d6 aimSpreadScale=42d69928 weapAnim=200
+c 13807 0 4 0 0 0 0 0 0
+c 13819 0 4 0 0 0 0 0 0
+p 6
+c 13831 0 4 0 0 0 0 0 0
+c 13843 0 4 0 0 0 0 0 0
+s 166 13850 commandTime=35fb aimSpreadScale=42d7bb00 weapAnim=0
+e- 321
+c 13856 0 4 0 0 0 0 0 0
+p 6
+c 13868 0 4 0 0 0 0 0 0
+c 13880 0 4 0 0 0 0 0 0
+c 13892 0 4 0 0 0 0 0 0
+p 6
+s 167 13900 commandTime=3644 aimSpreadScale=42d9f6db
+c 13904 0 4 0 0 0 0 0 0
+c 13916 0 4 0 0 0 0 0 0
+c 13928 0 4 0 0 0 0 0 0
+p 6
+c 13940 0 4 0 0 0 0 0 0
+s 168 13950 commandTime=3668 aimSpreadScale=42db10de weapAnim=200
+c 13955 0 4 0 0 0 0 0 0
+c 13966 0 4 0 0 0 0 0 0
+p 6
+c 13978 0 4 0 0 0 0 0 0
+c 13990 0 4 0 0 0 0 0 0
+s 169 14000 commandTime=368e aimSpreadScale=42dc3a8b weapAnim=0
+c 14002 0 4 0 0 0 0 0 0
+p 6
+c 14014 0 4 0 0 0 0 0 0
+c 14026 0 4 0 0 0 0 0 0
+c 14038 0 4 0 0 0 0 0 0
+p 6
+s 170 14050 commandTime=36d6 aimSpreadScale=42de6e91
+c 14051 0 4 0 0 0 0 0 0
+c 14063 0 4 0 0 0 0 0 0
+c 14075 0 4 0 0 0 0 0 0
+p 6
+c 14087 0 4 0 0 0 0 0 0
+c 14099 0 4 0 0 0 0 0 0
+s 171 14100 commandTime=36fb aimSpreadScale=42df9069 weapAnim=200
+c 14110 0 4 0 0 0 0 0 0
+p 6
+c 14122 0 4 0 0 0 0 0 0
+c 14134 0 4 0 0 0 0 0 0
+c 14146 0 4 0 0 0 0 0 0
+p 6
+s 172 14150 commandTime=3742 aimSpreadScale=42e1bc99
+c 14157 0 4 0 0 0 0 0 0
+c 14169 0 4 0 0 0 0 0 0
+c 14181 0 4 0 0 0 0 0 0
+p 6
+c 14193 0 4 0 0 0 0 0 0
+s 173 14200 commandTime=3765 aimSpreadScale=42e2cec6 weapAnim=0
+c 14204 0 4 0 0 0 0 0 0
+c 14216 0 4 0 0 0 0 0 0
+p 6
+c 14228 0 4 0 0 0 0 0 0
+c 14240 0 4 0 0 0 0 0 0
+s 174 14250 commandTime=3788 aimSpreadScale=42e3e0f3 weapAnim=200
+c 14252 0 4 0 0 0 0 0 0
+p 6
+c 14264 0 4 0 0 0 0 0 0
+c 14276 0 4 0 0 0 0 0 0
+c 14288 0 4 0 0 0 0 0 0
+p 6
+s 175 14300 commandTime=37d0 aimSpreadScale=42e614f9
+c 14301 0 4 0 0 0 0 0 0
+c 14313 1 4 0 0 5461 0 0 0
+c 14325 1 4 0 0 5461 0 0 0
+p 6
+c 14337 1 4 0 0 5461 0 0 0
+s 176 14350 commandTime=37f5 viewangles[1]=c2a3ce60 legsAnim=35 aimSpreadScale=42e736d1 weapAnim=0 eFlags=342 delta_angles[1]=b06d viewlocked=2
+e 295 angles2[1]=4233fcd8 eventSequence=18 eFlags=42 loopSound=1
+e 322 pos.trBase[1]=44e10000 pos.trBase[0]=44d90000 pos.trBase[2]=41980000 eType=c1 otherEntityNum=127 surfType=11 eventParm=20 scale=1e
+c 14350 1 4 0 0 5461 0 0 0
+c 14362 1 4 0 0 5461 0 0 0
+p 6
+c 14374 1 4 0 0 5461 0 0 0
+c 14386 1 4 0 0 5461 0 0 0
+c 14398 1 4 0 0 5461 0 0 0
+p 6
+s 177 14400 commandTime=383e origin[1]=44e99d05 origin[0]=44d6a119 origin[2]=c1beffff aimSpreadScale=42e972ac
+e 295 eventSequence=19 events[0]=af eventParms[0]=0
+e 323 pos.trBase[1]=44d7c000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+c 14409 1 4 0 0 5461 0 0 0
+c 14421 1 4 0 0 5461 0 0 0
+c 14433 1 4 0 0 5461 0 0 0
+p 6
+c 14445 1 4 0 0 5461 0 0 0
+s 178 14450 commandTime=3861 origin[1]=44e99d55 origin[0]=44d6a10d origin[2]=c1bf0000 aimSpreadScale=42ea84d9 weapAnim=200
+e 295 eventSequence=1a
+e 324 pos.trBase[1]=44d7a000 pos.trBase[0]=44d8a000 pos.trBase[2]=bf800000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+c 14457 1 4 0 0 5461 0 0 0
+c 14469 1 4 0 0 5461 0 0 0
+p 6
+c 14482 1 4 0 0 5461 0 0 0
+c 14493 1 4 0 0 5461 0 0 0
+s 179 14500 commandTime=3885 aimSpreadScale=42eb9edc weapAnim=0
+e 295 eventSequence=1b events[2]=af eventParms[2]=0
+e 325 pos.trBase[1]=44d84000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+c 14504 1 4 0 0 5461 0 0 0
+p 6
+c 14516 1 4 0 0 5461 0 0 0
+c 14528 1 4 0 0 5461 0 0 0
+c 14540 1 4 0 0 5461 0 0 0
+p 6
+s 180 14550 commandTime=38cc aimSpreadScale=42edcb0b
+e 295 eventSequence=1c
+e 326 pos.trBase[1]=44d7e000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+c 14552 1 4 0 0 5461 0 0 0
+c 14564 1 4 0 0 5461 0 0 0
+c 14576 1 4 0 0 5461 0 0 0
+p 6
+c 14588 1 4 0 0 5461 0 0 0
+s 181 14600 commandTime=38f0 aimSpreadScale=42eee50e weapAnim=200
+e 295 eventSequence=1d
+e 327 pos.trBase[1]=44d76000 pos.trBase[0]=44d8a000 pos.trBase[2]=bf800000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+c 14601 1 4 0 0 5461 0 0 0
+c 14613 1 4 0 0 5461 0 0 0
+p 6
+c 14625 1 4 0 0 5461 0 0 0
+c 14637 1 4 0 0 5461 0 0 0
+c 14649 1 4 0 0 5461 0 0 0
+p 6
+s 182 14650 commandTime=3939 aimSpreadScale=42f120e9
+e 295 eventSequence=1e
+e 328 pos.trBase[1]=44d80000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+c 14661 1 4 0 0 5461 0 0 0
+c 14672 1 4 0 0 5461 0 0 0
+c 14684 1 4 0 0 5461 0 0 0
+p 6
+c 14696 1 4 0 0 5461 0 0 0
+s 183 14700 commandTime=395c aimSpreadScale=42f23316 weapAnim=0
+e 295 eventSequence=1f
+e 329 pos.trBase[1]=44d82000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+e- 322
+c 14707 1 4 0 0 5461 0 0 0
+c 14719 1 4 0 0 5461 0 0 0
+p 6
+c 14731 1 4 0 0 5461 0 0 0
+c 14743 1 4 0 0 5461 0 0 0
+s 184 14750 commandTime=397f aimSpreadScale=42f34543 weapAnim=200
+e 295 eventSequence=20
+e 330 pos.trBase[1]=44d84000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+e- 323
+c 14754 1 4 0 0 5461 0 0 0
+p 6
+c 14766 1 4 0 0 5461 0 0 0
+c 14778 1 4 0 0 5461 0 0 0
+c 14790 1 4 0 0 5461 0 0 0
+p 6
+s 185 14800 commandTime=39c6 aimSpreadScale=42f57173
+e 295 eventSequence=21
+e 331 pos.trBase[1]=44d82000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+e- 324
+c 14802 1 4 0 0 5461 0 0 0
+c 14815 1 4 0 0 5461 0 0 0
+c 14827 1 4 0 0 5461 0 0 0
+p 6
+c 14839 1 4 0 0 5461 0 0 0
+c 14851 1 4 0 0 5461 0 0 0
+s 186 14850 commandTime=39eb aimSpreadScale=42f6934b weapAnim=0
+e 295 eventSequence=22
+e 332 pos.trBase[1]=44d7e000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+e- 325
+c 14863 1 4 0 0 5461 0 0 0
+p 6
+c 14875 1 4 0 0 5461 0 0 0
+c 14887 1 4 0 0 5461 0 0 0
+c 14899 1 4 0 0 5461 0 0 0
+p 6
+s 187 14900 commandTime=3a33 aimSpreadScale=42f8c751
+e 295 eventSequence=23
+e 333 pos.trBase[1]=44d7e000 pos.trBase[0]=44d8a000 eType=c1 otherEntityNum=127 surfType=11 eventParm=8f scale=67
+e- 326
+c 14910 0 4 0 0 5461 0 0 0
+c 14922 0 4 0 0 5461 0 0 0
+c 14934 0 4 0 0 5461 0 0 0
+p 6
+c 14946 0 4 0 0 5461 0 0 0
+s 188 14950 commandTime=3a56 legsAnim=234 aimSpreadScale=42f9d97e weapAnim=200 eFlags=302 viewlocked=1
+e 295 eFlags=2
+e- 327
+c 14958 0 4 0 0 5461 0 0 0
+c 14970 0 4 0 0 5461 0 0 0
+p 6
+c 14982 0 4 0 0 5461 0 0 0
+c 14994 0 4 0 0 5461 0 0 0
+s 189 15000 commandTime=3a7a aimSpreadScale=42faf381 weapAnim=0
 e 295 eventSequence=24 events[3]=b3 eventParms[3]=3 loopSound=0
-c 14160 0 4 0 0 5461 0 0 0
-c 14171 0 4 0 0 5461 0 0 0
-c 14184 0 4 0 0 5461 0 0 0
+e- 328
+c 15006 0 4 0 0 5461 0 0 0
 p 6
-c 14195 0 4 0 0 5461 0 0 0
-s 188 14200 commandTime=3768 aimSpreadScale=42fcf87c weapAnim=200
-c 14208 0 4 0 0 5461 0 0 0
-c 14219 0 4 0 0 5461 0 0 0
+c 15018 0 4 0 0 5461 0 0 0
+c 15030 0 4 0 0 5461 0 0 0
+c 15042 0 4 0 0 5461 0 0 0
 p 6
-c 14232 0 4 0 0 5461 0 0 0
-c 14244 0 4 0 0 5461 0 0 0
-s 189 14250 commandTime=378b aimSpreadScale=42fe0aa8 weapAnim=0
-c 14255 0 4 0 0 5461 0 0 0
+s 190 15050 commandTime=3ac2 aimSpreadScale=42fd2787
+e- 329
+c 15053 0 4 0 0 5461 0 0 0
+c 15065 0 4 0 0 5461 0 0 0
+c 15077 0 4 0 0 5461 0 0 0
 p 6
-c 14267 0 4 0 0 5461 0 0 0
-c 14279 0 4 0 0 5461 0 0 0
-c 14291 0 4 0 0 5461 0 0 0
+c 15089 0 4 0 0 5461 0 0 0
+s 191 15100 commandTime=3ae5 aimSpreadScale=42fe39b4 weapAnim=200
+e- 330
+c 15102 0 4 0 0 5461 0 0 0
+c 15114 0 4 0 0 5461 0 0 0
 p 6
-s 190 14300 commandTime=37d3 aimSpreadScale=43001f56
-c 14303 0 4 0 0 5461 0 0 0
-c 14315 0 4 0 0 5461 0 0 0
-c 14328 0 4 0 0 5461 0 0 0
+c 15126 0 4 0 0 5461 0 0 0
+c 15138 0 4 0 0 5461 0 0 0
+c 15150 0 4 0 0 5461 0 0 0
 p 6
-c 14341 0 4 0 0 5461 0 0 0
-s 191 14350 commandTime=37f8 aimSpreadScale=4300b041 weapAnim=200
-c 14352 0 4 0 0 5461 0 0 0
-c 14365 0 4 0 0 5461 0 0 0
+s 192 15150 commandTime=3b2e aimSpreadScale=43003ac7
+e- 331
+c 15163 0 4 0 0 5461 0 0 0
+c 15175 0 4 0 0 5461 0 0 0
+c 15187 0 4 0 0 5461 0 0 0
 p 6
-c 14377 0 4 0 0 5461 0 0 0
-c 14389 0 4 0 0 5461 0 0 0
-s 192 14400 commandTime=381d aimSpreadScale=4301412d weapAnim=0
-c 14400 0 4 0 0 5461 0 0 0
+c 15199 0 4 0 0 5461 0 0 0
+s 193 15200 commandTime=3b53 aimSpreadScale=4300cbb2 weapAnim=0
+e- 332
+c 15210 0 4 0 0 5461 0 0 0
+c 15222 0 4 0 0 5461 0 0 0
 p 6
-c 14413 0 4 0 0 5461 0 0 0
-c 14425 0 4 0 0 5461 0 0 0
-c 14437 0 4 0 0 5461 0 0 0
+c 15234 0 4 0 0 5461 0 0 0
+c 15246 0 4 0 0 5461 0 0 0
+s 194 15250 commandTime=3b76 aimSpreadScale=430154c8 weapAnim=200
+e- 333
+c 15258 0 4 0 0 5461 0 0 0
 p 6
-s 193 14450 commandTime=3865 aimSpreadScale=43025b2e
-c 14452 0 4 0 0 5461 0 0 0
-c 14465 0 4 0 0 5461 0 0 0
-c 14476 0 4 0 0 5461 0 0 0
+c 15270 0 4 0 0 5461 0 0 0
+c 15282 0 4 0 0 5461 0 0 0
+c 15294 0 4 0 0 5461 0 0 0
 p 6
-c 14488 0 4 0 0 5461 0 0 0
-s 194 14500 commandTime=388c aimSpreadScale=4302f3f0 weapAnim=200
-c 14500 0 4 0 0 5461 0 0 0
-c 14512 0 4 0 0 5461 0 0 0
+s 195 15300 commandTime=3bbe aimSpreadScale=43026ec8
+c 15305 0 4 0 0 5461 0 0 0
+c 15317 0 4 0 0 5461 0 0 0
+c 15329 0 4 0 0 5461 0 0 0
 p 6
-c 14524 0 4 0 0 5461 0 0 0
-c 14536 0 4 0 0 5461 0 0 0
-c 14548 0 4 0 0 5461 0 0 0
-p 6
-s 195 14550 commandTime=38d4 aimSpreadScale=43040df0
-c 14560 0 4 0 0 5461 0 0 0
-c 14572 0 4 0 0 5461 0 0 0
-c 14584 0 4 0 0 5461 0 0 0
-p 6
-c 14596 0 4 0 0 5461 0 0 0
-s 196 14600 commandTime=38f8 aimSpreadScale=43049af0 weapAnim=0
-c 14609 0 4 0 0 5461 0 0 0
-c 14621 0 4 0 0 5461 0 0 0
-p 6
-c 14634 0 4 0 0 5461 0 0 0
-c 14646 0 4 0 0 5461 0 0 0
-s 197 14650 commandTime=391d aimSpreadScale=43052bdb weapAnim=200
-c 14659 0 4 0 0 5461 0 0 0
-p 6
-c 14671 0 4 0 0 5461 0 0 0
-c 14683 0 4 0 0 5461 0 0 0
-c 14695 0 4 0 0 5461 0 0 0
-p 6
-s 198 14700 commandTime=3967 aimSpreadScale=43064db1
-c 14707 0 4 0 0 5461 0 0 0
-c 14719 0 4 0 0 5461 0 0 0
-c 14731 0 4 0 0 5461 0 0 0
-p 6
-c 14744 0 4 0 0 5461 0 0 0
-s 199 14750 commandTime=398b aimSpreadScale=4306dab1 weapAnim=0
-c 14756 0 4 0 0 5461 0 0 0
-c 14768 0 4 0 0 5461 0 0 0
-p 6
-c 14782 0 4 0 0 5461 0 0 0
-c 14793 0 4 0 0 5461 0 0 0
-s 200 14800 commandTime=39b0 aimSpreadScale=43076b9c weapAnim=200
-c 14806 0 4 0 0 5461 0 0 0
-p 6
-c 14818 0 4 0 0 5461 0 0 0
-c 14831 0 4 0 0 5461 0 0 0
-c 14842 0 4 0 0 5461 0 0 0
-p 6
-s 201 14850 commandTime=39fa aimSpreadScale=43088d74
-c 14853 0 4 0 0 5461 0 0 0
-c 14866 20 4 0 0 5461 0 0 0
-c 14878 20 4 0 0 5461 0 0 0
-p 6
-c 14889 20 4 0 0 5461 0 0 0
-s 202 14900 commandTime=3a1e origin[1]=44e7ff99 origin[0]=44d9c08a origin[2]=c1ac6de4 viewangles[0]=0 eventSequence=1 aimSpreadScale=43091a75 events[0]=8c weapAnim=0 eFlags=0 delta_angles[0]=0 delta_angles[1]=1b06d viewlocked_entNum=3ff viewlocked=0
-c 14904 20 4 0 0 5461 0 0 0
-c 14916 20 4 0 0 5461 0 0 0
-p 6
-c 14928 20 4 0 0 5461 0 0 0
-c 14939 20 4 0 0 5461 0 0 0
-c 14950 20 4 0 0 5461 0 0 0
-p 6
-s 203 14950 commandTime=3a66 origin[2]=c1b487b3 legsAnim=99 aimSpreadScale=42dba2fe groundEntityNum=3fe cursorHintString=0
-e 295 angles2[1]=420bfcd8 angles2[0]=40a00000
-c 14963 0 4 0 0 5461 0 0 0
-c 14975 0 4 0 0 5461 0 0 0
-c 14988 0 4 0 0 5461 0 0 0
-p 6
-s 204 15000 commandTime=3a8c aimSpreadScale=4275792f
-e 295 angles2[1]=41c7f9b0 angles2[0]=c0a00000
-c 15000 0 4 0 0 5461 0 0 0
-c 15011 0 4 0 0 5461 0 0 0
-c 15023 0 4 0 0 5461 0 0 0
-p 6
-c 15035 0 4 0 0 5461 0 0 0
-c 15046 0 4 0 0 5461 0 0 0
-s 205 15050 commandTime=3aaf aimSpreadScale=4185f25d
-e 295 angles2[1]=416ff360 angles2[0]=c1700000
-c 15060 0 4 0 0 5461 0 0 0
-p 6
-c 15072 0 4 0 0 5461 0 0 0
-c 15084 0 4 0 0 5461 0 0 0
-c 15095 0 4 0 0 5461 0 0 0
-p 6
-s 206 15100 commandTime=3af7 aimSpreadScale=0
-e 295 angles2[1]=409fe6c0 angles2[0]=c1c80000
-c 15109 0 4 0 0 5461 0 0 0
-c 15121 0 4 0 0 5461 0 0 0
-c 15133 0 4 0 0 5461 0 0 0
-p 6
-c 15146 0 4 0 0 5461 0 0 0
-s 207 15150 commandTime=3b1d
-e 295 angles2[1]=0 angles2[0]=c20c0000
-c 15158 0 4 0 0 5461 0 0 0
-c 15171 0 4 0 0 5461 0 0 0
-p 6
-c 15183 0 4 0 0 5461 0 0 0
-c 15194 0 4 0 0 5461 0 0 0
-s 208 15200 commandTime=3b43
-e 295 angles2[0]=c2340000
-c 15206 0 4 0 0 5461 0 0 0
-p 6
-c 15218 0 4 0 0 5461 0 0 0
-c 15230 0 4 0 0 5461 0 0 0
-c 15242 0 4 0 0 5461 0 0 0
-p 6
-s 209 15250 commandTime=3b8a
-e 295 angles2[0]=c25c0000
-c 15253 0 4 0 0 5461 0 0 0
-c 15266 0 4 0 0 5461 0 0 0
-c 15278 0 4 0 0 5461 0 0 0
-p 6
-c 15291 0 4 0 0 5461 0 0 0
-s 210 15300 commandTime=3bae
-e 295 angles2[0]=c27c0000
-c 15302 0 4 0 0 5461 0 0 0
-c 15314 0 4 0 0 5461 0 0 0
-p 6
-c 15327 0 4 0 0 5461 0 0 0
-c 15338 0 4 0 0 5461 0 0 0
-s 211 15350 commandTime=3bd2
-c 15351 0 4 0 0 5461 0 0 0
-p 6
+c 15341 0 4 0 0 5461 0 0 0
+s 196 15350 commandTime=3be1 aimSpreadScale=4302f7de weapAnim=0
+c 15352 0 4 0 0 5461 0 0 0
 c 15364 0 4 0 0 5461 0 0 0
-c 15375 0 4 0 0 5461 0 0 0
-c 15386 0 4 0 0 5461 0 0 0
 p 6
-c 15398 0 4 0 0 5461 0 0 0
-s 212 15400 commandTime=3c1a
-c 15410 0 4 0 0 5461 0 0 0
-c 15422 0 4 0 0 5461 0 0 0
+c 15376 0 4 0 0 5461 0 0 0
+c 15388 0 4 0 0 5461 0 0 0
+c 15400 0 4 0 0 5461 0 0 0
 p 6
-c 15434 0 4 0 0 5461 0 0 0
-c 15446 0 4 0 0 5461 0 0 0
-s 213 15450 commandTime=3c3e
-c 15459 0 4 0 0 5461 0 0 0
+s 197 15400 commandTime=3c28 aimSpreadScale=43040df4
+c 15412 0 4 0 0 5461 0 0 0
+c 15424 0 4 0 0 5461 0 0 0
+c 15436 0 4 0 0 5461 0 0 0
 p 6
-c 15471 0 4 0 0 5461 0 0 0
-c 15483 0 4 0 0 5461 0 0 0
-c 15495 0 4 0 0 5461 0 0 0
+c 15448 0 4 0 0 5461 0 0 0
+s 198 15450 commandTime=3c4c aimSpreadScale=43049af4 weapAnim=200
+c 15460 0 4 0 0 5461 0 0 0
+c 15472 0 4 0 0 5461 0 0 0
 p 6
-s 214 15500 commandTime=3c87
-c 15507 0 4 0 0 5461 0 0 0
+c 15484 0 4 0 0 5461 0 0 0
+c 15496 0 4 0 0 5461 0 0 0
+s 199 15500 commandTime=3c70 aimSpreadScale=430527f4 weapAnim=0
+c 15508 0 4 0 0 5461 0 0 0
+p 6
 c 15520 0 4 0 0 5461 0 0 0
-c 15533 0 4 0 0 5461 0 0 0
+c 15532 0 4 0 0 5461 0 0 0
+c 15544 0 4 0 0 5461 0 0 0
 p 6
-c 15547 0 4 0 0 5461 0 0 0
-s 215 15550 commandTime=3cad
-c 15558 0 4 0 0 5461 0 0 0
-c 15571 0 4 0 0 5461 0 0 0
+s 200 15550 commandTime=3cb8 aimSpreadScale=430641f4
+c 15557 0 4 0 0 5461 0 0 0
+c 15569 0 4 0 0 5461 0 0 0
+c 15581 0 4 0 0 5461 0 0 0
 p 6
-c 15583 0 4 0 0 5461 0 0 0
-c 15597 0 4 0 0 5461 0 0 0
-s 216 15600 commandTime=3cd3
-c 15610 0 4 0 0 5461 0 0 0
+c 15593 0 4 0 0 5461 0 0 0
+s 201 15600 commandTime=3cdd aimSpreadScale=4306d2df weapAnim=200
+c 15604 0 4 0 0 5461 0 0 0
+c 15616 0 4 0 0 5461 0 0 0
 p 6
-c 15622 0 4 0 0 5461 0 0 0
-c 15634 0 4 0 0 5461 0 0 0
-c 15649 0 4 0 0 5461 0 0 0
+c 15628 0 4 0 0 5461 0 0 0
+c 15640 0 4 0 0 5461 0 0 0
+s 202 15650 commandTime=3d00 aimSpreadScale=43075bf5 weapAnim=0
+c 15651 0 4 0 0 5461 0 0 0
 p 6
-s 217 15650 commandTime=3d21
-c 15660 0 4 0 0 5461 0 0 0
-c 15673 0 4 0 0 5461 0 0 0
-c 15686 0 4 0 0 5461 0 0 0
+c 15663 0 4 0 0 5461 0 0 0
+c 15675 0 4 0 0 5461 0 0 0
+c 15687 0 4 0 0 5461 0 0 0
 p 6
-s 218 15700 commandTime=3d46
 c 15699 0 4 0 0 5461 0 0 0
-c 15712 0 4 0 0 5461 0 0 0
-c 15724 0 4 0 0 5461 0 0 0
+s 203 15700 commandTime=3d47 aimSpreadScale=4308720b
+c 15710 20 4 0 0 5461 0 0 0
+c 15722 20 4 0 0 5461 0 0 0
 p 6
-c 15737 0 4 0 0 5461 0 0 0
-s 219 15750 commandTime=3d6c
-c 15750 0 4 0 0 5461 0 0 0
-c 15761 0 4 0 0 5461 0 0 0
+c 15733 20 4 0 0 5461 0 0 0
+c 15746 20 4 0 0 5461 0 0 0
+s 204 15750 commandTime=3d6a origin[1]=44e7ff99 origin[0]=44d9c08a origin[2]=c1ac6de4 viewangles[0]=0 eventSequence=1 aimSpreadScale=4308fb21 events[0]=8c weapAnim=200 eFlags=0 delta_angles[0]=0 delta_angles[1]=1b06d viewlocked_entNum=3ff viewlocked=0
+c 15758 20 4 0 0 5461 0 0 0
 p 6
-c 15774 0 4 0 0 5461 0 0 0
-c 15785 0 4 0 0 5461 0 0 0
-s 220 15800 commandTime=3d91
-c 15798 0 4 0 0 5461 0 0 0
+c 15770 20 4 0 0 5461 0 0 0
+c 15782 20 4 0 0 5461 0 0 0
+c 15794 20 4 0 0 5461 0 0 0
 p 6
-c 15810 0 4 0 0 5461 0 0 0
-c 15821 0 4 0 0 5461 0 0 0
-c 15835 0 4 0 0 5461 0 0 0
+s 205 15800 commandTime=3db2 origin[2]=c1b3d2a8 legsAnim=99 aimSpreadScale=42d63b10 groundEntityNum=3fe cursorHintString=0
+e 295 angles2[1]=420bfcd8 angles2[0]=40a00000
+c 15806 20 4 0 0 5461 0 0 0
+c 15818 0 4 0 0 5461 0 0 0
+c 15830 0 4 0 0 5461 0 0 0
 p 6
-c 15846 0 4 0 0 5461 0 0 0
-s 221 15850 commandTime=3ddb
-c 15859 0 4 0 0 5461 0 0 0
-c 15871 0 4 0 0 14563 0 0 0
+c 15842 0 4 0 0 5461 0 0 0
+s 206 15850 commandTime=3dd6 aimSpreadScale=4274dc85
+e 295 angles2[1]=41c7f9b0 angles2[0]=c0a00000
+c 15853 0 4 0 0 5461 0 0 0
+c 15865 0 4 0 0 5461 0 0 0
 p 6
-c 15882 0 4 0 0 14563 0 0 0
-c 15896 0 4 0 0 14563 0 0 0
-s 222 15900 commandTime=3dff viewangles[1]=c1ff3c00
-c 15907 0 4 0 0 14563 0 0 0
+c 15877 0 4 0 0 5461 0 0 0
+c 15889 0 4 0 0 5461 0 0 0
+s 207 15900 commandTime=3df9 aimSpreadScale=4184b909
+e 295 angles2[1]=416ff360 angles2[0]=c1700000
+c 15902 0 4 0 0 5461 0 0 0
 p 6
-c 15918 0 4 0 0 14563 0 0 0
-c 15932 0 4 0 0 14563 0 0 0
-c 15944 0 4 0 0 14563 0 0 0
+c 15914 0 4 0 0 5461 0 0 0
+c 15926 0 4 0 0 5461 0 0 0
+c 15938 0 4 0 0 5461 0 0 0
 p 6
-s 223 15950 commandTime=3e48
-c 15958 0 4 0 0 14563 0 0 0
-c 15970 0 4 0 0 14563 0 0 0
-c 15981 0 4 0 0 14563 0 0 0
+s 208 15950 commandTime=3e42 aimSpreadScale=0
+e 295 angles2[1]=409fe6c0 angles2[0]=c1c80000
+c 15950 0 4 0 0 5461 0 0 0
+c 15962 0 4 0 0 5461 0 0 0
+c 15974 0 4 0 0 5461 0 0 0
 p 6
-c 15994 0 4 0 0 14563 0 0 0
-s 224 16000 commandTime=3e6d
-c 16006 0 4 0 0 14563 0 0 0
-c 16019 0 4 0 0 14563 0 0 0
+c 15987 0 4 0 0 5461 0 0 0
+s 209 16000 commandTime=3e66
+e 295 angles2[1]=0 angles2[0]=c20c0000
+c 16001 0 4 0 0 5461 0 0 0
+c 16014 0 4 0 0 5461 0 0 0
 p 6
-c 16032 0 4 0 0 14563 0 0 0
-c 16044 0 4 0 0 14563 0 0 0
-s 225 16050 commandTime=3e93
-c 16056 0 4 0 0 14563 0 0 0
+c 16026 0 4 0 0 5461 0 0 0
+c 16038 0 4 0 0 5461 0 0 0
+c 16050 0 4 0 0 5461 0 0 0
 p 6
-c 16069 0 4 0 0 14563 0 0 0
-c 16081 0 4 0 0 14563 0 0 0
-c 16094 0 4 0 0 14563 0 0 0
+s 210 16050 commandTime=3eb2
+e 295 angles2[0]=c2340000
+c 16062 0 4 0 0 5461 0 0 0
+c 16074 0 4 0 0 5461 0 0 0
+c 16087 0 4 0 0 5461 0 0 0
 p 6
-s 226 16100 commandTime=3ede
-c 16111 0 4 0 0 14563 0 0 0
-c 16122 0 4 0 0 14563 0 0 0
-c 16134 0 4 0 0 14563 0 0 0
+c 16099 0 4 0 0 5461 0 0 0
+s 211 16100 commandTime=3ed7
+e 295 angles2[0]=c25c0000
+c 16112 0 4 0 0 5461 0 0 0
+c 16124 0 4 0 0 5461 0 0 0
 p 6
-c 16145 0 4 0 0 14563 0 0 0
-s 227 16150 commandTime=3f06
-c 16158 0 4 0 0 14563 0 0 0
-c 16171 0 4 0 0 14563 0 0 0
+c 16136 0 4 0 0 5461 0 0 0
+c 16148 0 4 0 0 5461 0 0 0
+s 212 16150 commandTime=3efc
+e 295 angles2[0]=c27c0000
+c 16160 0 4 0 0 5461 0 0 0
 p 6
-c 16183 0 4 0 0 14563 0 0 0
-c 16194 0 4 0 0 14563 0 0 0
-s 228 16200 commandTime=3f2b
-c 16206 0 4 0 0 14563 0 0 0
+c 16172 0 4 0 0 5461 0 0 0
+c 16184 0 4 0 0 5461 0 0 0
+c 16196 0 4 0 0 5461 0 0 0
 p 6
-c 16219 0 4 0 0 14563 0 0 0
-c 16231 0 4 0 0 14563 0 0 0
-c 16243 0 4 0 0 14563 0 0 0
+s 213 16200 commandTime=3f44
+c 16207 0 4 0 0 5461 0 0 0
+c 16219 0 4 0 0 5461 0 0 0
+c 16231 0 4 0 0 5461 0 0 0
 p 6
-s 229 16250 commandTime=3f73
-c 16257 0 4 0 0 14563 0 0 0
-c 16269 0 4 0 0 14563 0 0 0
-c 16280 0 4 0 0 14563 0 0 0
+c 16243 0 4 0 0 5461 0 0 0
+s 214 16250 commandTime=3f67
+c 16254 0 4 0 0 5461 0 0 0
+c 16266 0 4 0 0 5461 0 0 0
 p 6
-c 16293 0 4 0 0 14563 0 0 0
-s 230 16300 commandTime=3f98
-c 16307 0 4 0 0 14563 0 0 0
-c 16319 0 4 0 0 14563 0 0 0
+c 16278 0 4 0 0 5461 0 0 0
+c 16290 0 4 0 0 5461 0 0 0
+s 215 16300 commandTime=3f8a
+c 16301 0 4 0 0 5461 0 0 0
 p 6
-c 16332 0 4 0 0 14563 0 0 0
-c 16345 0 4 0 0 14563 0 0 0
-s 231 16350 commandTime=3fbf
-c 16359 0 4 0 0 14563 0 0 0
+c 16313 0 4 0 0 5461 0 0 0
+c 16325 0 4 0 0 5461 0 0 0
+c 16337 0 4 0 0 5461 0 0 0
 p 6
-c 16371 0 4 0 0 14563 0 0 0
-c 16385 0 4 0 0 14563 0 0 0
-c 16397 0 4 0 0 14563 0 0 0
+c 16349 0 4 0 0 5461 0 0 0
+s 216 16350 commandTime=3fd1
+c 16362 0 4 0 0 5461 0 0 0
+c 16374 0 4 0 0 5461 0 0 0
 p 6
-s 232 16400 commandTime=400d
-c 16410 0 4 0 0 14563 0 0 0
-c 16425 0 4 0 0 14563 0 0 0
-c 16437 0 4 0 0 14563 0 0 0
+c 16386 0 4 0 0 5461 0 0 0
+c 16398 0 4 0 0 5461 0 0 0
+s 217 16400 commandTime=3ff6
+c 16409 0 4 0 0 5461 0 0 0
 p 6
-s 233 16450 commandTime=4035
-c 16449 0 4 0 0 14563 0 0 0
-c 16461 0 4 0 0 0 0 0 0
-c 16472 0 4 0 0 0 0 0 0
+c 16421 0 4 0 0 5461 0 0 0
+c 16433 0 4 0 0 5461 0 0 0
+c 16445 0 4 0 0 5461 0 0 0
 p 6
-c 16487 0 4 0 0 0 0 0 0
-s 234 16500 commandTime=4058 viewangles[1]=c2dfcd70
-c 16500 0 4 0 0 0 0 0 0
-c 16512 0 4 0 0 0 0 0 0
+s 218 16450 commandTime=403d
+c 16458 0 4 0 0 5461 0 0 0
+c 16470 0 4 0 0 5461 0 0 0
+c 16482 0 4 0 0 5461 0 0 0
 p 6
-c 16525 0 4 0 0 0 0 0 0
-c 16538 0 4 0 0 0 0 0 0
-s 235 16550 commandTime=4080
-c 16550 0 4 0 0 0 0 0 0
+c 16494 0 4 0 0 5461 0 0 0
+s 219 16500 commandTime=4062
+c 16506 0 4 0 0 5461 0 0 0
+c 16519 0 4 0 0 5461 0 0 0
 p 6
-c 16562 0 4 0 0 0 0 0 0
-c 16575 0 4 0 0 0 0 0 0
-c 16587 0 4 0 0 0 0 0 0
+c 16531 0 4 0 0 5461 0 0 0
+c 16543 0 4 0 0 5461 0 0 0
+s 220 16550 commandTime=4087
+c 16555 0 4 0 0 5461 0 0 0
 p 6
-c 16599 0 4 0 0 0 0 0 0
-s 236 16600 commandTime=40cb
-c 16610 0 4 0 0 0 0 0 0
-c 16622 0 4 0 0 0 0 0 0
+c 16567 0 4 0 0 5461 0 0 0
+c 16579 0 4 0 0 5461 0 0 0
+c 16591 0 4 0 0 5461 0 0 0
 p 6
-c 16634 0 4 0 0 0 0 0 0
-c 16645 0 4 0 0 0 0 0 0
-s 237 16650 commandTime=40ee
-c 16657 0 4 0 0 0 0 0 0
+s 221 16600 commandTime=40cf
+c 16603 0 4 0 0 5461 0 0 0
+c 16615 0 4 0 0 5461 0 0 0
+c 16627 0 4 0 0 5461 0 0 0
 p 6
-c 16669 0 4 0 0 0 0 0 0
-c 16680 0 4 0 0 0 0 0 0
-c 16693 0 4 0 0 0 0 0 0
+c 16639 0 4 0 0 5461 0 0 0
+s 222 16650 commandTime=40f3
+c 16652 0 4 0 0 5461 0 0 0
+c 16664 0 4 0 0 5461 0 0 0
 p 6
-s 238 16700 commandTime=4135
-c 16706 0 4 0 0 0 0 0 0
-c 16720 0 4 0 0 0 0 0 0
-c 16732 0 4 0 0 0 0 0 0
+c 16676 0 4 0 0 5461 0 0 0
+c 16688 0 4 0 0 5461 0 0 0
+c 16700 0 4 0 0 5461 0 0 0
 p 6
-c 16745 0 4 0 0 0 0 0 0
-s 239 16750 commandTime=415c
-c 16758 0 4 0 0 0 0 0 0
-c 16769 0 4 0 0 0 0 0 0
+s 223 16700 commandTime=413c
+c 16712 0 4 0 0 14563 0 0 0
+c 16724 0 4 0 0 14563 0 0 0
+c 16736 0 4 0 0 14563 0 0 0
 p 6
-c 16782 0 4 0 0 0 0 0 0
-c 16794 0 4 0 0 0 0 0 0
-s 240 16800 commandTime=4181
-c 16805 0 4 0 0 0 0 0 0
+c 16748 0 4 0 0 14563 0 0 0
+s 224 16750 commandTime=4160 viewangles[1]=c1ff3c00
+c 16761 0 4 0 0 14563 0 0 0
+c 16773 0 4 0 0 14563 0 0 0
 p 6
-c 16816 0 4 0 0 0 0 0 0
-c 16828 0 4 0 0 0 0 0 0
-c 16841 0 4 0 0 0 0 0 0
+c 16786 0 4 0 0 14563 0 0 0
+c 16798 0 4 0 0 14563 0 0 0
+s 225 16800 commandTime=4185
+c 16810 0 4 0 0 14563 0 0 0
 p 6
-s 241 16850 commandTime=41c9
-c 16853 0 4 0 0 0 0 0 0
-c 16865 0 4 0 0 0 0 0 0
-c 16877 0 4 0 0 0 0 0 0
+c 16822 0 4 0 0 14563 0 0 0
+c 16834 0 4 0 0 14563 0 0 0
+c 16846 0 4 0 0 14563 0 0 0
 p 6
-c 16888 0 4 0 0 0 0 0 0
-s 242 16900 commandTime=41ed
-c 16901 0 4 0 0 0 0 0 0
-c 16913 0 4 0 0 0 0 0 0
+s 226 16850 commandTime=41ce
+c 16858 0 4 0 0 14563 0 0 0
+c 16870 0 4 0 0 14563 0 0 0
+c 16882 0 4 0 0 14563 0 0 0
 p 6
-c 16925 0 4 0 0 0 0 0 0
-c 16937 0 4 0 0 0 0 0 0
-s 243 16950 commandTime=4211
-c 16950 0 4 0 0 0 0 0 0
+c 16894 0 4 0 0 14563 0 0 0
+s 227 16900 commandTime=41f2
+c 16906 0 4 0 0 14563 0 0 0
+c 16917 0 4 0 0 14563 0 0 0
 p 6
-c 16965 0 4 0 0 0 0 0 0
-c 16976 0 4 0 0 0 0 0 0
-c 16988 0 4 0 0 0 0 0 0
+c 16929 0 4 0 0 14563 0 0 0
+c 16941 0 4 0 0 14563 0 0 0
+s 228 16950 commandTime=4215
+c 16953 0 4 0 0 14563 0 0 0
 p 6
-s 244 17000 commandTime=425c
-c 17001 0 4 0 0 0 0 0 0
-c 17015 0 4 0 0 0 0 0 0
-c 17027 0 4 0 0 0 0 0 0
+c 16965 0 4 0 0 14563 0 0 0
+c 16977 0 4 0 0 14563 0 0 0
+c 16989 0 4 0 0 14563 0 0 0
 p 6
-c 17039 0 4 0 0 0 0 0 0
-s 245 17050 commandTime=4283
-c 17051 0 4 0 0 0 0 0 0
-c 17069 0 4 0 0 0 0 0 0
+s 229 17000 commandTime=425d
+c 17001 0 4 0 0 14563 0 0 0
+c 17013 0 4 0 0 14563 0 0 0
+c 17025 0 4 0 0 14563 0 0 0
 p 6
-c 17082 0 4 0 0 0 0 0 0
-c 17094 0 4 0 0 0 0 0 0
-s 246 17100 commandTime=42ad
-c 17110 0 4 0 0 0 0 0 0
+c 17037 0 4 0 0 14563 0 0 0
+c 17049 0 4 0 0 14563 0 0 0
+s 230 17050 commandTime=4281
+c 17061 0 4 0 0 14563 0 0 0
 p 6
-c 17122 0 4 0 0 0 0 0 0
-c 17134 0 4 0 0 0 0 0 0
-c 17146 0 4 0 0 0 0 0 0
+c 17073 0 4 0 0 14563 0 0 0
+c 17085 0 4 0 0 14563 0 0 0
+c 17097 0 4 0 0 14563 0 0 0
 p 6
-s 247 17150 commandTime=42fa
-c 17158 0 4 0 0 0 0 0 0
-c 17170 0 4 0 0 0 0 0 0
-c 17181 0 4 0 0 0 0 0 0
+s 231 17100 commandTime=42c9
+c 17108 0 4 0 0 14563 0 0 0
+c 17120 0 4 0 0 14563 0 0 0
+c 17132 0 4 0 0 14563 0 0 0
 p 6
-c 17193 0 4 0 0 0 0 0 0
-s 248 17200 commandTime=431d
-c 17207 0 4 0 0 0 0 0 0
-c 17219 0 4 0 0 0 0 0 0
+c 17144 0 4 0 0 14563 0 0 0
+s 232 17150 commandTime=42ec
+c 17155 0 4 0 0 14563 0 0 0
+c 17167 0 4 0 0 14563 0 0 0
 p 6
-c 17232 0 4 0 0 0 0 0 0
-c 17244 0 4 0 0 0 0 0 0
-s 249 17250 commandTime=4343
-c 17256 0 4 0 0 0 0 0 0
+c 17179 0 4 0 0 14563 0 0 0
+c 17191 0 4 0 0 14563 0 0 0
+s 233 17200 commandTime=430f
+c 17204 0 4 0 0 14563 0 0 0
 p 6
-c 17269 0 4 0 0 0 0 0 0
-c 17281 0 4 0 0 0 0 0 0
-c 17293 0 4 0 0 0 0 0 0
+c 17216 0 4 0 0 14563 0 0 0
+c 17228 0 4 0 0 14563 0 0 0
+c 17240 0 4 0 0 14563 0 0 0
 p 6
-s 250 17300 commandTime=438d
-c 17304 0 4 0 0 0 0 0 0
-c 17316 0 4 0 0 0 0 0 0
-c 17330 0 4 0 0 0 0 0 0
+s 234 17250 commandTime=4358
+c 17252 0 4 0 0 14563 0 0 0
+c 17264 0 4 0 0 14563 0 0 0
+c 17276 0 4 0 0 14563 0 0 0
 p 6
-c 17341 0 4 0 0 0 0 0 0
-s 251 17350 commandTime=43b2
-c 17353 0 4 0 0 0 0 0 0
-c 17370 0 4 0 0 0 0 0 0
+c 17287 0 4 0 0 14563 0 0 0
+s 235 17300 commandTime=437c
+c 17300 0 4 0 0 14563 0 0 0
+c 17312 0 4 0 0 0 0 0 0
 p 6
-c 17383 0 4 0 0 0 0 0 0
-c 17394 0 4 0 0 0 0 0 0
-s 252 17400 commandTime=43da
-c 17410 0 4 0 0 0 0 0 0
+c 17324 0 4 0 0 0 0 0 0
+c 17336 0 4 0 0 0 0 0 0
+c 17348 0 4 0 0 0 0 0 0
 p 6
-c 17422 0 4 0 0 0 0 0 0
-c 17434 0 4 0 0 0 0 0 0
-c 17446 0 4 0 0 0 0 0 0
+s 236 17350 commandTime=43c4 viewangles[1]=c2dfcd70
+c 17360 0 4 0 0 0 0 0 0
+c 17372 0 4 0 0 0 0 0 0
+c 17384 0 4 0 0 0 0 0 0
 p 6
-s 253 17450 commandTime=4426
-c 17460 0 4 0 0 0 0 0 0
-c 17472 0 4 0 0 0 0 0 0
-c 17483 0 4 0 0 0 0 0 0
+c 17396 0 4 0 0 0 0 0 0
+s 237 17400 commandTime=43e8
+c 17407 0 4 0 0 0 0 0 0
+c 17419 0 4 0 0 0 0 0 0
 p 6
-c 17495 0 4 0 0 0 0 0 0
-s 254 17500 commandTime=444b
-c 17507 0 4 0 0 0 0 0 0
-c 17519 0 4 0 0 0 0 0 0
+c 17431 0 4 0 0 0 0 0 0
+c 17443 0 4 0 0 0 0 0 0
+s 238 17450 commandTime=440b
+c 17457 0 4 0 0 0 0 0 0
 p 6
-c 17533 0 4 0 0 0 0 0 0
+c 17468 0 4 0 0 0 0 0 0
+c 17480 0 4 0 0 0 0 0 0
+c 17492 0 4 0 0 0 0 0 0
+p 6
+s 239 17500 commandTime=4454
+c 17505 0 4 0 0 0 0 0 0
+c 17517 0 4 0 0 0 0 0 0
+c 17529 0 4 0 0 0 0 0 0
+p 6
+c 17541 0 4 0 0 0 0 0 0
+s 240 17550 commandTime=4479
+c 17552 0 4 0 0 0 0 0 0
+c 17564 0 4 0 0 0 0 0 0
+p 6
+c 17577 0 4 0 0 0 0 0 0
+c 17589 0 4 0 0 0 0 0 0
+c 17601 0 4 0 0 0 0 0 0
+p 6
+s 241 17600 commandTime=44c1
+c 17612 0 4 0 0 0 0 0 0
+c 17624 0 4 0 0 0 0 0 0
+c 17636 0 4 0 0 0 0 0 0
+p 6
+c 17648 0 4 0 0 0 0 0 0
+s 242 17650 commandTime=44e4
+c 17660 0 4 0 0 0 0 0 0
+c 17672 0 4 0 0 0 0 0 0
+p 6
+c 17684 0 4 0 0 0 0 0 0
+c 17696 0 4 0 0 0 0 0 0
+s 243 17700 commandTime=4508
+c 17707 0 4 0 0 0 0 0 0
+p 6
+c 17719 0 4 0 0 0 0 0 0
+c 17731 0 4 0 0 0 0 0 0
+c 17743 0 4 0 0 0 0 0 0
+p 6
+s 244 17750 commandTime=454f
+c 17755 0 4 0 0 0 0 0 0
+c 17768 0 4 0 0 0 0 0 0
+c 17781 0 4 0 0 0 0 0 0
+p 6
+c 17793 0 4 0 0 0 0 0 0
+s 245 17800 commandTime=4575
+c 17804 0 4 0 0 0 0 0 0
+c 17816 0 4 0 0 0 0 0 0
+p 6
+c 17828 0 4 0 0 0 0 0 0
+c 17840 0 4 0 0 0 0 0 0
+s 246 17850 commandTime=4598
+c 17852 0 4 0 0 0 0 0 0
+p 6
+c 17864 0 4 0 0 0 0 0 0
+c 17876 0 4 0 0 0 0 0 0
+c 17888 0 4 0 0 0 0 0 0
+p 6
+s 247 17900 commandTime=45e0
+c 17901 0 4 0 0 0 0 0 0
+c 17913 0 4 0 0 0 0 0 0
+c 17925 0 4 0 0 0 0 0 0
+p 6
+c 17937 0 4 0 0 0 0 0 0
+c 17949 0 4 0 0 0 0 0 0
+s 248 17950 commandTime=4605
+c 17962 0 4 0 0 0 0 0 0
+p 6
+c 17974 0 4 0 0 0 0 0 0
+c 17986 0 4 0 0 0 0 0 0
+c 17998 0 4 0 0 0 0 0 0
+p 6
+s 249 18000 commandTime=464e
+c 18010 0 4 0 0 0 0 0 0
+c 18022 0 4 0 0 0 0 0 0
+c 18034 0 4 0 0 0 0 0 0
+p 6
+c 18046 0 4 0 0 0 0 0 0
+s 250 18050 commandTime=4672
+c 18058 0 4 0 0 0 0 0 0
+c 18070 0 4 0 0 0 0 0 0
+p 6
+c 18082 0 4 0 0 0 0 0 0
+c 18094 0 4 0 0 0 0 0 0
+s 251 18100 commandTime=4696
+c 18105 0 4 0 0 0 0 0 0
+p 6
+c 18117 0 4 0 0 0 0 0 0
+c 18129 0 4 0 0 0 0 0 0
+c 18141 0 4 0 0 0 0 0 0
+p 6
+s 252 18150 commandTime=46dd
+c 18155 0 4 0 0 0 0 0 0
+c 18166 0 4 0 0 0 0 0 0
+c 18178 0 4 0 0 0 0 0 0
+p 6
+c 18190 0 4 0 0 0 0 0 0
+s 253 18200 commandTime=4702
+c 18204 0 4 0 0 0 0 0 0
+c 18216 0 4 0 0 0 0 0 0
+p 6
+c 18228 0 4 0 0 0 0 0 0
+c 18240 0 4 0 0 0 0 0 0
+s 254 18250 commandTime=4728
+c 18253 0 4 0 0 0 0 0 0
+p 6
+c 18265 0 4 0 0 0 0 0 0
+c 18277 0 4 0 0 0 0 0 0
+c 18289 0 4 0 0 0 0 0 0
+p 6
+s 255 18300 commandTime=4771
+c 18302 0 4 0 0 0 0 0 0
+c 18314 0 4 0 0 0 0 0 0
+c 18326 0 4 0 0 0 0 0 0
+p 6
+c 18338 0 4 0 0 0 0 0 0
+c 18350 0 4 0 0 0 0 0 0
+s 256 18350 commandTime=4796
+c 18363 0 4 0 0 0 0 0 0
+p 6
+c 18375 0 4 0 0 0 0 0 0
+c 18387 0 4 0 0 0 0 0 0
+c 18399 0 4 0 0 0 0 0 0
+p 6
+s 257 18400 commandTime=47df
+c 18411 0 4 0 0 0 0 0 0
+c 18423 0 4 0 0 0 0 0 0
+c 18435 0 4 0 0 0 0 0 0
+p 6
+c 18447 0 4 0 0 0 0 0 0
+s 258 18450 commandTime=4803
+c 18459 0 4 0 0 0 0 0 0
+c 18471 0 4 0 0 0 0 0 0
+p 6
+c 18483 0 4 0 0 0 0 0 0
+c 18495 0 4 0 0 0 0 0 0
+s 259 18500 commandTime=4827
+c 18507 0 4 0 0 0 0 0 0
+p 6
+c 18519 0 4 0 0 0 0 0 0
+c 18532 0 4 0 0 0 0 0 0
+c 18544 0 4 0 0 0 0 0 0
+p 6
+s 260 18550 commandTime=4870
+c 18556 0 4 0 0 0 0 0 0
+c 18568 0 4 0 0 0 0 0 0
+c 18581 0 4 0 0 0 0 0 0
+p 6
+c 18593 0 4 0 0 0 0 0 0
+s 261 18600 commandTime=4895
+c 18606 0 4 0 0 0 0 0 0
+c 18618 0 4 0 0 0 0 0 0
+p 6
+c 18630 0 4 0 0 0 0 0 0
+c 18642 0 4 0 0 0 0 0 0
+s 262 18650 commandTime=48ba
+c 18653 0 4 0 0 0 0 0 0
+p 6
+c 18665 0 4 0 0 0 0 0 0
+c 18677 0 4 0 0 0 0 0 0
+c 18689 0 4 0 0 0 0 0 0
+p 6
+s 263 18700 commandTime=4901
+c 18701 0 4 0 0 0 0 0 0
+c 18713 0 4 0 0 0 0 0 0
+c 18725 0 4 0 0 0 0 0 0
+p 6
+c 18737 0 4 0 0 0 0 0 0
+c 18749 0 4 0 0 0 0 0 0
+s 264 18750 commandTime=4925
+c 18762 0 4 0 0 0 0 0 0
+p 6
+c 18774 0 4 0 0 0 0 0 0
+c 18786 0 4 0 0 0 0 0 0
+c 18798 0 4 0 0 0 0 0 0
+p 6
+s 265 18800 commandTime=496e
+#   0:05 PROBE turret 295 (1718, 1824, 5) (0, 233.1, 0)
+#   0:05 PROBE spawned (1742.02, 1855.99, -22.5537)
+#   0:05 PROBE marks 5900 (1745.59, 1849.84, -3.37702) (1741.75, 1856.39, 36.1402) (1731.11, 1854.38, 20.0404)
+#   0:05 PROBE marks 5950 (1742.57, 1847.76, -3.60398) (1742.65, 1857.91, 36.2734) (1732.49, 1858.79, 19.1569)
+#   0:06 PROBE marks 6000 (1739.79, 1846.14, -3.6107) (1744.27, 1859.41, 35.9331) (1735.48, 1861.14, 17.7641)
+#   0:06 PROBE marks 6050 (1738.49, 1845.61, -3.55284) (1745.17, 1859.86, 35.6442) (1737, 1861.61, 17.106)
+#   0:06 PROBE marks 6100 (1738.5, 1845.61, -3.55065) (1745.18, 1859.85, 35.6611) (1737.01, 1861.59, 17.1114)
+#   0:06 PROBE marks 6150 (1738.5, 1845.61, -3.54844) (1745.19, 1859.84, 35.6779) (1737.02, 1861.58, 17.1168)
+#   0:06 PROBE marks 6200 (1738.51, 1845.61, -3.54623) (1745.2, 1859.83, 35.6947) (1737.03, 1861.57, 17.1222)
+#   0:06 PROBE marks 6250 (1738.51, 1845.61, -3.54402) (1745.22, 1859.82, 35.7116) (1737.04, 1861.55, 17.1277)
+#   0:06 PROBE marks 6300 (1738.52, 1845.61, -3.54179) (1745.23, 1859.81, 35.7285) (1737.05, 1861.54, 17.1331)
+#   0:06 PROBE marks 6350 (1738.52, 1845.6, -3.53956) (1745.24, 1859.8, 35.7453) (1737.06, 1861.52, 17.1385)
+#   0:06 PROBE marks 6400 (1738.53, 1845.6, -3.53732) (1745.25, 1859.79, 35.7621) (1737.07, 1861.51, 17.144)
+#   0:06 PROBE marks 6450 (1738.54, 1845.6, -3.53508) (1745.26, 1859.77, 35.7789) (1737.08, 1861.5, 17.1494)
+#   0:06 PROBE marks 6500 (1738.54, 1845.61, -3.53678) (1745.27, 1859.77, 35.7917) (1737.09, 1861.49, 17.1509)
+#   0:06 PROBE marks 6550 (1738.54, 1845.61, -3.53913) (1745.27, 1859.78, 35.7967) (1737.09, 1861.5, 17.1551)
+#   0:06 PROBE marks 6600 (1738.54, 1845.61, -3.53787) (1745.28, 1859.78, 35.795) (1737.1, 1861.5, 17.1582)
+#   0:06 PROBE marks 6650 (1738.54, 1845.61, -3.5366) (1745.28, 1859.78, 35.7802) (1737.11, 1861.5, 17.1481)
+#   0:06 PROBE marks 6700 (1738.53, 1845.61, -3.53532) (1745.28, 1859.79, 35.7654) (1737.12, 1861.5, 17.1386)
+#   0:06 PROBE marks 6750 (1738.53, 1845.6, -3.53403) (1745.28, 1859.79, 35.7507) (1737.12, 1861.51, 17.1303)
+#   0:06 PROBE trigger 0 6800
+#   0:06 PROBE marks 6800 (1738.53, 1845.6, -3.53273) (1745.28, 1859.79, 35.7358) (1737.13, 1861.52, 17.1219)
+#   0:06 PROBE marks 6850 (1738.53, 1845.6, -3.53143) (1745.28, 1859.79, 35.7211) (1737.13, 1861.53, 17.1135)
+#   0:06 PROBE marks 6900 (1745.43, 1846.08, -3.64022) (1751.59, 1859.6, 35.1018) (1742.79, 1861.6, 17.7181)
+#   0:06 PROBE marks 6950 (1745.73, 1846.42, -4.06488) (1751.26, 1859.41, 33.855) (1741.85, 1861.47, 17.7733)
+#   0:07 PROBE marks 7000 (1746.09, 1846.57, -4.29976) (1750.93, 1859.14, 32.5219) (1740.96, 1861.05, 17.8181)
+#   0:07 PROBE marks 7050 (1746.58, 1846.63, -4.36019) (1750.64, 1858.86, 31.0888) (1740.2, 1860.39, 17.8041)
+#   0:07 PROBE marks 7100 (1747.23, 1846.66, -4.26897) (1750.41, 1858.59, 29.5612) (1739.61, 1859.52, 17.7062)
+#   0:07 PROBE marks 7150 (1748.04, 1846.7, -4.05898) (1750.25, 1858.33, 27.9479) (1739.23, 1858.49, 17.5048)
+#   0:07 PROBE marks 7200 (1749.02, 1846.81, -3.76955) (1750.16, 1858.1, 26.2597) (1739.09, 1857.33, 17.1869)
+#   0:07 PROBE marks 7250 (1750.13, 1847.03, -3.4417) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7300 (1750.13, 1847.03, -3.44171) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7350 (1750.13, 1847.03, -3.4417) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7400 (1750.13, 1847.03, -3.44171) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7450 (1750.13, 1847.03, -3.4417) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7500 (1750.13, 1847.03, -3.44171) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7550 (1750.13, 1847.03, -3.4417) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7600 (1750.13, 1847.03, -3.44171) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7650 (1750.13, 1847.03, -3.4417) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7700 (1750.13, 1847.03, -3.44171) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7750 (1750.13, 1847.03, -3.4417) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7800 (1750.13, 1847.03, -3.44171) (1750.15, 1857.91, 24.5088) (1739.2, 1856.09, 16.7475)
+#   0:07 PROBE marks 7850 (1753.14, 1848.05, -3.4417) (1749.44, 1858.27, 24.5088) (1739.77, 1852.83, 16.7475)
+#   0:07 PROBE marks 7900 (1753.14, 1848.05, -3.44171) (1749.44, 1858.27, 24.5088) (1739.77, 1852.83, 16.7475)
+#   0:07 PROBE marks 7950 (1748.16, 1860.66, -5.14231) (1735.79, 1868.99, 25.638) (1730.92, 1857.89, 15.4223)
+#   0:08 PROBE marks 8000 (1748.08, 1860.51, -5.05542) (1735.82, 1869.02, 26.0139) (1730.88, 1857.85, 15.9599)
+#   0:08 PROBE marks 8050 (1748.08, 1860.52, -5.05958) (1735.82, 1869.03, 26.0049) (1730.88, 1857.86, 15.9482)
+#   0:08 PROBE marks 8100 (1748.08, 1860.51, -5.05932) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8150 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8200 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8250 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8300 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8350 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8400 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8450 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8500 (1748.08, 1860.51, -5.05933) (1735.82, 1869.03, 26.0054) (1730.88, 1857.86, 15.9489)
+#   0:08 PROBE marks 8550 (1748.62, 1861.04, -4.98669) (1738.51, 1868.26, 28.1597) (1730.31, 1857.39, 22.3917)
+#   0:08 PROBE marks 8600 (1748.62, 1861.05, -4.9889) (1738.53, 1868.26, 28.1648) (1730.32, 1857.4, 22.4146)
+#   0:08 PROBE marks 8650 (1748.62, 1861.05, -4.98884) (1738.53, 1868.26, 28.1666) (1730.32, 1857.4, 22.4204)
+#   0:08 PROBE marks 8700 (1748.62, 1861.05, -4.98883) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4207)
+#   0:08 PROBE marks 8750 (1748.62, 1861.05, -4.98883) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4207)
+#   0:08 PROBE marks 8800 (1748.62, 1861.05, -4.98884) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4206)
+#   0:08 PROBE marks 8850 (1748.62, 1861.05, -4.98883) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4207)
+#   0:08 PROBE marks 8900 (1748.62, 1861.05, -4.98883) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4207)
+#   0:08 PROBE marks 8950 (1748.62, 1861.05, -4.98884) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4206)
+#   0:09 PROBE marks 9000 (1748.62, 1861.05, -4.98883) (1738.53, 1868.26, 28.1667) (1730.32, 1857.4, 22.4207)
+#   0:09 PROBE marks 9050 (1749.78, 1867.32, -4.98883) (1737.58, 1869.58, 28.1667) (1734.73, 1856.27, 22.4207)
+#   0:09 PROBE marks 9100 (1749.78, 1867.32, -4.98884) (1737.58, 1869.58, 28.1667) (1734.73, 1856.27, 22.4206)
+#   0:09 PROBE marks 9150 (1739.44, 1874.4, -6.1149) (1716.7, 1871.37, 24.3051) (1719.65, 1859.87, 15.3463)
+#   0:09 PROBE marks 9200 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9250 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9300 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9350 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9400 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9450 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9500 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9550 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9600 (1739.44, 1874.37, -6.11422) (1716.71, 1871.35, 24.3245) (1719.65, 1859.84, 15.3741)
+#   0:09 PROBE marks 9650 (1722.45, 1846.53, -6.11422) (1719.44, 1869.26, 24.3245) (1707.93, 1866.32, 15.3741)
+#   0:09 PROBE marks 9700 (1722.45, 1846.53, -6.11422) (1719.44, 1869.26, 24.3245) (1707.93, 1866.32, 15.3741)
+#   0:09 PROBE marks 9750 (1762.46, 1816.03, -6.73106) (1767.74, 1826.65, 25.544) (1761.32, 1839.07, 18.3739)
+#   0:09 PROBE marks 9800 (1762.36, 1816, -7.44388) (1767.78, 1826.96, 23.6985) (1761.4, 1839.4, 16.4541)
+#   0:09 PROBE marks 9850 (1762.35, 1816, -7.46741) (1767.77, 1826.97, 23.6371) (1761.39, 1839.41, 16.3906)
+#   0:09 PROBE marks 9900 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:09 PROBE marks 9950 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:10 PROBE marks 10000 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:10 PROBE marks 10050 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:10 PROBE marks 10100 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:10 PROBE marks 10150 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:10 PROBE marks 10200 (1762.35, 1816, -7.46777) (1767.77, 1826.97, 23.6362) (1761.39, 1839.41, 16.3897)
+#   0:10 PROBE marks 10250 (1774.61, 1819.91, -7.46777) (1766.16, 1828.76, 23.6362) (1752.29, 1827.02, 16.3897)
+#   0:10 PROBE marks 10300 (1774.61, 1819.91, -7.46777) (1766.16, 1828.76, 23.6362) (1752.29, 1827.02, 16.3897)
+#   0:10 PROBE marks 10350 (1745.58, 1863.36, -5.3429) (1734.76, 1869.32, 27.9903) (1727.52, 1857.79, 22.6057)
+#   0:10 PROBE marks 10400 (1745.74, 1863.84, -5.24294) (1735.73, 1869.38, 28.6271) (1728.02, 1858.17, 24.6998)
+#   0:10 PROBE marks 10450 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10500 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10550 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10600 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10650 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10700 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10750 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10800 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10850 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:10 PROBE marks 10900 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:10 PROBE marks 10950 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11000 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11050 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11100 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11150 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11200 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11250 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11300 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11350 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11400 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11450 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11500 (1745.52, 1862.74, -5.73233) (1730.61, 1866.92, 19.5545) (1728.07, 1856.95, 6.92462)
+#   0:11 PROBE marks 11550 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11600 (1745.74, 1863.83, -5.24299) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11650 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11700 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11750 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11800 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11850 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11900 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:11 PROBE marks 11950 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:12 PROBE marks 12000 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:12 PROBE marks 12050 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:12 PROBE marks 12100 (1745.89, 1863.85, -5.27817) (1735.75, 1869.61, 28.5133) (1727.96, 1858.28, 24.4556)
+#   0:12 PROBE marks 12150 (1745.95, 1863.82, -5.30452) (1735.81, 1869.89, 28.3376) (1727.42, 1858.13, 25.149)
+#   0:12 PROBE marks 12200 (1745.88, 1863.88, -5.26071) (1735.87, 1869.94, 28.1389) (1727.87, 1858.4, 23.9617)
+#   0:12 PROBE marks 12250 (1745.84, 1863.93, -5.21333) (1735.78, 1870.53, 28.4715) (1727.7, 1858.31, 25.0445)
+#   0:12 PROBE marks 12300 (1745.84, 1863.87, -5.24832) (1735.77, 1870.31, 28.1502) (1727.51, 1858.41, 23.9601)
+#   0:12 PROBE marks 12350 (1745.82, 1863.87, -5.24451) (1735.9, 1870.15, 28.1041) (1727.53, 1858.31, 24.8412)
+#   0:12 PROBE marks 12400 (1745.83, 1863.92, -5.22184) (1735.82, 1870.25, 28.2724) (1727.92, 1858.43, 23.9496)
+#   0:12 PROBE marks 12450 (1745.85, 1863.91, -5.23807) (1735.72, 1870.22, 28.126) (1728.16, 1858.78, 22.5877)
+#   0:12 PROBE marks 12500 (1745.83, 1863.85, -5.25155) (1735.87, 1870.27, 28.1392) (1727.24, 1858.22, 25.1061)
+#   0:12 PROBE marks 12550 (1745.83, 1863.92, -5.23026) (1735.86, 1869.97, 28.0664) (1728.16, 1858.62, 22.8647)
+#   0:12 PROBE marks 12600 (1745.84, 1863.92, -5.22587) (1735.75, 1870.38, 28.3004) (1727.88, 1858.51, 23.8077)
+#   0:12 PROBE marks 12650 (1745.83, 1863.83, -5.25857) (1735.83, 1870.39, 28.1731) (1726.93, 1858.15, 25.3589)
+#   0:12 PROBE marks 12700 (1745.82, 1863.89, -5.23742) (1735.88, 1870.06, 28.0856) (1727.86, 1858.43, 23.8527)
+#   0:12 PROBE marks 12750 (1745.84, 1863.93, -5.21333) (1735.78, 1870.53, 28.4715) (1727.7, 1858.31, 25.0445)
+#   0:12 PROBE marks 12800 (1745.84, 1863.87, -5.24832) (1735.77, 1870.31, 28.1502) (1727.51, 1858.41, 23.9601)
+#   0:12 PROBE marks 12850 (1745.82, 1863.87, -5.24451) (1735.9, 1870.15, 28.1041) (1727.53, 1858.31, 24.8412)
+#   0:12 PROBE marks 12900 (1745.83, 1863.92, -5.22184) (1735.82, 1870.25, 28.2724) (1727.92, 1858.43, 23.9496)
+#   0:12 PROBE marks 12950 (1745.85, 1863.91, -5.23807) (1735.72, 1870.22, 28.126) (1728.16, 1858.78, 22.5877)
+#   0:13 PROBE marks 13000 (1745.83, 1863.85, -5.25155) (1735.87, 1870.27, 28.1392) (1727.24, 1858.22, 25.1061)
+#   0:13 PROBE marks 13050 (1745.83, 1863.92, -5.23026) (1735.86, 1869.97, 28.0664) (1728.16, 1858.62, 22.8647)
+#   0:13 PROBE marks 13100 (1745.94, 1863.88, -5.27033) (1735.76, 1870.02, 28.3792) (1727.9, 1858.42, 24.0933)
+#   0:13 PROBE marks 13150 (1745.94, 1863.82, -5.30028) (1735.79, 1869.71, 28.418) (1727.59, 1858.12, 25.0421)
+#   0:13 PROBE marks 13200 (1745.82, 1863.83, -5.26367) (1735.76, 1869.42, 28.553) (1728, 1858.2, 24.6144)
+#   0:13 PROBE marks 13250 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13300 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13350 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13400 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13450 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13500 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13550 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13600 (1745.89, 1863.85, -5.27817) (1735.75, 1869.61, 28.5133) (1727.96, 1858.28, 24.4556)
+#   0:13 PROBE marks 13650 (1745.78, 1863.83, -5.2569) (1735.75, 1869.54, 28.5451) (1727.85, 1858.14, 24.8465)
+#   0:13 PROBE marks 13700 (1745.79, 1863.84, -5.25585) (1735.75, 1869.43, 28.562) (1728, 1858.2, 24.6186)
+#   0:13 PROBE marks 13750 (1745.76, 1863.84, -5.24796) (1735.74, 1869.41, 28.6193) (1728.01, 1858.17, 24.7137)
+#   0:13 PROBE marks 13800 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13850 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13900 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:13 PROBE marks 13950 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14000 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14050 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14100 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14150 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14200 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14250 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14300 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14350 (1745.74, 1863.83, -5.24298) (1735.73, 1869.38, 28.627) (1728.02, 1858.17, 24.6996)
+#   0:14 PROBE marks 14400 (1746.27, 1869.08, -5.24298) (1734.98, 1870.86, 28.627) (1731.56, 1857.69, 24.6996)
+#   0:14 PROBE marks 14450 (1746.41, 1869.14, -5.27817) (1734.91, 1871.08, 28.5133) (1731.46, 1857.78, 24.4556)
+#   0:14 PROBE marks 14500 (1736.82, 1872.62, -6.11089) (1721.27, 1872.18, 27.4465) (1718.49, 1858.26, 24.6731)
+#   0:14 PROBE marks 14550 (1738.55, 1873.99, -5.90393) (1721.42, 1872.23, 26.9803) (1719.46, 1859.08, 23.552)
+#   0:14 PROBE marks 14600 (1739.14, 1874.53, -5.74322) (1721.16, 1872.77, 27.1254) (1719.59, 1858.94, 24.562)
+#   0:14 PROBE marks 14650 (1739.19, 1874.48, -5.77033) (1721.23, 1872.54, 26.8387) (1719.47, 1858.96, 23.5268)
+#   0:14 PROBE marks 14700 (1739.18, 1874.46, -5.7628) (1721.41, 1872.43, 26.8088) (1719.48, 1858.81, 24.4778)
+#   0:14 PROBE marks 14750 (1739.14, 1874.53, -5.75943) (1721.29, 1872.51, 26.9694) (1719.73, 1859.26, 23.4848)
+#   0:14 PROBE marks 14800 (1739.18, 1874.5, -5.7515) (1721.21, 1872.44, 26.8288) (1719.83, 1859.8, 22.3021)
+#   0:14 PROBE marks 14850 (1739.19, 1874.46, -5.77596) (1721.33, 1872.54, 26.8286) (1719.28, 1858.53, 24.6929)
+#   0:14 PROBE marks 14900 (1739.13, 1874.53, -5.77561) (1721.42, 1872.25, 26.8062) (1719.85, 1859.64, 22.4757)
+#   0:14 PROBE marks 14950 (1739.16, 1874.51, -5.74754) (1721.18, 1872.6, 26.9788) (1719.71, 1859.33, 23.4042)
+#   0:15 PROBE marks 15000 (1739.19, 1874.45, -5.78912) (1721.26, 1872.65, 26.8472) (1719.06, 1858.26, 24.9156)
+#   0:15 PROBE marks 15050 (1739.13, 1874.5, -5.77863) (1721.44, 1872.14, 26.9745) (1719.74, 1859.13, 23.6618)
+#   0:15 PROBE marks 15100 (1739.09, 1874.52, -5.77443) (1721.37, 1872.11, 27.2744) (1719.75, 1858.99, 24.3063)
+#   0:15 PROBE marks 15150 (1739.06, 1874.51, -5.79156) (1721.48, 1871.76, 27.3103) (1719.82, 1859.03, 24.0755)
+#   0:15 PROBE marks 15200 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15250 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15300 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15350 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15400 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15450 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15500 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15550 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15600 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15650 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15700 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15750 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15800 (1739.04, 1874.51, -5.7926) (1721.51, 1871.65, 27.3726) (1719.87, 1859.05, 24.1334)
+#   0:15 PROBE marks 15850 (1764.03, 1861.58, -4.39512) (1746.52, 1858.57, 28.6652) (1744.85, 1846.12, 25.5305)
+#   0:15 PROBE marks 15900 (1762.5, 1858.48, -4.91179) (1745.91, 1858.29, 29.6707) (1742.48, 1845.75, 24.534)
+#   0:15 PROBE marks 15950 (1760.61, 1855.6, -5.22814) (1745.24, 1858.05, 30.5937) (1740.02, 1846.06, 23.5236)
+#   0:16 PROBE marks 16000 (1758.41, 1853.03, -5.34203) (1744.52, 1858.03, 31.5343) (1737.69, 1847.02, 22.497)
+#   0:16 PROBE marks 16050 (1756.01, 1850.83, -5.26091) (1743.78, 1858.22, 32.4752) (1735.74, 1848.56, 21.45)
+#   0:16 PROBE marks 16100 (1753.55, 1849.07, -5.00441) (1743.09, 1858.64, 33.3945) (1734.37, 1850.49, 20.3796)
+#   0:16 PROBE marks 16150 (1751.13, 1847.73, -4.60015) (1742.46, 1859.25, 34.268) (1733.7, 1852.6, 19.2939)
+#   0:16 PROBE marks 16200 (1748.88, 1846.79, -4.0786) (1741.95, 1860.04, 35.0724) (1733.78, 1854.64, 18.2199)
+#   0:16 PROBE marks 16250 (1746.88, 1846.17, -3.46822) (1741.57, 1860.96, 35.7874) (1734.56, 1856.4, 17.2035)
+#   0:16 PROBE marks 16300 (1746.88, 1846.17, -3.46599) (1741.59, 1860.96, 35.8042) (1734.58, 1856.4, 17.2089)
+#   0:16 PROBE marks 16350 (1746.89, 1846.18, -3.46376) (1741.6, 1860.96, 35.8211) (1734.6, 1856.4, 17.2143)
+#   0:16 PROBE marks 16400 (1746.89, 1846.18, -3.46152) (1741.62, 1860.96, 35.8379) (1734.61, 1856.39, 17.2198)
+#   0:16 PROBE marks 16450 (1746.9, 1846.18, -3.45928) (1741.63, 1860.96, 35.8547) (1734.63, 1856.39, 17.2252)
+#   0:16 PROBE marks 16500 (1746.9, 1846.19, -3.46098) (1741.64, 1860.96, 35.8675) (1734.64, 1856.39, 17.2267)
+#   0:16 PROBE marks 16550 (1746.89, 1846.19, -3.46334) (1741.64, 1860.97, 35.8725) (1734.64, 1856.4, 17.2309)
+#   0:16 PROBE marks 16600 (1746.89, 1846.19, -3.46207) (1741.64, 1860.97, 35.8708) (1734.64, 1856.41, 17.234)
+#   0:16 PROBE marks 16650 (1746.89, 1846.19, -3.4608) (1741.64, 1860.98, 35.856) (1734.65, 1856.42, 17.2239)
+#   0:16 PROBE marks 16700 (1746.9, 1846.18, -3.45952) (1741.64, 1860.98, 35.8412) (1734.65, 1856.42, 17.2144)
+#   0:16 PROBE marks 16750 (1746.9, 1846.18, -3.45823) (1741.64, 1860.98, 35.8265) (1734.65, 1856.43, 17.2061)
+#   0:16 PROBE marks 16800 (1752.67, 1853.42, -3.45694) (1737.95, 1858.91, 35.8116) (1736.93, 1850.63, 17.1977)
+#   0:16 PROBE marks 16850 (1751.36, 1850.25, -3.45564) (1739.23, 1859.88, 35.7968) (1735.52, 1852.47, 17.1893)
+#   0:16 PROBE marks 16900 (1751.85, 1851.17, -3.4571) (1738.76, 1859.65, 35.7793) (1735.87, 1851.87, 17.1796)
+#   0:16 PROBE marks 16950 (1752.31, 1852.27, -3.45856) (1738.32, 1859.3, 35.7617) (1736.34, 1851.23, 17.1729)
+#   0:17 PROBE marks 17000 (1752.59, 1853.18, -3.45972) (1737.99, 1858.98, 35.7442) (1736.75, 1850.75, 17.1661)
+#   0:17 PROBE marks 17050 (1752.64, 1853.41, -3.46086) (1737.91, 1858.89, 35.7267) (1736.85, 1850.64, 17.1593)
+#   0:17 PROBE marks 17100 (1752.64, 1853.41, -3.46199) (1737.9, 1858.89, 35.7091) (1736.83, 1850.64, 17.1526)
+#   0:17 PROBE marks 17150 (1752.64, 1853.41, -3.46312) (1737.89, 1858.88, 35.6916) (1736.81, 1850.64, 17.1458)
+#   0:17 PROBE marks 17200 (1752.63, 1853.41, -3.46423) (1737.88, 1858.88, 35.6741) (1736.79, 1850.64, 17.139)
+#   0:17 PROBE marks 17250 (1752.63, 1853.41, -3.46533) (1737.87, 1858.88, 35.6566) (1736.78, 1850.63, 17.1323)
+#   0:17 PROBE marks 17300 (1752.62, 1853.41, -3.46642) (1737.86, 1858.87, 35.6392) (1736.76, 1850.63, 17.1255)
+#   0:17 PROBE marks 17350 (1752.62, 1853.41, -3.46749) (1737.84, 1858.87, 35.6217) (1736.74, 1850.63, 17.1187)
+#   0:17 PROBE marks 17400 (1741.32, 1845.1, -3.46856) (1744.12, 1860.61, 35.6043) (1735.82, 1860.27, 17.1064)
+#   0:17 PROBE marks 17450 (1744.71, 1845.42, -3.46962) (1742.58, 1861.42, 35.5868) (1734.78, 1858.17, 17.083)
+#   0:17 PROBE marks 17500 (1745.45, 1845.66, -3.46453) (1742.19, 1861.27, 35.6073) (1734.63, 1857.68, 17.0974)
+#   0:17 PROBE marks 17550 (1743.24, 1845.19, -3.45942) (1743.27, 1861.04, 35.6277) (1735.13, 1859.19, 17.1119)
+#   0:17 PROBE marks 17600 (1742.3, 1845.14, -3.4543) (1743.69, 1860.88, 35.6481) (1735.43, 1859.8, 17.1248)
+#   0:17 PROBE marks 17650 (1741.37, 1845.18, -3.44916) (1744.09, 1860.69, 35.6686) (1735.78, 1860.38, 17.1378)
+#   0:17 PROBE marks 17700 (1741.38, 1845.2, -3.44401) (1744.09, 1860.7, 35.689) (1735.77, 1860.39, 17.1507)
+#   0:17 PROBE marks 17750 (1741.4, 1845.22, -3.43884) (1744.08, 1860.72, 35.7094) (1735.77, 1860.41, 17.1636)
+#   0:17 PROBE marks 17800 (1741.41, 1845.23, -3.43365) (1744.07, 1860.74, 35.7299) (1735.76, 1860.43, 17.1757)
+#   0:17 PROBE marks 17850 (1741.42, 1845.25, -3.42845) (1744.07, 1860.75, 35.7503) (1735.75, 1860.45, 17.1861)
+#   0:17 PROBE marks 17900 (1741.44, 1845.27, -3.42324) (1744.06, 1860.77, 35.7707) (1735.75, 1860.47, 17.1964)
+#   0:17 PROBE marks 17950 (1741.45, 1845.29, -3.418) (1744.06, 1860.79, 35.7912) (1735.74, 1860.49, 17.2068)
+#   0:18 PROBE marks 18000 (1741.46, 1845.31, -3.41276) (1744.05, 1860.8, 35.8116) (1735.73, 1860.5, 17.2171)
+#   0:18 PROBE marks 18050 (1741.48, 1845.33, -3.4075) (1744.04, 1860.82, 35.832) (1735.73, 1860.52, 17.2275)
+#   0:18 PROBE marks 18100 (1741.49, 1845.35, -3.40222) (1744.04, 1860.84, 35.8524) (1735.72, 1860.54, 17.2379)
+#   0:18 PROBE marks 18150 (1741.5, 1845.36, -3.39693) (1744.03, 1860.86, 35.8728) (1735.71, 1860.56, 17.2482)
+#   0:18 PROBE marks 18200 (1741.52, 1845.36, -3.40176) (1744.03, 1860.85, 35.8831) (1735.71, 1860.55, 17.2485)
+#   0:18 PROBE marks 18250 (1741.53, 1845.35, -3.40658) (1744.02, 1860.85, 35.8934) (1735.7, 1860.55, 17.2487)
+#   0:18 PROBE marks 18300 (1741.52, 1845.35, -3.40504) (1744.02, 1860.85, 35.9037) (1735.7, 1860.54, 17.2639)
+#   0:18 PROBE marks 18350 (1741.51, 1845.35, -3.40349) (1744.02, 1860.84, 35.9017) (1735.71, 1860.53, 17.2669)
+#   0:18 PROBE marks 18400 (1741.5, 1845.35, -3.40194) (1744.01, 1860.84, 35.8937) (1735.71, 1860.52, 17.2638)
+#   0:18 PROBE marks 18450 (1741.48, 1845.34, -3.40038) (1744.01, 1860.84, 35.8857) (1735.71, 1860.51, 17.2607)
+#   0:18 PROBE marks 18500 (1741.47, 1845.33, -3.40186) (1744.01, 1860.83, 35.8746) (1735.71, 1860.49, 17.2564)
+#   0:18 PROBE marks 18550 (1741.46, 1845.31, -3.4094) (1744.01, 1860.81, 35.8575) (1735.7, 1860.47, 17.2459)
+#   0:18 PROBE marks 18600 (1741.45, 1845.29, -3.41694) (1744.01, 1860.79, 35.8404) (1735.7, 1860.44, 17.2355)
+#   0:18 PROBE marks 18650 (1741.44, 1845.27, -3.42447) (1744.01, 1860.77, 35.8233) (1735.69, 1860.42, 17.2251)
+#   0:18 PROBE marks 18700 (1741.43, 1845.25, -3.432) (1744.01, 1860.75, 35.8062) (1735.69, 1860.39, 17.2146)
+#   0:18 PROBE marks 18750 (1741.42, 1845.22, -3.43953) (1744, 1860.73, 35.7891) (1735.68, 1860.37, 17.2072)
+#   0:18 PROBE marks 18800 (1741.4, 1845.2, -3.44534) (1744, 1860.71, 35.772) (1735.68, 1860.34, 17.2013)

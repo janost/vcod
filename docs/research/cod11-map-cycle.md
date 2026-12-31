@@ -186,9 +186,10 @@ Other sections cite these as "doc 3, step N".
    sv_gametype->string))` (`0x808a2c0..0x808a304`). Format string at
    `0x80d5471`, client stride `0x5a8fc`, state word at client offset 0, the
    20-byte `netadr_t` at client offset `0x528b8` pushed by value.
-4. A 250 ms sleep, `0x80c786c(0xfa)` at `0x808a324`. UNVERIFIED: that
-   `0x80c786c` is Q3's `NET_Sleep`. Verified are the constant and that
-   nothing between it and step 3 touches the netchan.
+4. A 250 ms sleep, `0x80c786c(0xfa)` at `0x808a324`, with or without a client
+   to tell: a `select` on the socket, so a packet ends it early
+   (`0x80c786c..0x80c78d0`). 1.5b (`0x8090e61`) and UO (`0x8091cc4`) sleep the
+   same. VERIFIED (the instructions).
 5. `0x808147c()`, `0x8081494()`, then `SV_ShutdownGameProgs` (`0x80892f4`)
    at `0x808a35f`. VERIFIED: `SV_ShutdownGameProgs` calls
    `VM_Call(gvm, 1, 0)` (`G_ShutdownGame(restart = 0)`), frees the VM and
@@ -2042,15 +2043,11 @@ keeps its retail fact and its pin; the sixth bullet is still open.
   (`docs/protocol-1.1.md`, "View angles"), so the camera reads the spawn's
   0, 90. Whether a retail client's intermission camera faces the same way is
   a pending hand check.
-- Open. VERIFIED, the `dm` run: the `loadingnewmap` line and the gamestate
-  reached the probe in the same millisecond, where retail left 1493 ms
-  between them. INFERRED, from `Server::spawn_server`: it queues the line
-  into the outbox that `main.rs`'s loop flushes after the tick, with the map
-  read and load inside that tick and no 3 step 4 sleep, so the line leaves
-  after the load and a client spends none of it on a loading screen.
-  Cosmetic on a map that loads in a second. CoD2's and CoD4's
-  `spawn_server` (`cod2/cycle.rs`, `cod4/cycle.rs`) already flush the line
-  and sleep `SPAWN_SLEEP_MS` before the load.
+- Closed. The `loadingnewmap` line reached the probe in the gamestate's
+  millisecond, where retail left 1493 ms between them. VERIFIED, the `dm` run:
+  the line waited in the outbox for the end of the tick that loads the map.
+  `Engine::send_before_load` sends it and sleeps ahead of the load for all five
+  games.
 - Closed. VERIFIED, the `sd` run: the announcer command `s 4` went out with
   no `d 528` naming the alias before it, where retail sends `d 528` then
   `s 4`. VERIFIED, a debug probe against the same server: configstring 528

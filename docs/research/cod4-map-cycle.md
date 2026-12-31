@@ -35,7 +35,7 @@ client's half is `vcod_cod4::net::conn` and `play::cod4`.
   answered `statResponse` down to 0, then a new gamestate. VERIFIED (the
   cycle run).
 - vcod-server writes the lines to the socket and waits the 250 ms before
-  the load, as its CoD2 server does (`Cod4Server::set_net_now`); a test's
+  the load, as every game's server does (`EngineCore::net_now`); a test's
   server without a socket leaves them in its outbox. VERIFIED
   (`cod4_a_map_change_sends_loadingnewmap_then_sleeps`).
 - `SV_Map_f` lowers the name, refuses one without a zone with `Can't find

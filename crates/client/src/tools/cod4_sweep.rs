@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use vcod_server::cod2::NetNow;
 use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
+use vcod_server::engine::NetNow;
 use vcod_server::engine::bots::BotGame;
 use vcod_server::engine::conn::ConnGame;
 use vcod_server::engine::{Engine, GameModule};
@@ -354,9 +354,6 @@ pub(crate) trait Game: Sync {
     fn join(&self, map: &str, addr: SocketAddr) -> anyhow::Result<Rig>;
     /// `sv_serverid`: its high nibble steps on a map load.
     fn server_id(sv: &Engine<Self::Module>) -> i32;
-    /// The socket a map change sends `loadingnewmap` through before its
-    /// load, as vcod-server's binary wires it (`set_net_now`).
-    fn set_net_now(sv: &mut Engine<Self::Module>, net: NetNow);
     /// The level's state, `None` with no level up; each body with [`holds`]' word on its slot.
     fn sample(
         sv: &mut Engine<Self::Module>,
@@ -759,13 +756,12 @@ fn serve<S: Game>(
     // `loadingnewmap` goes out ahead of the load, which holds this thread for
     // seconds (cod4-map-sweep.md 7).
     let out = sock.try_clone().unwrap();
-    let net = NetNow {
+    sv.core.net_now = Some(NetNow {
         send: Box::new(move |to, pkt| {
             let _ = out.send_to(pkt, to);
         }),
         sleep: Box::new(std::thread::sleep),
-    };
-    S::set_net_now(&mut sv, net);
+    });
 
     let mut level = LevelRun::open(shared, first.clone(), S::server_id(&sv));
     let mut levels = 1;
@@ -947,10 +943,6 @@ impl Game for Cod4 {
 
     fn server_id(sv: &Cod4Server) -> i32 {
         sv.server_id()
-    }
-
-    fn set_net_now(sv: &mut Cod4Server, net: NetNow) {
-        sv.set_net_now(net);
     }
 
     fn sample(

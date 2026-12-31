@@ -27,6 +27,8 @@ pub fn spectator_move(
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
     begin_move(ps);
     ps.on_ground = false;
+    // `PM_CheckDuck`'s spectator arm (1.1d 0x31795, 1.5b 0x23433, UO 0x27f85).
+    ps.view_height_cur = 0.0;
     let arith = world.map_or(crate::patch::Arith::Kept, |w| w.world.arith());
     if ps.rules.v15() {
         spectator_friction_stored(ps, dt);

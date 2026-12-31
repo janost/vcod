@@ -429,6 +429,8 @@ impl Cod2Level {
         p.ps.origin = at;
         self.rt.set_client_origin(slot, at.to_array());
         self.rt.set_client_yaw(slot, g.yaw());
+        let now = self.level_time();
+        self.combat.place_rows(slot, g.node, g.rows, now);
         self.link_body(slot, at.to_array(), false);
     }
 

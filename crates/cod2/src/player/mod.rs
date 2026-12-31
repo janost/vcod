@@ -419,6 +419,9 @@ pub struct PlayerBody {
     /// The turret group a gunner's placement last weighted and its rows, which stay with the clips
     /// they blend: a release fades out on them (cod4-player-anims.md 6.2).
     pub turret: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
+    /// The group he played before [`Self::turret`]'s, which fades out on its own rows. The CoD2
+    /// server's alone.
+    pub turret_left: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
     /// A CoD4 body's lean dvars: its controls are CoD4's
     /// ([`Controllers::cod4`]); `None` poses CoD2's.
     pub cod4_lean: Option<LeanDvars>,
@@ -618,7 +621,7 @@ impl PlayerBody {
             nodes: self.torso.node_weights(now_ms),
             group_pitch: f.torso_pitch,
             turret_leaves: self.turret.as_ref().map(|(n, rows)| (*n, rows.as_slice())),
-            turret_left: None,
+            turret_left: (self.turret_left.as_ref()).map(|(n, rows)| (*n, rows.as_slice())),
             seat_leaves: Vec::new(),
             controllers: self.drawn_controls(f),
             leaf_times: Vec::new(),
@@ -648,7 +651,7 @@ impl PlayerBody {
             nodes: self.torso.node_weights(now_ms),
             group_pitch: f.torso_pitch,
             turret_leaves: self.turret.as_ref().map(|(n, rows)| (*n, rows.as_slice())),
-            turret_left: None,
+            turret_left: (self.turret_left.as_ref()).map(|(n, rows)| (*n, rows.as_slice())),
             seat_leaves: Vec::new(),
             controllers: None,
             leaf_times: Vec::new(),

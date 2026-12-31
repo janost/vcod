@@ -66,7 +66,8 @@ pub struct ItemView<'a> {
     pub index: usize,
     /// `s.clientNum` while the dropper's lockout holds.
     pub owner: Option<usize>,
-    pub classname: &'a str,
+    /// What the log calls it: a weapon's own name, any other's classname.
+    pub name: &'a str,
 }
 
 /// What `Drop_Weapon` leaves on the ground: the weapon and its item counts.
@@ -507,11 +508,8 @@ pub fn touch_item(
         return out;
     }
     out.log = Some(match kind {
-        ItemKind::Weapon(w) => format!(
-            "Weapon: {slot} {}",
-            crate::items::item_name(table.list(), w as usize).unwrap_or_default()
-        ),
-        _ => format!("Item: {slot} {}", item.classname),
+        ItemKind::Weapon(_) => format!("Weapon: {slot} {}", item.name),
+        _ => format!("Item: {slot} {}", item.name),
     });
     out.taken = match kind {
         ItemKind::Weapon(w) => {
@@ -786,7 +784,7 @@ mod tests {
         ItemView {
             index: index as usize,
             owner: None,
-            classname: "mpweapon",
+            name: V1.weapon_name(index.into()).unwrap_or_default(),
         }
     }
 
@@ -1027,7 +1025,7 @@ mod tests {
         let med = ItemView {
             index: 68,
             owner: None,
-            classname: "item_health",
+            name: "item_health",
         };
         for (from, to) in [(50, 75), (90, 100)] {
             let mut inv = allies(&t);
@@ -1074,7 +1072,7 @@ mod tests {
         let med = ItemView {
             index: 68,
             owner: None,
-            classname: "item_health",
+            name: "item_health",
         };
         assert!(
             !touch_item(
