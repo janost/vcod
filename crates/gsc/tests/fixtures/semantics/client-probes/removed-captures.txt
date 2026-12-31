@@ -37,6 +37,8 @@ PROBE rm_later_defined 0
 PROBE rm_hud_defined 0
 PROBE rm_hud_mark h
 PROBE rm_hud_x undefined
+PROBE rm_hud_mark_cleared undefined
+PROBE rm_hud_x_cleared 1
 PROBE rm_hud_equals_new 0
 PROBE rm_hud_sleeper_woke 0
 PROBE rm_hud_free_inner 0
@@ -99,6 +101,8 @@ PROBE rm_later_defined 0
 PROBE rm_hud_defined 0
 PROBE rm_hud_mark h
 PROBE rm_hud_x undefined
+PROBE rm_hud_mark_cleared undefined
+PROBE rm_hud_x_cleared 1
 PROBE rm_hud_equals_new 0
 PROBE rm_hud_death_woke 0
 PROBE rm_hud_sleeper_woke 0

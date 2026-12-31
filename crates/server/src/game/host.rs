@@ -3213,6 +3213,13 @@ impl Host for GameHost {
         field: Atom,
         value: Value,
     ) -> Result<(), ErrorKind> {
+        // `= undefined`, the one write a removed entity takes (cod4-gsc.md 11.1)
+        if self.ents.get(ent).is_none() {
+            if let Some(left) = self.ents.removed_object(ent) {
+                cx.set_field(left, field, value);
+            }
+            return Ok(());
+        }
         if ent.0 < FIRST_HUD_ELEM {
             let name = cx.resolve_folded(field);
             if matches!(name, "classname" | "model" | "spawnflags")

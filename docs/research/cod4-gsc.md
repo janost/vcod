@@ -4947,7 +4947,12 @@ What script sees of an entity, a hudelem or a player from its free on.
   `classname` and a hudelem's `x` read undefined at once, a gone player's
   `sessionstate` too. No read raises an error.
 - A field write is the error `cannot set field of removed entity`, a method
-  call one too; at `developer 0` the thread runs on.
+  call one too; at `developer 0` the thread runs on. The literal
+  `= undefined` is no error, on a script field, an engine one or one never
+  set, at `developer 1` too: it clears the field. Through a variable that
+  holds undefined it is the error again. On 1.1d and UO the literal is an
+  error like every other write (`dead entity is not an object`), 1.5b runs on.
+  A CoD2 mod clears `.name` after `destroy()` and finds its elements by it.
 - Its own threads run on: over a `wait`, a `waittill` on `level`, a return
   into a frame on it, its own `self delete()` or `self destroy()`, and a
   player's over the kick. A script function called on it runs.

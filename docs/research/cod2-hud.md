@@ -715,7 +715,10 @@ pushed down while one slides in over the scroll time, then newest first,
 each 12 higher. VERIFIED. `Con_OneTimeInit` gives each window 8 lines, 3
 forced into their fade, 250 ms scroll and fade-in, 500 ms fade-out (1.1's
 numbers). VERIFIED. The window draws with alpha 1, and not at all under a
-drawn board (section 1). VERIFIED. vcod places the newest baseline at (6, 352) of the 640 x 480 grid.
+drawn board (section 1). VERIFIED. A mod that moves the menu moves the
+messages: Demon's `rect -10 -115` puts the newest baseline 25 units lower.
+VERIFIED (`CoD2MP_s.exe` 0x4c0ab0, 0x4cad60; its demo in the retail client).
+vcod: `game_messages`, for `cg_hudCompassSize` 1.
 
 The server's texts: `CG_ServerCommand` (0x1e2ea4) sends `e` and `f` to the
 game window and `c` and `g` to the bold one, each through

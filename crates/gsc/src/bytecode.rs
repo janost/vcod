@@ -14,6 +14,9 @@ pub enum Op {
     LoadField(Atom),
     /// Pops the object then the value.
     StoreField(Atom),
+    /// [`Op::StoreField`] of the literal `undefined`, which a removed entity takes where any other
+    /// write to it is an error (cod4-gsc.md 11.1).
+    ClearField(Atom),
     /// Pops the key then the object.
     LoadIndex,
     /// Pops the key, the object, then the value. An undefined value is
@@ -267,7 +270,7 @@ pub(crate) fn stack_effect(op: &Op) -> (i32, i32) {
         | Op::EnsureArrayField(_) => (1, 1),
         Op::EnsureArrayLocal(_) | Op::OwnLocal(_) => (0, 1),
         Op::WaitTillFrameEnd => (0, 0),
-        Op::StoreField(_) => (2, 0),
+        Op::StoreField(_) | Op::ClearField(_) => (2, 0),
         Op::LoadIndex | Op::EnsureArrayIndex => (2, 1),
         Op::ClearIndex => (2, 0),
         Op::StoreIndex => (3, 0),
