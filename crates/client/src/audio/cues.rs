@@ -12,18 +12,14 @@ use crate::fx::sim::TagPose;
 use vcod_common::net::events::GameEvent;
 use vcod_common::weapon::{WeaponDef, WeaponSounds};
 
-/// The map ambient's entity number, so no cue can end it (retail has reserved
-/// stream slots, section 2). Outside 0..1024 and not the `u32::MAX`
-/// [`ps_entity`] returns.
-pub const AMBIENT_ENTITY: u32 = 0xFFFF_FFFE;
-
 /// `musicPlay`'s track: retail's reserved stream slot 0x20 (research doc,
 /// section 10).
 pub const MUSIC_ENTITY: u32 = 0xFFFF_FFFD;
 
-/// CoD2's and CoD4's ambient slots, two pairs of a track and its secondary: 0 and 2 are CoD2's
-/// `SND_PlayAmbientAlias`'s (Mac 0x4c806), all four CoD4's (`iw3mp.exe` 0x5c4850).
-pub const AMBIENT_SLOTS: [u32; 4] = [AMBIENT_ENTITY, 0xFFFF_FFFB, 0xFFFF_FFFC, 0xFFFF_FFFA];
+/// The ambient's slots as entity numbers outside 0..1024 no cue has, two pairs of a track and its
+/// secondary: 0 and 2 are CoD1's and CoD2's (`CoDMP.exe` 0x44dc80, Mac 0x4c806), all four CoD4's
+/// (`iw3mp.exe` 0x5c4850).
+pub const AMBIENT_SLOTS: [u32; 4] = [0xFFFF_FFFE, 0xFFFF_FFFB, 0xFFFF_FFFC, 0xFFFF_FFFA];
 
 /// Entity whose playerState we ride; `u32::MAX` when there is none, which
 /// matches no entity.

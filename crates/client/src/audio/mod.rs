@@ -549,7 +549,7 @@ impl AudioSystem {
     /// [`Self::restart`] past the master fade.
     fn restart_on(&mut self, fs: &dyn AssetSource, rate: u32, mixer: Option<(Mixer, Room)>) {
         let ambient = self.ambient.asked.clone();
-        // `SND_Save` writes both (CoD2 Mac).
+        // `SND_Save` (CoD2 Mac 0x4d36a) and 1.1's (0x4510f0) write both.
         let levels = (self.room_levels.clone(), self.channel_levels.clone());
         let loops = self.owner_started();
         let music = self.music.track;
