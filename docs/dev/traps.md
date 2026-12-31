@@ -934,7 +934,10 @@ otherwise.
   leading slash.
 - A level's gamestate prewarms its models, effects and their images
   (`prewarm_level` in `lib.rs`). A new thing the client draws or plays off
-  an event goes in that list, or its first use stalls a frame.
+  an event goes in that list, or its first use stalls a frame. Loaded sounds
+  stay out of it: `SoundBank::load` decodes one on a thread at its first play,
+  and its voice waits (`Handle::Waiting`). The load reads their lengths alone
+  (`AudioSystem::prewarm`).
 - The asphalt sound alias suffix is `asphault`, and vcod uses that spelling
   on purpose.
 - The probes' flat floor on mp_carentan (`probe_legs`, `probe_bump`,

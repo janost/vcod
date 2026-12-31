@@ -4,17 +4,30 @@
 use kira::sound::static_sound::StaticSoundHandle;
 use kira::sound::streaming::StreamingSoundHandle;
 use kira::sound::{FromFileError, PlaybackState};
-use kira::{Decibels, Panning, PlaybackRate, Tween};
+use kira::{Decibels, Panning, PlaybackRate, StartTime, Tween};
 use vcod_common::fguard;
 
 pub(super) enum Handle {
+    /// Not on the mixer yet. Dropped, it never plays: what ends a voice ends its wait.
+    Waiting(Waiting),
     Static(StaticSoundHandle),
     Stream(StreamingSoundHandle<FromFileError>),
+}
+
+/// A loaded sound whose file still decodes: how it starts once that is done. Its gain and pan
+/// come from the voice table then.
+pub(super) struct Waiting {
+    pub(super) file: String,
+    pub(super) pitch: f64,
+    pub(super) start: StartTime,
+    pub(super) from_s: f64,
+    pub(super) looping: bool,
 }
 
 impl Handle {
     pub(super) fn state(&self) -> PlaybackState {
         match self {
+            Handle::Waiting(_) => PlaybackState::Playing,
             Handle::Static(h) => h.state(),
             Handle::Stream(h) => h.state(),
         }
@@ -23,6 +36,7 @@ impl Handle {
     pub(super) fn set_volume(&mut self, db: f32) {
         let db = gain_db(db);
         match self {
+            Handle::Waiting(_) => {}
             Handle::Static(h) => h.set_volume(Decibels(db), Tween::default()),
             Handle::Stream(h) => h.set_volume(Decibels(db), Tween::default()),
         }
@@ -30,6 +44,7 @@ impl Handle {
 
     pub(super) fn set_panning(&mut self, p: f32) {
         match self {
+            Handle::Waiting(_) => {}
             Handle::Static(h) => h.set_panning(Panning(p), Tween::default()),
             Handle::Stream(h) => h.set_panning(Panning(p), Tween::default()),
         }
@@ -38,6 +53,7 @@ impl Handle {
     pub(super) fn set_playback_rate(&mut self, rate: f64) {
         let rate = playback_rate(rate);
         match self {
+            Handle::Waiting(w) => w.pitch = rate,
             Handle::Static(h) => h.set_playback_rate(PlaybackRate(rate), Tween::default()),
             Handle::Stream(h) => h.set_playback_rate(PlaybackRate(rate), Tween::default()),
         }
@@ -51,6 +67,7 @@ impl Handle {
     /// Stops over `tween`; the state reads `Stopped` once the fade is done.
     pub(super) fn fade_out(&mut self, tween: Tween) {
         match self {
+            Handle::Waiting(_) => {}
             Handle::Static(h) => h.stop(tween),
             Handle::Stream(h) => h.stop(tween),
         }
@@ -60,6 +77,7 @@ impl Handle {
     /// `stream::Resampled` keeps at the file's timeline.
     pub(super) fn position(&self) -> f64 {
         match self {
+            Handle::Waiting(w) => w.from_s,
             Handle::Static(h) => h.position(),
             Handle::Stream(h) => h.position(),
         }

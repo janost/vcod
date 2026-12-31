@@ -499,6 +499,17 @@ impl AudioSystem {
     }
 }
 
+/// Where the loop of an entity at `o` plays: there, and for a brush model (`solid` 0xffffff) that
+/// plus the middle of its inline model's `bounds`, unturned (cod2-sound.md 7.6, cod4-sound.md 4).
+pub fn loop_origin(o: Vec3, solid: i32, bounds: Option<(Vec3, Vec3)>) -> Vec3 {
+    match bounds {
+        Some((mins, maxs)) if solid == vcod_common::net::flags::SOLID_BMODEL => {
+            o + (mins + maxs) * 0.5
+        }
+        _ => o,
+    }
+}
+
 /// Every missile `snap` draws, as `(CS7 weapon index, origin)` (1.1 cgame
 /// 0x3001b3f0, 1.5's 0x3001c670, UO's 0x3001edb0). The explode rides the
 /// missile's own entity as `eType` 0, so the frame it blows stops the sound.

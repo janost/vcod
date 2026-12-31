@@ -128,7 +128,7 @@ fn probe_load(s: Box<Cod2Session>, map: &str, fs: &Pk3Fs, stall: u64) -> Box<Cod
     // the map parsed once, the prediction's collision built off it
     let world = vcod_cod2::map::MapFile::find(fs, map).ok().map(|f| {
         let w = f.game_world();
-        let cw = f.clip().map(|c| prediction_world(&w, Arc::new(c)));
+        let cw = f.clip().map(|c| LevelWorld::new(&w, Arc::new(c)));
         (w, cw)
     });
     std::thread::sleep(Duration::from_secs(stall));

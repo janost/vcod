@@ -720,7 +720,7 @@ while the view weapon leaned. A by-eye check of the drawn lean is pending.
 names the shock), `shellshockTime` and `shellshockDuration` start the
 view's shock each frame (0x452907..0x452958, off the pointer 0x74e358, into
 0x79e808..0x79e810, which every other reader takes); an index of 0 plays
-`cg_shellshock`'s record. VERIFIED (the instructions). `cg.snap` is the older
+`cg_shellshock`'s record (8.1). VERIFIED (the instructions). `cg.snap` is the older
 snapshot of section 2, so the shock starts up to a snapshot after the blast's
 effect (cod2-hud.md 16). vcod: `Cod4Session::cg_snap_ps`. The
 record is the zone's `shock/<name>.shock` (cod4-combat.md 10.8). Per frame
@@ -765,7 +765,7 @@ at `time` ms into a shock of `duration`:
   shock cut short plays its abort. The flashbang's are
   `flashbang_tinnitus_loop`, `_loop_silent`, `_end`, `_abort`.
   INFERRED; the aliases are in the zones (VERIFIED,
-  `cod4_shock::the_zones_hold_the_flashbang_and_concussion_records`).
+  `cod4_shock::the_zones_hold_the_shocks_records_and_the_console_plays_them`).
 
 In `iw3mp.exe` the update is 0x44d020: with a nonzero start and `cg.time`
 at or past it, it runs the sound (0x44cbc0), the mouse (0x44ce30) and the
@@ -781,6 +781,44 @@ call graph, the string reference and the stores at 0x79e818 and
 
 vcod's engine fades are a straight lerp of the mix by the fade's share, and
 the 33 channel volumes land on its eleven channels by name.
+
+### 8.1 `cg_shellshock`
+
+VERIFIED (the instructions), where nothing else is said:
+
+- `cg_shellshock <duration> <filename?>` is 0x42ab40, registered by the cgame
+  (0x42afa9). It tests no `sv_cheats`. With no `cg.nextSnap` (0x74e35c) it does
+  nothing, the usage line included; any count but one or two arguments prints
+  `USAGE: cg_shellshock <duration> <filename?>` (0x6c794c).
+- A file goes through the loader 0x40d660, which every shock takes: it formats
+  `shock/%s.shock` and reads the rawfile. A missing one prints `couldn't open
+  '%s'.` (0x6c1e84, by 0x4fcc80, which puts `^1Error: ` before it) and loads
+  `shock/default.shock`; with that missing too a second line prints, and the
+  command starts nothing. `DB_FindXAssetHeader` (0x489570) returns 0 for a
+  missing rawfile, type 0x1f (0x48985a).
+- The loader puts the file into the 60 `bg_shock_*` dvars (27 of the table at
+  0x729710, one a sound channel) through 0x56d540. That resets them all, and
+  returns 0 when the file leaves one out, after an `ERROR: the following dvars
+  were not specified in file '%s'`; the command then starts nothing. The nine
+  files of `common_mp` and `mp_crash` name all 60 (VERIFIED, the rawfiles).
+- 0x40d770 then builds record 0 (0x7323f0) from the dvars, `cg.time` (0x794460)
+  becomes the start (0x79e828) and `atof` * 1000, rounded to nearest, the
+  duration (0x79e82c). Both lie in the block `CG_Init` clears
+  (cod4-map-cycle.md 6.1).
+- So a duration alone plays the file loaded last. `CG_Init`'s graphics load the
+  configstrings' shocks and then `hold_breath` (0x43ef5e, a drop when it is
+  missing), so until a file is named that is `hold_breath`: no sound, no kick,
+  no mouse caps and a blur of 1 ms, which shows nothing.
+- `cg_shellshock_load <name>` (0x42ac10) runs the loader alone: it starts
+  nothing, and the next `cg_shellshock <duration>` plays the file.
+  `cg_shellshock_save <name>` (0x42ac50, 0x40db60) writes the dvars as they
+  stand to `shock/<name>.shock`: with the dvars, a tool for making shocks. The
+  27 dvars are cheat-protected (flags 0x80, 0x40aec6..0x40b799).
+
+vcod: `cod4_shock::command`. It has neither the dvars nor the two commands
+beside it: naming the file in `cg_shellshock` does what `_load` is for. A mod's
+file that leaves a dvar out plays with the dvar's default, where 1.7 starts
+nothing.
 
 ## 9. The action slots
 
