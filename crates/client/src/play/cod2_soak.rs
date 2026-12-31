@@ -143,6 +143,18 @@ fn cod2_live_effects_models_and_view_weapons_build_nothing_in_play() {
         kinds.dedup();
         assert!(kinds.len() >= 3, "three view weapons not drawn: {drawn:?}");
         assert_eq!(first_uses, 0, "a view model uploaded in the draw");
+        rig.sess.reset_render();
+        rig.frame().unwrap();
+        let c = rig.sess.cod2_mut().unwrap();
+        let effects = c.session.as_deref_mut().unwrap().level_effects(&rig.fs);
+        let brass = (rig.fx)
+            .preload(&rig.fs, effects.iter().map(String::as_str))
+            .models;
+        let missing: Vec<&String> = brass.iter().filter(|m| !c.draw.model_loaded(m)).collect();
+        assert!(
+            !brass.is_empty() && missing.is_empty(),
+            "not loaded for a new renderer: {missing:?}"
+        );
     });
 }
 
