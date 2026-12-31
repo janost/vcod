@@ -186,7 +186,7 @@ pub struct Cod4Session {
     /// keep, as its [`Self::dynents`], [`Self::physics`] and [`Self::legs_movetypes`].
     world: Option<Arc<Cod4World>>,
     /// The server's mirrored dvars as the last [`Self::scene`] read them.
-    mirror: Option<MirrorDvars>,
+    pub(crate) mirror: Option<MirrorDvars>,
     /// This step's session ms.
     now_ms: f64,
     /// A capture's cmd clock: the session ms its newest snapshot came in, and its offset off them.

@@ -2191,6 +2191,17 @@ mod tests {
         assert_eq!(a.music.fade.level, 0.0);
         a.advance_fades(16.0);
         assert_eq!(a.music.fade, SoundFade::FULL);
+        // CoD2's and CoD4's client hands the configstring over again on every frame.
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
+        a.restart(&fs, 0);
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
+        assert_eq!(a.table.len(), 0, "the same configstring after the fade");
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 0);
+        assert_eq!(a.table.len(), 1, "a changed one");
+        a.on_server_command(&fs, &cmd(&["q", "0", "0"]), &cs);
+        a.stop_all();
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 0);
+        assert_eq!(a.table.len(), 1, "a map restart");
     }
 
     #[test]
@@ -2997,6 +3008,8 @@ mod tests {
         let (mut a, fs) = on_a_device();
         a.on_gamestate("mp_crash");
         play_ambient(&mut a, &fs, "amb");
+        // CoD1's `ambientStop`, past which it plays on.
+        a.ambient_configstring(&fs, "t\\50", 0);
         a.sound_fade(0.5, 1);
         frames(&mut a, &fs, 5.0, false);
         assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));

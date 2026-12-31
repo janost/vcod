@@ -8,7 +8,8 @@ pub(super) struct Ambient {
     pub(super) tracks: [Option<(AliasRow, VoiceId)>; 4],
     /// The current pair of slots, 0 or 1.
     pub(super) pair: usize,
-    /// The configstring as [`AudioSystem::crossfade_ambient`] last applied it, and its alias.
+    /// The configstring as [`AudioSystem::crossfade_ambient`] last applied it, and the alias that
+    /// plays since.
     pub(super) asked: Option<(String, Option<String>)>,
     /// Each fading ambient voice's target volume and change per ms
     /// (`SND_UpdateBackgroundVolume`, Mac 0x4a5d2).
@@ -44,11 +45,13 @@ impl AudioSystem {
         if self.ambient.asked.as_ref().is_some_and(|(k, _)| k == key) {
             return;
         }
-        self.ambient.asked = Some((key.to_string(), alias.map(str::to_string)));
+        let playing = self.ambient.asked.take().and_then(|(_, a)| a);
+        self.ambient.asked = Some((key.to_string(), playing));
         let both = self.profile.ambient == AmbientRule::CrossfadeBoth;
         let Some(alias) = alias.map(str::trim).filter(|a| !a.is_empty()) else {
             if both {
                 (0..4).for_each(|slot| self.fade_out_ambient(slot, fade_ms));
+                self.ambient.asked = Some((key.to_string(), None));
             }
             return;
         };
@@ -59,6 +62,7 @@ impl AudioSystem {
         let Some(primary) = pick(self, alias) else {
             return;
         };
+        self.ambient.asked = Some((key.to_string(), Some(alias.to_string())));
         let second = primary.secondary.clone().filter(|_| both);
         let second = second.and_then(|name| pick(self, &name));
         // A secondary moves to the other pair with its primary alone.

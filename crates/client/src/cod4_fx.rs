@@ -616,10 +616,12 @@ struct Looper {
     owner: Option<u32>,
 }
 
-/// `cent->pose.fx`: the `time2` its effect started at, or the next retrigger.
+/// `cent->pose.fx`: the `time2` its effect started at, or the next retrigger, and the play as the
+/// fx system numbers it.
 #[derive(Clone, Copy, Debug)]
 struct EntFx {
     trigger: i32,
+    play: u64,
 }
 
 /// What plays since the round began; [`Cod4Effects::restart`] drops all of it.
@@ -882,7 +884,7 @@ impl Cod4Effects {
         owner: Option<u32>,
     ) -> Vec<FxSound> {
         if play.key == SMOKE_GRENADE {
-            self.running.smokes.push(fx.plays + 1);
+            self.running.smokes.push(self.next_play(fx, play));
         }
         let play = &Play {
             bolt: play.bolt.filter(|_| self.riding.contains(&play.key)),
@@ -999,6 +1001,23 @@ impl Cod4Effects {
         self.running.loopers.len()
     }
 
+    /// The number of the play that [`Self::start`] of `play` begins.
+    fn next_play(&self, fx: &FxSystem, play: &Play) -> u64 {
+        match self.loops.contains_key(&play.key) {
+            true => fx.next_play(&one_shot_key(&play.key), play.at),
+            false => fx.next_play(&play.key, play.at),
+        }
+    }
+
+    /// The loops that the effects of the entities `gone` picks run or started through a runner end
+    /// (iw3mp.exe 0x4a19a0).
+    fn end_entity_loops(&mut self, gone: impl Fn(u32) -> bool) {
+        let ended = self.running.ents.extract_if(|n, _| gone(*n));
+        let plays: Vec<u64> = ended.map(|(_, e)| e.play).collect();
+        let ends = |l: &Looper| l.owner.is_some_and(&gone) || l.parent.is_of(&plays);
+        self.running.loopers.retain(|l| !ends(l));
+    }
+
     /// `CG_Fx` and `CG_LoopFx` (cod4-effects.md 11). `render_ms` is the drawn server time, `now`
     /// the fx clock at it. An entity gone from the snapshot ends its looping elements; those
     /// spawned live out.
@@ -1017,10 +1036,7 @@ impl Cod4Effects {
             .filter(|e| matches!(e.etype(), ET_FX | ET_LOOP_FX))
             .map(|e| e.number())
             .collect();
-        self.running.ents.retain(|n, _| seen.contains(n));
-        self.running
-            .loopers
-            .retain(|l| l.owner.is_none_or(|o| seen.contains(&o)));
+        self.end_entity_loops(|n| !seen.contains(&n));
         // Snapshot times wrap as retail's ints do.
         let at_ms = |t: i32| now + f64::from(t.wrapping_sub(render_ms)) / 1000.0;
         for e in ents {
@@ -1042,8 +1058,12 @@ impl Cod4Effects {
                     continue;
                 }
                 // `FX_ThroughWithEffect` on the last one.
-                self.running.loopers.retain(|l| l.owner != Some(num));
-                self.running.ents.insert(num, EntFx { trigger: time2 });
+                self.end_entity_loops(|n| n == num);
+                let started = EntFx {
+                    trigger: time2,
+                    play: self.next_play(fx, &play),
+                };
+                self.running.ents.insert(num, started);
                 sounds.extend(self.start(fx, fs, &play, at_ms(time2), Some(num)));
                 continue;
             }
@@ -1063,13 +1083,12 @@ impl Cod4Effects {
                 Some(_) => None,
             };
             if let Some(t) = due {
-                self.running.loopers.retain(|l| l.owner != Some(num));
-                self.running.ents.insert(
-                    num,
-                    EntFx {
-                        trigger: t.wrapping_add(period),
-                    },
-                );
+                self.end_entity_loops(|n| n == num);
+                let started = EntFx {
+                    trigger: t.wrapping_add(period),
+                    play: self.next_play(fx, &play),
+                };
+                self.running.ents.insert(num, started);
                 sounds.extend(self.start(fx, fs, &play, at_ms(t), Some(num)));
             }
         }
@@ -3089,6 +3108,35 @@ pub(crate) mod tests {
                 e.loopers()
             });
             assert_eq!(loopers, want, "{name}");
+        }
+        // Off an entity, which a new `time2` starts again and the last snapshot leaves out, beside a
+        // play that no entity owns.
+        let concrete = "explosions/grenadeexp_concrete_1";
+        for name in [concrete, "props/barrelexp"] {
+            sim.clear();
+            e.restart();
+            let play = Play {
+                key: key(concrete),
+                at: SpawnAt::Point { pos: Vec3::X },
+                bolt: None,
+                struck: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            let entity = |time2| [ent(ET_FX, 42, &[("un1", 3), ("time2", time2)])];
+            let frames = [(&entity(1)[..], 400), (&entity(500), 900), (&[], 1000)];
+            let loopers = frames.map(|(ents, ms)| {
+                let now = f64::from(ms) / 1000.0;
+                e.entity_fx(&mut sim, &fs, ents, &|_| name.into(), (ms, now), Vec3::ZERO);
+                e.run_loops(&mut sim, &fs, now);
+                sim.spawn_chained(&fs, now);
+                e.run_loops(&mut sim, &fs, now);
+                e.loopers()
+            });
+            assert!(loopers[0] > 1, "{name}: {loopers:?}");
+            assert_eq!(loopers[2], 1, "{name}: its entity is gone, {loopers:?}");
+            if name == concrete {
+                assert_eq!(loopers[1], 2, "{name}: started again, {loopers:?}");
+            }
         }
     }
 

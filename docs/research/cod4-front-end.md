@@ -220,6 +220,17 @@ confirmed on 1.7.
   `setRecommended`. Its CoD4 defaults match the top rows' picks for the dvars
   it reads but not `r_aaSamples`, which stays at the registered 1 for its cost
   (cod4-client-perf.md 19), or `r_mode`, which vcod's window owns.
+- An `exec` in the profile's config (`Cmd_Exec_f`, `iw3mp.exe` 0x4f9470) puts
+  the file's text where it stands. It cuts the name to 63 bytes, adds `.cfg` to
+  one without an extension (0x571750), and takes the rawfile of a loaded zone
+  first while the dvar at 0x1435d78 is on, then a file of the search path
+  (0x4f93e0, 0x4f9390); `config_mp.cfg` in any folder is
+  read off the search path alone, and its absence prints nothing (0x4f94c9). Any
+  other missing file prints `couldn't exec %s` (0x6e0adc) with the name as typed,
+  and the config runs on. VERIFIED (the instructions).
+- vcod runs such a line at a profile change as at the start (`exec_text`): off
+  the search path without the paks that servers sent, else beside the config or
+  in the game's folder, never out of them. A missing file is logged.
 - vcod's profile change (`cod4_front::change_profile`) takes 1.7's order. Its
   flags are fewer than 1.7's, so a 1.7 dvar flagged only in ways vcod does not
   record is reset there and kept here, and a value set on the command line

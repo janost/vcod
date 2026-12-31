@@ -1853,6 +1853,24 @@ mod weapon_pins {
                 let want = (if down { 0.0 } else { 1.0 }, !down, down);
                 assert_eq!(got, want, "exit on damage {on}, {count}, overlay {overlay}");
             }
+            // The gun is away in 60 ms, its sight down in 400: the pin's cmd still lowers it, the
+            // next reads the grenade in hand (0x8061a4d).
+            let slow = WeaponDef {
+                oo_pos_anim_length: [1.0 / 150.0, 1.0 / 400.0],
+                ..rifle()
+            };
+            for (n, want) in [
+                (2, (weapon::state::OFFHAND_LOWER, 0.875)),
+                (3, (weapon::state::GRENADE_PIN, 0.75)),
+                (4, (weapon::state::GRENADE_PIN, 0.0)),
+            ] {
+                let mut ps = kitted();
+                ps.weapon_pos_frac = 1.0;
+                let steps = [(50, keys(ADS | F), n)];
+                run(&kit(slow.clone(), frag()), &mut ps, &steps);
+                let got = (ps.weapon_state, ps.weapon_pos_frac);
+                assert_eq!(got, want, "a frag drawn from the sight, cmd {n}");
+            }
         }
 
         /// A shot, a throw and a grenade gone off in the hand (0x80641df, 0x8063cc8, 0x8064009).

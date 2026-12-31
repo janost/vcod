@@ -283,9 +283,16 @@ negative or past the amplitude, only when the amplitude is set
   loops ended runs on: a stun grenade's smoke starts as its can lands, 354 ms
   in, past the 90. VERIFIED (retail's memory over a demo of the four grenades:
   loop bits, elements, owners). vcod: `fx::sim::Parent::stop`; a chained loop
-  on a tag keeps the tag. Not ported: an `ET_FX` or `ET_LOOP_FX` entity that
-  goes ends its own loops, not those it started; whether a stock script
-  removes one that starts any was not checked.
+  on a tag keeps the tag.
+- An `ET_FX` or `ET_LOOP_FX` entity that goes, or starts its effect again, ends
+  its loops and those its runners started (`Cod4Effects::end_entity_loops`).
+  That is for mods: no effect that a stock script gives such an entity starts one
+  that loops. They are a C4's and a claymore's light (`misc/light_c4_blink`,
+  `misc/claymore_laser`), Domination's flag base (`misc/ui_flagbase_*`), Old
+  School's pickup rings (`misc/ui_pickup_*`) and the bomb's
+  `explosions/tanker_explosion`. VERIFIED (the rawfiles, the zones). Not ported:
+  loops that such an effect started through an impact, a death or an emission
+  run on.
 
 - An element spawns only from a camera inside its `spawnRange`:
   `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90) culls it when the camera's

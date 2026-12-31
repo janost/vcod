@@ -47,6 +47,9 @@ pub struct Rules {
     pub breath_gasp_lerp: f32,
     /// `player_breath_hold_lerp`.
     pub breath_hold_lerp: f32,
+    /// `player_breath_snd_lerp` and `_snd_delay` (seconds), the client's alone.
+    pub breath_snd_lerp: f32,
+    pub breath_snd_delay: f32,
     /// `mantle_enable`, `mantle_check_range`, `mantle_check_radius`,
     /// `mantle_check_angle` and `mantle_view_yawcap`.
     pub mantle_enable: bool,
@@ -158,6 +161,8 @@ impl Default for Rules {
             breath_gasp_scale: 4.5,
             breath_gasp_lerp: 6.0,
             breath_hold_lerp: 1.0,
+            breath_snd_lerp: 2.0,
+            breath_snd_delay: 1.0,
             mantle_enable: true,
             mantle_check_range: 20.0,
             mantle_check_radius: f32::from_bits(0x3dcc_cccd),
@@ -191,7 +196,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
-const DVARS: [(&str, Setter); 59] = [
+const DVARS: [(&str, Setter); 61] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -315,6 +320,12 @@ const DVARS: [(&str, Setter); 59] = [
     }),
     ("player_breath_hold_lerp", |r, v| {
         r.breath_hold_lerp = fguard::clamp(v, 0.0, 50.0)
+    }),
+    ("player_breath_snd_lerp", |r, v| {
+        r.breath_snd_lerp = fguard::clamp(v, 0.0, 100.0)
+    }),
+    ("player_breath_snd_delay", |r, v| {
+        r.breath_snd_delay = fguard::clamp(v, 0.0, 2.0)
     }),
     ("jump_slowdownEnable", |r, v| {
         r.jump_slowdown_enable = v != 0.0

@@ -546,14 +546,13 @@ impl App {
     /// `Com_ChangePlayerProfile` (cod4-front-end.md 3); a latched cvar left pending runs
     /// `snd_restart`.
     pub(crate) fn load_cod4_profile(&mut self, name: &str) {
-        let fs = &self.fs;
-        let mut read = |file: &str| fs.read(file);
         let Some((snd_restart, unnamed)) = change_profile(
-            self.home.root(),
+            &self.home,
+            &self.mod_dir,
+            &self.fs,
             name,
             &mut self.shell,
             &mut self.config,
-            &mut read,
         ) else {
             self.tell_player(format!(
                 "The profile {name} is gone from players/profiles. Pick or create another."
@@ -625,22 +624,28 @@ fn cod4_mod_dir(value: &str) -> Option<String> {
 /// Returns whether a latched cvar asks for `snd_restart` and why `active.txt` was not written;
 /// `None` when the profile's directory is gone.
 fn change_profile(
-    root: &std::path::Path,
+    home: &Home,
+    mod_dir: &str,
+    fs: &vcod_common::pk3::Pk3Fs,
     name: &str,
     shell: &mut Shell,
     config: &mut crate::config_file::ConfigFile,
-    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Option<(bool, Option<String>)> {
     use crate::play::cod4_menus::front::{profile_dir, profiles_root};
+    let root = home.root();
     let dir = profile_dir(root, name)?;
+    let own_path = dir.join(crate::CONFIG_FILE);
+    let dirs = crate::exec_dirs(&own_path, home, mod_dir);
+    let mut read =
+        |file: &str| crate::exec_text(fs, &dirs, file, crate::console::shell::Origin::Config);
     config.flush(shell);
     let unnamed = crate::config_file::name_profile(&profiles_root(root), name);
     let reset = shell.reset_cvars();
     let execs = shell.execute("exec default_mp.cfg\nexec language.cfg");
-    for e in reset.into_iter().chain(shell.run_execs(execs, read)) {
+    for e in reset.into_iter().chain(shell.run_execs(execs, &mut read)) {
         log::debug!("cod4 profile {name}: {e:?}");
     }
-    config.switch(dir.join(crate::CONFIG_FILE));
+    config.switch(own_path);
     let own = config.read();
     let file = match own {
         Some(_) => crate::CONFIG_FILE,
@@ -648,7 +653,7 @@ fn change_profile(
     };
     let text = own.or_else(|| crate::read_config(&dir.join("config_mp.cfg")));
     if let Some(t) = &text {
-        crate::run_config(shell, file, t, &mut |_| None);
+        crate::run_config(shell, file, t, &mut read);
     }
     // the config is written below either way
     let _ = shell.upgrade_config(vcod_common::game::Game::Cod4, false);
@@ -673,6 +678,7 @@ pub(crate) mod tests {
     use crate::config_file::ConfigFile;
     use glam::Vec3;
     use vcod_cod4::scriptmenu::Cmd;
+    use vcod_common::pk3::Pk3Fs;
 
     #[test]
     fn cod4_fs_game_from_a_server_stays_in_the_install() {
@@ -2004,7 +2010,12 @@ pub(crate) mod tests {
         .unwrap();
         let mut shell = Shell::cod4();
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
-        change_profile(root.path(), "Fresh", &mut shell, &mut config, &mut |_| None).unwrap();
+        let home = Home::new(root.path(), None);
+        let fs = Pk3Fs::empty();
+        let change = |name: &str, shell: &mut Shell, config: &mut ConfigFile| {
+            change_profile(&home, "main", &fs, name, shell, config)
+        };
+        change("Fresh", &mut shell, &mut config).unwrap();
         assert_eq!(
             config.path(),
             profiles.join("Fresh").join(crate::CONFIG_FILE)
@@ -2022,10 +2033,7 @@ pub(crate) mod tests {
         // A change not yet written goes into the profile it was made in.
         shell.execute("seta sensitivity 3");
         config.mark();
-        change_profile(root.path(), "retail", &mut shell, &mut config, &mut |_| {
-            None
-        })
-        .unwrap();
+        change("retail", &mut shell, &mut config).unwrap();
         let fresh = std::fs::read_to_string(profiles.join("Fresh").join(crate::CONFIG_FILE));
         assert!(fresh.unwrap().contains("seta sensitivity \"3\""));
         assert_eq!(
@@ -2034,9 +2042,7 @@ pub(crate) mod tests {
         );
         assert_eq!(shell.cvar("name"), Some("Old Hand"));
         assert_eq!(shell.cvar("sensitivity"), Some("7"));
-        assert!(
-            change_profile(root.path(), "gone", &mut shell, &mut config, &mut |_| None).is_none()
-        );
+        assert!(change("gone", &mut shell, &mut config).is_none());
     }
 
     /// `config_mp.cfg`'s bytes run as Latin-1.
@@ -2048,17 +2054,16 @@ pub(crate) mod tests {
         std::fs::write(dir.join("config_mp.cfg"), b"seta name \"J\xf6rg\"\n").unwrap();
         let mut shell = Shell::cod4();
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
-        change_profile(root.path(), "Retail", &mut shell, &mut config, &mut |_| {
-            None
-        })
-        .unwrap();
+        let home = Home::new(root.path(), None);
+        let fs = Pk3Fs::empty();
+        change_profile(&home, "main", &fs, "Retail", &mut shell, &mut config).unwrap();
         assert_eq!(shell.cvar("name"), Some("J\u{f6}rg"));
         let vcod = std::fs::read_to_string(dir.join(crate::CONFIG_FILE)).unwrap();
         assert!(vcod.contains("seta name \"J\u{f6}rg\""), "{vcod}");
     }
 
     /// `iw3mp.exe` 0x4fad7e, 0x4ff130: `default_mp.cfg` and `language.cfg` run before the profile's
-    /// config.
+    /// config, whose `exec`s find what the start's do (cod4-front-end.md 3).
     #[test]
     fn cod4_profile_change_resets_then_runs_the_default_configs() {
         let root = tempfile::tempdir().unwrap();
@@ -2066,29 +2071,37 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("config_mp.cfg"),
-            "unbindall\nbind w \"+forward\"\nseta name \"Old Hand\"\nseta m_pitch \"0.03\"\n",
+            "unbindall\nbind w \"+forward\"\nseta name \"Old Hand\"\nseta m_pitch \"0.03\"\n\
+             exec gone.cfg\nexec extra.cfg\nexec mine\nexec ../../../secret.cfg\n",
         )
         .unwrap();
+        std::fs::create_dir_all(root.path().join("main")).unwrap();
+        for (file, text) in [
+            ("players/profiles/Retail/extra.cfg", "seta m_yaw 0.05"),
+            ("main/mine.cfg", "seta rate 9000"),
+            ("secret.cfg", "seta rate 1000"),
+        ] {
+            std::fs::write(root.path().join(file), text).unwrap();
+        }
         let mut shell = Shell::cod4();
         shell.execute("seta sensitivity 9; seta cl_run 0");
-        let mut execed = Vec::new();
-        let mut read = |file: &str| {
-            execed.push(file.to_string());
-            match file {
-                "default_mp.cfg" => Some(
-                    b"set ui_buildLocation -60 460\nseta m_pitch 0.022\nseta cl_run 0\n".to_vec(),
-                ),
-                "language.cfg" => Some(Vec::new()),
-                _ => None,
-            }
-        };
+        let mut fs = Pk3Fs::empty();
+        let default = b"set ui_buildLocation -60 460\nseta m_pitch 0.022\nseta cl_run 1\n";
+        fs.overlay("default_mp.cfg", default.to_vec());
+        fs.overlay("language.cfg", b"seta cl_run 0\n".to_vec());
+        let home = Home::new(root.path(), None);
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
-        change_profile(root.path(), "Retail", &mut shell, &mut config, &mut read).unwrap();
-        assert_eq!(execed, ["default_mp.cfg", "language.cfg"]);
+        change_profile(&home, "main", &fs, "Retail", &mut shell, &mut config).unwrap();
         assert_eq!(shell.cvar("sensitivity"), Some("5"), "back to its default");
-        assert_eq!(shell.cvar("cl_run"), Some("0"), "default_mp.cfg's");
+        assert_eq!(shell.cvar("cl_run"), Some("0"), "language.cfg's");
         assert_eq!(shell.cvar("ui_buildLocation"), Some("-60 460"));
         assert_eq!(shell.cvar("m_pitch"), Some("0.03"), "the profile's");
         assert_eq!(shell.cvar("name"), Some("Old Hand"));
+        assert_eq!(shell.cvar("m_yaw"), Some("0.05"), "beside the config");
+        assert_eq!(
+            shell.cvar("rate"),
+            Some("9000"),
+            "main/'s after a missing one, none above it"
+        );
     }
 }
