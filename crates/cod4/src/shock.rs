@@ -59,7 +59,7 @@ pub struct ShockParms {
 }
 
 /// round to nearest of `seconds * 1000`.
-fn ms(seconds: f32) -> i32 {
+pub fn ms(seconds: f32) -> i32 {
     (seconds * 1000.0).round_ties_even() as i32
 }
 

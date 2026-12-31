@@ -836,7 +836,11 @@ impl Session {
     pub(crate) fn shellshock(&mut self, args: Vec<String>) -> Result<(), Vec<String>> {
         match self {
             Session::Cod2(c) => c.shellshock(args),
-            Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => Err(args),
+            Session::Cod4(c) => {
+                crate::play::cod4_shock::command(&mut c.session, &args);
+                Ok(())
+            }
+            Session::Cod1 | Session::Cod4Menu(_) => Err(args),
         }
     }
 

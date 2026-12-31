@@ -343,8 +343,12 @@ pub type ShotCues = Vec<(Option<u32>, Cue)>;
 
 /// `CG_EntityEffects` (Mac 0x163dd0): every entity's `loopSound`, keyed by index; `CG_Missile`
 /// (Mac 0x1646da): a missile's `projectileSound` once its `es.time` is reached, unless `eFlags`
-/// 0x20, keyed by weapon.
-pub fn loops(frame: &Frame, weapons: &LevelWeapons) -> (LoopSounds, LoopSounds) {
+/// 0x20, keyed by weapon. `models` is [`super::cod2::LevelWorld::models`].
+pub fn loops(
+    frame: &Frame,
+    weapons: &LevelWeapons,
+    models: &[(Vec3, Vec3)],
+) -> (LoopSounds, LoopSounds) {
     let cs = frame.configstrings;
     let (mut loops, mut missiles) = (BTreeMap::new(), BTreeMap::new());
     for e in &frame.snap.entities {
@@ -360,7 +364,10 @@ pub fn loops(frame: &Frame, weapons: &LevelWeapons) -> (LoopSounds, LoopSounds) 
         if idx > 0 {
             let alias = cs.get(CS_SOUND_ALIASES + idx as usize);
             let alias = (!alias.is_empty()).then(|| alias.to_string());
-            loops.insert(e.number, (idx, alias, pos));
+            let model = usize::try_from(e.model_index).ok().filter(|&m| m != 0);
+            let bounds = model.and_then(|m| models.get(m).copied());
+            let at = crate::audio::loop_origin(pos, e.raw.i32_at(es!("solid")), bounds);
+            loops.insert(e.number, (idx, alias, at));
         }
         if missile {
             let alias = key(weapons, e.weapon, "projectileSound");
@@ -958,7 +965,19 @@ mod tests {
         let mut hidden = nade;
         hidden.number = 83;
         set(&mut hidden, "eFlags", EF_NODRAW as u32);
-        let snap = snap_of(&[bomb, nade, late, hidden], 100);
+        // Two brush models, the second a script's spawned one, which names the world's.
+        let mut brush = bomb;
+        brush.number = 84;
+        set(&mut brush, "solid", 0xff_ffff);
+        set(&mut brush, "index", 1);
+        let mut world = brush;
+        world.number = 85;
+        set(&mut world, "index", 0);
+        let models = [
+            (Vec3::splat(-9.0), Vec3::splat(5.0)),
+            (Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 64.0, 32.0)),
+        ];
+        let snap = snap_of(&[bomb, nade, late, hidden, brush, world], 100);
         let frame = Frame {
             snap: &snap,
             prev: None,
@@ -966,12 +985,21 @@ mod tests {
             frac: 1.0,
             configstrings: &cs,
         };
-        let (loops, missiles) = loops(&frame, &LevelWeapons::default());
-        assert_eq!(
-            loops.get(&80),
-            Some(&(7, Some("bomb_tick".to_string()), Vec3::new(1.0, 2.0, 3.0)))
-        );
-        assert_eq!(loops.len(), 1);
+        let (loops, missiles) = loops(&frame, &LevelWeapons::default(), &models);
+        let at = Vec3::new(1.0, 2.0, 3.0);
+        for (n, at, case) in [
+            (80, at, "the bomb"),
+            (
+                84,
+                at + Vec3::new(0.0, 32.0, 16.0),
+                "a brush model's middle",
+            ),
+            (85, at, "a brush model with no inline model"),
+        ] {
+            let want = (7, Some("bomb_tick".to_string()), at);
+            assert_eq!(loops.get(&n), Some(&want), "{case}");
+        }
+        assert_eq!(loops.len(), 3);
         // No weapon file without an install: the key with no alias.
         assert_eq!(missiles.keys().copied().collect::<Vec<_>>(), [81]);
         assert_eq!(missiles[&81].0, 4);
