@@ -22,6 +22,7 @@ use vcod_common::animclock::Times;
 use vcod_common::bonetrace::PriorityMap;
 use vcod_common::contents::cod2::{MASK_BLAST, MASK_SHOT};
 use vcod_common::net::events::dir_to_byte;
+use vcod_common::turretpose::TurretRow;
 use vcod_common::x87::{F80, angle_vectors};
 use vcod_gsc::{EntId, Value};
 
@@ -236,6 +237,15 @@ struct ServerBody {
     /// own end frame runs before the script gives the body its model.
     dobj: bool,
     built: Option<Built>,
+    /// The turret groups his placements weighted, the newest first: the group's node, its rows with
+    /// their goals and the level time of the placement. A release leaves them (cod2-turrets.md 7.1).
+    gunner: Vec<(usize, Vec<TurretRow>, i32)>,
+}
+
+/// The weight of a turret row or leaf `frames` steps after a placement gave it `goal`: it starts at
+/// a thousandth and gains `goal` squared a step (cod2-turrets.md 7.1).
+fn gunner_weight(goal: f32, frames: i32) -> f32 {
+    goal.min(goal * (0.001 + frames as f32 * goal))
 }
 
 /// The stamp and rig a body's controls were last eased under, and its bones
@@ -463,6 +473,13 @@ impl Combat {
     pub fn plays_death(&self, slot: usize, legs: i32) -> bool {
         let dead = |f: &BodyFrame| f.legs_anim == legs && f.eflags & EF_DEAD != 0;
         (self.bodies.get(slot)).is_some_and(|b| b.frame.as_ref().is_some_and(dead))
+    }
+
+    /// A placement's rows on `slot`'s tree.
+    pub(super) fn place_rows(&mut self, slot: usize, node: usize, rows: Vec<TurretRow>, now: i32) {
+        let groups = &mut self.bodies[slot].gunner;
+        groups.retain(|g| g.0 != node);
+        groups.insert(0, (node, rows, now));
     }
 
     /// `ClientConnect`'s memset of the client's body.
@@ -788,13 +805,27 @@ impl Cod2Level {
     ) -> Option<(Rc<PlayerRig>, Rc<Vec<Mat>>, BodyFrame)> {
         let rig = self.ease_body(slot, &f)?;
         let fs = self.rt.host.fs.clone()?;
-        let now = self.level_time();
+        let (now, frametime) = (self.level_time(), self.frametime_ms());
         let Combat { anims, bodies, .. } = &mut self.combat;
-        let ServerBody { body, built, .. } = &mut bodies[slot];
+        let ServerBody {
+            body,
+            built,
+            gunner,
+            ..
+        } = &mut bodies[slot];
         let pose = &mut built.as_mut()?.pose;
         if let Some(p) = pose.as_ref().filter(|p| p.whole || !all) {
             return Some((rig, p.mats.clone(), f));
         }
+        let mut groups = gunner.iter().map(|(node, rows, placed)| {
+            let at = |goal| gunner_weight(goal, (now - placed) / frametime);
+            let row = |(goal, leaves): &TurretRow| {
+                let leaves = leaves.iter().map(|&(leaf, goal)| (leaf, at(goal)));
+                (at(*goal), leaves.collect())
+            };
+            (*node, rows.iter().map(row).collect())
+        });
+        (body.turret, body.turret_left) = (groups.next(), groups.next());
         let mats = Rc::new(body.dobj_mats(&rig, anims.as_mut()?, &*fs, &f, now, !all)?);
         *pose = Some(BuiltPose {
             mats: mats.clone(),

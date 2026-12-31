@@ -2,6 +2,7 @@
 //! 8) replayed through `Cod2Level`, cmds as the snapshot's `commandTime` says. With a second client
 //! (`<name>-b.txt`, slot 0) both clients' packets run in the order they were sent.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use glam::Vec3;
@@ -13,17 +14,13 @@ use vcod_gsc::EntId;
 
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_combat_ab::{Capture, Side, Snap, parse, weapon_from_wire};
-use crate::game::script::MenuRef;
 
-/// One retail capture beside `probe_turret.gsc` (or the stock `dm` for
-/// the first): the gun it mans, retail's number and where it stands. The
-/// probe gametype's cvars come off the capture's header.
+/// One retail capture beside `probe_turret.gsc`: the gun it mans, retail's number and where it
+/// stands. The gametype's cvars come off the capture's header.
 struct Fixture {
     name: &'static str,
     gun: u32,
     gun_at: Vec3,
-    /// The stock `dm` and its menus, not the probe gametype.
-    dm: bool,
     /// A second client's `<name>-b.txt` beside it, joined first (slot 0;
     /// the capture's own client is slot 1).
     second: bool,
@@ -36,7 +33,6 @@ const MG42: Fixture = Fixture {
     name: "carentan-mg42",
     gun: 295,
     gun_at: Vec3::new(1718.0, 1824.0, 5.0),
-    dm: true,
     second: false,
 };
 
@@ -46,7 +42,6 @@ const PRONE: Fixture = Fixture {
     name: "toujane-prone",
     gun: 619,
     gun_at: Vec3::new(-299.0, 1080.0, 28.125),
-    dm: false,
     second: false,
 };
 const DUCK: Fixture = Fixture {
@@ -62,7 +57,6 @@ const CAL30: Fixture = Fixture {
 /// mp_carentan's mg42 with its gunner killed on it (cod2-turrets.md 14).
 const DIE: Fixture = Fixture {
     name: "carentan-die",
-    dm: false,
     ..MG42
 };
 /// Its gunner shot dead off it while he fires (cod2-turrets.md 14.1).
@@ -84,6 +78,8 @@ struct Run {
     slot: usize,
     side: Side,
     guns: Vec<EntityState2>,
+    /// The gametype's log.
+    probes: Vec<String>,
 }
 
 impl Run {
@@ -110,6 +106,7 @@ fn run_of(fx: &Fixture, slot: usize, cap: Capture) -> Run {
         slot,
         side: cap.side,
         guns,
+        probes: cap.probes,
     }
 }
 
@@ -127,25 +124,21 @@ fn spawned(fx: &Fixture) -> Option<(Cod2Level, EntId, Vec<Run>, Vec<i32>)> {
         runs.push(run_of(fx, 0, parse(&read(&format!("{}-b", fx.name)))));
     }
     runs.push(run_of(fx, runs.len(), main));
-    let mut level = if fx.dm {
-        Cod2Level::load(fs, &map, "dm", crate::cvars::Cvars::new(), 0).unwrap()
-    } else {
-        let gsc = std::fs::read_to_string(format!("{FIXTURES}/probe_turret.gsc")).unwrap();
-        let mut cvars = crate::cvars::Cvars::new();
-        cvars.set("developer", "1");
-        for (k, v) in &cvar_sets {
-            cvars.set(k, v);
-        }
-        Cod2Level::load_with_script(
-            fs,
-            &map,
-            "probe_turret",
-            ("maps/mp/gametypes/probe_turret".to_string(), gsc),
-            cvars,
-            0,
-        )
-        .unwrap()
-    };
+    let gsc = std::fs::read_to_string(format!("{FIXTURES}/probe_turret.gsc")).unwrap();
+    let mut cvars = crate::cvars::Cvars::new();
+    cvars.set("developer", "1");
+    for (k, v) in &cvar_sets {
+        cvars.set(k, v);
+    }
+    let mut level = Cod2Level::load_with_script(
+        fs,
+        &map,
+        "probe_turret",
+        ("maps/mp/gametypes/probe_turret".to_string(), gsc),
+        cvars,
+        0,
+    )
+    .unwrap();
     let slots: Vec<usize> = runs.iter().map(|r| r.slot).collect();
     let mut now = 0;
     let idle = |level: &mut Cod2Level, now: &mut i32| {
@@ -167,24 +160,6 @@ fn spawned(fx: &Fixture) -> Option<(Cod2Level, EntId, Vec<Run>, Vec<i32>)> {
         level.begin(slot);
     }
     idle(&mut level, &mut now);
-    if fx.dm {
-        // mp_carentan's allies are American.
-        level.menu_response(
-            0,
-            &MenuRef::Name("team_americangerman".into()),
-            "autoassign",
-        );
-        for _ in 0..4 {
-            idle(&mut level, &mut now);
-        }
-        let session = level.rt.client_field(0, "sessionteam").unwrap_or_default();
-        let (menu, weapon) = if session == "axis" {
-            ("weapon_german", "kar98k_mp")
-        } else {
-            ("weapon_american", "m1garand_mp")
-        };
-        level.menu_response(0, &MenuRef::Name(menu.into()), weapon);
-    }
     let first = runs.last().unwrap().side.snaps[0].time;
     while now + 50 < first {
         idle(&mut level, &mut now);
@@ -252,6 +227,7 @@ struct Tally {
     worst_view: f32,
     worst_origin: f32,
     worst_barrel: f32,
+    worst_mark: f32,
     mismatches: Vec<String>,
 }
 
@@ -360,6 +336,19 @@ fn check_player(
             i(retail, "cursorHintString")
         ),
     );
+}
+
+/// Each `marks` line's time with the gunner's knee, head and wrist.
+fn marks(log: &[String]) -> BTreeMap<i32, [Vec3; 3]> {
+    log.iter()
+        .filter_map(|l| {
+            let (time, at) = l.strip_prefix("marks ")?.split_once(' ')?;
+            let at = at.replace(['(', ')', ','], " ");
+            let n: Vec<f32> = at.split_whitespace().map(|n| n.parse().unwrap()).collect();
+            let mark = |k: usize| Vec3::from_slice(&n[3 * k..]);
+            Some((time.parse().unwrap(), [mark(0), mark(1), mark(2)]))
+        })
+        .collect()
 }
 
 fn replay(fx: &Fixture) -> Option<Tally> {
@@ -471,6 +460,24 @@ fn replay(fx: &Fixture) -> Option<Tally> {
         t.mismatches
             .extend(bad.into_iter().map(|b| format!("{}: {b}", snap.time)));
     }
+    let log = level.rt.host.game_log.iter();
+    let ours: Vec<String> = log
+        .filter_map(|(_, l)| Some(l.trim_end().split_once("PROBE ")?.1.to_string()))
+        .collect();
+    // His bones each frame on the gun and for a second after the release.
+    let on = |s: &&Snap| i(&s.ps, "eFlags") & 0x300 != 0;
+    let mount = main.side.snaps.iter().find(on).unwrap().time;
+    let release = main.side.snaps.iter().rfind(on).unwrap().time;
+    let ours = marks(&ours);
+    for (time, retail) in marks(&main.probes).range(mount..release + 1000) {
+        let at = ours[time];
+        let off = (at.iter().zip(retail)).fold(0.0f32, |m, (a, b)| m.max(a.distance(*b)));
+        t.worst_mark = t.worst_mark.max(off);
+        if off >= 0.25 {
+            t.mismatches
+                .push(format!("{time}: bones {at:.2?} vs {retail:.2?}"));
+        }
+    }
     Some(t)
 }
 
@@ -479,8 +486,8 @@ fn gate(fx: &Fixture, fired: usize) {
         return;
     };
     eprintln!(
-        "mounted {} fired {} worst view {} origin {} barrel {}",
-        t.mounted, t.fired, t.worst_view, t.worst_origin, t.worst_barrel
+        "mounted {} fired {} worst view {} origin {} barrel {} bones {}",
+        t.mounted, t.fired, t.worst_view, t.worst_origin, t.worst_barrel, t.worst_mark
     );
     assert!(t.mounted > 20, "{t:?}");
     assert!(t.fired >= fired, "{t:?}");
