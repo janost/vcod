@@ -33,6 +33,17 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("devaddyaw", empty),
     ("devaddroll", empty),
     ("setprintchannel", empty),
+    ("createprintchannel", empty),
+    ("matchend", empty),
+    ("sendleaderboards", empty),
+    ("searchforonlinegames", empty),
+    ("quitlobby", empty),
+    ("quitparty", empty),
+    ("startparty", empty),
+    ("startprivatematch", empty),
+    ("stopallrumbles", empty),
+    ("playrumblelooponposition", empty),
+    ("playrumblelooponentity", empty),
     ("mapexists", map_exists),
     ("getassignedteam", zero),
     ("buttonpressed", zero),
@@ -137,9 +148,9 @@ const MASK_DAMAGE_CONE: u32 = 0x80_2011;
 const MASK_SIGHT_CONE: u32 = 0x801;
 use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 
-/// Empty in 1.7: `sendRanks` 0x80bb058, `endParty` 0x80bb05e, `endLobby` 0x80bb088, `fprintln`
-/// 0x80bb022, `devAddPitch` 0x8099f60, `devAddYaw` 0x8099f66, `devAddRoll` 0x8099f6c.
-/// `setPrintChannel` does nothing at `developer 0`.
+/// Empty in 1.7: the console's and the files' (0x80bb016..0x80bb088, 0x80bac18, 0x80c1c16) and
+/// `devAddPitch` and kin (0x8099f60..0x8099f6c). `setPrintChannel` and `createPrintChannel` do
+/// nothing at `developer 0`.
 fn empty(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }

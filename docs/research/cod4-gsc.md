@@ -4864,6 +4864,8 @@ at another address.
 | `setViewModelDepthOfField(start, end)` | 0x80c4636 | `ps.dofViewmodelStart` (+0x650) and `dofViewmodelEnd` (+0x654), both 0 unless the start is under the end; `start must be >= 0`, `end must be >= 0` |
 | `setVehicleTeam(team)` | 0x809cb72 | a `script_vehicle` only, `axis`, `allies` or `none` in any case, else `setVehicleTeam: invalid team used must be 'axis', 'allies', or 'none'`: 1, 2 or 0 at `scr_vehicle_t` +0x1c4, which no code reads back as a team. INFERRED (a scan of the offset) |
 | `setEnterTime(ms)` | 0x80a8a46 | `gclient+0x2fec`, which nothing reads |
+| `createPrintChannel(name)` | 0x80bf832 | a developer record |
+| `matchEnd`, `sendLeaderboards`, `searchForOnlineGames`, `quitLobby`, `quitParty`, `startParty`, `startPrivateMatch`, `playRumbleLoopOnPosition`, `stopAllRumbles`, `playRumbleLoopOnEntity` | 0x80bb04c, 0x80bb064, 0x80bb06a, 0x80bb070, 0x80bb076, 0x80bb07c, 0x80bb082, 0x80bb040, 0x80bb046, 0x80bac18 | empty: undefined, no argument read |
 
 The capture is `crates/cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt`; vcod
 prints the same digits (`builtins::script_mods`).

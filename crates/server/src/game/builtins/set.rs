@@ -1115,13 +1115,12 @@ mod tests {
             v15.concat(),
             bullet("uo", "Script functions UO adds that vcod lacks:"),
         ];
-        let own = |page| bullet(page, "Script functions a mod may call and vcod lacks:");
         for (set, listed) in [
             (BuiltinSet::v11(), v11),
             (BuiltinSet::v15(), v15.concat()),
             (BuiltinSet::uo(), uo.concat()),
             (BuiltinSet::cod2(), Vec::new()),
-            (BuiltinSet::cod4(), own("cod4")),
+            (BuiltinSet::cod4(), Vec::new()),
         ] {
             let mut missing: Vec<&str> = (set.names.iter())
                 .filter_map(|(&n, e)| e.imp.is_none().then_some(n))
