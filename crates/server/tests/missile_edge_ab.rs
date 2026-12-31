@@ -548,12 +548,7 @@ fn a_swing_at_the_floor_raises_the_miss() {
     };
     let (r, o) = (firsts(&fixture), firsts(&log));
     assert_eq!(r.len(), 3, "{fixture:?}");
-    assert_eq!(o.len(), r.len(), "retail {r:?}\nours {o:?}");
-    for (a, b) in r.iter().zip(&o) {
-        let (ta, tb): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
-        assert_eq!(ta[..6], tb[..6], "retail {r:?}\nours {o:?}");
-        assert_eq!(ta[6..10], tb[6..10], "retail {r:?}\nours {o:?}");
-    }
+    assert_eq!(o, r);
 }
 
 /// The shooter on mp_harbor's south sea wall over open water, looking

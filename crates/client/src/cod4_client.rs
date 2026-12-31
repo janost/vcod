@@ -30,6 +30,7 @@ use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
     weapon_list,
 };
+use crate::play::cod4_menus::MenuPointer;
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::cod4_predict::MirrorDvars;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
@@ -125,6 +126,7 @@ pub(crate) struct Cod4Client {
     free: bool,
     /// The 2D layer, drawn on [`Self::render_time`].
     pub(crate) hud: Cod4Hud,
+    frame_times: crate::cod4_hud::fps::FrameTimes,
     pub(crate) render_time: i32,
     /// The drawn eye and yaw, for the compass.
     view: Option<(Vec3, f32)>,
@@ -166,7 +168,7 @@ pub(crate) struct Cod4Client {
     view_roll: f32,
     /// The frame draws in third person (`play::cod4_third_person`).
     third_person: bool,
-    shock_look: crate::play::cod4_shock::Look,
+    shock_look: crate::play::shock::ShockMouse,
     overhead: Vec<crate::cod4_names::Name>,
     signs: Vec<crate::cod2_world_hud::Signs>,
     turn: crate::play::shock::TurnCap,
@@ -299,6 +301,7 @@ impl Cod4Client {
             keys: FlyKeys::default(),
             free: false,
             hud: Cod4Hud::default(),
+            frame_times: Default::default(),
             render_time: 0,
             view: None,
             aim: None,
@@ -323,7 +326,7 @@ impl Cod4Client {
             shock_kick: [0.0, 0.0],
             view_roll: 0.0,
             third_person: false,
-            shock_look: crate::play::cod4_shock::Look::NONE,
+            shock_look: crate::play::shock::ShockMouse::NONE,
             overhead: Default::default(),
             signs: Default::default(),
             turn: Default::default(),
@@ -545,26 +548,18 @@ impl Cod4Client {
                 .is_some_and(|o| o.layout.is_some())
     }
 
-    /// Raw counts `d` or a window position `at`, or with neither MOUSE1. False when no drawn menu
-    /// holds the mouse.
-    pub(crate) fn menu_mouse(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-    ) -> bool {
+    /// False when no drawn menu holds the mouse.
+    pub(crate) fn menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) -> bool {
         if !self.menu_has_mouse() {
             return false;
         }
-        self.session.menu_mouse(d, at, size);
+        self.session.menu_mouse(p, size);
         true
     }
 
     /// A demo played out: `Some` with its `timedemo` line, if any.
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
-        self.session
-            .demo_over()
-            .then(|| self.session.timedemo_report())
+        self.session.playback()?.over()
     }
 
     fn now_ms(&mut self, dt: f32) -> f64 {
@@ -617,8 +612,9 @@ impl Cod4Client {
             let menu_talks = menu_was && !self.session.menus.bypass_mouse();
             self.session.talking = cx.console_open || menu_talks || self.hud.chat_field.is_some();
         }
-        self.session
-            .set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
+        if let Some(p) = self.session.playback_mut() {
+            p.clock.freeze = cx.shell.cvar_bool("cl_freezeDemo");
+        }
         self.session.set_packet_rates(
             cx.shell.cvar_i32("cl_packetdup"),
             cx.shell.cvar_i32("cl_maxpackets"),
@@ -656,7 +652,8 @@ impl Cod4Client {
             let m = &mut self.session.menus;
             (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
             if self.menu_has_mouse() {
-                self.session.menu_mouse(None, None, cx.r.screen_size());
+                self.session
+                    .menu_mouse(MenuPointer::Rests, cx.r.screen_size());
             }
         }
         let (team, map) = (self.session.own_team(), self.session.map_name());
@@ -669,6 +666,7 @@ impl Cod4Client {
         self.session.night_vision_off = cx.shell.cvar_bool("nightVisionDisableEffects");
         self.share_body_pool();
         self.session.damage_kick = self.hud.damage_kick();
+        self.session.own_rules = crate::play::cod4_predict::OwnRules::read(cx.shell);
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
@@ -731,7 +729,7 @@ impl Cod4Client {
             let (pos, angles) =
                 third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
             cam.pos = pos;
-            let [p, y, _] = self.level.quakes.shake(self.render_time, scene.eye);
+            let ([p, y, _], _) = self.level.quakes.shake(self.render_time, scene.eye, false);
             // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
             // own pitch clamp reads -180..180.
             cam.pitch = -angle_normalize180(angles.x + p).to_radians();
@@ -1009,6 +1007,7 @@ impl Cod4Client {
         let at = at.max(self.render_time);
         let size = cx.r.screen_size();
         self.hud.read_cvars(cx.shell);
+        self.frame_times.push(Instant::now());
         self.hud.update(&mut self.session, &fired, at, size);
         // `playLocalSound`'s `s`: the leader dialog, the announcer.
         for (alias, start) in self.hud.take_local_sounds() {
@@ -1057,7 +1056,9 @@ impl Cod4Client {
                 cx.r.set_fog_now(fog);
             }
         }
-        cx.r.set_level_look(Some(self.look.at(self.render_time, night)));
+        let tweaks = crate::cod4_look::Tweaks::read(cx.shell);
+        let look = self.look.at(self.render_time, night, tweaks);
+        cx.r.set_level_look(Some(look));
     }
 
     /// What runs on from frame to frame (cod4-effects.md 11): the bolted tags' poses, the createfx
@@ -1189,6 +1190,7 @@ impl Cod4Client {
             .map(weapon_list)
             .unwrap_or_default();
         self.view_weapon.fov = crate::cod4_viewmodel::FovDvars::read(cx.shell);
+        self.view_weapon.own_rules = self.session.own_rules;
         let out = self.view_weapon.frame(
             &scene.view,
             &list,
@@ -1565,6 +1567,7 @@ impl Cod4Client {
                 &weapons,
                 &rounds,
                 own.as_ref(),
+                self.session.own_rules.melee_range,
                 self.render_time,
             );
         }
@@ -2399,7 +2402,7 @@ impl Cod4Client {
         size: (f32, f32),
         shell: &Shell,
     ) {
-        if self.map_load.is_some() {
+        if self.map_load.is_some() || !shell.cvar_bool("cg_draw2D") {
             return;
         }
         let (fwd, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
@@ -2463,10 +2466,16 @@ impl Cod4Client {
         size: (f32, f32),
         shell: &crate::console::shell::Shell,
     ) -> Vec<crate::hud::HudQuad> {
-        let mut out = self
-            .hud
-            .build(&self.session, size, self.render_time, self.view, shell);
-        if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
+        // `CG_Draw2D` (0x42f5b4) leaves the menus alone.
+        let draw_2d = shell.cvar_bool("cg_draw2D");
+        let mut out = match draw_2d {
+            true => self
+                .hud
+                .build(&self.session, size, self.render_time, self.view, shell),
+            false => Vec::new(),
+        };
+        let hidden = self.free || !draw_2d;
+        if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, hidden) {
             out.extend(
                 self.hud
                     .damage_icons(&self.session, size, self.render_time, yaw),
@@ -2488,6 +2497,7 @@ impl Cod4Client {
             out.extend(self.hud.grenade_indicators(
                 &self.session,
                 ps,
+                &crate::hud::grenades::Marker::read(shell, "cg_hudGrenadeIconMaxRangeFrag"),
                 &ceiling,
                 size,
                 self.render_time,
@@ -2509,6 +2519,8 @@ impl Cod4Client {
             // The team and class menus' minimap (cod4-hud.md 15.8).
             out.extend(self.hud.menu_owner_draws(&self.session, size, self.view));
         }
+        let fps = shell.cvar("cg_drawFPS").unwrap_or_default();
+        out.extend(self.hud.frame_rate(fps, &self.frame_times, size));
         out
     }
 
@@ -2988,6 +3000,21 @@ mod saw_tests {
         };
         const STILL: [f32; 2] = [0.0, 0.0];
         run(rig, 2500, STILL);
+        for (on, drawn) in [("0", false), ("1", true)] {
+            rig.shell.server_set("cg_draw2D", on);
+            run(rig, 1, STILL);
+            assert_eq!(!rig.hud.is_empty(), drawn, "cg_draw2D {on}: {:?}", rig.hud);
+        }
+        // the frame rate stays without the HUD, a glyph a quad
+        rig.shell.server_set("cg_draw2D", "0");
+        for (entry, long) in [("Simple", false), ("Verbose", true), ("Off", false)] {
+            rig.shell.server_set("cg_drawFPS", entry);
+            run(rig, 1, STILL);
+            let n = rig.hud.iter().filter(|t| t.contains("devfonts")).count();
+            let right = (n > 15) == (entry != "Off") && (n > 80) == long;
+            assert!(right, "cg_drawFPS {entry}: {n}");
+        }
+        rig.shell.server_set("cg_draw2D", "1");
         rig.cod4_mut().session.command("setviewpos -770 68 320 0");
         run(rig, 1500, STILL);
         rig.key(Action::Use, true);
@@ -3213,7 +3240,8 @@ mod new_map_tests {
                 radius: 1e6,
                 ..Default::default()
             };
-            let shakes = |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO) != [0.0; 3];
+            let shakes =
+                |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO, false).0 != [0.0; 3];
             step += 1;
             match step {
                 1 => {

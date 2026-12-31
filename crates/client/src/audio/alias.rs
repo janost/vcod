@@ -65,6 +65,10 @@ impl Channel {
     }
 }
 
+/// The volumes a shellshock record mixes with: CoD4's by `channels.def` row, the other games' by
+/// [`Channel`], 1 past them.
+pub type ChannelVolumes = [f32; 33];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MasterSlave {
     None,
@@ -86,6 +90,8 @@ pub struct AliasRow {
     /// `(dist_min, dist_max)`, never `0` (research doc, section 1c fix-up).
     pub dist: (f32, f32),
     pub channel: Channel,
+    /// Its place in [`ChannelVolumes`].
+    pub volume_row: usize,
     pub streamed: bool,
     pub looping: bool,
     pub probability: u32,
@@ -355,6 +361,7 @@ impl AliasTable {
                 pitch: (pitch_min, pitch_max),
                 dist: (dist_min, dist_max),
                 channel,
+                volume_row: channel as usize,
                 streamed: cell("type").eq_ignore_ascii_case("streamed"),
                 looping: cell("loop").eq_ignore_ascii_case("looping"),
                 probability,

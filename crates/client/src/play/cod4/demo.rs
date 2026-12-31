@@ -5,19 +5,17 @@ use vcod_cod4::net::parse::{Client, Op};
 use vcod_cod4::pmove as pm;
 
 use super::{Cod4Session, Source, info_value};
+use crate::play::demos::{DemoSource, Playback, TOO_LONG, create_recording};
 
 /// `demo` / `timedemo`: `CL_PlayDemo_f`'s `clc` fields (`iw3mp.exe`
-/// 0x469120) and `CL_SetCGameTime`'s demo arm (0x45c440).
+/// 0x469120).
 pub(super) struct DemoPlay {
     reader: vcod_cod4::net::demo::DemoReader,
     /// Its `archive` holds the rows the demo carries (`cl.clientArchive`).
     pub(super) client: Client,
-    /// The clock: `clc.firstDemoFrameSkipped` (+0x401a0), `timedemo`
-    /// (+0x40198), `clc.timeDemoBaseTime` (0x934e98).
-    pub(super) clock: crate::play::demos::DemoTime,
-    pub(super) csv: Option<crate::play::demos::TimedemoCsv>,
-    /// The file has no record left.
-    pub(super) ended: bool,
+    pub(super) play: Playback,
+    /// Why retail's `Com_Error` drops the playback.
+    pub(super) dropped: Option<String>,
     /// Gamestates read (a map change inside the demo).
     pub(super) gamestates: u32,
     /// The newest server command applied to the table (`d`).
@@ -27,13 +25,36 @@ pub(super) struct DemoPlay {
     pub(super) errors: usize,
 }
 
-impl DemoPlay {
+impl DemoSource for DemoPlay {
+    fn play(&mut self) -> &mut Playback {
+        &mut self.play
+    }
+
+    fn newest(&self) -> Option<(i32, u8)> {
+        let s = self.client.snapshots.last()?;
+        Some((s.server_time.raw(), s.snap_flags))
+    }
+
+    fn snapshots(&self) -> usize {
+        self.client.snapshots.len()
+    }
+
+    fn gamestates(&self) -> u32 {
+        self.gamestates
+    }
+
+    fn map(&self) -> String {
+        (self.client.gamestate.as_ref())
+            .and_then(|gs| info_value(gs.configstring(super::CS_SERVERINFO), "mapname"))
+            .unwrap_or_default()
+    }
+
     /// `CL_ReadDemoMessage` (0x4690c0): false once there is no record. A message that fails to
     /// parse is skipped, and so is one acknowledging more than 128 behind `reliableSequence`, which
     /// stays 0 on playback (0x469076..0x469099, cod4-demos.md 2).
-    pub(super) fn read(&mut self) -> bool {
+    fn read(&mut self) -> bool {
         use vcod_cod4::net::demo::{DemoEnd, Record};
-        if self.ended {
+        if self.play.ended {
             return false;
         }
         match self.reader.next_record() {
@@ -73,61 +94,12 @@ impl DemoPlay {
                     DemoEnd::Completed => {}
                     DemoEnd::Truncated => crate::console::log::print("Demo file truncated."),
                     DemoEnd::Corrupt => crate::console::log::print("Demo file corrupt."),
-                    DemoEnd::TooLong(_) => {
-                        crate::console::log::print("CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN")
-                    }
+                    DemoEnd::TooLong(_) => self.dropped = Some(TOO_LONG.into()),
                 }
-                self.ended = true;
-                // `CL_DemoCompleted` closes the csv (0x468e73; the drop
-                // flushes it).
-                self.csv = None;
+                self.play.end();
                 false
             }
         }
-    }
-
-    /// One frame of `CL_SetCGameTime`'s demo arm at local ms `realtime` (cod4-demos.md 5). A
-    /// snapshot without `SNAPFLAG_NOT_ACTIVE` seeds the clock (`CL_FirstSnapshot`, 0x45c250), and
-    /// `CL_AdjustTimeDelta` is never reached.
-    pub(super) fn frame(&mut self, realtime: i32) -> Option<i32> {
-        if !self.clock.started() {
-            if !self.clock.primed_read() {
-                return None;
-            }
-            let had = self.client.snapshots.len();
-            self.read();
-            let snap = self.client.snapshots.last()?;
-            if self.client.snapshots.len() == had || snap.snap_flags & 2 != 0 {
-                return None;
-            }
-            self.clock.seed(snap.server_time.raw(), realtime);
-        }
-        // the csv's row counts the frames before this one's (0x45c3dd)
-        if let (Some(td), Some(csv)) = (self.clock.timedemo.as_ref(), self.csv.as_mut()) {
-            let map = self
-                .client
-                .gamestate
-                .as_ref()
-                .and_then(|gs| info_value(gs.configstring(super::CS_SERVERINFO), "mapname"));
-            csv.frame(map.as_deref().unwrap_or_default(), td);
-        }
-        let time = self.clock.tick(realtime)?;
-        let gamestates = self.gamestates;
-        while self
-            .client
-            .snapshots
-            .last()
-            .is_none_or(|s| time >= s.server_time.raw())
-        {
-            if !self.read() {
-                break;
-            }
-            if self.gamestates != gamestates {
-                self.clock.reprime();
-                break;
-            }
-        }
-        Some(time)
     }
 }
 
@@ -165,9 +137,8 @@ impl Cod4Session {
         let mut d = DemoPlay {
             reader: vcod_cod4::net::demo::DemoReader::new(data),
             client: Client::new(),
-            clock: crate::play::demos::DemoTime::new(timedemo),
-            csv: None,
-            ended: false,
+            play: Playback::new(timedemo),
+            dropped: None,
             gamestates: 0,
             applied: 0,
             messages: 0,
@@ -177,6 +148,9 @@ impl Cod4Session {
         // up to the gamestate's (`CL_ParseGamestate` moves it on).
         while d.client.gamestate.is_none() {
             if !d.read() {
+                if let Some(why) = d.dropped {
+                    bail!("{why}");
+                }
                 bail!("the demo ends before its gamestate");
             }
         }
@@ -187,13 +161,18 @@ impl Cod4Session {
         Ok(s)
     }
 
-    /// `demos/timedemo_<map>_mode_<r_mode>.csv` (`iw3mp.exe` 0x45c350); `dir` is the game's
-    /// `demos/`.
-    pub fn write_timedemo_csv(&mut self, dir: std::path::PathBuf, r_mode: i32) {
-        if let Source::Demo(d) = &mut self.source
-            && d.clock.timedemo.is_some()
-        {
-            d.csv = Some(crate::play::demos::TimedemoCsv::new(dir, r_mode));
+    /// The demo this session plays.
+    pub fn playback(&self) -> Option<&Playback> {
+        match &self.source {
+            Source::Demo(d) => Some(&d.play),
+            _ => None,
+        }
+    }
+
+    pub fn playback_mut(&mut self) -> Option<&mut Playback> {
+        match &mut self.source {
+            Source::Demo(d) => Some(&mut d.play),
+            _ => None,
         }
     }
 
@@ -202,36 +181,11 @@ impl Cod4Session {
         matches!(self.source, Source::Demo(_))
     }
 
-    pub(crate) fn is_timedemo(&self) -> bool {
-        matches!(&self.source, Source::Demo(d) if d.clock.timedemo.is_some())
-    }
-
-    /// `cl_freezeDemo` for the next frames.
-    pub fn set_freeze_demo(&mut self, freeze: bool) {
-        if let Source::Demo(d) = &mut self.source {
-            d.clock.freeze = freeze;
-        }
-    }
-
-    /// The caller then runs `CL_DemoCompleted` (0x468df0): [`Self::timedemo_report`], the
-    /// disconnect, `nextdemo`.
-    pub fn demo_over(&self) -> bool {
-        matches!(&self.source, Source::Demo(d) if d.ended)
-    }
-
     /// The records' messages read and how many failed to parse.
     #[cfg(test)]
     pub fn demo_counts(&self) -> Option<(usize, usize)> {
         match &self.source {
             Source::Demo(d) => Some((d.messages, d.errors)),
-            _ => None,
-        }
-    }
-
-    /// `CL_DemoCompleted`'s line under `timedemo`, when any time passed (0x468e2b).
-    pub fn timedemo_report(&self) -> Option<String> {
-        match &self.source {
-            Source::Demo(d) => d.clock.timedemo_report(),
             _ => None,
         }
     }
@@ -264,27 +218,20 @@ impl Cod4Session {
         else {
             return Err("You must be in level to record.".into());
         };
-        let (name, qpath, f) = crate::play::demos::create_recording(dir, name, EXTENSION)?;
         let msg = gamestate_message(
             &conn.client.huff,
             conn.reliable_sequence(),
             conn.client.server_command_sequence,
             gs,
         );
-        match Recording::start(
-            Box::new(std::io::BufWriter::new(f)),
-            &name,
-            conn.message_sequence(),
-            &msg,
-            &conn.client.archive,
-        ) {
-            Ok(r) => {
-                self.recording = Some(r);
-                conn.no_delta = true;
-                Ok(format!("recording to {qpath}."))
-            }
-            Err(_) => Err("ERROR: couldn't open.".into()),
-        }
+        create_recording(dir, name, EXTENSION, |out, name| {
+            let (seq, archive) = (conn.message_sequence(), &conn.client.archive);
+            let r = Recording::start(out, name, seq, &msg, archive)
+                .map_err(|_| "ERROR: couldn't open.")?;
+            self.recording = Some(r);
+            conn.no_delta = true;
+            Ok(())
+        })
     }
 
     /// `stoprecord` (`CL_StopRecord_f`, 0x4688c0); the console line.

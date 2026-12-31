@@ -254,8 +254,7 @@ impl StageDraw {
     fn new(rig: &mut LitRig, sh: &Material, si: usize) -> StageDraw {
         use super::super as renderer;
         let (device, queue) = (&rig.device, &rig.queue);
-        let material_layout = renderer::material_layout(device);
-        let stage_layout = renderer::stage_layout(device);
+        let kit = renderer::StageKit::new(device, queue);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(renderer::WORLD_WGSL.into()),
@@ -264,8 +263,8 @@ impl StageDraw {
             label: None,
             bind_group_layouts: &[
                 Some(&rig.camera),
-                Some(&material_layout),
-                Some(&stage_layout),
+                Some(&kit.material_layout),
+                Some(&kit.stage_layout),
             ],
             immediate_size: 0,
         });
@@ -285,11 +284,6 @@ impl StageDraw {
             wgpu::CompareFunction::LessEqual,
             (!state.two_sided).then_some(wgpu::Face::Back),
         );
-        let white = renderer::upload_rgba(device, queue, "white", 1, 1, &[255; 4]);
-        let page = crate::lightmap_blocks::LightmapPage {
-            view: white.clone(),
-            edges: crate::lightmap_blocks::upload_edges(device, queue, "edges", 1, &[[0; 4]]),
-        };
         // the binding spans a whole slot
         let stage = renderer::stage_params(sh, si, 0.0).unwrap();
         let mut contents = bytemuck::bytes_of(&stage).to_vec();
@@ -299,17 +293,11 @@ impl StageDraw {
             contents: &contents,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let (material, params) = renderer::stage_bind_groups(
-            device,
-            queue,
+        let (material, params) = kit.stage_groups(
+            (device, queue),
             &Pk3Fs::empty(),
-            &material_layout,
-            &stage_layout,
             &params,
-            renderer::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &device.create_sampler(&Default::default()),
+            &kit.white_lightmap,
             &mut rig.views,
             ImageRule::FULL,
             &sh.stages[si],
@@ -952,6 +940,7 @@ fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
         sun: Some(vcod_common::mapworld::MapSun {
             dir: sun_dir.to_array(),
             colour: [0.6, 0.5, 0.4],
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1112,6 +1101,7 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         sun: Some(MapSun {
             dir: to_sun.to_array(),
             colour: [0.5, 0.5, 0.5],
+            ..Default::default()
         }),
         soups: vec![soup(0, 0), soup(1, 4)],
         indices: vec![0, 1, 2, 0, 2, 3],
@@ -1335,6 +1325,7 @@ fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
             colour: sun_colour,
+            ..Default::default()
         }),
         ..Default::default()
     };
@@ -1485,6 +1476,7 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
             colour: sun_colour,
+            ..Default::default()
         }),
         model_lighting: Some(ModelLightVolume {
             width: w as u32,
@@ -1714,6 +1706,7 @@ fn cod4_water_shades_as_water_l_sun() {
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
             colour: sun_colour,
+            ..Default::default()
         }),
         // a second material's stored spectrum: one wave on a 4 x 4
         waters: vec![(
@@ -1979,24 +1972,7 @@ fn sky_cube_reads_the_face_the_view_looks_at() {
         layout: &tex,
         entries: &[tex_entry(0, &view)],
     });
-    let size = sky::box_size(Z_FAR, Z_NEAR);
-    let mut verts = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-    for axis in 0..6 {
-        let side = sky::box_side(axis, size);
-        indices.extend(side.indices.iter().map(|&i| i + verts.len() as u32));
-        verts.extend(side.verts);
-    }
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&indices),
-        usage: wgpu::BufferUsages::INDEX,
-    });
+    let (vbuf, ibuf, sides) = sky_geometry(&device, &queue);
     // yaw and pitch in degrees, `camera::basis`'s (a positive pitch
     // looks up)
     for (yaw, pitch, face) in [
@@ -2018,7 +1994,7 @@ fn sky_cube_reads_the_face_the_view_looks_at() {
             pass.set_bind_group(1, &cube_bg, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
+            pass.draw_indexed(0..sides[5].1, 0, 0..1);
         });
         assert_eq!(px[0], face * 40, "yaw {yaw} pitch {pitch}: {px:?}");
     }

@@ -263,29 +263,17 @@ fn is_ads(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret
     Ok(Value::Int(i32::from(host.clients[slot].ads)))
 }
 
-/// `self viewKick(force, origin)` (0x6db55): what a hit leaves for `P_DamageFeedback`, without the
-/// hit. The damage is `(force * maxHealth + 50) / 100`, so the end frame's `damageCount` is
-/// `force`.
+/// `self viewKick(force, origin)` (0x6db55): it sets `damage_blood` to `force` per cent of the
+/// entity's own max health, which is 0 on a player (coduo-diff.md 20.1).
 pub fn view_kick(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let (force, Some(Value::Vector(from))) = (args.first(), args.get(1)) else {
+    let (force, Some(Value::Vector(_))) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::Custom(
             "USAGE: <player> viewkick <force 0-127> <source position>\n".into(),
         ));
     };
-    let force = super::args::int(cx, force, "viewkick takes a force")?;
-    let max_health = host.clients[slot].vitals.max_health;
-    let damage = force.wrapping_mul(max_health).wrapping_add(50) / 100;
-    if damage < 0 {
-        return Err(ErrorKind::Custom(format!("viewkick: damage {force} < 0\n")));
-    }
-    host.client_sim_ops.push((
-        slot,
-        SimOp::ViewKick {
-            damage,
-            from: *from,
-        },
-    ));
+    super::args::int(cx, force, "viewkick takes a force")?;
+    host.client_sim_ops.push((slot, SimOp::ViewKick));
     Ok(Value::Undefined)
 }
 

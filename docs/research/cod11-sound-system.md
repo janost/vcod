@@ -654,7 +654,7 @@ entity's weapon (`es.weapon`, entity-state offset `0xc8`), `wdef` = its weapon d
 | 153 | `EV_RELOAD_START` | `reloadStartSound` |
 | 154 | `EV_RELOAD_END` | `reloadEndSound` |
 | 155 | `EV_RAISE_WEAPON` | `raiseSound`, registered with fallback alias `weap_raise` when the key is empty |
-| 156 | `EV_PUTAWAY_WEAPON` | `putawaySound`, fallback `weap_putaway` (which is a `null.wav` row) |
+| 156 | `EV_PUTAWAY_WEAPON` | `putawaySound`, fallback `weap_putaway` (which is a `null.wav` row). 155 and 156 of weapon 0 play nothing: the registration (0x30034cf0) returns on 0 before it writes the fallbacks |
 | 157 | `EV_WEAPON_ALT` | `altSwitchSound` |
 | 158 | `EV_PULLBACK_WEAPON` | `pullbackSound` |
 | 159, 160, 168 | fire | `CG_FireWeapon`: section 8 |

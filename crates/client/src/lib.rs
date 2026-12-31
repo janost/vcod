@@ -661,8 +661,10 @@ impl ViewTail<'_> {
             };
         let angles = (draw_yaw, draw_pitch, draw_roll);
         let mut quads = session.scene_sprites(view_proj, angles, r.screen_size());
-        // `fx_draw 0` runs the effects and draws none of them
-        let draw_fx = shell.cvar_bool("fx_draw") && scene_only().is_none();
+        // `fx_draw 0` runs the effects and draws none of them, CoD4's `fx_enable 0` neither
+        let cod4 = session.cod4_mut().is_some();
+        let fx_enabled = !cod4 || shell.cvar_bool("fx_enable");
+        let draw_fx = fx_enabled && shell.cvar_bool("fx_draw") && scene_only().is_none();
         if draw_fx {
             quads.extend(fx.build_quads(cam.pos, cam_right, cam_up, time));
         }
@@ -688,8 +690,11 @@ impl ViewTail<'_> {
         if let Some(c) = session.cod2_mut() {
             // `R_AddLightToScene` (Mac 0xc51ba): the entities' come first.
             lights.truncate(limit().saturating_sub(c.draw.lights));
-        } else if session.cod4_mut().is_some() {
-            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit());
+        } else if cod4 {
+            // `r_fullbright` adds no light (0x61a641)
+            let lit = fx_enabled && !shell.cvar_bool("r_fullbright");
+            let most = if lit { limit() } else { 0 };
+            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, most);
         }
         r.set_fx_lights(&lights);
         drop(prof);
@@ -1465,21 +1470,22 @@ fn sound_khz(shell: &console::shell::Shell) -> i32 {
     })
 }
 
-/// The cvars the samplers follow, as one key: `r_textureMode` and CoD4's
-/// mip mode and anisotropy pair.
-fn texture_mode_key(shell: &console::shell::Shell) -> String {
+/// The cvars the samplers follow: `r_textureMode` and CoD4's mip mode,
+/// switch and anisotropy pair.
+fn texture_mode_key(shell: &console::shell::Shell) -> [&str; 5] {
     [
         "r_textureMode",
         "r_texFilterMipMode",
+        "r_texFilterDisable",
         "r_texFilterAnisoMin",
         "r_texFilterAnisoMax",
     ]
     .map(|n| shell.cvar(n).unwrap_or_default())
-    .join("|")
 }
 
 /// `r_textureMode`'s filters, `None` for an unknown name. On CoD4 its default leaves each texture
-/// its own, and `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend over it.
+/// its own, `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend over it, and
+/// `r_texFilterDisable` (0x631813) takes the nearest texel.
 fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Filters> {
     use texture_settings::{Filters, TextureFilter};
     let name = shell.cvar("r_textureMode").unwrap_or_default();
@@ -1491,6 +1497,13 @@ fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Fi
     let Some(mip_mode) = shell.cvar("r_texFilterMipMode") else {
         return Some(Filters::all(mode));
     };
+    if shell.cvar_bool("r_texFilterDisable") {
+        let nearest = TextureFilter::by_name("GL_NEAREST");
+        let mut f = Filters::cod4(nearest, 1, 1);
+        // the reflection probe's alone, which stays smooth in retail (cod4-world.md 9.11)
+        f.0[1] = Filters::cod4(None, 1, 1).0[1];
+        return Some(f);
+    }
     let mode = match mip_mode {
         m if m.eq_ignore_ascii_case("Force Bilinear") => {
             TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST")
@@ -1578,17 +1591,21 @@ fn exec_after_queue(args: &[String]) -> std::collections::VecDeque<(f32, String)
 
 /// The CoD4 renderer's dvars, read every frame.
 pub(crate) fn cod4_options(shell: &console::shell::Shell) -> renderer::Cod4Options {
+    let is = |name: &str, entry: &str| shell.cvar(name) == Some(entry);
     renderer::Cod4Options {
         // `R_UsingGlow` wants both (cod4-world.md 11.4)
         glow: shell.cvar_bool("r_glow") && shell.cvar_bool("r_glow_allowed"),
-        specular: shell.cvar_bool("r_specular"),
+        specular: shell.cvar_bool("r_specular") && !is("r_specularMap", "Black"),
+        white_specular: is("r_specularMap", "White"),
         water: shell.cvar_bool("r_drawWater"),
         zfeather: shell.cvar_bool("r_zFeather"),
         dof: shell.cvar_bool("r_dof_enable"),
         distortion: shell.cvar_bool("r_distortion"),
         fog: shell.cvar_bool("r_fog"),
-        normal_maps: shell.cvar_bool("r_vc_normalMaps"),
+        normal_maps: shell.cvar_bool("r_vc_normalMaps") && !is("r_normalMap", "Flat"),
         film: shell.cvar_bool("r_vc_film"),
+        fullbright: shell.cvar_bool("r_fullbright"),
+        sun_light: shell.off_default("r_lightTweakSunLight"),
     }
 }
 
@@ -1624,23 +1641,32 @@ fn video_mode(shell: &console::shell::Shell) -> video::VideoMode {
     mode
 }
 
+fn monitor_modes(
+    monitor: &winit::monitor::MonitorHandle,
+) -> (
+    Vec<winit::monitor::VideoModeHandle>,
+    Vec<video::MonitorMode>,
+) {
+    monitor
+        .video_modes()
+        .map(|v| {
+            let mode = video::MonitorMode {
+                size: v.size().into(),
+                refresh_mhz: v.refresh_rate_millihertz(),
+                bit_depth: v.bit_depth(),
+            };
+            (v, mode)
+        })
+        .unzip()
+}
+
 /// `r_mode` and `r_displayRefresh` as enum dvars over the primary display's modes, for the graphics
 /// menu's `dvarEnumList` items.
 fn set_cod2_mode_lists(
     shell: &mut console::shell::Shell,
     monitor: Option<winit::monitor::MonitorHandle>,
 ) {
-    let modes: Vec<_> = monitor
-        .map(|m| {
-            m.video_modes()
-                .map(|v| video::MonitorMode {
-                    size: v.size().into(),
-                    refresh_mhz: v.refresh_rate_millihertz(),
-                    bit_depth: v.bit_depth(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let modes = monitor.map_or_else(Vec::new, |m| monitor_modes(&m).1);
     let (sizes, rates) = video::cod2_mode_lists(&modes);
     shell.set_enum_domain("r_mode", sizes);
     if shell.cvar("r_displayRefresh").is_none() {
@@ -1671,15 +1697,7 @@ fn apply_video_mode(
     let exclusive = || {
         let monitor = monitor.as_ref()?;
         let want = mode.size.unwrap_or_else(|| monitor.size().into());
-        let modes: Vec<_> = monitor.video_modes().collect();
-        let infos: Vec<_> = modes
-            .iter()
-            .map(|m| video::MonitorMode {
-                size: m.size().into(),
-                refresh_mhz: m.refresh_rate_millihertz(),
-                bit_depth: m.bit_depth(),
-            })
-            .collect();
+        let (modes, infos) = monitor_modes(monitor);
         let pick = modes
             .get(video::closest_mode_at(want, mode.refresh_hz, &infos)?)?
             .clone();
@@ -2282,11 +2300,12 @@ fn restart_live_cgame(
     fs: &Pk3Fs,
     configstrings: &[String],
 ) -> bool {
-    if !matches!(phase, Phase::Live(_)) {
-        return false;
-    }
-    let Phase::Live(live) = std::mem::replace(phase, Phase::Connecting) else {
-        unreachable!()
+    let live = match std::mem::replace(phase, Phase::Connecting) {
+        Phase::Live(live) => live,
+        other => {
+            *phase = other;
+            return false;
+        }
     };
     let weapons = live_weapons(fs, configstrings.get(7).map_or("", String::as_str));
     *phase = Phase::Live(Box::new(live.restart_cgame(weapons)));
@@ -2462,7 +2481,7 @@ struct App {
     ignore_hw_gamma: bool,
     textures: texture_settings::TextureSettings,
     /// `r_textureMode` as last seen.
-    texture_mode_seen: String,
+    texture_mode_seen: [String; 5],
     hud: Option<hud::Hud>,
     hud_ms: f32,
     /// Menu labels and localized strings, loaded off the search path.
@@ -2619,7 +2638,7 @@ impl App {
             mouse: Default::default(),
             ignore_hw_gamma: false,
             textures: texture_settings::TextureSettings::default(),
-            texture_mode_seen: String::new(),
+            texture_mode_seen: Default::default(),
             hud: None,
             hud_ms: 0.0,
             localized,
@@ -2755,7 +2774,7 @@ impl App {
             }
             Mode::Online { join, .. } if join.stray_catcher() => {}
             Mode::Online { input, .. } => {
-                let (mlook, strafe) = input.mlook_strafe();
+                let (mlook, strafe) = input.keys.mlook_strafe();
                 input.mouse_move(look.moves(dx, dy, zoom, mounted, mlook, strafe));
             }
         }
@@ -3731,7 +3750,7 @@ impl App {
 
     fn build_renderer_now(&mut self, window: Arc<Window>) -> Result<Renderer> {
         self.textures = self.texture_settings();
-        self.texture_mode_seen = texture_mode_key(&self.shell);
+        self.texture_mode_seen = texture_mode_key(&self.shell).map(str::to_string);
         let samples = renderer::aa_samples(self.shell.cvar_f32("r_aaSamples"));
         let mut r = Renderer::new(
             window,
@@ -3819,7 +3838,7 @@ impl App {
         if seen == self.texture_mode_seen {
             return;
         }
-        self.texture_mode_seen = seen;
+        self.texture_mode_seen = seen.map(str::to_string);
         match texture_filters(&self.shell) {
             None => console::log::print("bad filter name"),
             Some(f) => {
@@ -3908,16 +3927,20 @@ impl App {
         }
         log::info!("playing {}", path.display());
         let net = net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), proto, data);
+        self.enter_online(online_mode(net, None, None), None, &format!("demo {name}"));
+    }
+
+    fn enter_online(&mut self, mode: Mode, addr: Option<String>, title: &str) {
         if self.hud.is_none() {
             self.hud = load_hud(&self.fs);
             self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
-        self.mode = online_mode(net, None, None);
-        self.connect_addr = None;
+        self.mode = mode;
+        self.connect_addr = addr;
         self.timedemo = Default::default();
-        self.set_title(format!("{} — demo {name}", version_tag()));
+        self.set_title(format!("{} — {title}", version_tag()));
         if self.console.open {
             self.toggle_console();
         }
@@ -3946,7 +3969,9 @@ impl App {
             .map_err(anyhow::Error::from)
             .and_then(|data| play::cod2::Cod2Session::play_demo(data, timedemo))
             .and_then(|mut s| {
-                s.write_timedemo_csv(csv_dir, r_mode);
+                if let Some(p) = s.playback_mut() {
+                    p.write_csv(csv_dir, r_mode);
+                }
                 self.enter_cod2(s)
             });
         if let Err(e) = played {
@@ -4139,18 +4164,8 @@ impl App {
         net.set_userinfo(self.shell.userinfo());
         log::info!("connecting to {addr}");
         vcod_common::laps::begin_load(format!("cod1 connect {addr}"));
-        if self.hud.is_none() {
-            self.hud = load_hud(&self.fs);
-            self.localized = load_strings(&self.fs, &self.shell);
-        }
-        self.unload_world();
-        self.ui.close_all();
-        self.mode = online_mode(net, self.team.clone(), self.weapon.clone());
-        self.connect_addr = Some(addr);
-        self.set_title(format!("{} — connecting", version_tag()));
-        if self.console.open {
-            self.toggle_console();
-        }
+        let mode = online_mode(net, self.team.clone(), self.weapon.clone());
+        self.enter_online(mode, Some(addr), "connecting");
     }
 
     /// One window or loop event's work: a panic with a game up costs that game
@@ -4608,6 +4623,10 @@ impl App {
         let (Some(c), Some(r)) = (self.session.cod4_mut(), &mut self.renderer) else {
             return;
         };
+        if let Some(own) = r.map_sun_light() {
+            self.shell
+                .set_default("r_lightTweakSunLight", &own.to_string());
+        }
         let mut cx = session::ClientFrame {
             fs: &self.fs,
             home: &self.home,
@@ -5269,9 +5288,10 @@ impl App {
                 return;
             }
             if let Some(r) = &self.renderer
-                && self
-                    .session
-                    .cod4_menu_mouse(Some([dx, dy]), None, r.screen_size())
+                && self.session.cod4_menu_mouse(
+                    play::cod4_menus::MenuPointer::Moved([dx, dy]),
+                    r.screen_size(),
+                )
             {
                 return;
             }

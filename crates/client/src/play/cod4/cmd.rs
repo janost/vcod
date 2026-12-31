@@ -175,6 +175,7 @@ impl Cod4Session {
                 [self.level.view[0] + kp, self.level.view[1] + ky],
                 c.buttons,
                 world,
+                self.own_rules.melee_range,
             );
             selector_cmd(&mut self.level.selector, &mut c, location_selection(level));
             self.level.pending.push(c);
@@ -489,6 +490,7 @@ fn melee_charge(
     view: [f32; 2],
     buttons: u32,
     clip: Option<&vcod_cod4::collision::ClipMap>,
+    melee_range: f32,
 ) -> (u16, u8) {
     use vcod_cod4::pmove::charge::{AimBody, AimEye, client_pick};
     let (Some(ps), Some(s)) = (predicted, level) else {
@@ -544,7 +546,7 @@ fn melee_charge(
             })
         })
         .collect();
-    let (yaw, dist) = client_pick(buttons, ps.pm_flags, ps.origin, &eye, &bodies);
+    let (yaw, dist) = client_pick(buttons, ps.pm_flags, ps.origin, &eye, &bodies, melee_range);
     (angle2short(yaw), dist)
 }
 

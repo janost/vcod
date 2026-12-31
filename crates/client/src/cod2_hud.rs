@@ -21,6 +21,7 @@ use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
 use crate::hud::cod2elem::{self, ScreenPlacement};
 use crate::hud::font::{self, Slot, TextStyle, UiFonts};
+use crate::hud::grenades::Marker;
 use crate::hud::hudelem::Virtual;
 use crate::hud::level_images::announced;
 use crate::hud::messages::{KillLine, Kind, Window};
@@ -230,6 +231,7 @@ pub struct HudDvars {
     pub stance_keys: Option<Vec<(&'static str, String)>>,
     /// `cg_hintFadeTime` (100).
     pub hint_fade_ms: i32,
+    pub grenade: Marker,
     /// `+gostand`'s keys, else `+moveup`'s (`CG_DrawMantleHint`, Mac 0x18ae44).
     pub jump_key: Option<String>,
 }
@@ -242,6 +244,7 @@ impl Default for HudDvars {
             say_pos: [5.0, 126.0],
             stance_keys: None,
             hint_fade_ms: 100,
+            grenade: Marker::default(),
             jump_key: None,
         }
     }
@@ -251,7 +254,7 @@ impl HudDvars {
     /// `keys` gives a command's bound keys as the hints print them.
     pub fn read(shell: &Shell, keys: impl Fn(&str) -> Option<String>) -> HudDvars {
         let vec2 = |name: &str| {
-            crate::console::shell::dvar_vec2(shell.cvar(name).unwrap_or_default())
+            crate::console::shell::dvar_floats(shell.cvar(name).unwrap_or_default())
                 .map(vcod_common::fguard::finite)
         };
         HudDvars {
@@ -264,6 +267,7 @@ impl HudDvars {
                     .collect()
             }),
             hint_fade_ms: shell.cvar_i32("cg_hintFadeTime"),
+            grenade: Marker::read(shell, "cg_hudGrenadeIconMaxRange"),
             jump_key: keys("+gostand").or_else(|| keys("+moveup")),
         }
     }
@@ -645,6 +649,7 @@ impl Cod2Hud {
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
             stance_button: self.stance_button,
             hint_fade_ms: self.dvars.hint_fade_ms,
+            grenade: self.dvars.grenade,
             voice: &self.voice,
         };
         self.chat.set_rules(self.dvars.chat);

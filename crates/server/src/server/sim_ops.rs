@@ -122,7 +122,7 @@ fn apply_sim_op(
         }
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
         SimOp::Fatigue(f) => sim.ps.fatigue = f,
-        SimOp::ViewKick { damage, from } => sim.view_kick(damage, from),
+        SimOp::ViewKick => sim.view_kick(),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
         SimOp::Cloned { number } => {
             let p = rt.host.defs.proto;

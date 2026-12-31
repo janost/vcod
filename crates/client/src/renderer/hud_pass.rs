@@ -13,12 +13,12 @@ pub(super) const MAX_HUD_GLYPHS: usize = 1024;
 
 pub(super) const MAX_HUD_QUADS: usize = 16384;
 
-/// Debug-HUD text over an embedded font atlas; drawn last, ignoring depth.
+/// Debug-HUD text over an embedded font atlas; drawn last, ignoring depth, by
+/// [`HudPass`]'s indices.
 pub(super) struct HudTextPass {
     pub(super) pipeline: wgpu::RenderPipeline,
     pub(super) pipeline_1x: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
-    pub(super) index_buf: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
@@ -53,6 +53,42 @@ pub(super) struct HudPipelines {
     after: wgpu::RenderPipeline,
 }
 
+/// A pipeline over [`HudVert`]s for the map pass, which carries the depth target, and one for the
+/// single-sample pass after the bloom.
+fn quad_pipelines(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    (shader, fs): (&wgpu::ShaderModule, &str),
+    (format, samples): (wgpu::TextureFormat, u32),
+    blend: wgpu::BlendState,
+) -> [wgpu::RenderPipeline; 2] {
+    // depth ignored, draws over everything
+    let depth = gpu_util::depth_state(DEPTH_FORMAT, false, wgpu::CompareFunction::Always);
+    [(samples, Some(depth)), (1, None)].map(|(samples, depth)| {
+        let target = wgpu::ColorTargetState {
+            format,
+            blend: Some(blend),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
+        gpu_util::Pipeline {
+            vertex: Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<HudVert>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![
+                    0 => Float32x2, // pos (clip space)
+                    1 => Float32x2, // uv
+                    2 => Float32x4, // color
+                ],
+            }),
+            depth,
+            samples,
+            ..gpu_util::Pipeline::new(Some(label), Some(layout), shader, "vs_main", fs, target)
+        }
+        .build(device)
+    })
+}
+
 impl HudPass {
     /// The pipelines that blend as `blend`, built on the first ask.
     fn blend(&mut self, device: &wgpu::Device, blend: Blend2d) -> usize {
@@ -84,69 +120,16 @@ impl HudPass {
         blend: Blend2d,
         state: wgpu::BlendState,
     ) -> HudPipelines {
-        HudPipelines {
-            blend,
-            map: self.pipeline(device, self.samples, true, blend.cutout, state),
-            after: self.pipeline(device, 1, false, blend.cutout, state),
-        }
-    }
-
-    fn pipeline(
-        &self,
-        device: &wgpu::Device,
-        samples: u32,
-        depth: bool,
-        cutout: bool,
-        blend: wgpu::BlendState,
-    ) -> wgpu::RenderPipeline {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("hud pipeline"),
-            layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<HudVert>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, // pos (clip space)
-                        1 => Float32x2, // uv
-                        2 => Float32x4, // color
-                    ],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some(if cutout { "fs_cutout" } else { "fs_main" }),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: self.format,
-                    blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: depth.then(|| wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                // depth ignored, draws over everything
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview_mask: None,
-            cache: None,
-        })
+        let fs = if blend.cutout { "fs_cutout" } else { "fs_main" };
+        let [map, after] = quad_pipelines(
+            device,
+            "hud pipeline",
+            &self.layout,
+            (&self.shader, fs),
+            (self.format, self.samples),
+            state,
+        );
+        HudPipelines { blend, map, after }
     }
 
     /// The runs into `pass`, the single-sample pipelines when `single`.
@@ -285,24 +268,13 @@ pub(super) fn create_hud_text_pass(
         ]),
     });
 
-    // Two quads per glyph (shadow + text); quad n spans vertices 4n..4n+4.
+    // Two quads per glyph (shadow + text).
     const MAX_QUADS: usize = MAX_HUD_GLYPHS * 2;
     let vertex_buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("hud text vertices"),
         size: (MAX_QUADS * 4 * std::mem::size_of::<HudVert>()) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
-    });
-    let indices: Vec<u16> = (0..MAX_QUADS)
-        .flat_map(|q| {
-            let b = (q * 4) as u16;
-            [b, b + 1, b + 2, b, b + 2, b + 3]
-        })
-        .collect();
-    let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("hud text indices"),
-        contents: bytemuck::cast_slice(&indices),
-        usage: wgpu::BufferUsages::INDEX,
     });
 
     let shader = device.create_shader_module(wgpu::include_wgsl!("../hud_text.wgsl"));
@@ -311,65 +283,19 @@ pub(super) fn create_hud_text_pass(
         bind_group_layouts: &[Some(&bg_layout)],
         immediate_size: 0,
     });
-    // The map pass (MSAA or not) carries the depth target; the pass after
-    // the bloom draws single-sample with no depth into the resolved scene.
-    let make = |samples: u32, depth: bool| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("hud text pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<HudVert>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x2, // pos (clip space)
-                        1 => Float32x2, // uv
-                        2 => Float32x4, // color
-                    ],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: depth.then(|| wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                // depth ignored, draws over everything
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview_mask: None,
-            cache: None,
-        })
-    };
-    let (pipeline, pipeline_1x) = (make(samples, true), make(1, false));
+    let [pipeline, pipeline_1x] = quad_pipelines(
+        device,
+        "hud text pipeline",
+        &layout,
+        (&shader, "fs_main"),
+        (format, samples),
+        wgpu::BlendState::ALPHA_BLENDING,
+    );
 
     HudTextPass {
         pipeline,
         pipeline_1x,
         vertex_buf,
-        index_buf,
         bind_group,
     }
 }

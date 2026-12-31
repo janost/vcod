@@ -145,7 +145,9 @@ impl Cod2Client {
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Net);
         s.talking = cx.console_open || cx.ui.active() || self.hud.chat_field.is_some();
-        s.set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
+        if let Some(p) = s.playback_mut() {
+            p.clock.freeze = cx.shell.cvar_bool("cl_freezeDemo");
+        }
         s.set_packet_rates(
             cx.shell.cvar_i32("cl_packetdup"),
             cx.shell.cvar_i32("cl_maxpackets"),
@@ -381,13 +383,19 @@ impl Cod2Client {
         events
     }
 
-    pub(crate) fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
+    pub(crate) fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam: &FlyCamera) {
         let Some(s) = self.session.as_deref_mut() else {
             return;
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Events);
         let audio = &mut *cx.audio;
-        let (cues, (cs3, ambient, fade)) = s.sound_cues(events, cam_pos, self.draw.muzzles());
+        let view_flash = self.view.last_flash().map(|(p, q)| {
+            let at = (cod2_viewmodel::view_axes().transform_point3(p), q);
+            let basis = camera::basis(cam.yaw, cam.pitch);
+            crate::cod4_viewmodel::tag_to_world(at, cam.pos, basis).0
+        });
+        let (cues, (cs3, ambient, fade)) =
+            s.sound_cues(events, cam.pos, self.draw.muzzles(), view_flash);
         let hud_now = s.frame().map_or(0, |f| f.time_ms);
         for (shooter, c) in cues {
             let started = audio.play(cx.fs, c);
@@ -531,7 +539,7 @@ impl Cod2Client {
             camera::DEFAULT_FOV_DEG,
             s.gun_kick(),
             s.predicting(),
-            s.demo_held(),
+            s.playback().is_some_and(|p| p.clock.held()),
             s.land_gun(),
             s.rules().bob,
         );
@@ -1002,8 +1010,7 @@ impl Cod2Client {
 
     /// `CL_DemoCompleted` (Mac 0x14c096): the `timedemo` line, if any.
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
-        let s = self.session.as_deref()?;
-        s.demo_over().then(|| s.timedemo_report())
+        self.session.as_deref()?.playback()?.over()
     }
 
     /// While a frame is up (`SCR_UpdateFrame`, Mac 0x172d88).

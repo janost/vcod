@@ -797,8 +797,10 @@ call graph, the string reference and the stores at 0x79e818 and
 The sound (0x44cbc0) sets both priorities with the record's full levels and the
 fade-in's rest as the fade, then with fade 0 on each frame, and ends both over
 the rest of `soundFadeOutTime` once that much or less is left. VERIFIED (the
-instructions; cod2-sound.md 7.13 has the priorities). The 33 channel volumes
-land on vcod's eleven channels by name.
+instructions; cod2-sound.md 7.13 has the priorities). The record holds a
+volume a row of `channels.def` (0x4094a0 loops over the parsed rows, count
+0xcc9443c, and formats `bg_shock_volume_%s` with each name). VERIFIED (the
+instructions).
 
 ### 8.1 `cg_shellshock`
 
@@ -1294,6 +1296,10 @@ damage kick), each a client joined to vcod-server's `war` on mp_crash.
   (0x79e738), and minus its dot with the left (0x797630) times `kick`
   `v_dmg_roll` (0x79e73c); `damageTime` (0x79e718) takes
   `cg.snap->serverTime`. VERIFIED (0x445d75..0x445f59).
+- The scale's domain is 0 to 1, the other two's 0 to 90, all three cheats (flags 0x80).
+  `bg_viewKickRandom` (0.4, 0 to 1, 0x40973b) is registered and never read: 0x734b6c, its
+  pointer, is stored once and loaded nowhere. VERIFIED (a scan of the binary). A script's set
+  moves the drawn kick alone; the game reads its own for the gun's (cod4-combat.md 3.2).
 - The axis is the last frame's drawn one, kicks and shake included: the frame
   (0x452780) takes the next snapshot at 0x452866 and works out its view after it, at
   0x45296c. VERIFIED (the calls). It is so in a demo too, where a new snapshot itself

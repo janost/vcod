@@ -3,7 +3,8 @@
 //! drives the screen blend, the camera's kick, the mouse and the sound mix.
 
 use super::cod4::Cod4Session;
-use super::shock::ShockMix;
+use super::shock::{ShockMix, ShockMouse};
+use crate::audio::alias::ChannelVolumes;
 use vcod_cod4::shock::{ScreenType, ShockParms};
 use vcod_common::fguard;
 
@@ -20,22 +21,6 @@ pub enum Screen {
     /// `RB_BlendSavedScreenFlashedCmd`: the still times `grab` plus `white`, added to the frame;
     /// both the bytes the vertex colour carries.
     Flash { white: f32, grab: f32 },
-}
-
-/// The sensitivity's scale and the turn caps, degrees a second (0 for none).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
-    pub sensitivity: f32,
-    pub max_pitch: f32,
-    pub max_yaw: f32,
-}
-
-impl Look {
-    pub const NONE: Look = Look {
-        sensitivity: 1.0,
-        max_pitch: 0.0,
-        max_yaw: 0.0,
-    };
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +49,7 @@ pub struct Frame {
     /// `cg.shellshock.viewDelta`: the forward axis's turn toward the left
     /// and up axes (`CG_PerturbCamera`).
     pub kick: [f32; 2],
-    pub look: Look,
+    pub look: ShockMouse,
     pub sound: Sound,
 }
 
@@ -73,29 +58,51 @@ impl Frame {
         Frame {
             screen: Screen::Off,
             kick: [0.0, 0.0],
-            look: Look::NONE,
+            look: ShockMouse::NONE,
             sound: Sound::idle(None),
         }
     }
 }
 
-/// vcod's channels (`audio::alias::Channel`'s order) by the CoD4
-/// `channels.def` name whose `bg_shock_volume_*` each takes.
-const CHANNELS: [&str; 11] = [
+/// `soundaliases/channels.def`'s rows, whose `bg_shock_volume_*` each a voice takes
+/// (`iw3mp.exe` 0x4094a0 loops over the channels).
+const CHANNELS: [&str; 33] = [
+    "physics",
     "auto",
+    "auto2",
+    "autodog",
+    "bulletimpact",
+    "bulletwhizby",
+    "element",
+    "auto2d",
+    "vehicle",
+    "vehiclelimited",
     "menu",
-    "weapon",
-    "voice",
-    "item",
     "body",
+    "body2d",
+    "reload",
+    "reload2d",
+    "item",
+    "effects1",
+    "effects2",
+    "weapon",
+    "weapon2d",
+    "nonshock",
+    "voice",
     "local",
+    "local2",
+    "ambient",
+    "hurt",
+    "player1",
+    "player2",
     "music",
+    "musicnopause",
+    "mission",
     "announcer",
     "shellshock",
-    "auto2d",
 ];
 
-pub(crate) fn channel_volumes(p: &ShockParms) -> [f32; 11] {
+pub(crate) fn channel_volumes(p: &ShockParms) -> ChannelVolumes {
     CHANNELS.map(|c| p.volume(c))
 }
 
@@ -110,7 +117,7 @@ fn record(s: &Cod4Session, index: u32) -> Option<ShockParms> {
 }
 
 /// The channel volumes `setChannelVolumes` takes off record `index`, 0 the console's.
-pub(crate) fn script_volumes(s: &Cod4Session, index: usize) -> Option<[f32; 11]> {
+pub(crate) fn script_volumes(s: &Cod4Session, index: usize) -> Option<ChannelVolumes> {
     match index {
         0 => s.level.console_shock.as_ref().map(|c| c.0.clone()),
         i => record(s, i as u32),
@@ -374,13 +381,13 @@ fn kick(p: &ShockParms, span: Span) -> [f32; 2] {
 
 /// `iw3mp.exe` 0x44ce30: held while `lookControl_fadeTime` or more is left, then eased back to
 /// none.
-fn look(p: &ShockParms, span: Span) -> Look {
+fn look(p: &ShockParms, span: Span) -> ShockMouse {
     let left = span.left();
     if !p.look || left <= 0 {
-        return Look::NONE;
+        return ShockMouse::NONE;
     }
     let share = ramp(left, p.look_fade_ms);
-    Look {
+    ShockMouse {
         sensitivity: toward(p.sensitivity, share),
         max_pitch: p.max_pitch_speed / share,
         max_yaw: p.max_yaw_speed / share,
@@ -482,7 +489,7 @@ mod tests {
         assert_eq!(f.sound.cue, None);
         assert_eq!(s.frame(Some(&p), 1000, 6000, 11_050).sound.loop_blend, None);
         // The look is the record's to leave alone; the kick runs.
-        assert_eq!(f.look, Look::NONE);
+        assert_eq!(f.look, ShockMouse::NONE);
         assert_ne!(s.frame(Some(&p), 1000, 6000, 2000).kick, [0.0, 0.0]);
     }
 
@@ -500,7 +507,7 @@ mod tests {
         let f = s.frame(Some(&p), 1000, 4000, 2000);
         assert_eq!(
             f.look,
-            Look {
+            ShockMouse {
                 sensitivity: 0.1,
                 max_pitch: 35.0,
                 max_yaw: 35.0
@@ -509,7 +516,7 @@ mod tests {
         let f = s.frame(Some(&p), 1000, 4000, 4000);
         assert!((f.look.sensitivity - 0.55).abs() < 1e-6);
         assert_eq!(f.look.max_yaw, 70.0);
-        assert_eq!(s.frame(Some(&p), 1000, 4000, 5000).look, Look::NONE);
+        assert_eq!(s.frame(Some(&p), 1000, 4000, 5000).look, ShockMouse::NONE);
     }
 
     /// The mouse under `p` over a shock: finite turns at every frame.

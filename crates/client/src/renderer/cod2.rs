@@ -5,6 +5,7 @@
 //! stage path.
 
 use crate::renderer::gpu_util;
+use crate::renderer::sky_pass::{sky_geometry, sky_pipeline};
 use std::collections::HashMap;
 use vcod_common::asset_source::AssetSource;
 use wgpu::util::DeviceExt;
@@ -15,8 +16,6 @@ use super::{
     BundleViews, DEPTH_FORMAT, DrawState, ImageRule, SkyBox, StageBatch, StageVariant,
     bundle_layer, depth_bias, image_shape, write_image, write_level,
 };
-use crate::camera::{Z_FAR, Z_NEAR};
-use crate::sky;
 use crate::texture_settings;
 use vcod_common::asset_source::Asset;
 use vcod_common::assets::{Image, ImageData, ImageMissing};
@@ -487,6 +486,9 @@ pub(super) struct Cod2World {
     /// the sun's uniform each row starts from ([`Self::set_light`]).
     light_rows: HashMap<u8, u32>,
     sun: SunUniform,
+    /// A CoD4 map's, and the light it was last given ([`Self::set_sun_light`]).
+    pub(super) map_sun: Option<vcod_common::mapworld::MapSun>,
+    sun_light: Option<f32>,
     /// The material records whose CoD4 set reads its normal map
     /// (`M_NORMAL`), and what each holds, for `r_vc_normalMaps`.
     normal_maps: Vec<(u32, MaterialRecord)>,
@@ -558,6 +560,24 @@ impl Cod2World {
         }
     }
 
+    /// `r_lightTweakSunLight`, `None` the map's own; the sun's new colour when it changed.
+    pub fn set_sun_light(
+        &mut self,
+        lights: &mut Table<SunUniform>,
+        light: Option<f32>,
+    ) -> Option<[f32; 3]> {
+        let sun = self.map_sun.filter(|_| self.sun_light != light)?;
+        self.sun_light = light;
+        let colour = light.map_or(sun.colour, |l| sun.colour_at(l));
+        let [r, g, b] = colour;
+        self.sun.color = [r, g, b, 1.0];
+        self.sun.specular = [r, g, b, 1.0];
+        if let Some(&row) = self.light_rows.get(&SUN_KEY) {
+            lights.set(row, self.sun);
+        }
+        Some(colour)
+    }
+
     /// `r_vc_normalMaps` (cod4-client-perf.md 25). The split pipelines without
     /// the map are made on the first switch off, through `shared`, so a later
     /// map takes them made.
@@ -626,6 +646,7 @@ pub(super) struct Cod2Builder<'a> {
     sun_buf: wgpu::Buffer,
     /// For a light row with a light in its place.
     sun: SunUniform,
+    map_sun: Option<vcod_common::mapworld::MapSun>,
     /// A CoD4 map's spot and omni lights, by primary light.
     model_lights: &'a [Option<vcod_common::mapworld::ModelLightSource>],
     /// By [`Self::light_key`], its row in `lights`.
@@ -916,6 +937,7 @@ impl<'a> Cod2Builder<'a> {
             layout,
             sun_buf,
             sun,
+            map_sun: bsp.sun,
             model_lights: &bsp.model_lights,
             light_rows: HashMap::new(),
             pages: &bsp.lightmap_basis,
@@ -1431,6 +1453,8 @@ impl<'a> Cod2Builder<'a> {
             floatz,
             light_rows: self.light_rows,
             sun: self.sun,
+            map_sun: self.map_sun,
+            sun_light: None,
             normal_maps: self.normal_maps,
             normal_maps_on: true,
         };
@@ -1922,16 +1946,14 @@ fn make_clear_alpha(device: &wgpu::Device, base: &LitBase) -> wgpu::RenderPipeli
         blend: None,
         write_mask: wgpu::ColorWrites::ALPHA,
     };
-    gpu_util::Fullscreen {
-        depth: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
+    gpu_util::Pipeline {
+        depth: Some(gpu_util::depth_state(
+            DEPTH_FORMAT,
+            false,
+            wgpu::CompareFunction::Always,
+        )),
         samples,
-        ..gpu_util::Fullscreen::new(
+        ..gpu_util::Pipeline::new(
             Some("clear alpha"),
             Some(&base.layout),
             &base.module,
@@ -2110,35 +2132,6 @@ pub(super) fn build_sky_cube(
 ) -> Option<SkyBox> {
     let faces = load_cube_faces(fs, path)?;
     let view = upload_cube(device, queue, path, &faces, &[])?;
-    let size = sky::box_size(Z_FAR, Z_NEAR);
-    let mut verts: Vec<sky::SkyBoxVert> = Vec::new();
-    let mut indices: Vec<u32> = Vec::new();
-    let mut sides = [(0u32, 0u32); 6];
-    for (axis, side_slot) in sides.iter_mut().enumerate() {
-        let side = sky::box_side(axis, size);
-        let first = indices.len() as u32;
-        indices.extend(side.indices.iter().map(|&i| i + verts.len() as u32));
-        *side_slot = (first, indices.len() as u32);
-        verts.extend(side.verts);
-    }
-    let vertex_buf = gpu_util::buffer_init(
-        device,
-        queue,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some("cod2 sky vertices"),
-            contents: bytemuck::cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        },
-    );
-    let index_buf = gpu_util::buffer_init(
-        device,
-        queue,
-        &wgpu::util::BufferInitDescriptor {
-            label: Some("cod2 sky indices"),
-            contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX,
-        },
-    );
     let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("cod2 sky cube layout"),
         entries: &[gpu_util::texture_float(0, wgpu::TextureViewDimension::Cube)],
@@ -2149,6 +2142,7 @@ pub(super) fn build_sky_cube(
         entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
     });
     let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout);
+    let (vertex_buf, index_buf, sides) = sky_geometry(device, queue);
     Some(SkyBox {
         pipeline,
         vertex_buf,
@@ -2159,67 +2153,21 @@ pub(super) fn build_sky_cube(
     })
 }
 
-/// The sky pipeline: drawn first, depth Always without a write, uncull'd,
-/// as the CoD1 farbox draws (`build_sky_box`).
 fn make_sky_pipeline(
     device: &wgpu::Device,
     (format, samples): (wgpu::TextureFormat, u32),
     camera_layout: &wgpu::BindGroupLayout,
     tex_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("sky_cube.wgsl"),
-        source: wgpu::ShaderSource::Wgsl(SKY_CUBE_WGSL.into()),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("cod2 sky pipeline layout"),
-        bind_group_layouts: &[Some(camera_layout), Some(tex_layout)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("cod2 sky pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<sky::SkyBoxVert>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-            })],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Cw,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    })
+    sky_pipeline(
+        device,
+        "cod2 sky pipeline",
+        SKY_CUBE_WGSL,
+        ("vs_main", "fs_main"),
+        [camera_layout, tex_layout],
+        format.into(),
+        samples,
+    )
 }
 
 #[cfg(test)]

@@ -346,7 +346,6 @@ pub mod scoreboard {
     pub const PING_WIDTH: f32 = 0.036;
     pub const PING_HEIGHT: f32 = 0.7;
     pub const WIDTH: f32 = 500.0;
-    pub const HEIGHT: f32 = 435.0;
     /// `cg_scoreboardMyColor`: the drawn player's row text.
     pub const MY_COLOR: [f32; 4] = [1.0, 0.8, 0.4, 1.0];
     pub const TEXT_OFFSET: f32 = 0.5;
@@ -495,6 +494,8 @@ pub struct WeaponHud {
     /// `silenced` (+1360): a shot of a silenced weapon or a grenade
     /// (`weapType` 1) pings no compass (cod4-hud.md 15.7).
     pub silenced: bool,
+    /// `blocksProne` (+1356): it refuses prone, and the prone-blocked line names it.
+    pub blocks_prone: bool,
     /// `hudIconRatio` (+784): 0 square, 1 2:1, 2 4:1.
     pub hud_icon_ratio: i32,
     /// What the crosshair and the sight's overlay draw with.
@@ -559,6 +560,7 @@ impl WeaponHud {
             dpad_icon_ratio: int(1320),
             low_ammo_threshold: flt(1468),
             silenced: int(1360) != 0,
+            blocks_prone: int(1356) != 0,
             hud_icon_ratio: int(784),
             reticle: Reticle {
                 center: material("reticleCenter"),

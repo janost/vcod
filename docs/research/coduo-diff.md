@@ -1421,7 +1421,7 @@ registered in 0x3002b560 (VERIFIED, strings).
 | 140 | `EV_FATIGUE_LAST_SOUND` | `fatigue_breath` (handle 0x3044c1f4) on the entity, case 0x30022b3c | VERIFIED |
 | 141 | `EV_FATIGUE_SOUND` | `sprint_breath_last` (0x3044c1f8), an alias no stock csv has; the game raises only 140 (`PM_PlayFatigueSound` 0x2a968, `PM_UpdateFatigue` 0x2aa22 in `game.mp.uo.i386.so`) | VERIFIED |
 | 160, 161 | `EV_DEPLOY_WEAPON`, `EV_BREAKDOWN_WEAPON` | the weapon's `deploySound` / `breakdownSound` (weaponInfo +0x110 / +0x114, base 0x30413580 stride 0x1c4) on the entity | VERIFIED |
-| 163..166, 173..175 | the fire events | `CG_FireWeapon` 0x30047d20: the weapon is the parm's low seven bits when set, else `es.weapon`; bit 7 has the client trace the bullet itself (0x30045550). On a vehicle (`eType` 12) the flash plays on `tag_altfire` for 164, `tag_secondary_flash` for 165 (the gunner), else `tag_flash`, and shows its gunner the view's (`coduo-vehicles.md` 9); a `gas` weapon (`weaponType` 4) returns before flash and sound | VERIFIED |
+| 163..166, 173..175 | the fire events | `CG_FireWeapon` 0x30047d20: the weapon is the parm's low seven bits when set, else `es.weapon`; bit 7 has the client trace the bullet itself (0x30045550). On a vehicle (`eType` 12) the flash plays on `tag_altfire` for 164, `tag_secondary_flash` for 165 (the gunner), else `tag_flash`, and shows its gunner the view's (`coduo-vehicles.md` 9); a `gas` weapon (`weaponType` 4) returns before flash and sound. The sound of every one starts at the firing entity's `tag_flash`, a vehicle's too, else at its origin (0x30047fad..0x30047fff) | VERIFIED |
 | 176 | `EV_BULLET_TRACER` | case 0x30023172: a tracer from `trBase` to `origin2` through 0x30048260, the weapon in `eventParm`, no chance roll (the server rolled `g_tracerChance` or `g_tracerChanceLMG`, `Bullet_Fire_Extended`); 1.1's cgame has no case for it and no 1.1 game raises it | VERIFIED |
 | 178 | `EV_BULLET_HIT` | pre-event 0x30048e60: the normal effect at `ByteToDir(parm)` and the reflected one at `ByteToDir(es.scale)`, both from the row of the shooter's weapon's `ammoType` (weaponDef +0x90; smg 0, pistol 1, rifle 2, lmg 3, hmg 4, umg 5, enum 0x30084368); `bullet_small_<surface>` for smg and pistol rounds, `bullet_large_<surface>` for the rest (0x30048ef3); no tracer from a grenade or projectile weapon | VERIFIED |
 | 181 | `EV_GRENADE_BOUNCE` | `satchel_bounce` (0x3044c200) for a weapon with `cloth` set (weaponDef +0x33c, the satchel), else `grenade_bounce_<surface>`; then the `grenade_bounce` effect row | VERIFIED |
@@ -1649,7 +1649,7 @@ additions (VERIFIED (the instructions), 0x3001b550..0x3001b71f):
   (VERIFIED (the instructions), 1.1 `cgame_mp_x86.dll`
   0x30017f00..0x30018060).
 
-vcod: `play::quake::Quakes::shake_uo` adds the offset on a UO connection
+vcod: `play::quake::Quakes::shake` adds the offset on a UO connection
 (`live_frame.rs` moves the camera by it), drawing from the phase's
 `MsvcRand`; `a_uo_shake_jitters_the_eye_within_its_strength` pins the
 draws. The floor is left out, being 0.
@@ -3475,13 +3475,43 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   | `getWeaponSlotAmmo`, `getWeaponSlotClipAmmo` | 0x4838a, 0x486f3 | |
   | `attackButtonPressed` | | |
   | `isInVehicle` | | 1 while the player holds a seat |
-  | `viewKick` | 0x6db55 | damage feedback of `force` from the given point |
+  | `viewKick` | 0x6db55 | takes the frame's hits their feedback (below) |
   | `setContents` | 0x696b9 | |
   | `setTakeDamage` | 0x691d2 | writes the entity's `takedamage` (section 22) |
   | `setBounds` | | sets the link box and relinks |
 
   `weaponSlot` gains `satchel` and `binocular` (strings 0x9bc21, 0x9bc29,
   VERIFIED).
+- **`viewKick(force, origin)`** sets `damage_blood` to
+  `(force * ent->maxHealth + 50) / 100` and `damage_from` to the way from
+  `origin`. The word is the entity's own (`ent+0x244`), and only a script's
+  `.health =` writes it, on an entity without a client (`Scr_SetHealth`
+  0x6e892, the store 0x6e8e5). VERIFIED (the instructions). On a player it is
+  0, so the damage is 0 whatever the force: `P_DamageFeedback` returns, and
+  the hits he took earlier in the frame go unfelt. CoD2 and CoD4 have the same
+  code (cod2-gsc-diff.md 5.2.2, cod4-gsc.md 9.5).
+  VERIFIED live, retail UO, `client-probes/probe_viewkick`, a player on
+  mp_carentan at 100 health:
+
+  | in one frame | `damageEvent` | `damageCount` | health |
+  |---|---|---|---|
+  | `viewKick(80, ..)`, also after `self.maxhealth = 100` | stays 0 | 0 | 100 |
+  | `doDamage(20, ..)` | 1 | 20 | 80 |
+  | `doDamage`, then `viewKick` | stays 1 | 20 | 80 |
+  | `viewKick`, then `doDamage` | 2 | 20 | 80 |
+
+  Stock multiplayer calls it: `_shellshock_gmi.gsc` runs
+  `self viewkick(96, self.origin)` 150 ms into every shell shock, in all nine
+  gametypes. A `radiusDamage` of 40 beside a player there leaves one
+  `damageEvent`, the hit's, and `shellshockDuration` 2000. VERIFIED live. CoD2
+  and 1.1 call it in single player only, CoD4 nowhere in its multiplayer zones.
+
+  ```
+  COD_VERSION=uo COD_DIR=<UO install> PORT=29020 SECS=70 PROBE_UNTIL='PROBE done' tools/run_probe.sh client-probes/probe_viewkick mp_carentan
+  vcod --game-dir <UO install> --mod-dir uo --net-probe 127.0.0.1:29020 --save-snapshots --probe-secs 22 --probe-team allies --probe-uo-weapon direct --capture-tag k   # 8 s in
+  ```
+
+  vcod: `SimOp::ViewKick`, gate `modfunctions_ab`.
 - **Anims.** UO's player anim indices follow two rules 1.1's tree never
   exercised (`player-model-anim-system.md`, "United Offensive's array").
   The server's torso anims under the kar98k match retail's

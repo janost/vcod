@@ -264,6 +264,30 @@ mod tests {
                 assert_eq!(saved(&shell, name), own, "{game:?} {name} saved after it");
             }
             assert_eq!(shell.cvar("cg_brass"), Some("0"), "{game:?} for this run");
+
+            // A script may set what the player's console may not.
+            if game == Game::Cod4 {
+                shell.register_cod4_options();
+            }
+            let tweaks: &[(&str, &str)] = match game {
+                Game::Cod4 => &[
+                    ("r_fullbright", "1"),
+                    ("r_filmUseTweaks", "1"),
+                    ("r_filmTweakContrast", "2"),
+                ],
+                _ => &[("fx_draw", "0")],
+            };
+            for (name, value) in tweaks {
+                let own = shell.cvar(name).unwrap().to_string();
+                if *name != "r_filmTweakContrast" {
+                    shell.execute(&format!("{name} {value}"));
+                    assert_eq!(shell.cvar(name), Some(&*own), "{game:?} {name} is a cheat");
+                }
+                c.on_server_command(&toks(&format!("v {name} {value}")), &mut shell);
+                assert_eq!(shell.cvar(name), Some(*value), "{game:?} {name} is set");
+                shell.connection_ended();
+                assert_eq!(shell.cvar(name), Some(&*own), "{game:?} {name} ends");
+            }
             assert_eq!(shell.cvar("fs_game"), Some("sent"), "{game:?} stays");
 
             // What a `vid_restart` put to use needs another one.

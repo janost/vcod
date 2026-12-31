@@ -524,7 +524,7 @@ pub struct DrawCounts {
 impl Cod2Draw {
     pub fn new() -> Self {
         Cod2Draw {
-            players: Cod2Players::new(),
+            players: Cod2Players::default(),
             ..Default::default()
         }
     }
@@ -978,7 +978,7 @@ pub(crate) mod tests {
             return;
         };
         let weapons = LevelWeapons::read(&fs, &view.configstrings);
-        let mut poser = Cod2Players::new();
+        let mut poser = Cod2Players::default();
         let t = f.time_ms;
         let posed = poser.posed(&weapons, &fs, &bodies, t, 0, snap.server_time.raw());
         assert_eq!(posed.len(), 1);
@@ -1108,7 +1108,7 @@ pub(crate) mod tests {
             return;
         };
         let level = LevelWeapons::read(&fs, &view.configstrings);
-        let mut poser = Cod2Players::new();
+        let mut poser = Cod2Players::default();
         let t = f.time_ms;
         let mut armed_with = 0;
         for w in weapons(&view) {

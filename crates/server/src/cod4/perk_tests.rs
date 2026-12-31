@@ -618,8 +618,8 @@ fn a_round_goes_through_a_wall_by_the_perks() {
 
 /// How far the shooter's first M16 round fired from the hip at 47800
 /// strays off its aim (the spread's disc at the round's range), its perks
-/// given.
-fn hip_stray(perks: u32) -> Option<f32> {
+/// and the server's dvars given.
+fn hip_stray(cvars: &[(&'static str, &'static str)], perks: u32) -> Option<f32> {
     let mut act =
         |level: &mut crate::game::cod4::level::Cod4Level, probes: &mut [Probe], svs: i32| {
             let (Some(at), Some(ps)) = (level.hit_box_center(0, 4), level.pm_state(1)) else {
@@ -630,7 +630,7 @@ fn hip_stray(perks: u32) -> Option<f32> {
                 hold(probes, 1, &ps, Some(at), fire, svs);
             }
         };
-    let (_, aborts, sv) = with_perks(&[], [0, perks], &[], 48_300, &mut act)?;
+    let (_, aborts, sv) = with_perks(cvars, [0, perks], &[], 48_300, &mut act)?;
     assert!(aborts.is_empty(), "{aborts:?}");
     let level = sv.game.level.as_ref().unwrap();
     let &(_, _, _, aimed, end) = level
@@ -641,16 +641,21 @@ fn hip_stray(perks: u32) -> Option<f32> {
     Some(aimed.distance(end))
 }
 
-/// `perk_weapSpreadMultiplier` 0.65 (`BG_GetSpreadForWeapon`), off the same
+/// `perk_weapSpreadMultiplier`, 0.65 unset (`BG_GetSpreadForWeapon`), off the same
 /// disc point.
 #[test]
 fn steady_aim_narrows_the_hip_spread() {
-    let Some(plain) = hip_stray(0) else {
+    let Some(plain) = hip_stray(&[], 0) else {
         return;
     };
-    let steady = hip_stray(bit("specialty_bulletaccuracy")).unwrap();
     assert!(plain > 1.0, "{plain}");
-    assert!((steady / plain - 0.65).abs() < 1e-3, "{steady} of {plain}");
+    for (cvars, share) in [
+        (&[][..], 0.65),
+        (&[("perk_weapSpreadMultiplier", "0.2")], 0.2),
+    ] {
+        let steady = hip_stray(cvars, bit("specialty_bulletaccuracy")).unwrap();
+        assert!((steady / plain - share).abs() < 1e-3, "{steady} of {plain}");
+    }
 }
 
 /// A custom class (`custom1`, as [`custom_classes`]) with `primary` and `perks` on the

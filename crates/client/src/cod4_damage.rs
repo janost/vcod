@@ -166,6 +166,8 @@ pub(crate) struct Cod4Damage {
     /// The last frame's drawn view, degrees, which a hit is measured against
     /// (cod4-client-view.md 14.2).
     view: Vec3,
+    /// The client's own `bg_viewKick*`.
+    pub(crate) view_kick: vcod_cod4::pmove::aim::ViewKick,
 }
 
 impl Cod4Damage {
@@ -212,7 +214,13 @@ impl Cod4Damage {
         let (yaw, pitch) = (word(ps_word!("damageYaw")), word(ps_word!("damagePitch")));
         // `cg.snap`, still the snapshot before (cod4-client-view.md 14.2).
         let time = last.server_time;
-        self.kick = crate::play::cod4_kick::damage_kick(count, yaw, pitch, self.view, time);
+        self.kick = crate::play::cod4_kick::damage_kick(
+            count,
+            (yaw, pitch),
+            self.view,
+            time,
+            &self.view_kick,
+        );
         self.flash_end = now + FLASH_MS;
         if (yaw, pitch) != NO_DIRECTION {
             self.mark(time, yaw);
@@ -428,6 +436,14 @@ mod tests {
             !starts.contains(&1000) && starts.contains(&1206),
             "from the snapshot before the hit's: {starts:?}"
         );
+        for (max, kick) in [(90.0, 20.0), (10.0, 10.0)] {
+            let mut d = ninth.clone();
+            d.view_kick.max = max;
+            let words = [("damageEvent", 12), ("damageCount", 100)];
+            d.update(&[snap(1350, &words, 100, 1)], 1350, Vec3::ZERO);
+            let k = d.kick();
+            assert!((k.pitch.hypot(k.roll) - kick).abs() < 1e-3, "{max}: {k:?}");
+        }
         let respawned = hit(1400, 12, 30, 0, 0, 2);
         assert_eq!(respawned.0, 0, "a respawn");
         assert_eq!(respawned.1.flash(1400)[3], 0.0, "a respawn");

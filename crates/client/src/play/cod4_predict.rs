@@ -303,6 +303,38 @@ pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
     corrected.chain(first_unseen..ring.end).map(slot).collect()
 }
 
+/// The rules 1.7's client reads off its own dvars, which a server's script sets with `setClientDvar`
+/// (cod4-combat.md 2.4). They move the prediction and what is drawn; the hit is the server's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnRules {
+    /// `perk_weapSpreadMultiplier` and `perk_weapRateMultiplier`.
+    pub spread: f32,
+    pub rate: f32,
+    /// `player_meleeRange`.
+    pub melee_range: f32,
+}
+
+impl Default for OwnRules {
+    fn default() -> Self {
+        let r = Rules::default();
+        OwnRules {
+            spread: r.perk_weap_spread_multiplier,
+            rate: r.perk_weap_rate_multiplier,
+            melee_range: vcod_cod4::pmove::charge::MELEE_RANGE,
+        }
+    }
+}
+
+impl OwnRules {
+    pub fn read(shell: &crate::console::shell::Shell) -> OwnRules {
+        OwnRules {
+            spread: shell.cvar_f32("perk_weapSpreadMultiplier"),
+            rate: shell.cvar_f32("perk_weapRateMultiplier"),
+            melee_range: shell.cvar_f32("player_meleeRange"),
+        }
+    }
+}
+
 /// Read off the mirror once per [`Gamestate::mirror_version`].
 #[derive(Clone, Copy, Debug)]
 pub struct MirrorDvars {
@@ -783,7 +815,7 @@ impl Cod4Predictor {
 
     /// Before [`Self::predict`]: a step of `damageEvent` is the server's `P_DamageFeedback`, whose
     /// kick its aim block eases into the next cmds' rounds (cod4-combat.md 3.2). The snapshot's
-    /// time stands in for the `level.time` those cmds run at.
+    /// time stands in for the `level.time` those cmds run at, and 1.7's `bg_viewKick*` for its own.
     pub fn note_damage(&mut self, snap: &delta::PlayerState, server_time: i32) {
         if let Some(last) = self.level_time.replace(server_time)
             && server_time > last
@@ -805,7 +837,13 @@ impl Cod4Predictor {
         };
         let view = ps_word!(3 "viewangles").map(|w| snap.word_f32(w));
         let count = byte(ps_word!("damageCount")) as i32;
-        self.aim.kick = vcod_cod4::pmove::aim::DamageKick::feedback(count, from, view, server_time);
+        self.aim.kick = vcod_cod4::pmove::aim::DamageKick::feedback(
+            count,
+            from,
+            view,
+            server_time,
+            &Default::default(),
+        );
     }
 
     /// The `level.time` the server runs a packet whose newest cmd is `t` at, as best the client

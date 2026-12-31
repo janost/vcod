@@ -21,6 +21,7 @@ use crate::console::shell::{Effect, Shell};
 use crate::frontend::{Ui, UiEffect};
 use crate::fx::sim::FxSystem;
 use crate::play::cod2_events::Event2;
+use crate::play::cod4_menus::MenuPointer;
 use crate::play::input::{AngleSpeeds, MouseMove};
 use crate::renderer::{self, Renderer};
 use crate::{ViewTail, cod2_viewmodel, console, frame_prof, hud, play};
@@ -87,7 +88,7 @@ pub(crate) fn run_frame(
         drop(hud_span);
         lap("hud");
         let events = session.events(cx);
-        session.audio(cx, &events, cam.pos);
+        session.audio(cx, &events, cam);
         session.effects(cx, &events, cam.pos);
         cod2_fx = session.view(cx, &events, cam);
         look_zoom = session.look_zoom(cod2_fx.as_ref());
@@ -284,10 +285,10 @@ impl Session {
         }
     }
 
-    fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
+    fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam: &FlyCamera) {
         match self {
             Session::Cod2(c) => {
-                c.audio(cx, events, cam_pos);
+                c.audio(cx, events, cam);
             }
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => {}
         }
@@ -489,11 +490,12 @@ impl Session {
 
     /// A CoD2 or CoD4 `timedemo` plays.
     pub(crate) fn timedemo(&self) -> bool {
-        match self {
-            Session::Cod4(c) => c.session.is_timedemo(),
-            Session::Cod2(c) => c.session.as_deref().is_some_and(|s| s.is_timedemo()),
-            Session::Cod1 | Session::Cod4Menu(_) => false,
-        }
+        let play = match self {
+            Session::Cod4(c) => c.session.playback(),
+            Session::Cod2(c) => c.session.as_deref().and_then(|s| s.playback()),
+            Session::Cod1 | Session::Cod4Menu(_) => None,
+        };
+        play.is_some_and(|p| p.clock.timedemo.is_some())
     }
 
     /// The quit, after CoD1's `disconnect`.
@@ -642,22 +644,13 @@ impl Session {
         }
     }
 
-    /// The mouse over a CoD4 session's drawn script menu: raw counts `d`,
-    /// a window position `at`, or with neither a MOUSE1 press. False when
-    /// no such menu holds the mouse (nothing happened).
-    pub(crate) fn cod4_menu_mouse(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-    ) -> bool {
+    /// The mouse over a CoD4 session's drawn script menu. False when no
+    /// such menu holds the mouse (nothing happened).
+    pub(crate) fn cod4_menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) -> bool {
         match self {
-            Session::Cod4(c) => c.menu_mouse(d, at, size),
+            Session::Cod4(c) => c.menu_mouse(p, size),
             Session::Cod4Menu(f) if f.active() => {
-                match (d, at) {
-                    (None, None) => f.button("MOUSE1", size),
-                    _ => f.mouse(d, at, size),
-                }
+                f.mouse(p, size);
                 true
             }
             Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => false,

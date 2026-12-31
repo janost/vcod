@@ -2,7 +2,7 @@
 //! (docs/research/cod2-materials.md 4).
 
 use super::lex::{Kind, Lexer};
-use super::{TECHNIQUE_TYPE_COUNT, TechniqueType};
+use super::{TECHNIQUE_TYPE_COUNT, TechniqueType, short};
 use anyhow::{Result, bail};
 
 /// `MaterialTechniqueSet`: a technique name per type; `None` means the
@@ -33,10 +33,10 @@ impl TechniqueSet {
                 if labels.is_empty() {
                     bail!("line {}: technique '{}' has no label", t.line, t.text);
                 }
-                let name = lx.word()?;
+                let name = short(lx.word()?)?;
                 lx.expect(";")?;
                 for ty in labels.drain(..) {
-                    techniques[ty as usize] = Some(name.to_string());
+                    techniques[ty as usize] = Some(name.clone());
                 }
             }
         }
@@ -83,5 +83,8 @@ pub(crate) mod tests {
         assert!(TechniqueSet::parse("\"sky\":\n\tx").is_err());
         let many = "\"sky\":\n".repeat(35) + "x;";
         assert!(TechniqueSet::parse(&many).is_err());
+        let named = |len| TechniqueSet::parse(&format!("\"sky\": {};", "x".repeat(len)));
+        assert!(named(63).is_ok());
+        assert!(named(64).is_err(), "a long name the labels share");
     }
 }

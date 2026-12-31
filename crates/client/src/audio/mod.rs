@@ -185,7 +185,7 @@ pub struct AudioSystem {
     shock_end: Option<VoiceId>,
     /// The room's wet level and the channels' volumes by priority.
     room_levels: mix::Priorities<3, 1>,
-    channel_levels: mix::Priorities<4, 11>,
+    channel_levels: mix::Priorities<4, 33>,
     /// CoD2 subtitles of the rows started since the last
     /// [`Self::take_subtitles`]: the `subtitle.str` key and how long it
     /// shows, ms.
@@ -662,7 +662,7 @@ impl AudioSystem {
         self.shock_loop = None;
         self.shock_end = None;
         self.channel_levels = mix::Priorities::new(1.0);
-        self.table.set_channel_volumes([1.0; 11]);
+        self.table.set_channel_volumes([1.0; 33]);
         self.stats.voices = 0;
     }
 
@@ -1145,6 +1145,7 @@ impl AudioSystem {
             NewVoice {
                 source,
                 channel: row.channel,
+                volume_row: row.volume_row,
                 volume,
                 dist: row.dist,
                 curve: row.curve.clone(),
@@ -1298,7 +1299,7 @@ impl AudioSystem {
         &mut self,
         fs: &dyn AssetSource,
         cmd: MixCommand,
-        volumes: impl FnOnce(usize) -> Option<[f32; 11]>,
+        volumes: impl FnOnce(usize) -> Option<alias::ChannelVolumes>,
     ) {
         match cmd {
             MixCommand::Reverb { prio, wet, fade_ms } => {
@@ -1310,7 +1311,7 @@ impl AudioSystem {
                 shock,
                 fade_ms,
             } => {
-                let to = volumes(shock).unwrap_or([0.0; 11]);
+                let to = volumes(shock).unwrap_or([0.0; 33]);
                 self.channel_levels.set(prio, to, fade_ms);
             }
             MixCommand::VolumesOff { prio, fade_ms } => {
@@ -1324,7 +1325,7 @@ impl AudioSystem {
 
     /// The held breath's volumes, once a frame while a view weapon is up; `None` with none held,
     /// which also ends a script's at that priority.
-    pub fn breath_volumes(&mut self, volumes: Option<[f32; 11]>) {
+    pub fn breath_volumes(&mut self, volumes: Option<alias::ChannelVolumes>) {
         match volumes {
             Some(v) => self.channel_levels.set(mix::BREATH_VOLUMES, v, 0),
             None => self.channel_levels.deactivate(mix::BREATH_VOLUMES, 0),
@@ -1520,6 +1521,7 @@ mod tests {
         let v = voices::NewVoice {
             source: Source::Point(Vec3::ZERO),
             channel: crate::audio::alias::Channel::Auto,
+            volume_row: 0,
             volume: 1.0,
             dist: (100.0, 1100.0),
             curve: None,
@@ -3156,7 +3158,7 @@ mod tests {
             }
             a
         };
-        let mut record = [1.0; 11];
+        let mut record = [1.0; 33];
         record[alias::Channel::Local as usize] = 0.5;
         let send = |a: &mut AudioSystem, text: &str| {
             let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, text);
@@ -3173,7 +3175,7 @@ mod tests {
         };
         let shock = |a: &mut AudioSystem, room: &str| {
             let mix = ShockMix::Hold {
-                volumes: [0.1; 11],
+                volumes: [0.1; 33],
                 room: room.into(),
                 wet: 0.9,
                 fade_ms: 0,
@@ -3190,7 +3192,7 @@ mod tests {
         assert_eq!(hear(&mut a, 500.0), [0.75, 1.0, 0.0], "half of its fade");
         assert_eq!(hear(&mut a, 600.0), [0.5, 1.0, 0.0]);
         send(&mut a, "r 1 \"hall\" 1 0.4 0");
-        a.breath_volumes(Some([0.2; 11]));
+        a.breath_volumes(Some([0.2; 33]));
         assert_eq!(hear(&mut a, 16.0), [0.5, 1.0, 0.4], "the breath is under 2");
         shock(&mut a, "underwater");
         assert_eq!(hear(&mut a, 16.0), [0.1, 0.1, 0.9], "the shock is over 2");

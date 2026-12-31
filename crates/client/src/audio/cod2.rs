@@ -448,6 +448,7 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
         pitch,
         dist: (dist_min, dist_max),
         channel,
+        volume_row: channel as usize,
         streamed,
         looping,
         probability: fguard::clamp(

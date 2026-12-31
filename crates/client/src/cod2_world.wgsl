@@ -3,8 +3,8 @@
 
 struct Camera {
     view_proj: mat4x4<f32>,
-    // .y identityLight (0.5 full screen, 1 windowed); .w 1 drops a CoD4
-    // set's specular (`r_specular` 0)
+    // .y identityLight (0.5 full screen, 1 windowed); .w a CoD4 set's
+    // switches, renderer::COD4_* added up
     time_pad: vec4<f32>,
     // xyz view origin; w fog mode: 0 off, 1 exp, 2 linear
     eye_fog_mode: vec4<f32>,
@@ -234,6 +234,11 @@ fn fog_keep(world_pos: vec3<f32>) -> f32 {
     return 1.0;
 }
 
+// `r_fullbright`: technique 4, the colour map by the vertex colour (cod4-world.md 9.12).
+fn unlit() -> bool {
+    return (u32(camera.time_pad.w) & 2u) != 0u;
+}
+
 // The colour map (plus the detail map) times the vertex colour, the normal mapped normal, and the
 // normal map's x and y as stored.
 struct Surface {
@@ -247,7 +252,7 @@ struct Surface {
 fn surface(in: VsOut) -> Surface {
     let cl = mat_flags.z;
     var diffuse = sample_img(mat_img.x, in.uv, cl);
-    if ((switches() & M_DETAIL) != 0u) {
+    if ((switches() & M_DETAIL) != 0u && !unlit()) {
         let detail = sample_img(mat_img.w, in.uv * materials[mat_i].uniform.detail_scale.xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
@@ -275,7 +280,8 @@ fn sun_specular(in: VsOut, n: vec3<f32>, vis: f32) -> vec3<f32> {
 }
 
 // Alpha under `_a`, the alpha test, then identityLight and the fog (`vertex_fog`).
-fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> vec4<f32> {
+fn finish(in: VsOut, diffuse: vec4<f32>, lit: vec3<f32>, spec: vec3<f32>) -> vec4<f32> {
+    let light = select(lit, vec3<f32>(1.0), unlit());
     var a = 1.0;
     if ((switches() & M_ALPHA) != 0u) {
         a = diffuse.a;
@@ -355,9 +361,10 @@ fn cod4_primary(world_pos: vec3<f32>) -> Cod4Primary {
 // visibility `vis`, with the reflection probe.
 fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col: vec3<f32>) -> vec3<f32> {
     var spec = vec3<f32>(0.0);
-    // camera.time_pad.w 1: `r_specular` 0 (renderer::Cod4Options)
-    if ((switches() & M_SPECULAR) != 0u && camera.time_pad.w == 0.0) {
+    let on = u32(camera.time_pad.w);
+    if ((switches() & M_SPECULAR) != 0u && (on & 3u) == 0u) {
         var sm = sample_img(mat_img.z, in.uv, mat_flags.z);
+        sm = select(sm, vec4<f32>(1.0), (on & 8u) != 0u);
         var env = materials[mat_i].uniform.env;
         if ((switches() & M_GLASS) != 0u) {
             // the vertex alpha, off where the map is black

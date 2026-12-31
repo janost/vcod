@@ -4,6 +4,7 @@
 //! jumps.
 
 use std::cell::Cell;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
@@ -49,6 +50,13 @@ pub fn wall() -> Instant {
         return t;
     }
     Instant::now()
+}
+
+/// [`wall`] in ms since its first read, as `Sys_Milliseconds` counts.
+pub fn wall_ms() -> i32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let start = *START.get_or_init(wall);
+    wall().saturating_duration_since(start).as_millis() as i32
 }
 
 /// The next frame's time: `step` past the last frame's, else the wall's.

@@ -245,6 +245,15 @@ The weapon byte is the client's own pick
 - Exp fog (`setExpFog`) and the vision set's film tweak and glow:
   `mpintro`'s grey easing to the map's over 2 s, and the night set under
   night vision. `r_glow 0` and `r_fog 0` are cheats, as on 1.7 (11).
+- What a mod's `setClientDvar` does to the picture: the film and glow tweaks
+  (`r_filmUseTweaks`, `r_glowUseTweaks`; 11.5), `r_fullbright` (9.12),
+  `r_lightTweakSunLight` (9.6.3), `r_normalMap`, `r_specularMap` (9.6.4),
+  `r_texFilterDisable` (9.11), `r_blur`, `fx_enable`, `cg_draw2D`,
+  `cg_scoreboardHeight`, `cg_hudGrenadeIconMaxRangeFrag`, `Offset`,
+  `Height` and `Width`, and `bg_viewKickScale`, `Min` and `Max`. The values
+  end with the server. Not yet: `cg_laserForceOn`.
+- `cg_drawFPS` (`Off`, `Simple`, `SimpleRanges`, `Verbose`) in the upper right
+  corner, as 1.7 draws it ([cod4-hud.md](../research/cod4-hud.md) 28).
 - The sun of the eleven maps that have one: its flare, and a screen that
   darkens in a look at it. A wall in front of the sun fades both out.
   `r_drawSun 0` hides them (14).
@@ -276,8 +285,8 @@ The weapon byte is the client's own pick
   (night vision, grenade launcher, earned hardpoints).
 - Low-health overlay, red flash and direction icon of a hit (19), the night
   vision goggles overlay (25), cursor hints with key names (20), grenade
-  indicators (21), mantle, hold breath and invalid command hints, XP and
-  score bars (23).
+  indicators (21), mantle, hold breath and invalid command hints, "Prone
+  Blocked", XP and score bars (23).
 - The crosshair with the weapon's spread (Steady Aim's narrower), scope
   overlays, a mounted gun's reticle, `cg_crosshairDynamic`, the team
   colours over a player once `cg_friendlyNameFadeIn` or

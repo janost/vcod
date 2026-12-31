@@ -3,6 +3,7 @@
 //! shader arguments are skipped; the renderer has its own shaders.
 
 use super::lex::Lexer;
+use super::short;
 use anyhow::{Result, bail};
 
 /// At most four passes a technique (the `== 4` exit in the loader).
@@ -25,7 +26,7 @@ impl Technique {
             }
             lx.expect("{")?;
             lx.expect("stateMap")?;
-            state_maps.push(lx.quoted()?.to_string());
+            state_maps.push(short(lx.quoted()?)?);
             lx.expect(";")?;
             let mut depth = 1;
             while depth > 0 {
@@ -74,6 +75,8 @@ pub(crate) mod tests {
         assert!(Technique::parse(&TWO.repeat(2)).is_ok());
         let pass = "{ stateMap \"x\"; }";
         assert!(Technique::parse(&pass.repeat(5)).is_err());
+        let named = |len| Technique::parse(&format!("{{ stateMap \"{}\"; }}", "x".repeat(len)));
+        assert!(named(63).is_ok() && named(64).is_err(), "a long name");
         for bad in ["", "{ vertexShader 1.1 \"a\" { } }", "{ stateMap \"x\"; {"] {
             assert!(Technique::parse(bad).is_err(), "{bad}");
         }

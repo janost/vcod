@@ -18,87 +18,87 @@ pub use statemap::{GROUP_NAMES, StateMap, StateRule};
 pub use tech::Technique;
 pub use techset::TechniqueSet;
 
-/// `MaterialTechniqueType`, in `Material_TechniqueTypeForName`'s table
-/// order; the label is the `.techset` spelling (4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[repr(u8)]
-pub enum TechniqueType {
-    DepthPrepass,
-    Sky,
-    BuildFloatZ,
-    UnlitNoFog,
-    UnlitLinearFog,
-    UnlitExpFog,
-    LightmapNoFog,
-    LightmapLinearFog,
-    LightmapExpFog,
-    LightprobeNoFog,
-    LightprobeLinearFog,
-    LightprobeExpFog,
-    LightprobeSmodelNoFog,
-    LightprobeSmodelLinearFog,
-    LightprobeSmodelExpFog,
-    LightprobeSmodelCachedNoFog,
-    LightprobeSmodelCachedLinearFog,
-    LightprobeSmodelCachedExpFog,
-    PointlightNoFog,
-    PointlightLinearFog,
-    PointlightExpFog,
-    EmissiveNoFog,
-    EmissiveLinearFog,
-    EmissiveExpFog,
-    EmissiveFeatheredNoFog,
-    EmissiveFeatheredLinearFog,
-    EmissiveFeatheredExpFog,
-    FakelightNormal,
-    FakelightView,
-    SolidWireframe,
-    ShadedWireframe,
-    ShadowcookieCaster,
-    ShadowcookieReceiver,
-    DebugBumpmap,
+use anyhow::{Result, ensure};
+
+/// Retail prints an image's, a set's, a technique's and a statemap's name into a 64-byte path
+/// (docs/research/cod2-materials.md 1).
+const MAX_NAME: usize = 63;
+
+/// `name`, which records may share and each copies, held to [`MAX_NAME`].
+fn short(name: &str) -> Result<String> {
+    let len = name.chars().count();
+    ensure!(len <= MAX_NAME, "a name of {len} bytes, over {MAX_NAME}");
+    Ok(name.to_string())
 }
 
-/// How many technique types there are: a set's slots.
-pub const TECHNIQUE_TYPE_COUNT: usize = 34;
+macro_rules! technique_types {
+    ($($name:ident = $label:literal,)+) => {
+        /// `MaterialTechniqueType`, in `Material_TechniqueTypeForName`'s table
+        /// order; the label is the `.techset` spelling (4).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        #[repr(u8)]
+        pub enum TechniqueType {
+            $($name,)+
+        }
 
-/// The `.techset` labels, indexed by [`TechniqueType`].
-pub const TECHNIQUE_TYPE_LABELS: [&str; TECHNIQUE_TYPE_COUNT] = [
-    "depth prepass",
-    "sky",
-    "build floatz",
-    "unlit no fog",
-    "unlit linear fog",
-    "unlit exp fog",
-    "lightmap no fog",
-    "lightmap linear fog",
-    "lightmap exp fog",
-    "lightprobe no fog",
-    "lightprobe linear fog",
-    "lightprobe exp fog",
-    "lightprobe smodel no fog",
-    "lightprobe smodel linear fog",
-    "lightprobe smodel exp fog",
-    "lightprobe smodel cached no fog",
-    "lightprobe smodel cached linear fog",
-    "lightprobe smodel cached exp fog",
-    "pointlight no fog",
-    "pointlight linear fog",
-    "pointlight exp fog",
-    "emissive no fog",
-    "emissive linear fog",
-    "emissive exp fog",
-    "emissive feathered no fog",
-    "emissive feathered linear fog",
-    "emissive feathered exp fog",
-    "fakelight normal",
-    "fakelight view",
-    "solid wireframe",
-    "shaded wireframe",
-    "shadowcookie caster",
-    "shadowcookie receiver",
-    "debug bumpmap",
-];
+        /// How many technique types there are: a set's slots.
+        pub const TECHNIQUE_TYPE_COUNT: usize = [$($label),+].len();
+
+        impl TechniqueType {
+            pub const ALL: [TechniqueType; TECHNIQUE_TYPE_COUNT] = [$(Self::$name),+];
+
+            pub fn from_label(label: &str) -> Option<Self> {
+                match label {
+                    $($label => Some(Self::$name),)+
+                    _ => None,
+                }
+            }
+
+            pub fn label(self) -> &'static str {
+                match self {
+                    $(Self::$name => $label,)+
+                }
+            }
+        }
+    };
+}
+
+technique_types! {
+    DepthPrepass = "depth prepass",
+    Sky = "sky",
+    BuildFloatZ = "build floatz",
+    UnlitNoFog = "unlit no fog",
+    UnlitLinearFog = "unlit linear fog",
+    UnlitExpFog = "unlit exp fog",
+    LightmapNoFog = "lightmap no fog",
+    LightmapLinearFog = "lightmap linear fog",
+    LightmapExpFog = "lightmap exp fog",
+    LightprobeNoFog = "lightprobe no fog",
+    LightprobeLinearFog = "lightprobe linear fog",
+    LightprobeExpFog = "lightprobe exp fog",
+    LightprobeSmodelNoFog = "lightprobe smodel no fog",
+    LightprobeSmodelLinearFog = "lightprobe smodel linear fog",
+    LightprobeSmodelExpFog = "lightprobe smodel exp fog",
+    LightprobeSmodelCachedNoFog = "lightprobe smodel cached no fog",
+    LightprobeSmodelCachedLinearFog = "lightprobe smodel cached linear fog",
+    LightprobeSmodelCachedExpFog = "lightprobe smodel cached exp fog",
+    PointlightNoFog = "pointlight no fog",
+    PointlightLinearFog = "pointlight linear fog",
+    PointlightExpFog = "pointlight exp fog",
+    EmissiveNoFog = "emissive no fog",
+    EmissiveLinearFog = "emissive linear fog",
+    EmissiveExpFog = "emissive exp fog",
+    EmissiveFeatheredNoFog = "emissive feathered no fog",
+    EmissiveFeatheredLinearFog = "emissive feathered linear fog",
+    EmissiveFeatheredExpFog = "emissive feathered exp fog",
+    FakelightNormal = "fakelight normal",
+    FakelightView = "fakelight view",
+    SolidWireframe = "solid wireframe",
+    ShadedWireframe = "shaded wireframe",
+    ShadowcookieCaster = "shadowcookie caster",
+    ShadowcookieReceiver = "shadowcookie receiver",
+    DebugBumpmap = "debug bumpmap",
+}
 
 /// `RB_FogOffset`: 0 with `r_fog` off, else the scene's fog mode (4.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,54 +109,8 @@ pub enum Fog {
 }
 
 impl TechniqueType {
-    pub const ALL: [TechniqueType; TECHNIQUE_TYPE_COUNT] = [
-        Self::DepthPrepass,
-        Self::Sky,
-        Self::BuildFloatZ,
-        Self::UnlitNoFog,
-        Self::UnlitLinearFog,
-        Self::UnlitExpFog,
-        Self::LightmapNoFog,
-        Self::LightmapLinearFog,
-        Self::LightmapExpFog,
-        Self::LightprobeNoFog,
-        Self::LightprobeLinearFog,
-        Self::LightprobeExpFog,
-        Self::LightprobeSmodelNoFog,
-        Self::LightprobeSmodelLinearFog,
-        Self::LightprobeSmodelExpFog,
-        Self::LightprobeSmodelCachedNoFog,
-        Self::LightprobeSmodelCachedLinearFog,
-        Self::LightprobeSmodelCachedExpFog,
-        Self::PointlightNoFog,
-        Self::PointlightLinearFog,
-        Self::PointlightExpFog,
-        Self::EmissiveNoFog,
-        Self::EmissiveLinearFog,
-        Self::EmissiveExpFog,
-        Self::EmissiveFeatheredNoFog,
-        Self::EmissiveFeatheredLinearFog,
-        Self::EmissiveFeatheredExpFog,
-        Self::FakelightNormal,
-        Self::FakelightView,
-        Self::SolidWireframe,
-        Self::ShadedWireframe,
-        Self::ShadowcookieCaster,
-        Self::ShadowcookieReceiver,
-        Self::DebugBumpmap,
-    ];
-
     pub fn from_index(i: usize) -> Option<Self> {
         Self::ALL.get(i).copied()
-    }
-
-    pub fn from_label(label: &str) -> Option<Self> {
-        let i = TECHNIQUE_TYPE_LABELS.iter().position(|&l| l == label)?;
-        Self::from_index(i)
-    }
-
-    pub fn label(self) -> &'static str {
-        TECHNIQUE_TYPE_LABELS[self as usize]
     }
 
     /// The type a fogged pass runs: types 3 to 26 (unlit through emissive
@@ -175,19 +129,6 @@ impl TechniqueType {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn labels_round_trip_in_table_order() {
-        for (i, t) in TechniqueType::ALL.iter().enumerate() {
-            assert_eq!(*t as usize, i);
-            assert_eq!(TechniqueType::from_label(t.label()), Some(*t));
-        }
-        assert_eq!(
-            TechniqueType::from_label("lightprobe smodel cached exp fog"),
-            Some(TechniqueType::LightprobeSmodelCachedExpFog)
-        );
-        assert_eq!(TechniqueType::from_label("Sky"), None);
-    }
 
     #[test]
     fn pass_type_selection() {

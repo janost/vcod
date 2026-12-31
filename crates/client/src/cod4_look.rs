@@ -4,11 +4,45 @@
 
 use std::collections::HashMap;
 use vcod_cod4::look::{
-    self, CS_FOG, CS_VISION_NAKED, CS_VISION_NIGHT, ExpFog, FogCs, Vision, VisionBlend,
+    self, CS_FOG, CS_VISION_NAKED, CS_VISION_NIGHT, ExpFog, Film, FogCs, Glow, Vision, VisionBlend,
 };
 use vcod_common::net::FogParams;
 
+use crate::console::shell::{Shell, dvar_floats};
 use crate::renderer::LevelLook;
+
+/// The film and glow the `r_filmTweak*` and `r_glowTweak*` dvars put in the vision set's place
+/// (`R_SetFilmInfo` 0x5f9070, `R_SetGlowInfo` 0x5f9190; cod4-world.md 11.5).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tweaks {
+    film: Option<Film>,
+    glow: Option<Glow>,
+}
+
+impl Tweaks {
+    pub fn read(shell: &Shell) -> Tweaks {
+        let tint = |name| dvar_floats(shell.cvar(name).unwrap_or_default());
+        Tweaks {
+            film: shell.cvar_bool("r_filmUseTweaks").then(|| Film {
+                enable: shell.cvar_bool("r_filmTweakEnable"),
+                brightness: shell.cvar_f32("r_filmTweakBrightness"),
+                contrast: shell.cvar_f32("r_filmTweakContrast"),
+                desaturation: shell.cvar_f32("r_filmTweakDesaturation"),
+                invert: shell.cvar_bool("r_filmTweakInvert"),
+                light_tint: tint("r_filmTweakLightTint"),
+                dark_tint: tint("r_filmTweakDarkTint"),
+            }),
+            glow: shell.cvar_bool("r_glowUseTweaks").then(|| Glow {
+                enable: shell.cvar_bool("r_glowTweakEnable"),
+                bloom_cutoff: shell.cvar_f32("r_glowTweakBloomCutoff"),
+                bloom_desaturation: shell.cvar_f32("r_glowTweakBloomDesaturation"),
+                bloom_intensity: [shell.cvar_f32("r_glowTweakBloomIntensity0"); 2],
+                radius: [shell.cvar_f32("r_glowTweakRadius0"); 2],
+                sky_bleed_intensity: [0.0; 2],
+            }),
+        }
+    }
+}
 
 /// The vision sets a level can name, and the naked one as it blends.
 #[derive(Clone, Debug, Default)]
@@ -110,23 +144,24 @@ impl Cod4Look {
 
     /// The film tweak's constants and the glow (cod4-world.md 11.3, 11.4) of the naked set, or with
     /// `night` of the night set; neither while no night set was named
-    /// (`CG_VisionSetApplyToRefdef`).
-    pub fn at(&self, now_ms: i32, night: bool) -> LevelLook {
-        let v = if night {
-            match &self.night {
-                Some(b) => b.at(now_ms),
-                None => return LevelLook::default(),
-            }
-        } else {
-            self.blend.at(now_ms)
+    /// (`CG_VisionSetApplyToRefdef`). `tweaks` replace them.
+    pub fn at(&self, now_ms: i32, night: bool, tweaks: Tweaks) -> LevelLook {
+        let v = match (night, &self.night) {
+            (true, Some(b)) => b.at(now_ms),
+            (true, None) => Vision::default(),
+            (false, _) => self.blend.at(now_ms),
         };
-        let g = v.glow;
+        let g = tweaks.glow.unwrap_or(v.glow);
         LevelLook {
-            film: v.film.consts().map(|c| crate::post::Film {
-                bias: c.bias,
-                base: c.base,
-                delta: c.delta,
-            }),
+            film: tweaks
+                .film
+                .unwrap_or(v.film)
+                .consts()
+                .map(|c| crate::post::Film {
+                    bias: c.bias,
+                    base: c.base,
+                    delta: c.delta,
+                }),
             glow: g.enable.then_some(crate::cod2_glow::Cod4Glow {
                 cutoff: g.bloom_cutoff,
                 desaturation: g.bloom_desaturation,
@@ -146,7 +181,11 @@ pub fn night_vision(weap_flags: u32, disable_effects: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_cod4::look::Film;
+
+    const NONE: Tweaks = Tweaks {
+        film: None,
+        glow: None,
+    };
 
     fn sets() -> HashMap<String, Vision> {
         let film = |contrast| Vision {
@@ -170,7 +209,7 @@ mod tests {
     #[test]
     fn the_prematch_greys_then_eases_to_the_map() {
         let mut l = Cod4Look::new(sets());
-        assert_eq!(l.at(0, false).film, None);
+        assert_eq!(l.at(0, false, NONE).film, None);
         let mut cs = HashMap::from([
             (
                 CS_FOG,
@@ -188,19 +227,19 @@ mod tests {
             (500.0, 0.000198042, 0)
         );
         assert_eq!(fog.color, [128.0 / 255.0, 128.0 / 255.0, 115.0 / 255.0]);
-        let grey = l.at(6600, false).film.unwrap();
+        let grey = l.at(6600, false, NONE).film.unwrap();
         // contrast 1.8 at desaturation 0: bias 0.5 - 0.9
         assert!((grey.bias[0] + 0.4).abs() < 1e-6);
         cs.insert(CS_VISION_NAKED, "\"mp_crash\" 2000".to_string());
         assert_eq!(l.configstrings(get(&cs), 19850), None);
-        let mid = l.at(20850, false).film.unwrap().bias[0];
-        let end = l.at(21850, false).film.unwrap().bias[0];
+        let mid = l.at(20850, false, NONE).film.unwrap().bias[0];
+        let end = l.at(21850, false, NONE).film.unwrap().bias[0];
         assert!(mid < -0.2 && mid > -0.4, "{mid}");
         assert!((end + 0.2).abs() < 1e-6, "{end}");
         // an unknown name draws `default`: no film
         cs.insert(CS_VISION_NAKED, "\"nothing\" 0".to_string());
         l.configstrings(get(&cs), 30000);
-        assert_eq!(l.at(30000, false).film, None);
+        assert_eq!(l.at(30000, false, NONE).film, None);
         // fog off with a fade fades to density 0
         cs.insert(CS_FOG, "1000".to_string());
         let off = l.configstrings(get(&cs), 30000).unwrap().unwrap();
@@ -212,7 +251,7 @@ mod tests {
     fn the_glow_and_the_night_set() {
         let mut sets = sets();
         let bog = Vision {
-            glow: vcod_cod4::look::Glow {
+            glow: Glow {
                 enable: true,
                 bloom_cutoff: 0.925522,
                 bloom_desaturation: 0.75,
@@ -233,18 +272,49 @@ mod tests {
             move |k: u16| cs.get(&k).cloned().unwrap_or_default()
         };
         l.configstrings(get(&cs), 0);
-        let g = l.at(0, false).glow.unwrap();
+        let g = l.at(0, false, NONE).glow.unwrap();
         assert_eq!((g.intensity, g.radius), (1.42171, 25.2691));
         assert_eq!((g.cutoff, g.desaturation), (0.925522, 0.75));
         // night vision before 825 names a set: neither film nor glow
-        assert_eq!(l.at(0, true), LevelLook::default());
+        assert_eq!(l.at(0, true, NONE), LevelLook::default());
         cs.insert(CS_VISION_NIGHT, "\"default_night\" 1000".to_string());
         l.configstrings(get(&cs), 100);
-        let n = l.at(100, true);
+        let n = l.at(100, true, NONE);
         assert!(n.glow.is_none());
         // the first set named on the channel snaps
         assert!((n.film.unwrap().bias[0] - 0.25).abs() < 1e-6);
-        assert!(l.at(100, false).glow.is_some());
+        assert!(l.at(100, false, NONE).glow.is_some());
+        // a script's tweaks stand in the set's place, night vision's too
+        let mut shell = Shell::cod4();
+        for (name, value) in [
+            ("r_filmUseTweaks", "1"),
+            ("r_filmTweakEnable", "1"),
+            ("r_filmTweakContrast", "3"),
+            ("r_filmTweakBrightness", "0.5"),
+            ("r_filmTweakDesaturation", "0.5"),
+            ("r_filmTweakLightTint", "1 0.5 0.25"),
+            ("r_filmTweakDarkTint", "0 0 1"),
+            ("r_filmTweakInvert", "1"),
+        ] {
+            shell.server_set(name, value);
+        }
+        let look = l.at(100, false, Tweaks::read(&shell));
+        let f = look.film.unwrap();
+        // 0.5 + 0.5 - 3 / 2 + 1 inverted, 1 / 0.5 - 1; the gain 3 * 0.5 negated
+        assert_eq!(f.bias, [0.5, 0.5, 0.5, 1.0]);
+        assert_eq!(f.base, [0.0, 0.0, -1.5]);
+        assert_eq!(f.delta, [-1.5, -0.75, 1.125]);
+        assert_eq!(look.glow, l.at(100, false, NONE).glow, "the glow its own");
+        shell.server_set("r_filmUseTweaks", "0");
+        shell.server_set("r_glowUseTweaks", "1");
+        assert!(l.at(100, false, Tweaks::read(&shell)).glow.is_none());
+        shell.server_set("r_glowTweakEnable", "1");
+        shell.server_set("r_glowTweakRadius0", "7");
+        let look = l.at(100, true, Tweaks::read(&shell));
+        let g = look.glow.unwrap();
+        assert_eq!((g.intensity, g.radius), (1.0, 7.0));
+        assert_eq!((g.cutoff, g.desaturation), (0.5, 0.0));
+        assert_eq!(look.film, n.film, "the film the night set's");
         assert!(night_vision(0x40, false) && !night_vision(0x4, false));
         assert!(!night_vision(0x40, true));
     }

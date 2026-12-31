@@ -1915,7 +1915,10 @@ numbering, and every "when", "unless" and "otherwise" in it.
    to 24 of the trace's surface flags, and `otherEntityNum` (`entityState+116`)
    is the
    shooter's entity number. The client side of that temp entity is
-   `docs/research/cod11-events-and-fx.md`, `EV_BULLET_HIT_*`.
+   `docs/research/cod11-events-and-fx.md`, `EV_BULLET_HIT_*`. VERIFIED: the
+   mirrored direction is stored at `0x68ae6`, 1.5b's at `0x6e35e`, and the
+   round into `door_h` of the doors captures (`net/*-doors-11`, `-15`, `-uo`)
+   carries `scale` 107 on all three.
 3. With bit `0x10` of the trace's contents mask (`+32`) set, the bullet
    continues:
    `start` is moved to `trace.endpos` nudged along the ray by `0.25 / d` where
@@ -2141,6 +2144,11 @@ number against 1022 and the entity's `takedamage`, and calls `G_Damage` with
 `dflags` 0, `mod` 7 (`MOD_MELEE`) and a damage of `weaponDef->meleeDamage`
 plus `rand() % 5`. INFERRED: the call is on the arm where the number differs
 from 1022 and `takedamage` is set.
+
+VERIFIED: the entity, the normal and the weapon are all the swing writes into
+its event (`0x6880a`, `0x6881f`, `0x6882e`; 1.5b `0x6dcd7`, `0x6dcee`,
+`0x6dd00`; UO `0x7a68b`, `0x7a6a2`, `0x7a6b4`), so `surfType` stays 0 on all
+three games. The floor swing's capture reads `surf 0` on 1.1d.
 
 VERIFIED, `game.mp.i386.so`: after `G_CheckHitTriggerDamage` the function
 tests `trace.surfaceFlags & 0x10` (0x687a9) and the fraction against 1.0

@@ -2,6 +2,7 @@
 //! the per-frame effect the playerstate's shellshock fields drive
 //! (docs/research/cod11-shellshock.md).
 
+use crate::audio::alias::ChannelVolumes;
 use glam::{Mat3, Mat4, Vec3};
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
@@ -67,7 +68,7 @@ pub struct ShockParams {
     pub mod_end_delay_ms: i32,
     /// By `audio::alias::Channel` index ([`VOLUME_CVARS`]); 1.1 has no
     /// `auto2d`, so its slot (10) stays 1.
-    pub volumes: [f32; 11],
+    pub volumes: ChannelVolumes,
     pub mouse: bool,
     pub max_pitch: f32,
     pub max_yaw: f32,
@@ -120,7 +121,7 @@ impl ShockParams {
             wet: unit(f(10)),
             mod_end_delay_ms: ms(f(11)),
             volumes: {
-                let mut v = [1.0; 11];
+                let mut v = [1.0; 33];
                 for (o, i) in v.iter_mut().zip(VOLUME_CVARS) {
                     *o = unit(f(i));
                 }
@@ -332,7 +333,7 @@ impl TurnCap {
 pub enum ShockMix {
     Hold {
         /// By `audio::alias::Channel` index (syscall 0xd8).
-        volumes: [f32; 11],
+        volumes: ChannelVolumes,
         /// The room type and its wet level (syscall 0xd9).
         room: String,
         wet: f32,
@@ -453,7 +454,7 @@ impl ShellShock {
     }
 
     /// The channel volumes of record `index`, 0 the console's.
-    pub fn volumes(&mut self, fs: &Pk3Fs, index: usize, name: &str) -> Option<[f32; 11]> {
+    pub fn volumes(&mut self, fs: &Pk3Fs, index: usize, name: &str) -> Option<ChannelVolumes> {
         match index {
             0 => self.local.as_ref().map(|(p, ..)| p.volumes),
             _ if name.is_empty() => None,
@@ -741,7 +742,7 @@ mod tests {
         // auto, menu, then body/item/weapon/voice crossed onto weapon/voice/
         // item/body, then local, music, announcer, shellshock.
         assert_eq!(
-            p.volumes,
+            p.volumes[..11],
             [0.1, 1.0, 0.1, 0.1, 0.5, 0.2, 0.1, 0.1, 1.0, 1.0, 1.0]
         );
         assert!(p.mouse);

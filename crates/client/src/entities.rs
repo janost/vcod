@@ -2112,6 +2112,11 @@ fn draw_entity(
                 lod_scale: 0.0,
                 white: false,
             });
+            // Its gun sounds from its own `tag_flash` (`CG_FireWeapon`, uo cgame 0x30047fad).
+            if let Some(bone) = rig.skeleton.bone_index("tag_flash") {
+                let flash = crate::fx::tags::tag_pose(transform, v.worlds[bone]);
+                out.muzzles.insert(num, flash);
+            }
             vehicle_worlds.insert(num, v.worlds.clone());
             drawn.insert(
                 num,

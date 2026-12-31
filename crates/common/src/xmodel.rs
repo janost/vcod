@@ -5,6 +5,7 @@
 use crate::asset_source::AssetSource;
 use crate::bytes::Reader;
 use crate::model::{Bone, CollSurf, Lod, Model, ModelFormat, Surface, Vertex};
+use crate::shader::MAX_NAME;
 use crate::text::latin1;
 use anyhow::{Result, anyhow, ensure};
 use glam::{DMat3, DVec3, Quat, Vec3};
@@ -60,6 +61,17 @@ pub fn coll_tri_verts(rec: &[f32; 12]) -> Option<[Vec3; 3]> {
     Some([at(0.0, 0.0), at(0.0, 1.0), at(1.0, 0.0)])
 }
 
+/// A LOD's skin name: every placement of the model copies it.
+pub fn skin_name(r: &mut Reader) -> Result<String> {
+    let name = r.cstr()?;
+    ensure!(
+        name.len() <= MAX_NAME,
+        "a skin name of {} bytes, over {MAX_NAME}",
+        name.len()
+    );
+    Ok(latin1(name))
+}
+
 fn parse_descriptor(data: &[u8]) -> Result<Descriptor> {
     let mut r = Reader::new(data);
     let version = r.u16()?;
@@ -111,7 +123,7 @@ fn parse_descriptor(data: &[u8]) -> Result<Descriptor> {
         let tex_count = r.count(tex_count, 1, "materials")?;
         let mut materials = Vec::with_capacity(tex_count);
         for _ in 0..tex_count {
-            materials.push(latin1(r.cstr()?));
+            materials.push(skin_name(&mut r)?);
         }
         lods.push(DescLod {
             dist,
@@ -974,6 +986,17 @@ mod tests {
         let (desc, parts, surfs) = synthetic_model([0, 1, 5]);
         let err = err_of(parse_model(&desc, &parts, &[&surfs]));
         assert!(err.contains("index"), "got: {err}");
+    }
+
+    #[test]
+    fn rejects_a_skin_name_that_every_placement_would_copy() {
+        let (desc, ..) = synthetic_model([0, 1, 2]);
+        let skin = |len| {
+            let head = &desc[..desc.len() - b"tex@a.dds\0".len()];
+            parse_descriptor(&[head, &vec![b'x'; len], &[0]].concat())
+        };
+        assert!(skin(256).is_ok());
+        assert!(err_of(skin(257)).contains("skin name"));
     }
 
     /// Against the stored placeholders the weights disagree by up to 12 units.

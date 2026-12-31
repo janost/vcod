@@ -16,7 +16,7 @@ use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::play::cod4_menus::browser::{Browser, JoinRequest};
 use crate::play::cod4_menus::front::{Request, active_profile, add_bot_rows};
-use crate::play::cod4_menus::{MenuKey, ScriptMenus};
+use crate::play::cod4_menus::{MenuKey, MenuPointer, ScriptMenus};
 use crate::play::cod4_profile::ProfileStats;
 use crate::session::Session;
 use crate::{App, Mode, cod4_fly};
@@ -222,8 +222,8 @@ impl Cod4Front {
     }
 
     /// [`ScriptMenus::mouse_move`].
-    pub(crate) fn mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
-        let out = self.menus.mouse_move(d, at, size, &self.gs);
+    pub(crate) fn mouse(&mut self, p: MenuPointer, size: (f32, f32)) {
+        let out = self.menus.mouse_move(p, size, &self.gs);
         log_unsent(out);
     }
 
@@ -506,7 +506,7 @@ impl App {
         if f.active()
             && let Some(r) = &self.renderer
         {
-            f.mouse(None, None, r.screen_size());
+            f.mouse(MenuPointer::Rests, r.screen_size());
         }
         let requests = f.take_requests();
         let failed = f.menus.browser.take_failure();
@@ -786,7 +786,7 @@ pub(crate) mod tests {
         let Some(p) = texts.iter().find(|(s, _)| s == label).map(|(_, p)| *p) else {
             panic!("no {label:?} in {:?}", names(f));
         };
-        f.mouse(None, Some([p[0] + 2.0, p[1] - 4.0]), SIZE);
+        f.mouse(MenuPointer::At([p[0] + 2.0, p[1] - 4.0]), SIZE);
         f.button("MOUSE1", SIZE);
     }
 
@@ -803,7 +803,7 @@ pub(crate) mod tests {
         };
         let sp = crate::hud::cod2elem::ScreenPlacement::new(SIZE.0, SIZE.1);
         let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, f.menus.rect(it, layout));
-        f.mouse(None, Some([x + 0.5 * w, y + 0.5 * h]), SIZE);
+        f.mouse(MenuPointer::At([x + 0.5 * w, y + 0.5 * h]), SIZE);
         f.button("MOUSE1", SIZE);
     }
 
@@ -900,7 +900,7 @@ pub(crate) mod tests {
         let sp = crate::hud::cod2elem::ScreenPlacement::new(SIZE.0, SIZE.1);
         let r = f.menus.rect(&layout.items[at], layout);
         let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, r);
-        f.mouse(None, Some([x + 0.5 * w, y + 0.5 * h]), SIZE);
+        f.mouse(MenuPointer::At([x + 0.5 * w, y + 0.5 * h]), SIZE);
         f.button("MOUSE1", SIZE);
     }
 
@@ -1582,6 +1582,16 @@ pub(crate) mod tests {
         shell.execute("set r_texFilterAnisoMin 1; set r_texFilterMipMode Unchanged");
         let mips = |shell: &Shell| crate::texture_cvars(shell, t.filter).filter.0[1].mip;
         assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear));
+        // Promod's texture switch, over the pair
+        let key = crate::texture_mode_key(&shell).map(str::to_string);
+        shell.server_set("r_texFilterDisable", "1");
+        assert_ne!(crate::texture_mode_key(&shell), key, "seen live");
+        assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear), "probe");
+        let row = crate::texture_cvars(&shell, t.filter).filter.0[0];
+        let d = row.sampler("t", wgpu::AddressMode::Repeat);
+        assert_eq!(d.min_filter, wgpu::FilterMode::Nearest);
+        assert_eq!((row.mip, d.anisotropy_clamp), (None, 1));
+        shell.server_set("r_texFilterDisable", "0");
         shell.execute("set r_textureMode GL_LINEAR");
         assert_eq!(mips(&shell), None);
     }
@@ -1671,7 +1681,7 @@ pub(crate) mod tests {
     }
 
     fn click_at(f: &mut Cod4Front, p: [f32; 2]) {
-        f.mouse(None, Some(p), SIZE);
+        f.mouse(MenuPointer::At(p), SIZE);
         f.button("MOUSE1", SIZE);
     }
 

@@ -1480,9 +1480,11 @@ icons and so over a held board. `CoD2MP_s.exe` calls 0x4ca030 for them at
   250, `-IconMaxHeight` 104, `-IconInScope` 0, `-IconOffset` 50, `-IconHeight`
   and `-IconWidth` 25, `-PointerHeight` 12, `-PointerWidth` 25, `-PointerPivot`
   (12, 27), `-PointerPulseFreq` 1.7, `-PulseMax` 1.85, `-PulseMin` 0.3.
-  VERIFIED (the decompile). CoD4's defaults (cod4-hud.md 21).
+  VERIFIED (the decompile). CoD4's defaults (cod4-hud.md 21). The range takes 0 to 1000
+  and is a cheat, the offset, height and width take 0 to 512 and are archived. VERIFIED
+  (`CoD2MP_s.exe` 0x4be36a..0x4be3fe).
 - In retail's client a demo of frags of a foe, a friend and the recorder at
   rest beside him shows all three, turning with the view; the smoke grenade,
   the scope, the killcam and a followed man show none. VERIFIED (the pictures).
 - vcod: `hud::grenades`, which CoD4's HUD shares, and
-  `cod2_player_hud::grenades` at the defaults.
+  `cod2_player_hud::grenades`; the other dvars are at their defaults.

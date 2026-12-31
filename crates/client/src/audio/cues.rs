@@ -337,14 +337,13 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
                 }
                 EV_RELOAD_START => w.and_then(|w| w.reload_start.clone()),
                 EV_RELOAD_END => w.and_then(|w| w.reload_end.clone()),
-                EV_RAISE_WEAPON => Some(
-                    w.and_then(|w| w.raise.clone())
-                        .unwrap_or_else(|| "weap_raise".to_string()),
-                ),
-                EV_PUTAWAY_WEAPON => Some(
-                    w.and_then(|w| w.putaway.clone())
-                        .unwrap_or_else(|| "weap_putaway".to_string()),
-                ),
+                // `CG_RegisterWeapon` writes the fallbacks, never into weapon 0's slots (0x30034cf0).
+                EV_RAISE_WEAPON => {
+                    w.map(|w| w.raise.clone().unwrap_or_else(|| "weap_raise".into()))
+                }
+                EV_PUTAWAY_WEAPON => {
+                    w.map(|w| w.putaway.clone().unwrap_or_else(|| "weap_putaway".into()))
+                }
                 EV_WEAPON_ALT => w.and_then(|w| w.alt_switch.clone()),
                 EV_PULLBACK_WEAPON => w.and_then(|w| w.pullback.clone()),
                 _ => w.and_then(|w| w.rechamber.clone()),
@@ -704,20 +703,21 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn raise_falls_back_to_weap_raise_without_a_weapon() {
-        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
-        let mut e = ev(EV_RAISE_WEAPON);
-        e.weapon = 3;
-        assert_eq!(names(&resolve(&e, &ctx(&cs, &ws, &mz))), vec!["weap_raise"]);
-        let mut e = ev(EV_PUTAWAY_WEAPON);
-        e.weapon = 3;
-        assert_eq!(
-            names(&resolve(&e, &ctx(&cs, &ws, &mz))),
-            vec!["weap_putaway"]
-        );
-        let mut e = ev(EV_RELOAD);
-        e.weapon = 3;
-        assert!(resolve(&e, &ctx(&cs, &ws, &mz)).is_empty());
+    fn a_raise_or_putaway_falls_back_for_a_weapon_and_is_silent_without_one() {
+        let (cs, mz) = (vec![], HashMap::new());
+        let ws = vec![None, armed(WeaponSounds::default())];
+        for (event, fallback) in [
+            (EV_RAISE_WEAPON, vec!["weap_raise"]),
+            (EV_PUTAWAY_WEAPON, vec!["weap_putaway"]),
+            (EV_RELOAD, vec![]),
+        ] {
+            let mut e = ev(event);
+            for (weapon, want) in [(1, fallback), (0, vec![])] {
+                e.weapon = weapon;
+                let cues = resolve(&e, &ctx(&cs, &ws, &mz));
+                assert_eq!(names(&cues), want, "event {event}, weapon {weapon}");
+            }
+        }
     }
 
     #[test]

@@ -10,27 +10,28 @@ use std::io::Write;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// What a frame decided, in the order the parts fold.
-#[derive(Clone, Copy)]
-pub enum Part {
-    /// The view: eye, basis, projection, fov.
-    View,
-    /// The view weapon: pose, light origin, fov, bones.
-    Vm,
-    /// Brush model poses and model instances as handed to the renderer.
-    Ents,
-    /// The 2D draw list.
-    Hud,
-    /// Sound cues started: alias, source, delay.
-    Snd,
-    /// Effects and tracers spawned: path and place.
-    Fx,
-    /// `console::log::print` lines.
-    Con,
-}
+use crate::frame_prof::named;
 
-const PARTS: usize = 7;
-const NAMES: [&str; PARTS] = ["view", "vm", "ents", "hud", "snd", "fx", "con"];
+named! {
+    /// What a frame decided, in the order the parts fold.
+    #[derive(Clone, Copy)]
+    pub enum Part {
+        /// The view: eye, basis, projection, fov.
+        View = "view",
+        /// The view weapon: pose, light origin, fov, bones.
+        Vm = "vm",
+        /// Brush model poses and model instances as handed to the renderer.
+        Ents = "ents",
+        /// The 2D draw list.
+        Hud = "hud",
+        /// Sound cues started: alias, source, delay.
+        Snd = "snd",
+        /// Effects and tracers spawned: path and place.
+        Fx = "fx",
+        /// `console::log::print` lines.
+        Con = "con",
+    }
+}
 const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -40,7 +41,7 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 struct State {
     out: std::io::BufWriter<std::fs::File>,
     frame: u64,
-    parts: [u64; PARTS],
+    parts: [u64; Part::NAMES.len()],
 }
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
@@ -61,7 +62,7 @@ pub fn init() {
             *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State {
                 out: std::io::BufWriter::new(f),
                 frame: 0,
-                parts: [BASIS; PARTS],
+                parts: [BASIS; Part::NAMES.len()],
             });
             ON.store(true, Ordering::Relaxed);
         }
@@ -230,11 +231,11 @@ pub fn end_frame(server_time: Option<i32>) {
     }
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let Some(s) = guard.as_mut() else { return };
-    let parts = std::mem::replace(&mut s.parts, [BASIS; PARTS]);
+    let parts = std::mem::replace(&mut s.parts, [BASIS; Part::NAMES.len()]);
     let Some(t) = server_time else { return };
     let total = parts.iter().fold(BASIS, |h, p| fnv(h, &p.to_le_bytes()));
     let mut line = format!("{} {t} {total:016x}", s.frame);
-    for (name, p) in NAMES.iter().zip(parts) {
+    for (name, p) in Part::NAMES.iter().zip(parts) {
         line += &format!(" {name}={p:016x}");
     }
     s.frame += 1;

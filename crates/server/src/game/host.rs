@@ -380,8 +380,8 @@ pub enum SimOp {
     WeaponDisabled(bool),
     /// UO's `setFatigue`.
     Fatigue(f32),
-    /// `viewKick(force, origin)` of UO, CoD2 and CoD4: damage feedback with no damage.
-    ViewKick { damage: i32, from: [f32; 3] },
+    /// `viewKick` of UO, CoD2 and CoD4: the hits of this frame so far get no feedback.
+    ViewKick,
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },

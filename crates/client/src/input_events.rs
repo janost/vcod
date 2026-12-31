@@ -1,6 +1,7 @@
 //! `App::window_event`'s keyboard and mouse arms.
 
 use super::*;
+use crate::play::cod4_menus::MenuPointer;
 use winit::dpi::PhysicalPosition;
 use winit::event::KeyEvent;
 
@@ -171,7 +172,7 @@ impl App {
             let at = [position.x as f32, position.y as f32];
             if self
                 .session
-                .cod4_menu_mouse(None, Some(at), r.screen_size())
+                .cod4_menu_mouse(MenuPointer::At(at), r.screen_size())
             {
                 return;
             }
