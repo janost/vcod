@@ -46,8 +46,10 @@ pub struct GEntity {
     /// `r.clientMask`: a set bit `n` keeps the entity out of client `n`'s snapshots. `hide` sets
     /// them all, `showToPlayer` clears one.
     pub hidden_from: u64,
-    /// CoD1's `disableGrenadeBounce` (`flags` 0x10000).
+    /// `disableGrenadeBounce` (`flags` 0x10000, CoD2 0x8000).
     pub grenades_pass: bool,
+    /// CoD2's and CoD4's `enableAimAssist` on a brush model (`eFlags` 0x800).
+    pub aim_assist: bool,
     /// `(model, tag)` pairs from `attach`, in call order; `getAttachSize`
     /// and friends index into this.
     pub attachments: Vec<(Atom, Atom)>,
@@ -141,6 +143,7 @@ impl GEntity {
             solid: true,
             hidden_from: 0,
             grenades_pass: false,
+            aim_assist: false,
             attachments: Vec::new(),
             attach_ignore_collision: 0,
             hud: None,

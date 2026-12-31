@@ -117,8 +117,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ),
     ("usetriggerrequirelookat", use_trigger_require_look_at),
     ("vibrate", super::mover::vibrate),
-    ("settoparc", set_top_arc),
-    ("setbottomarc", set_bottom_arc),
     // `s.eFlags` 0x4000, which 1.7's client reads nowhere (cod4-gsc.md 9.5.2).
     ("laseron", empty),
     ("laseroff", empty),
@@ -267,25 +265,6 @@ fn sound_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "soundExists takes an alias")?.to_ascii_lowercase();
     let known = host.cod4().sound_aliases.contains(&name);
     Ok(Value::Int(i32::from(known)))
-}
-
-/// `gun setTopArc(degrees)` (0x80c5940): the pitch it aims up to, 0 for a negative arc.
-fn set_top_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    pitch_range(host, recv)?[0] = -float(cx, a.first(), "setTopArc takes an angle")?.max(0.0);
-    Ok(Value::Undefined)
-}
-
-/// `gun setBottomArc(degrees)` (0x80c58c8): the pitch it aims down to, 0 for a negative arc.
-fn set_bottom_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    pitch_range(host, recv)?[1] = float(cx, a.first(), "setBottomArc takes an angle")?.max(0.0);
-    Ok(Value::Undefined)
-}
-
-fn pitch_range(host: &mut GameHost, recv: Recv) -> Result<&mut [f32; 2], ErrorKind> {
-    let id = entity_receiver(recv)?;
-    let gun = host.turrets.get_mut(&id);
-    gun.map(|g| &mut g.pitch_range)
-        .ok_or_else(|| ErrorKind::Custom("entity is not a turret".into()))
 }
 
 /// `mapExists(name)` (0x80bb556): whether `maps/mp/<name>.d3dbsp` is a file, which no map in a

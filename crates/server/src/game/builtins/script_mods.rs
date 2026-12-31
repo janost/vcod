@@ -47,6 +47,20 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getfractionmaxammo", |h, cx, r, a| {
         fraction_ammo(h, cx, r, a, |w| w.max)
     }),
+    ("setrightarc", |h, cx, r, a| {
+        arc(h, cx, r, a, |g, d| g.yaw_range[0] = -d)
+    }),
+    ("setleftarc", |h, cx, r, a| {
+        arc(h, cx, r, a, |g, d| g.yaw_range[1] = d)
+    }),
+    ("settoparc", |h, cx, r, a| {
+        arc(h, cx, r, a, |g, d| g.pitch_range[0] = -d)
+    }),
+    ("setbottomarc", |h, cx, r, a| {
+        arc(h, cx, r, a, |g, d| g.pitch_range[1] = d)
+    }),
+    ("enableaimassist", |h, _, r, _| aim_assist(h, r, true)),
+    ("disableaimassist", |h, _, r, _| aim_assist(h, r, false)),
 ];
 
 pub(super) fn empty_string(_: &mut GameHost, cx: &mut Cx, _: Recv, _: &[Value]) -> Ret {
@@ -256,6 +270,39 @@ fn fraction_ammo(
     }))
 }
 
+/// A mounted gun's arcs (0x81165f6..0x8116746, 0x80c58c8..0x80c5a32), 0 for a negative one: the
+/// right and the top one are kept negated.
+fn arc(
+    host: &mut GameHost,
+    cx: &Cx,
+    recv: Recv,
+    a: &[Value],
+    set: fn(&mut crate::game::turret::TurretRecord, f32),
+) -> Ret {
+    let id = entity_receiver(recv)?;
+    let gun = (host.turrets.get_mut(&id))
+        .ok_or_else(|| ErrorKind::Custom("entity is not a turret".into()))?;
+    set(gun, float(cx, a.first(), "the arc is a number")?.max(0.0));
+    Ok(Value::Undefined)
+}
+
+/// `ent enableAimAssist()` (0x8112716, 0x80c5ed6) and `disableAimAssist()` (0x8112756, 0x80c5e78):
+/// `s.eFlags` 0x800 of a brush model.
+fn aim_assist(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
+    use crate::game::entity::LinkKind;
+    // `r.bmodel`.
+    let brush =
+        |k: LinkKind| !matches!(k, LinkKind::Item | LinkKind::Turret | LinkKind::ScriptModel);
+    let e = host.ents.get_mut(entity_receiver(recv)?);
+    let e = e
+        .filter(|e| e.link.is_some_and(|l| brush(l.kind)))
+        .ok_or(ErrorKind::BadType(
+            "Currently only supported on entities with brush models",
+        ))?;
+    e.aim_assist = on;
+    Ok(Value::Undefined)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,12 +359,31 @@ mod tests {
         const RETAIL: &str =
             include_str!("../../../../cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt");
         let probe = std::path::Path::new(&*COD4_PROBE);
-        let Some(level) = crate::game::cod4::level::probe_level(probe) else {
+        let Some(mut level) = crate::game::cod4::level::probe_level(probe) else {
             return;
         };
         let log = level.rt.host.game_log.iter().map(|(_, l)| l.trim_end());
         let ours: Vec<&str> = log.filter(|l| l.starts_with("PROBE")).collect();
         assert_answers(&level.rt, &ours, RETAIL);
+
+        // No stock gametype keeps a brush entity on this map, so its flag is asked here.
+        use crate::game::entity::LinkKind::ScriptBrush;
+        let ents = &level.rt.host.ents;
+        let brush = |id: &EntId| {
+            let link = ents.get(*id).and_then(|e| e.link);
+            link.is_some_and(|l| l.kind == ScriptBrush)
+        };
+        let mut ids = (0..1024).filter_map(|n| ents.handle(n));
+        let id = ids.find(brush).expect("a brush entity");
+        for (name, on) in [("enableaimassist", true), ("disableaimassist", false)] {
+            let set = crate::game::builtins::set::BuiltinSet::cod4();
+            let (call, me) = (set.get(name).unwrap(), Some(vcod_gsc::Target::Entity(id)));
+            (level.rt).with_host(|h, cx| call(h, cx, me, &[]).unwrap());
+            let e = level.entities().remove(&id.0).expect("on the wire");
+            let table = vcod_cod4::net::delta::EntityState::table(e.etype());
+            let flags = table.iter().find(|f| f.name == "lerp.eFlags").unwrap();
+            assert_eq!(e.0[flags.word()] & 0x800 != 0, on, "{name}");
+        }
     }
 
     /// A call that is wrong and what its thread dies of, on both games but for the last rows. `self`
@@ -326,6 +392,7 @@ mod tests {
     fn a_wrong_call_ends_its_thread_with_retails_error() {
         use crate::game::profile::{COD2, COD4};
         const TEAM: &str = "Illegal team string 'Allies'. Must be allies, axis, or none.";
+        const BRUSH: &str = "Currently only supported on entities with brush models";
         const BOTH: &[(&str, &str)] = &[
             ("setWinningTeam(\"Allies\");", TEAM),
             ("setWinningPlayer(3);", "not an entity"),
@@ -334,6 +401,10 @@ mod tests {
             ("getAngleDelta(\"walk\", -0.1);", "start time must be"),
             ("getAngleDelta(\"walk\", 2, 1.5);", "end time must be"),
             ("setVoteTime(\"soon\");", "the vote takes a number"),
+            ("self setTopArc(5);", "entity is not a turret"),
+            ("self setLeftArc(5);", "entity is not a turret"),
+            ("self enableAimAssist();", BRUSH),
+            ("level disableAimAssist();", "entity"),
             ("self getFractionStartAmmo();", "takes a weapon name"),
         ];
         const COD2_ONLY: &[(&str, &str)] = &[
@@ -351,7 +422,8 @@ mod tests {
                 "index out of range (0 - 0)",
             ),
         ];
-        const COD4_ONLY: &[(&str, &str)] = &[];
+        const COD4_ONLY: &[(&str, &str)] =
+            &[("self setVehicleTeam(\"axis\");", "is not a vehicle")];
         for (profile, own) in [(&COD2, COD2_ONLY), (&COD4, COD4_ONLY)] {
             for (call, error) in BOTH.iter().chain(own) {
                 let mut vm = Vm::new();

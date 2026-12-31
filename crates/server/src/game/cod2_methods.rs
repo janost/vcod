@@ -163,6 +163,26 @@ fn winner(f: &mut Fight) -> i32 {
     text.unwrap().parse().unwrap()
 }
 
+/// How many entities on the wire hold `eFlags` 0x800.
+fn aim_assisted(f: &mut Fight) -> i32 {
+    let world = f.level.world_entities(f.now);
+    let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
+    let flags = world.values().map(|(e, _)| e.field_i32(p, "eFlags"));
+    flags.filter(|f| f & 0x800 != 0).count() as i32
+}
+
+/// The arcs of `level.mg`: down, up, left and right, a byte each.
+fn arcs(f: &mut Fight) -> i32 {
+    let vcod_gsc::Value::Entity(gun) = f.level.rt.level_field("mg") else {
+        return -1;
+    };
+    let gun = &f.level.rt.host.turrets[&gun];
+    let ([top, bottom], [right, left]) = (gun.pitch_range, gun.yaw_range);
+    [bottom, -top, left, -right]
+        .iter()
+        .fold(0, |n, &d| n << 8 | d as i32)
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 const ROWS: &[Row<Fight>] = rows! {
@@ -313,6 +333,15 @@ const ROWS: &[Row<Fight>] = rows! {
          && self getClanURL() == \"\";" => answer, Is(1);
     getbrushmodelcenter: "at = self.origin; self spawn(at, self.angles); \
          level.r = int(distance(getBrushModelCenter(self), at + (0, 0, 35)) * 100);" => answer, Is(0);
+    enableaimassist: "level.bm = spawn(\"script_brushmodel\", self.origin - (0, 0, 9000)); \
+         level.bm enableAimAssist();" => aim_assisted, By(1);
+    disableaimassist: "level.bm disableAimAssist(); level.bm delete();" => aim_assisted, By(-1);
+    settoparc: "level.mg = spawnTurret(\"misc_turret\", self.origin + (0, 0, 300), \
+         \"mg42_bipod_stand_mp\"); \
+         level.mg setTopArc(3); level.mg setBottomArc(4); level.mg setLeftArc(5); \
+         level.mg setRightArc(6);" => arcs, Is(0x0403_0506);
+    settoparc: "level.mg setTopArc(-3); level.mg setBottomArc(-4); level.mg setLeftArc(-5); \
+         level.mg setRightArc(-6);" => arcs, Is(0);
     // `r.clientMask` is the entity's, which a spawn leaves alone.
     hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
     show: "self show();" => shown, Is(1);
@@ -379,6 +408,7 @@ fn every_method_the_stock_scripts_call_reaches_the_player() {
     // His back to client 1, whom the attack key's round would kill.
     f.aim[0][1] += 180.0;
     f.frames(2);
+    (f.level.rt.host).precache_items_for_test(&["mg42_bipod_stand_mp"]);
     run(&mut f, SETUP, ROWS);
 }
 

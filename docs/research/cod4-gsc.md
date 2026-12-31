@@ -4856,6 +4856,9 @@ at another address.
 | `mapExists(name)` | 0x80bb556 | `SV_MapExists` (0x817c18c): 1 when the file `maps/mp/<name>.d3dbsp` (0x8237842) opens. A map in a fastfile has no such file, so `mapExists("mp_crash")` is 0 on mp_crash, and `map("mp_backlot")` (9.5) leaves the server where it is. VERIFIED live. vcod's `map` loads the map |
 | `getFractionStartAmmo(name)` | 0x80ac09c | `getFractionMaxAmmo`'s (9.5) with `startAmmo` (def+0x320). VERIFIED live |
 | `isWeaponDetonationTimed(name)` | 0x80bd59e | `timedDetonation` (def+0x5ac): 1 for `frag_grenade_mp`, 0 for the claymore, the C4, the RPG and a name with no weapon. VERIFIED live |
+| `setLeftArc(d)`, `setRightArc(d)` | 0x80c59ba, 0x80c5a32 | `pTurretInfo` (+0x160): d at +0x18, -d at +0x10, a negative d 0 |
+| `enableAimAssist()`, `disableAimAssist()` | 0x80c5ed6, 0x80c5e78 | CoD2's. `iw3mp.exe` 0x4036a6 takes a brush model with the bit as a screen target, which on a PC only the melee charge's pick reads (cod4-pmove.md, "The client's pick"). INFERRED (the pick reads the same target list). vcod's client picks players alone |
+| `setVehicleTeam(team)` | 0x809cb72 | a `script_vehicle` only, `axis`, `allies` or `none` in any case, else `setVehicleTeam: invalid team used must be 'axis', 'allies', or 'none'`: 1, 2 or 0 at `scr_vehicle_t` +0x1c4, which no code reads back as a team. INFERRED (a scan of the offset) |
 
 The capture is `crates/cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt`; vcod
 prints the same digits (`builtins::script_mods`).

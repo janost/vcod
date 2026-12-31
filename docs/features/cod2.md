@@ -411,9 +411,8 @@ Ranked by how much a player notices, worst first.
    second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
 - Script functions a mod may call and vcod lacks:
-  `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `enableaimassist`, `setbottomarc`, `setchannelvolumes`, `setentertime`,
-  `setleftarc`, `setreverb`, `setrightarc`, `settoparc`
+  `deactivatechannelvolumes`, `deactivatereverb`, `setchannelvolumes`,
+  `setentertime`, `setreverb`
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

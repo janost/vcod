@@ -632,14 +632,12 @@ Ranked by how much a player notices.
   ship's wake) on a custom map: vcod lights them and the texture stands still
   ([cod4-world.md](../research/cod4-world.md) 4).
 - Script functions a mod may call and vcod lacks: `createprintchannel`,
-  `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `enableaimassist`, `matchend`, `playrumblelooponentity`,
-  `playrumblelooponposition`, `quitlobby`, `quitparty`,
-  `resetspreadoverride`, `searchforonlinegames`, `sendleaderboards`,
-  `setchannelvolumes`, `setentertime`, `setleftarc`, `setreverb`,
-  `setrightarc`, `setspreadoverride`, `setvehicleteam`,
-  `setviewmodeldepthoffield`, `startparty`, `startprivatematch`,
-  `stopallrumbles`
+  `deactivatechannelvolumes`, `deactivatereverb`, `matchend`,
+  `playrumblelooponentity`, `playrumblelooponposition`, `quitlobby`,
+  `quitparty`, `resetspreadoverride`, `searchforonlinegames`,
+  `sendleaderboards`, `setchannelvolumes`, `setentertime`, `setreverb`,
+  `setspreadoverride`, `setviewmodeldepthoffield`, `startparty`,
+  `startprivatematch`, `stopallrumbles`
   ([cod4-gsc.md](../research/cod4-gsc.md) 2).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

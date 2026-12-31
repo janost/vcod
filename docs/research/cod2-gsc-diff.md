@@ -1054,7 +1054,9 @@ VERIFIED live where a row says so.
 | `soundExists(alias)` | 0x8111cfa | `Com_FindSoundAlias` (0x80acc42): the rows the level's `loadspec` admits (cod2-sound.md 6), in any case. VERIFIED live. vcod reads them at the first call (`vcod_cod2::soundalias`) |
 | `getFractionStartAmmo(name)`, `getFractionMaxAmmo(name)` | 0x80fa5a4, 0x80fa6de | the reserve over `startAmmo` (def+0x1c0) or the ammo type's `maxAmmo`; 1 for a weapon he does not hold and for an amount of 0 or less, 0 for no reserve. 50 rounds for the mp40 are 0.260417 both ways. VERIFIED live |
 | `getNormalHealth()` | 0x8111f60 | a player's health over `maxHealth`, any other entity's health as it is. VERIFIED live |
+| `setRightArc(d)`, `setLeftArc(d)`, `setTopArc(d)`, `setBottomArc(d)` | 0x81165f6, 0x811666a, 0x81166d2, 0x8116746 | `pTurretInfo` (+0x15c): -d at +0x10, d at +0x18, -d at +0xc, d at +0x14, a negative d 0; `entity is not a turret` |
 | `disableGrenadeBounce()`, `enableGrenadeBounce()` | 0x81126e8, 0x81126ba | `ent->flags` 0x8000 on and off. `G_RunMissile` traces a grenade's move again with the struck one's contents 0 when it is set (0x810e35b..0x810e39d), the ground snap after it not |
+| `enableAimAssist()`, `disableAimAssist()` | 0x8112716, 0x8112756 | `s.eFlags` 0x800; `Currently only supported on entities with brush models` without `r.bmodel`. No test of the bit was found in the client. INFERRED (a scan of the Mac build's `eFlags` tests) |
 
 The capture is `crates/cod2/tests/fixtures/builtins/toujane.txt`; vcod prints
 the same digits (`builtins::script_mods`).
