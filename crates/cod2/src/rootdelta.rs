@@ -93,15 +93,12 @@ fn sample(root: &Track, numframes: u32, t: f32) -> ([f32; 2], Vec3) {
     (q, trans)
 }
 
-/// The root's move from node time `old` to `new` in the clip's frame at `new`: a looping clip that
-/// wrapped adds its whole travel (0x80bde02), then the root's yaw at `new` turns it back
-/// (0x80bdd54). Zero without a root track.
-pub fn rel_delta(anim: &XAnim, old: f32, new: f32) -> Vec3 {
-    let Some(root) = &anim.root else {
-        return Vec3::ZERO;
-    };
+/// The root's yaw at node times `old` and `new` and its travel between them: a looping clip that
+/// wrapped adds its whole travel (0x80bde02). `None` without a root track.
+fn travel(anim: &XAnim, old: f32, new: f32) -> Option<([[f32; 2]; 2], Vec3)> {
+    let root = anim.root.as_ref()?;
     let numframes = anim.frame_count - 1;
-    let (_, t0) = sample(root, numframes, old);
+    let (q0, t0) = sample(root, numframes, old);
     let (q1, mut t1) = sample(root, numframes, new);
     if anim.looping
         && new < old
@@ -109,8 +106,45 @@ pub fn rel_delta(anim: &XAnim, old: f32, new: f32) -> Vec3 {
     {
         t1 = (t1 + last.1) - first.1;
     }
-    // 0x80bdd54: turned back by the yaw at `new`.
-    vcod_common::xanim::unturn_by_yaw(t1 - t0, q1)
+    Some(([q0, q1], t1 - t0))
+}
+
+/// The root's move from node time `old` to `new` in the clip's frame at `new`: the root's yaw there
+/// turns it back (0x80bdd54). Zero without a root track.
+pub fn rel_delta(anim: &XAnim, old: f32, new: f32) -> Vec3 {
+    travel(anim, old, new).map_or(Vec3::ZERO, |([_, q1], v)| {
+        vcod_common::xanim::unturn_by_yaw(v, q1)
+    })
+}
+
+/// `getMoveDelta`'s: [`rel_delta`] in the clip's frame at `old` (`XAnimGetRelDelta` 0x80c1664 hands
+/// 0x80bde02 a 0 where the corpse's `XAnimCalcDelta` hands it a 1).
+pub fn move_delta(anim: &XAnim, old: f32, new: f32) -> Vec3 {
+    travel(anim, old, new).map_or(Vec3::ZERO, |([q0, _], v)| {
+        vcod_common::xanim::unturn_by_yaw(v, q0)
+    })
+}
+
+/// `getAngleDelta`'s degrees: `XAnimGetRelDelta`'s rotation (0x80bdecd..0x80bdf11) through
+/// `RotationToYaw` (0x80a7ad8). A looping clip's wrap turns nothing.
+pub fn angle_delta(anim: &XAnim, old: f32, new: f32) -> f32 {
+    let Some((yaws, _)) = travel(anim, old, new) else {
+        return 0.0;
+    };
+    let [[z0, w0], [z1, w1]] = yaws.map(|q| q.map(f64::from));
+    // `1 / 32767^2`, stored (0x8150020).
+    let k = f64::from(f32::from_bits(0x3080_0200));
+    let z = ((z1 * w0 - w1 * z0) * k) as f32;
+    let w = ((w1 * w0 + z1 * z0) * k) as f32;
+    if z == 0.0 && w == 0.0 {
+        return 0.0;
+    }
+    let zz = z * z;
+    let len2 = (f64::from(w) * f64::from(w) + f64::from(zz)) as f32;
+    let scale = f64::from(2.0 / len2);
+    let sin = f64::from(z) * f64::from(w) * scale;
+    let cos = 1.0 - f64::from(zz) * scale;
+    (sin.atan2(cos) * f64::from_bits(0x404c_a5dc_1a63_c1f8)) as f32
 }
 
 #[cfg(test)]
@@ -188,6 +222,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(vcod_common::testing::fnv(out), 2323033017023889879);
+        assert_eq!(vcod_common::testing::fnv(out), 17277575254281193041);
     }
 }

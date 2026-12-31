@@ -64,7 +64,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("showallparts", show_all_parts),
     ("setcandamage", super::uo::set_take_damage),
     ("setmapcenter", set_map_center),
-    ("getnorthyaw", get_north_yaw),
     ("setminimap", set_mini_map),
     ("precachelocationselector", precache_location_selector),
     ("placespawnpoint", place_spawn_point),
@@ -706,13 +705,6 @@ fn set_map_center(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret 
         format!("{:.6} {:.6} {:.6}", v[0], v[1], v[2]),
     );
     Ok(Value::Undefined)
-}
-
-/// `getNorthYaw()`: the worldspawn's `northyaw` as the spawn pass wrote it
-/// to configstring 822, read as a float.
-fn get_north_yaw(host: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
-    let text = host.configstrings[crate::game::cod4::CS_NORTHYAW].as_str();
-    Ok(Value::Float(cvar::atof(text)))
 }
 
 /// `setMiniMap(material, upperLeftX, upperLeftY, lowerRightX, lowerRightY)`:

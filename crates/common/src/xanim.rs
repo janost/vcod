@@ -92,19 +92,23 @@ fn read_header(name: &str, r: &mut Reader) -> Result<Header> {
 }
 
 /// A root move turned back by the root's yaw, given as a half quaternion's unnormalized `(z, w)`; a
-/// zero one leaves it. The sums group as CoD2's do (lnxded 0x80bdd54, cod2-combat.md 6.2).
+/// zero one leaves it. Stored where CoD2's is, a sum of products kept (lnxded 0x80bdd54,
+/// cod2-combat.md 6.2).
 pub fn unturn_by_yaw(v: Vec3, [z, w]: [f32; 2]) -> Vec3 {
-    let len2 = w * w + z * z;
+    let wide = f64::from;
+    let zz = z * z;
+    let len2 = (wide(w) * wide(w) + wide(zz)) as f32;
     if len2 == 0.0 {
         return v;
     }
     let scale = 2.0 / len2;
-    // The turn's sine and 1 - cosine.
-    let sin = scale * (w * z);
-    let versin = scale * (z * z);
+    // The turn's 1 - cosine and sine.
+    let versin = wide(zz * scale);
+    let sin = wide((wide(z) * wide(w) * wide(scale)) as f32);
+    let (x, y) = (wide(v.x), wide(v.y));
     Vec3::new(
-        v.x * (1.0 - versin) + v.y * sin,
-        v.y - (v.x * sin + v.y * versin),
+        ((1.0 - versin) * x + sin * y) as f32,
+        (y - (sin * x + versin * y)) as f32,
         v.z,
     )
 }

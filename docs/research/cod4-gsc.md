@@ -4850,6 +4850,15 @@ at another address.
 | `setVoteString`, `setVoteTime`, `setVoteYesCount`, `setVoteNoCount` | 0x80bb7e0, 0x80bb73e, 0x80bb360, 0x80bb320 | CoD2's, on configstrings 14, 13, 15 and 16, the time as `<ms> <sv_serverId>` (`%i %i`, 0x8217f7b). VERIFIED live |
 | `setWinningPlayer`, `setWinningTeam` | 0x80bd504, 0x80bd412 | CoD2's, on configstring 19. VERIFIED live |
 | `getClanId()`, `getClanName()` | 0x80bb2a4, 0x80bb294 | `"0"` and `""`. VERIFIED live |
+| `getMoveDelta`, `getAngleDelta` | 0x80bec78, 0x80bed82 | CoD2's, kept on the x87 stack: `XAnimGetRelDelta` (0x81b5f84) into the leaf 0x81b58ce with a last argument of 0, `RotationToYaw` (0x819196a). VERIFIED live, 6 clips by 4 spans |
+| `getBrushModelCenter(ent)` | 0x80c199a | CoD2's, `r.absmin` at +0x124. VERIFIED live, brush models and triggers |
+| `isValidGameType(name)` | 0x80c25f8 | CoD2's, off the list at 0x8582e50. VERIFIED live |
+| `mapExists(name)` | 0x80bb556 | `SV_MapExists` (0x817c18c): 1 when the file `maps/mp/<name>.d3dbsp` (0x8237842) opens. A map in a fastfile has no such file, so `mapExists("mp_crash")` is 0 on mp_crash, and `map("mp_backlot")` (9.5) leaves the server where it is. VERIFIED live. vcod's `map` loads the map |
+| `getFractionStartAmmo(name)` | 0x80ac09c | `getFractionMaxAmmo`'s (9.5) with `startAmmo` (def+0x320). VERIFIED live |
+| `isWeaponDetonationTimed(name)` | 0x80bd59e | `timedDetonation` (def+0x5ac): 1 for `frag_grenade_mp`, 0 for the claymore, the C4, the RPG and a name with no weapon. VERIFIED live |
+
+The capture is `crates/cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt`; vcod
+prints the same digits (`builtins::script_mods`).
 
 ## 10. Arrays are values
 

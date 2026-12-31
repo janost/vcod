@@ -410,13 +410,10 @@ Ranked by how much a player notices, worst first.
 5. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
-- Script functions a mod may call and vcod lacks: `animhasnotetrack`,
+- Script functions a mod may call and vcod lacks:
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
-  `enableaimassist`, `getangledelta`, `getanimlength`,
-  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnorthyaw`, `getnumparts`,
-  `getpartname`, `isvalidgametype`, `setbottomarc`, `setchannelvolumes`,
-  `setentertime`, `setleftarc`, `setreverb`, `setrightarc`, `settoparc`
+  `enableaimassist`, `setbottomarc`, `setchannelvolumes`, `setentertime`,
+  `setleftarc`, `setreverb`, `setrightarc`, `settoparc`
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.

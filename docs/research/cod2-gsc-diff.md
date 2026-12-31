@@ -1044,8 +1044,20 @@ VERIFIED live where a row says so.
 | `setVoteString(text)`, `setVoteTime(ms)`, `setVoteYesCount(n)`, `setVoteNoCount(n)` | 0x8116e3a, 0x8116ee2, 0x8116f72, 0x8116fdc | nothing without an argument; else configstring 16, 15, 17 or 18. The first three then write `level`'s own vote into the later ones: `setVoteString` the time (0x864ce9c), and it and `setVoteTime` the yes count (0x864cea4), all three the no count (0x864cea8). So under a script's vote, where those are 0, `setVoteYesCount(8)` after `setVoteNoCount(9)` leaves 8 and 0. VERIFIED live |
 | `setWinningPlayer(ent)`, `setWinningTeam(team)` | 0x8115a82, 0x8115b40 | the key `winner` of configstring 22: the entity's number + 1; -2 allies, -1 axis, 0 none, each in lower case only, else `Illegal team string '%s'. Must be allies, axis, or none.` VERIFIED live |
 | `getClanId()`, `getClanName()`, `getClanDescription()`, `getClanMotto()`, `getClanURL()` | 0x81105c0, 0x81105d4, 0x81105fc, 0x81105e8, 0x8110610 | `"0"` for the first, `""` for the rest, on any entity. VERIFIED live |
+| `getMoveDelta(anim[, start, end])`, `getAngleDelta(...)` | 0x8114d74, 0x8114e8c | `end time must be between 0 and 1`, then the start's. `XAnimGetRelDelta` (0x80c1664) hands the corpse's leaf (0x80bde02, cod2-combat.md 6.2) a last argument of 0 for `XAnimCalcDelta`'s 1, so the travel is in the clip's frame at `start`, not at `end`. The rotation goes through `RotationToYaw` (0x80a7ad8), in degrees; a loop's wrap adds travel and no turn. A branch of the tree and a clip with no root track give zeros. VERIFIED live, 7 clips by 4 spans |
+| `getAnimLength(anim)` | 0x811116c | `(float)numframes / framerate`; a branch is `non-primitive animation has no concept of length`. VERIFIED live |
+| `animHasNotetrack(anim, note)` | 0x81111ee | the note's own case; the loader ends every list with an `end` (0x80c3e62). VERIFIED live |
+| `getBrushModelCenter(ent)` | 0x811125c | half the sum of `r.absmin` and `r.absmax`, for any entity: a `script_origin`'s and a `script_model`'s origin, a player's 35 above his origin as snapped to whole units. VERIFIED live |
+| `getNumParts(model)`, `getPartName(model, i)` | 0x81160e0, 0x8116112 | the xmodel's bones in the file's order, `index out of range (0 - %d)`. A model with no file is the default one, a part with no name, and its name is the error `bad model`. A name that does not start with `xmodel/`, in any case, is a `Com_Error` that ends the server (`bad model name '%s'`, 0x814acfa): vcod fails the script's thread. VERIFIED live |
+| `getNorthYaw()` | 0x8114fac | `atof` of configstring 11 |
+| `isValidGameType(name)` | 0x8116dee | 1 or 0 off `Scr_ParseGameTypeList`'s names (0x81182ca), in any case; undefined without an argument. VERIFIED live |
 | `soundExists(alias)` | 0x8111cfa | `Com_FindSoundAlias` (0x80acc42): the rows the level's `loadspec` admits (cod2-sound.md 6), in any case. VERIFIED live. vcod reads them at the first call (`vcod_cod2::soundalias`) |
+| `getFractionStartAmmo(name)`, `getFractionMaxAmmo(name)` | 0x80fa5a4, 0x80fa6de | the reserve over `startAmmo` (def+0x1c0) or the ammo type's `maxAmmo`; 1 for a weapon he does not hold and for an amount of 0 or less, 0 for no reserve. 50 rounds for the mp40 are 0.260417 both ways. VERIFIED live |
+| `getNormalHealth()` | 0x8111f60 | a player's health over `maxHealth`, any other entity's health as it is. VERIFIED live |
 | `disableGrenadeBounce()`, `enableGrenadeBounce()` | 0x81126e8, 0x81126ba | `ent->flags` 0x8000 on and off. `G_RunMissile` traces a grenade's move again with the struck one's contents 0 when it is set (0x810e35b..0x810e39d), the ground snap after it not |
+
+The capture is `crates/cod2/tests/fixtures/builtins/toujane.txt`; vcod prints
+the same digits (`builtins::script_mods`).
 
 ### 5.3 The stock gametypes
 

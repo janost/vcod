@@ -346,6 +346,12 @@ impl AreaTree {
         })
     }
 
+    /// `r.absmin` and `r.absmax` as the last link wrote them, which an unlink and a link with no
+    /// contents leave.
+    pub fn abs_box(&self, ent: u32) -> ([f32; 3], [f32; 3]) {
+        (self.ents.get(ent as usize)).map_or_else(Default::default, |e| (e.absmin, e.absmax))
+    }
+
     /// The xy box an entity's last link filed it under, `None` while it is
     /// not linked.
     pub fn filed(&self, ent: u32) -> Option<([f32; 2], [f32; 2])> {

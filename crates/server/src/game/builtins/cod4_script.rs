@@ -33,6 +33,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("devaddyaw", empty),
     ("devaddroll", empty),
     ("setprintchannel", empty),
+    ("mapexists", map_exists),
     ("getassignedteam", zero),
     ("buttonpressed", zero),
     ("sqrt", sqrt),
@@ -285,6 +286,18 @@ fn pitch_range(host: &mut GameHost, recv: Recv) -> Result<&mut [f32; 2], ErrorKi
     let gun = host.turrets.get_mut(&id);
     gun.map(|g| &mut g.pitch_range)
         .ok_or_else(|| ErrorKind::Custom("entity is not a turret".into()))
+}
+
+/// `mapExists(name)` (0x80bb556): whether `maps/mp/<name>.d3dbsp` is a file, which no map in a
+/// fastfile is. Undefined without a name.
+fn map_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    if a.is_empty() {
+        return Ok(Value::Undefined);
+    }
+    let name = string(cx, a.first(), "mapExists takes a map name")?;
+    let path = format!("maps/mp/{name}.d3dbsp");
+    let known = host.assets.as_ref().is_some_and(|s| s.exists(&path));
+    Ok(Value::Int(i32::from(known)))
 }
 
 /// `trigger useTriggerRequireLookAt()` (0x80c613a): the use list then takes it only from a player

@@ -85,6 +85,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("map", load_map),
     ("allclientsprint", all_clients_print),
     ("clientprint", client_print),
+    ("getanimlength", get_anim_length),
+    ("animhasnotetrack", anim_has_notetrack),
+    ("getnumparts", get_num_parts),
+    ("getpartname", get_part_name),
     ("soundexists", sound_exists),
     // Constants of the binary (0x81105fc, 0x81105e8, 0x8110610).
     ("getclandescription", super::script_mods::empty_string),
@@ -158,6 +162,62 @@ pub(super) fn all_clients_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args:
     let cmd = print_command(cx, args.first())?;
     host.client_commands.push(Recipient::All, cmd);
     Ok(Value::Undefined)
+}
+
+/// `getAnimLength(anim)` (0x811116c): frames over the rate.
+fn get_anim_length(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::script_mods::anim_name(cx, args.first())?;
+    let clip = super::script_mods::cod2_clip(host, &name);
+    clip.map(|c| Value::Float(c.duration()))
+        .ok_or(ErrorKind::BadType(
+            "non-primitive animation has no concept of length",
+        ))
+}
+
+/// `animHasNotetrack(anim, note)` (0x81111ee), in the note's own case. The loader ends every clip's
+/// list with an `end` (0x80c3e62).
+fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let note = super::args::string(cx, args.get(1), "animHasNotetrack takes a notetrack")?;
+    let name = super::script_mods::anim_name(cx, args.first())?;
+    let clip = super::script_mods::cod2_clip(host, &name);
+    let has = clip.is_some_and(|c| note == "end" || c.notes.iter().any(|(n, _)| *n == note));
+    Ok(Value::Int(i32::from(has)))
+}
+
+/// The part names of an `xmodel/<name>` argument, in the file's order; a model with no file is one
+/// nameless part, as retail's default. Retail ends the server on a name without the `xmodel/`.
+fn part_names(
+    host: &GameHost,
+    cx: &Cx,
+    v: Option<&Value>,
+) -> Result<Vec<Option<String>>, ErrorKind> {
+    let name = super::args::string(cx, v, "that builtin takes a model name")?;
+    let file = (name.get(..7).filter(|p| p.eq_ignore_ascii_case("xmodel/")))
+        .map(|_| &name[7..])
+        .ok_or_else(|| ErrorKind::Custom(format!("bad model name '{name}'")))?;
+    let bones = (host.fs.as_deref()).and_then(|fs| vcod_common::model::load_bones(fs, file).ok());
+    Ok(bones.map_or(vec![None], |b| {
+        b.into_iter().map(|b| Some(b.name)).collect()
+    }))
+}
+
+/// `getNumParts(model)` (0x81160e0).
+fn get_num_parts(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    Ok(Value::Int(part_names(host, cx, args.first())?.len() as i32))
+}
+
+/// `getPartName(model, index)` (0x8116112).
+fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let parts = part_names(host, cx, args.first())?;
+    let index = int(cx, args.get(1), "getPartName takes an index")?;
+    match usize::try_from(index).ok().and_then(|i| parts.get(i)) {
+        Some(Some(name)) => Ok(Value::String(cx.intern_exact(name))),
+        Some(None) => Err(ErrorKind::BadType("bad model")),
+        None => Err(ErrorKind::Custom(format!(
+            "index out of range (0 - {})",
+            parts.len() - 1
+        ))),
+    }
 }
 
 /// `soundExists(alias)` (0x8111cfa): a name of the level's alias table, in any case.

@@ -2,11 +2,20 @@
 //! binaries agree. An address pair is `cod2_lnxded` 1.3's, then `cod4_lnxded` 1.7's; the rules are in
 //! cod2-gsc-diff.md 5.2.3 and cod4-gsc.md 9.5.3.
 
-use vcod_gsc::{Cx, EntId, ErrorKind, Value};
+use std::sync::Arc;
 
-use super::args::{int, string};
+use glam::Vec3;
+use vcod_cod2::rootdelta;
+use vcod_common::xanim::XAnim;
+use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
+
+use super::args::{float, int, string};
+use super::client::client_receiver;
+use super::entity::entity_receiver;
 use super::{Builtin, Recv, Ret};
+use crate::game::entity::GEntity;
 use crate::game::host::GameHost;
+use crate::game::slot::ClientSlot;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("setvotestring", set_vote_string),
@@ -26,6 +35,18 @@ pub const NAMES: &[(&str, Builtin)] = &[
         Ok(Value::String(cx.intern_exact("0")))
     }),
     ("getclanname", empty_string),
+    ("getmovedelta", get_move_delta),
+    ("getangledelta", get_angle_delta),
+    ("getbrushmodelcenter", get_brush_model_center),
+    ("getnorthyaw", get_north_yaw),
+    ("isvalidgametype", is_valid_game_type),
+    ("getnormalhealth", get_normal_health),
+    ("getfractionstartammo", |h, cx, r, a| {
+        fraction_ammo(h, cx, r, a, |w| w.start)
+    }),
+    ("getfractionmaxammo", |h, cx, r, a| {
+        fraction_ammo(h, cx, r, a, |w| w.max)
+    }),
 ];
 
 pub(super) fn empty_string(_: &mut GameHost, cx: &mut Cx, _: Recv, _: &[Value]) -> Ret {
@@ -87,10 +108,217 @@ fn set_winner(host: &mut GameHost, winner: i32) -> Ret {
     Ok(Value::Undefined)
 }
 
+/// The anim and the two node times of `getMoveDelta` and `getAngleDelta`, 0 and 1 unless given. The
+/// end is checked ahead of the start.
+fn delta_args(cx: &Cx, a: &[Value]) -> Result<(String, f32, f32), ErrorKind> {
+    let time = |i: usize, unset: f32, usage| match a.get(i) {
+        None => Ok(unset),
+        v => match float(cx, v, usage)? {
+            t if (0.0..=1.0).contains(&t) => Ok(t),
+            _ => Err(ErrorKind::BadType(usage)),
+        },
+    };
+    let end = time(2, 1.0, "end time must be between 0 and 1")?;
+    let start = time(1, 0.0, "start time must be between 0 and 1")?;
+    Ok((anim_name(cx, a.first())?, start, end))
+}
+
+pub(super) fn anim_name(cx: &Cx, v: Option<&Value>) -> Result<String, ErrorKind> {
+    match v {
+        Some(&Value::Anim(a)) => Ok(cx.resolve(a).to_ascii_lowercase()),
+        Some(v) => Err(ErrorKind::Custom(format!(
+            "type {} is not an anim",
+            v.type_name()
+        ))),
+        None => Err(ErrorKind::BadType("parameter 1 does not exist")),
+    }
+}
+
+/// A leaf of the anim tree as its file holds it; `None` for a branch, which has none.
+pub(super) fn cod2_clip(host: &mut GameHost, name: &str) -> Option<Arc<XAnim>> {
+    let fs = host.fs.clone()?;
+    host.hit_rigs.clip(&*fs, name)
+}
+
+/// `getMoveDelta(anim[, start, end])` (0x8114d74, 0x80bec78): zero for a branch of the tree and for
+/// a clip without a root track.
+fn get_move_delta(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let (name, start, end) = delta_args(cx, a)?;
+    let delta = match host.as_cod4() {
+        Some(c4) => (c4.anim_clips.get(&name))
+            .and_then(|c| c.root.as_ref())
+            .map(|r| r.move_delta(start, end)),
+        None => cod2_clip(host, &name).map(|c| rootdelta::move_delta(&c, start, end)),
+    };
+    Ok(Value::Vector(delta.unwrap_or(Vec3::ZERO).to_array()))
+}
+
+/// `getAngleDelta(anim[, start, end])` (0x8114e8c, 0x80bed82): the root's turn in degrees.
+fn get_angle_delta(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let (name, start, end) = delta_args(cx, a)?;
+    let yaw = match host.as_cod4() {
+        Some(c4) => (c4.anim_clips.get(&name))
+            .and_then(|c| c.root.as_ref())
+            .map(|r| r.angle_delta(start, end)),
+        None => cod2_clip(host, &name).map(|c| rootdelta::angle_delta(&c, start, end)),
+    };
+    Ok(Value::Float(yaw.unwrap_or(0.0)))
+}
+
+/// `getBrushModelCenter(ent)` (0x811125c, 0x80c199a): the middle of `r.absmin` and `r.absmax`, for
+/// any entity.
+fn get_brush_model_center(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    let id = entity_arg(host, a.first())?;
+    let boxed = |e: &GEntity| e.link.is_some() || e.client.is_some();
+    if host.ents.get(id).is_some_and(boxed) {
+        let (lo, hi) = host.area.abs_box(id.0);
+        return Ok(Value::Vector(std::array::from_fn(|k| {
+            (lo[k] + hi[k]) * 0.5
+        })));
+    }
+    // vcod files no box for the rest, which are points.
+    let origin = cx.intern_folded("origin");
+    Ok(host.get_field(cx, id, origin))
+}
+
+/// `getNorthYaw()` (0x8114fac, 0x80c1f0e): the worldspawn's `northyaw` off its configstring.
+fn get_north_yaw(host: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
+    let text = host.configstrings[host.profile.spawn.northyaw_slot].as_str();
+    Ok(Value::Float(super::cvar::atof(text)))
+}
+
+/// `isValidGameType(name)` (0x8116dee, 0x80c25f8): undefined without a name.
+fn is_valid_game_type(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    if a.is_empty() {
+        return Ok(Value::Undefined);
+    }
+    let name = string(cx, a.first(), "isValidGameType takes a name")?;
+    let known = host.gametype_name(&name).is_some();
+    Ok(Value::Int(i32::from(known)))
+}
+
+/// `ent getNormalHealth()` (0x8111f60, 0x80c3bea): a player's health over his maximum, anything
+/// else's health as it is.
+fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let health = cx.intern_folded("health");
+    let health = host.get_field(cx, id, health);
+    let health = float(cx, Some(&health), "no health")?;
+    let max = ClientSlot::of_entity(&host.ents, id)
+        .map(|s| host.clients[s.index()].vitals.max_health as f32)
+        .filter(|_| health != 0.0);
+    Ok(Value::Float(max.map_or(health, |max| health / max)))
+}
+
+/// A held weapon's reserve, no clip, and the two amounts a script measures it by.
+struct Reserve {
+    held: i32,
+    start: i32,
+    max: i32,
+}
+
+/// `self getFractionStartAmmo(name)` (0x80fa5a4, 0x80ac09c) and `getFractionMaxAmmo(name)`
+/// (0x80fa6de, 0x80abf94): 1 for a weapon he does not hold and for an amount of 0 or less.
+fn fraction_ammo(
+    host: &mut GameHost,
+    cx: &Cx,
+    recv: Recv,
+    a: &[Value],
+    of: fn(&Reserve) -> i32,
+) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let reserve = if host.as_cod4().is_some() {
+        let w = super::cod4_client::weapon_arg(host, cx, a.first())?;
+        let c4 = host.cod4();
+        let l = &c4.clients[slot].loadout;
+        w.filter(|&w| l.has(w)).map(|w| {
+            let d = &c4.table.defs[w];
+            Reserve {
+                held: l.ammo[d.ammo_slot],
+                start: d.start_ammo,
+                max: d.max_ammo,
+            }
+        })
+    } else {
+        let name = string(cx, a.first(), "that builtin takes a weapon name")?;
+        let index = host.weapon_index(&name);
+        let held = index.filter(|&i| host.clients[slot].weapons.holds(i));
+        held.and_then(|i| host.weapons.get(i)).map(|d| Reserve {
+            held: i32::from(host.clients[slot].ammo.ammo[d.ammo_index]),
+            start: d.start_ammo as i32,
+            max: d.max_ammo as i32,
+        })
+    };
+    let full = reserve.map(|r| (r.held.max(0), of(&r)));
+    Ok(Value::Float(match full.filter(|&(_, all)| all > 0) {
+        Some((held, all)) => (f64::from(held) / f64::from(all)) as f32,
+        None => 1.0,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::script::ScriptRuntime;
     use vcod_gsc::Vm;
+
+    /// `captured`'s `PROBE` lines against the ones a level's script logged.
+    fn assert_answers(rt: &ScriptRuntime, ours: &[&str], captured: &str) {
+        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+        let retail: Vec<&str> = captured
+            .lines()
+            .map(str::trim_end)
+            .filter(|l| l.starts_with("PROBE"))
+            .collect();
+        assert!(retail.len() > 50, "{} captured lines", retail.len());
+        assert_eq!(ours.len(), retail.len());
+        let differs = ours.iter().zip(&retail).filter(|(o, r)| o != r);
+        let differs: Vec<_> = differs
+            .map(|(o, r)| format!("retail {r}\n  ours {o}"))
+            .collect();
+        assert!(differs.is_empty(), "{}", differs.join("\n"));
+    }
+
+    #[test]
+    fn a_cod2_mods_script_reads_retails_answers() {
+        const GSC: &str =
+            include_str!("../../../../cod2/tests/fixtures/builtins/probe_builtins.gsc");
+        const RETAIL: &str = include_str!("../../../../cod2/tests/fixtures/builtins/toujane.txt");
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        vcod_cod2::model::register();
+        let name = "maps/mp/gametypes/probe_builtins".to_string();
+        let mut level = crate::game::cod2::Cod2Level::load_with_script(
+            std::rc::Rc::new(fs),
+            "mp_toujane",
+            "probe_builtins",
+            (name, GSC.to_string()),
+            crate::cvars::Cvars::new(),
+            0,
+        )
+        .expect("load probe_builtins");
+        level.run_frame(50);
+        let log = level.rt.script_log().iter().map(|l| l.trim_end());
+        let ours: Vec<&str> = log.filter(|l| l.starts_with("PROBE")).collect();
+        assert_answers(&level.rt, &ours, RETAIL);
+    }
+
+    static COD4_PROBE: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/mod_calls");
+
+    #[test]
+    fn a_cod4_mods_script_reads_retails_answers() {
+        const RETAIL: &str =
+            include_str!("../../../../cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt");
+        let probe = std::path::Path::new(&*COD4_PROBE);
+        let Some(level) = crate::game::cod4::level::probe_level(probe) else {
+            return;
+        };
+        let log = level.rt.host.game_log.iter().map(|(_, l)| l.trim_end());
+        let ours: Vec<&str> = log.filter(|l| l.starts_with("PROBE")).collect();
+        assert_answers(&level.rt, &ours, RETAIL);
+    }
 
     /// A call that is wrong and what its thread dies of, on both games but for the last rows. `self`
     /// is a player.
@@ -101,9 +329,28 @@ mod tests {
         const BOTH: &[(&str, &str)] = &[
             ("setWinningTeam(\"Allies\");", TEAM),
             ("setWinningPlayer(3);", "not an entity"),
+            ("getBrushModelCenter(newHudElem());", "not an entity"),
+            ("getMoveDelta(\"walk\");", "type string is not an anim"),
+            ("getAngleDelta(\"walk\", -0.1);", "start time must be"),
+            ("getAngleDelta(\"walk\", 2, 1.5);", "end time must be"),
             ("setVoteTime(\"soon\");", "the vote takes a number"),
+            ("self getFractionStartAmmo();", "takes a weapon name"),
         ];
-        const COD2_ONLY: &[(&str, &str)] = &[];
+        const COD2_ONLY: &[(&str, &str)] = &[
+            (
+                "getAnimLength(%torso);",
+                "non-primitive animation has no concept of length",
+            ),
+            (
+                "getNumParts(\"weapon_mp40\");",
+                "bad model name 'weapon_mp40'",
+            ),
+            ("getPartName(\"xmodel/nosuch\", 0);", "bad model"),
+            (
+                "getPartName(\"xmodel/nosuch\", 1);",
+                "index out of range (0 - 0)",
+            ),
+        ];
         const COD4_ONLY: &[(&str, &str)] = &[];
         for (profile, own) in [(&COD2, COD2_ONLY), (&COD4, COD4_ONLY)] {
             for (call, error) in BOTH.iter().chain(own) {

@@ -446,6 +446,8 @@ const ROWS: &[Row<Two>] = rows! {
     getfractionmaxammo: "f = self getFractionMaxAmmo(level.gun) * weaponMaxAmmo(level.gun); \
          level.r = (f > 10.99 && f < 11.01) + int(self getFractionMaxAmmo(\"nosuch_mp\"));"
         => answer, Is(2);
+    getfractionstartammo: "level.r = int(self getFractionStartAmmo(level.gun) * weaponStartAmmo(level.gun) + 0.5) \
+         + 1000 * int(self getFractionStartAmmo(\"nosuch_mp\"));" => answer, Is(1011);
     getammocount: "level.r = self getAmmoCount(level.gun);" => answer, Is(18);
     anyammoforweaponmodes: "level.r = self anyAmmoForWeaponModes(level.gun);" => answer, Is(1);
     givemaxammo: "self giveMaxAmmo(level.gun);" => |t| rounds(t).0, Moves;

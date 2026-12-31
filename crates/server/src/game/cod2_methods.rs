@@ -294,6 +294,11 @@ const ROWS: &[Row<Fight>] = rows! {
     reset: "level.hud = newClientHudElem(self); level.hud.x = 9; level.hud.fontscale = 2; \
          level.hud setTimer(5);" => fresh_hud, Is(0);
     reset: "level.hud reset();" => fresh_hud, Is(1);
+    getfractionmaxammo: "self setWeaponSlotWeapon(\"primaryb\", \"mp40_mp\"); \
+         self setWeaponSlotAmmo(\"primaryb\", 50); \
+         level.r = int(self getFractionMaxAmmo(\"mp40_mp\") * 1000000);" => answer, Is(260_416);
+    getfractionstartammo: "level.r = int(self getFractionStartAmmo(\"mp40_mp\") * 1000000) \
+         + int(self getFractionStartAmmo(\"nosuch_mp\"));" => answer, Is(260_417);
     setvotestring: "setVoteString(\"again\"); setVoteString();" => |f| vote(f, "0|again|0|0"), Is(1);
     setvotetime: "setVoteTime(12345);" => |f| vote(f, "12345|again|0|0"), Is(1);
     setvoteyescount: "setVoteYesCount(7);" => |f| vote(f, "12345|again|7|0"), Is(1);
@@ -306,6 +311,8 @@ const ROWS: &[Row<Fight>] = rows! {
     getclanid: "level.r = self getClanId() == \"0\" && self getClanName() == \"\" \
          && self getClanDescription() == \"\" && self getClanMotto() == \"\" \
          && self getClanURL() == \"\";" => answer, Is(1);
+    getbrushmodelcenter: "at = self.origin; self spawn(at, self.angles); \
+         level.r = int(distance(getBrushModelCenter(self), at + (0, 0, 35)) * 100);" => answer, Is(0);
     // `r.clientMask` is the entity's, which a spawn leaves alone.
     hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
     show: "self show();" => shown, Is(1);
@@ -314,6 +321,9 @@ const ROWS: &[Row<Fight>] = rows! {
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
         => |f| stat(f, 0), By(-20);
     setnormalhealth: "self setNormalHealth(0.5);" => |f| stat(f, 0), Is(50);
+    getnormalhealth: "m = spawn(\"script_origin\", self.origin); m.health = 3; \
+         level.r = int(self getNormalHealth() * 100 + 0.5) + 1000 * int(m getNormalHealth()); \
+         m delete();" => answer, Is(3050);
     allowspectateteam: "self allowSpectateTeam(\"axis\", false);"
         => |f| i32::from(f.level.rt.host.clients[0].no_spectate), Moves;
     cloneplayer: "self clonePlayer(1000);"
