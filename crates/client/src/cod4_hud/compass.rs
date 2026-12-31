@@ -656,7 +656,11 @@ mod tests {
         assert_eq!(x, [snap.ps.get_f32("origin[0]").unwrap(), 5000.0]);
         assert!(tex, "the ping's image draws");
         // a mod's own items: each owner draw at its place, under its own `visible when`, a plain
-        // one beside them
+        // one beside them that reads a client dvar no server sent
+        let client_dvar: vcod_cod4::assets::ui::Statement = {
+            use vcod_cod4::assets::ui::ExpEntry::{Op, Str};
+            [Op(28), Str("cg_drawBreathHint".into()), Op(1)].into()
+        };
         let mut hud = hud;
         let mut images = |own: bool| {
             let menus = &mut hud.loaded.as_mut().unwrap().script_menus;
@@ -670,6 +674,7 @@ mod tests {
                             (it.kind, it.owner_draw, it.style) = (0, 0, 3);
                             it.rect = [0.0, 0.0, 9.0, 9.0];
                             it.background = Some("hint_mantle".into());
+                            it.exps.visible = client_dvar.clone();
                         }
                         _ => it.name = "own".into(),
                     }

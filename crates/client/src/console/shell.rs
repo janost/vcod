@@ -915,6 +915,8 @@ const COD4_HUD_DVARS: [(&str, &str, Domain); 6] = {
 /// [`Shell::register_cod4_options`]'s dvars: name, default, flags
 /// (`Dvar_RegisterNew` 0x56c350 calls, cod4-front-end.md 9).
 const COD4_OPTION_DVARS: &[(&str, &str, u32)] = &[
+    // 0x43af51
+    ("cg_drawBreathHint", "1", ARCHIVE),
     // cod4-hud.md 17
     ("cg_friendlyNameFadeIn", "0", CHEAT),
     ("cg_enemyNameFadeIn", "250", CHEAT),
