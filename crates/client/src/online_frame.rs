@@ -5,6 +5,7 @@ use crate::frontend::connect::{load_bar, map_picture};
 use crate::frontend::paint::fill;
 use crate::redraw::{Tick, empty_frame};
 use vcod_common::net::Transport;
+use vcod_common::net::cod1::CS_WIND_V22;
 use vcod_common::net::msg::{CsField, PsField};
 
 /// The loading screen drawn again between the steps of a load, which holds the frame until the map
@@ -284,7 +285,6 @@ impl App {
             input,
             predictor,
             self.hud.as_mut(),
-            &mut self.fx,
             &mut self.flame,
             &mut self.quick_chat,
         );
@@ -490,6 +490,10 @@ impl App {
                 net::NetEvent::ConfigstringChanged(3) => {
                     self.audio
                         .set_ambient(&self.fs, net::info_value_for_key(net.configstring(3), "n"));
+                }
+                // Off a command only: retail does not read the gamestate's (uo cgame 0x30039313).
+                net::NetEvent::ConfigstringChanged(CS_WIND_V22) if net.protocol().is_uo() => {
+                    self.fx.set_wind(net.configstring(CS_WIND_V22));
                 }
                 // `CG_ConfigStringModified` re-runs
                 // `CG_RegisterItems` on CS 8 (cgame 0x3002c70a).

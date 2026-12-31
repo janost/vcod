@@ -279,6 +279,8 @@ struct Particle {
     vel: Vec3,
     /// `acceleration` with `gravity` added on z, world space.
     accel: Vec3,
+    /// The share of the wind a delayed element starts with, 0 to 1.
+    wind: f32,
     rot: f32, // degrees
     rot_delta: f32,
     /// Half-extent at spawn and at death (grammar doc R4).
@@ -1006,6 +1008,7 @@ struct SpawnCx {
     /// The camera's frustum, for `frustumCull` (CoD4 only).
     frustum: Option<Frustum>,
     uo: UoRules,
+    wind: Vec3,
     /// The light at `at`, for a CoD4 effect with an element that takes some.
     light: Option<[u8; 3]>,
     /// This play of the effect, and the one whose runner started it, or itself.
@@ -1226,6 +1229,14 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         if em.flags & attr::ABSOLUTE_VEL2 == 0 {
             accel = turned(accel);
         }
+        // Never turned by the element's frame (CoDUOMP.exe 0x4a7eba, grammar doc R6).
+        let wind = match em.cod2 {
+            None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
+            _ => 0.0,
+        };
+        if due(spawn, now) {
+            vel += cx.wind * wind;
+        }
         let pose = em.cod4_frame.map(|run| match run {
             efx::Cod4Frame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
             // a bolted element turns with the tag as it stands
@@ -1441,6 +1452,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             pos,
             vel,
             accel,
+            wind,
             rot,
             rot_delta,
             size0,
@@ -1572,6 +1584,7 @@ struct StepCx<'a> {
     now: f64,
     world: Option<&'a dyn FxWorld>,
     bolts: &'a HashMap<Bolt, BoltFrame>,
+    wind: Vec3,
 }
 
 /// A delayed element starts in the frame it falls due in, at age 0, moved on by what it is late
@@ -1626,6 +1639,8 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             }
         }
         if std::mem::take(&mut p.waits) {
+            let tag = p.bolt.and_then(|id| cx.bolts.get(&id));
+            p.vel += tag.map_or(cx.wind, |f| f.unrotate(cx.wind)) * p.wind;
             start_late(p, now);
         }
         let frame = match p.bolt {
@@ -2298,6 +2313,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         pos: head,
         vel,
         accel: Vec3::ZERO,
+        wind: 0.0,
         rot: 0.0,
         rot_delta: 0.0,
         size0: width,
@@ -2378,6 +2394,8 @@ pub struct FxSystem {
     rewind_ms: Option<f32>,
     /// See [`Self::set_uo_rules`].
     uo_rules: UoRules,
+    /// See [`Self::set_wind`].
+    wind: Vec3,
     /// CoD2's and CoD4's tracers in flight ([`Self::spawn_local_tracer`]).
     cod2_tracers: Vec<cod2_tracer::Tracer>,
     /// CoD4 trails on their effects' tags.
@@ -2462,6 +2480,7 @@ impl FxSystem {
             shakes: Vec::new(),
             rewind_ms: None,
             uo_rules: UoRules::default(),
+            wind: Vec3::ZERO,
             cod2_tracers: Vec::new(),
             trails: Vec::new(),
             phys_plays: Vec::new(),
@@ -2504,6 +2523,17 @@ impl FxSystem {
     /// its systeminfo `sv_night`, or the plain ones.
     pub fn set_uo_rules(&mut self, rules: UoRules) {
         self.uo_rules = rules;
+    }
+
+    /// United Offensive's `setWind`, `text` its configstring: pitch, yaw, roll and strength in
+    /// units a second (CoDUOMP.exe 0x4a04f0). Kept over a `map_restart`.
+    pub fn set_wind(&mut self, text: &str) {
+        let v = vcod_common::text::scan_floats(text);
+        let &[pitch, yaw, _, strength, ..] = v.as_slice() else {
+            return;
+        };
+        let [forward, ..] = angles_to_axis_msvc([pitch, yaw, 0.0]);
+        self.wind = Vec3::from(forward) * strength;
     }
 
     /// United Offensive's `F <ms>` (`rewindFx`; uo cgame trap 0xf0,
@@ -2606,10 +2636,11 @@ impl FxSystem {
         self.warned.clear();
     }
 
-    /// A freshly loaded cgame: [`Self::clear`], and the view weapon's
-    /// `tag_brass` back to its zeroed start.
+    /// A freshly loaded cgame: [`Self::clear`], no wind (CoDUOMP.exe 0x4af890), and the view
+    /// weapon's `tag_brass` back to its zeroed start.
     pub fn restart_cgame(&mut self) {
         self.clear();
+        self.wind = Vec3::ZERO;
         self.view_brass = Vec3::ZERO;
     }
 
@@ -2883,6 +2914,7 @@ impl FxSystem {
             cull_from,
             frustum: self.frustum,
             uo: self.uo_rules,
+            wind: self.wind,
             light: effect.and_then(|e| self.light_on(e, at)),
             instance,
             owner: parent.runner.map_or(instance, |(owner, _)| owner),
@@ -3084,6 +3116,7 @@ impl FxSystem {
             cull_from: None,
             frustum: self.frustum,
             uo: self.uo_rules,
+            wind: self.wind,
             light: self.light_on(&effect, at),
             instance: 0,
             owner: 0,
@@ -3130,6 +3163,7 @@ impl FxSystem {
             now,
             world,
             bolts: &self.bolts,
+            wind: self.wind,
         };
         step_pool(&mut self.particles, &cx, &mut self.rng, &mut self.chains);
         drop_oldest(&mut self.chains, MAX_PENDING);
@@ -5336,6 +5370,58 @@ mod tests {
         s.set_tag_bolts(&HashMap::new());
         s.step(0.2, 0.2, None);
         assert_eq!(s.counts().0, 0);
+    }
+
+    /// CoDUOMP.exe 0x4a7eba.
+    #[test]
+    fn a_scripts_wind_carries_the_elements_it_affects() {
+        const NORTH: &str = "0.00 90.00 0.00 100.00";
+        // How far a second of `before`, then `after` from when a tenth has passed, takes one.
+        let moved = |keys: &str, before: &str, after: &str| {
+            let mut fs = Pk3Fs::empty();
+            let file = format!("Particle\n{{\nlife 10000\nwind 50\n{keys}\nshaders gfx/a\n}}\n");
+            fs.overlay("fx/a.efx", file.into_bytes());
+            let mut s = FxSystem::new();
+            s.set_wind(before);
+            let tag = TagBolt { entity: 7, slot: 1 };
+            let pose = |axis| TagPose {
+                origin: Vec3::ZERO,
+                axis,
+            };
+            let level = pose([Vec3::X, Vec3::Y, Vec3::Z]);
+            s.spawn_on_tag(&fs, "fx/a.efx", tag, level, 0.0);
+            s.step(0.1, 0.1, None);
+            s.set_wind(after);
+            let turned = pose([Vec3::Y, -Vec3::X, Vec3::Z]);
+            s.set_tag_bolts(&HashMap::from([(tag, turned)]));
+            s.step(0.1, 0.2, None);
+            let from = centers(&s, 0.2)[0];
+            s.step(1.0, 1.2, None);
+            centers(&s, 1.2)[0] - from
+        };
+        let blown = "spawnFlags affectedByWind";
+        let late = "spawnFlags affectedByWind\ndelay 150";
+        let riding = "spawnFlags affectedByWind\ndelay 150\nflags relative";
+        for (case, keys, before, after, want) in [
+            ("no wind", blown, "", "", Vec3::ZERO),
+            ("half of it", blown, NORTH, NORTH, Vec3::Y * 50.0),
+            ("without the flag", "", NORTH, NORTH, Vec3::ZERO),
+            ("up", blown, "-90 0 0 10", "", Vec3::Z * 5.0),
+            ("set after the spawn", blown, "", NORTH, Vec3::ZERO),
+            ("due after it is set", late, "", NORTH, Vec3::Y * 50.0),
+            ("due on a turned tag", late, NORTH, NORTH, Vec3::Y * 50.0),
+            ("riding a turned tag", riding, NORTH, NORTH, Vec3::Y * 50.0),
+        ] {
+            let got = moved(keys, before, after);
+            assert!((got - want).length() < 1e-2, "{case}: {got}");
+        }
+
+        let mut s = FxSystem::new();
+        s.set_wind(NORTH);
+        s.clear();
+        assert_ne!(s.wind, Vec3::ZERO, "a map_restart keeps the wind");
+        s.restart_cgame();
+        assert_eq!(s.wind, Vec3::ZERO, "a new cgame starts calm");
     }
 
     #[test]

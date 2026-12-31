@@ -2286,7 +2286,9 @@ fn restart_live_cgame(
     };
     let weapons = live_weapons(fs, configstrings.get(7).map_or("", String::as_str));
     *phase = Phase::Live(Box::new(live.restart_cgame(weapons)));
-    fresh_cgame(view, input, predictor, hud, fx, flame, quick_chat);
+    fresh_cgame(view, input, predictor, hud, flame, quick_chat);
+    // A load does this as the gamestate comes: a wind set since then stands.
+    fx.restart_cgame();
     true
 }
 
@@ -2298,7 +2300,6 @@ fn fresh_cgame(
     input: &mut play::input::PlayInput,
     predictor: &mut play::predict::Predictor,
     hud: Option<&mut hud::Hud>,
-    fx: &mut fx::sim::FxSystem,
     flame: &mut fx::flame::FlameSystem,
     quick_chat: &mut quick_chat::QuickChat,
 ) {
@@ -2309,7 +2310,6 @@ fn fresh_cgame(
     if let Some(hud) = hud {
         hud.restart_cgame();
     }
-    fx.restart_cgame();
     *flame = fx::flame::FlameSystem::default();
     quick_chat.clear();
 }
@@ -6500,7 +6500,6 @@ mod tests {
             &mut play::input::PlayInput::default(),
             &mut play::predict::Predictor::default(),
             Some(&mut hud),
-            &mut fx::sim::FxSystem::new(),
             &mut flame,
             &mut quick_chat,
         );

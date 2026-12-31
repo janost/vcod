@@ -76,7 +76,7 @@ Arity is the count of numeric tokens: 1 fixed, 2 min/max (uniform per spawn), 3 
 | `bounce` | 1 (21), 2 (3) | `bounce 0.5 0.7` | `Emitter`, `Tail` | elasticity (R9) |
 | `density` | 1 (126) | `density 4` | `Emitter` only | game units between `emitfx` plays (R10) |
 | `variance` | 1 (28), 2 (41) | `variance 1 5` | `Emitter` only | game units, jitter on that spacing (R10) |
-| `wind` | 1 (10), 2 (1) | `wind 100` | `Particle` only | unitless; pairs with `affectedByWind` |
+| `wind` | 1 (10), 2 (1) | `wind 100` | `Particle` only | percent of the wind, read under `affectedByWind` on UO only (R6) |
 | `nonUniformScale` | 1 (81, always `1`) | `nonUniformScale 1` | `Particle`, `Emitter` | boolean (R4) |
 | `name` | free text (127 to 236 words) | `name Copy of Unnamed Particle 0` | all render blocks | editor label |
 | `flags` | token list | `flags usePhysics impactKills useAlpha` | all render blocks | section 3 |
@@ -145,7 +145,7 @@ Top-level `flags`, 11 tokens:
 | `cheapOrgCalc` | 30 | skips rotating the sampled `origin` into the emitter frame (R6) |
 | `absoluteVel` | 22 | `velocity` in world space (R6) |
 | `randrotaroundfwd` | 10 | INFERRED from the name: random initial roll about the forward axis |
-| `affectedByWind` | 1 | INFERRED from the name: moved by `wind` |
+| `affectedByWind` | 1 | the script's wind joins the velocity, on UO only (R6) |
 
 ## 4. Defaults: what a missing key means
 
@@ -185,7 +185,7 @@ R7 reads the template initializer; this table states the result per key, with th
 - `rgb`, `alpha`: `[0, 1]`; every value in the corpus falls there.
 - `bounce`: elasticity (R9); values cluster in `[0.5, 2]`.
 - `density`, `variance`: game units (R10).
-- `wind`, `nonUniformScale`: unitless.
+- `wind`: percent (R6). `nonUniformScale`: unitless.
 
 ## 6. Working set: effects the event mapping references
 
@@ -433,6 +433,8 @@ From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0x
 - UO's runner adds the near end back: instance `i` waits `ftol(i * step + delay.min)` ms (`CoDUOMP.exe` 0x4a7218..0x4a723d, the `fadd` at 0x4a722f); 1.5's (`CoDMP.exe` 0x499078..0x499088) does not. VERIFIED (the instructions), and VERIFIED, film: `1st_exp_v2.efx`'s fire (`delay 1000 7000`) shows a second after a vehicle's death on UO. vcod: `UoRules::even_from_min`.
 - VERIFIED, 1.1 paks: 91 blocks in 50 files set it (Particle 67, OrientedParticle 10, Emitter 6, Tail 5, FxRunner 3); 26 blocks in 19 files have a non-zero `delay`. Six with one value (`delay 100`: `cannon/dust`, `fire/medFireLightSmoke`, `fire/medFireTop`, `fire/smallFireWindow`, `smoke/largethick`, `smoke/largethick2`) spawn every instance at 0 ms; count-1 blocks (`tagged/tracers`, `tagged/verlingtracer`, `atmosphere/verlingpop`, `atmosphere/antiair_tracers2`, the `jh_animfire*` ones) take 0 where the range drew; `bridgelinger` (`3e4 4e4`, count 7 or 8) and `oneshotblacksmokelinger` (`1.5e5 2.1e5`, count 90 to 120) step from 0 by about 1.3 s and 0.6 s.
 - Other bits: `org2fromTrace` 0x10, `traceImpactFx` 0x20, `org2isOffset` 0x40, `cheapOrg2Calc` 0x200, `axisFromSphere` 0x2, `randrotaroundfwd` 0x1000, `rgbComponentInterpolation` 0x4000, `affectedByWind` 0x10000, `lessAttenuation` 0x20000.
+- `affectedByWind` (0x10000): VERIFIED (the instructions), CoDUOMP.exe 0x4a7eba..0x4a7f18: on a `Particle`, `OrientedParticle`, `Tail` or `Emitter` one draw of the `wind` range (+0x120/+0x124, parser 0x4ac280, 0 without the key) times 0.01 times the wind vector joins the velocity. It is added after the turn into the element's frame, so it stays in world axes with or without `absoluteVel`, and as the element is created, so a delayed one takes the wind of the frame it falls due in and one in flight keeps what it left with. The vector is what a script set (`coduo-diff.md` 13.1). 1.1 and 1.5 only print `FX_PORT wind TBD.`. vcod: `FxSystem::set_wind`.
+- Its users: one block in 1.1's and 1.5's files (`fx/explosions/exploder1.efx`, no `wind` key) and 355 blocks in 159 of United Offensive's 2194, 338 `Particle` and 17 `Tail`, 42 of them without a `wind` key, so still. The multiplayer files reach nine: the smoke trails of the bazooka, panzerschreck and panzerfaust, `fire_trail_25`, a tank's `1st_exp_v2` and `burn_smoke`, and mp_foy's `mp_belltower_exp`. `lofx/` holds low detail copies. No stock script calls `setWind` in multiplayer.
 
 No per-effect or global size scale exists on these paths, and muzzle-flash world effects get no clamping; they are ordinary `Particle`/`Tail`/`Light` primitives.
 
