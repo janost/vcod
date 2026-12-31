@@ -469,9 +469,6 @@ Client:
 
 Server:
 
-- Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
-  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`
-  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
 - `sv_fps` cannot be changed: the server always runs 20 frames a second
   ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Pings").
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,

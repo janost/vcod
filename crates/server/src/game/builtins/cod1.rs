@@ -14,6 +14,7 @@ use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 use crate::game::mover::door;
 use crate::game::slot::ClientSlot;
+use crate::game::turret::TurretRecord;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getweaponmodel", get_weapon_model),
@@ -38,6 +39,15 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("ambientstop", super::env::ambient_stop),
     ("setreverb", set_reverb),
     ("setentertime", set_enter_time),
+    // 1.5's.
+    ("setrightarc", set_right_arc),
+    ("setleftarc", set_left_arc),
+    ("settoparc", set_top_arc),
+    ("setbottomarc", set_bottom_arc),
+    ("saysquad", super::client::say_squad),
+    // `Scr_Prof_Begin` and `Scr_Prof_End` are empty.
+    ("prof_begin", super::args::noop),
+    ("prof_end", super::args::noop),
     // UO's.
     ("giveclipammo", give_clip_ammo),
 ];
@@ -344,6 +354,43 @@ fn set_reverb(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
 fn set_enter_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     int(cx, args.first(), "setEnterTime takes a number")?;
+    Ok(Value::Undefined)
+}
+
+/// The gun and its new arc, never negative.
+fn arc<'h>(
+    host: &'h mut GameHost,
+    cx: &Cx,
+    recv: Recv,
+    args: &[Value],
+) -> Result<(&'h mut TurretRecord, f32), ErrorKind> {
+    let gun = host.turrets.get_mut(&entity_receiver(recv)?);
+    let gun = gun.ok_or(ErrorKind::BadType("entity is not a turret"))?;
+    let degrees = float(cx, args.first(), "a turret's arc is a number")?;
+    Ok((gun, degrees.max(0.0)))
+}
+
+fn set_right_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let (gun, degrees) = arc(host, cx, recv, args)?;
+    gun.yaw_range[0] = -degrees;
+    Ok(Value::Undefined)
+}
+
+fn set_left_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let (gun, degrees) = arc(host, cx, recv, args)?;
+    gun.yaw_range[1] = degrees;
+    Ok(Value::Undefined)
+}
+
+fn set_top_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let (gun, degrees) = arc(host, cx, recv, args)?;
+    gun.pitch_range[0] = -degrees;
+    Ok(Value::Undefined)
+}
+
+fn set_bottom_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let (gun, degrees) = arc(host, cx, recv, args)?;
+    gun.pitch_range[1] = degrees;
     Ok(Value::Undefined)
 }
 
