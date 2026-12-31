@@ -319,6 +319,7 @@ pub(super) struct FxPass {
     pub(super) runs: Vec<FxRun>,
     /// The particle clouds, whose runs ride `runs`.
     pub(super) clouds: fx_cloud::CloudPass,
+    pub(super) laser: cod4_laser::LaserPass,
 }
 
 /// One stage of a same-shader run of fx quads.
@@ -342,6 +343,8 @@ pub(super) struct FxRun {
     pub(super) outdoor: bool,
     /// A run of CoD2 clouds has instances and no quads.
     pub(super) cloud: Option<std::ops::Range<u32>>,
+    /// CoD4's laser: a run of no quads.
+    pub(super) laser: Option<cod4_laser::LaserRun>,
     /// Its image's; read for a cloud alone, as the stock sprites are all of the common filter.
     pub(super) filter: TexFilter,
     /// Drawn through `FxPass::always_pipelines`.
@@ -557,6 +560,7 @@ impl Renderer {
                         && sh.is_some_and(|sh| sh.outdoor)
                         && self.fx.clouds.has_outdoor(),
                     cloud: None,
+                    laser: None,
                     filter: TexFilter::Common,
                     depth_always: draw.depth_always,
                 });
@@ -753,6 +757,14 @@ pub(super) fn create_fx_pass(
     .map(|(label, fs_entry, blend)| make_in(label, fs_entry, blend, &hard_layout, true));
 
     let clouds = fx_cloud::CloudPass::new(device, format, camera_layout, texture_layout, samples);
+    let laser = cod4_laser::LaserPass::new(
+        device,
+        format,
+        camera_layout,
+        texture_layout,
+        soft_layout,
+        samples,
+    );
     let outdoor_pipelines = [
         ("fx outdoor pipeline", "fs_outdoor", None),
         (
@@ -794,6 +806,7 @@ pub(super) fn create_fx_pass(
         textures: HashMap::new(),
         runs: Vec::new(),
         clouds,
+        laser,
         image_layout,
     }
 }

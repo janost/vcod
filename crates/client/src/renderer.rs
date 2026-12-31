@@ -58,6 +58,7 @@ mod cod4_distort_live;
 mod cod4_dof_live;
 #[cfg(test)]
 mod cod4_draws_live;
+mod cod4_laser;
 #[cfg(test)]
 mod cod4_live;
 #[cfg(test)]

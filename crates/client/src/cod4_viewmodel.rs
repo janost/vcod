@@ -812,11 +812,13 @@ struct RigKey {
     knife: bool,
 }
 
-/// The gun's `tag_flash` and `tag_brass` are in view space (X right, Y up, -Z forward).
+/// The gun's tags are in view space (X right, Y up, -Z forward).
 pub struct Cod4ViewFrame {
     pub frame: Option<ViewFrame>,
     pub fov: f32,
     pub tags: WeaponTags,
+    /// `tag_laser`, else `tag_flash` (0x43a940).
+    pub laser: Option<(Vec3, Quat)>,
     /// The aliases the main clip's notetracks mapped this frame.
     pub sounds: Vec<String>,
     /// [`ViewPs::gun_dir`] for the crosshair.
@@ -955,6 +957,7 @@ impl Cod4View {
                 self.fov,
             ),
             tags: WeaponTags::default(),
+            laser: None,
             sounds: Vec::new(),
             gun_dir: None,
             camera: Mat4::IDENTITY,
@@ -1104,6 +1107,7 @@ impl Cod4View {
             flash: tag("tag_flash"),
             brass: tag("tag_brass"),
         };
+        out.laser = tag("tag_laser").or(out.tags.flash);
         if hidden {
             if new_models.is_some() {
                 self.pending_models = new_models;
@@ -1218,6 +1222,7 @@ mod tests {
             }),
             fov: 65.0,
             tags: WeaponTags::default(),
+            laser: None,
             sounds: Vec::new(),
             gun_dir: None,
             camera: Mat4::IDENTITY,

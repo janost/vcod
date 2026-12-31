@@ -1131,6 +1131,7 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
         ),
     ),
     ("fx", FX_WGSL),
+    ("cod4_laser", cod4_laser::LASER_WGSL),
     ("sky", SKY_WGSL),
     ("sky_cube", cod2::SKY_CUBE_WGSL),
     ("cod2_water", cod2_water::COD2_WATER_WGSL),

@@ -250,8 +250,9 @@ The weapon byte is the client's own pick
   `r_lightTweakSunLight` (9.6.3), `r_normalMap`, `r_specularMap` (9.6.4),
   `r_texFilterDisable` (9.11), `r_blur`, `fx_enable`, `cg_draw2D`,
   `cg_scoreboardHeight`, `cg_hudGrenadeIconMaxRangeFrag`, `Offset`,
-  `Height` and `Width`, and `bg_viewKickScale`, `Min` and `Max`. The values
-  end with the server. Not yet: `cg_laserForceOn`.
+  `Height` and `Width`, `bg_viewKickScale`, `Min` and `Max`, and the view
+  weapon's laser with its light on the wall (`cg_laserForceOn`,
+  `cg_laserLight`; cod4-effects.md 23). The values end with the server.
 - `cg_drawFPS` (`Off`, `Simple`, `SimpleRanges`, `Verbose`) in the upper right
   corner, as 1.7 draws it ([cod4-hud.md](../research/cod4-hud.md) 28).
 - The sun of the eleven maps that have one: its flare, and a screen that

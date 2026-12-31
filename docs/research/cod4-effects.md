@@ -2058,3 +2058,41 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
 
 vcod: `Cod4Effects::smoke_grenades`, against the snapshot's time, as its events are
 raised with the snapshot.
+
+## 23. The laser (`cg_laserForceOn`)
+
+- 0x43a590, called through 0x43a940 from the view weapon alone (0x456e90, past the
+  test that the gun draws, 0x456dd1): under `cg_laserForceOn` (0, cheat, 0x43c539), or
+  night vision with the weapon's `laserSightDuringNightvision`, which no stock weapon
+  sets (cod4-gsc.md 9.5.2). VERIFIED (the instructions).
+- It starts at the gun's `tag_laser`, else its `tag_flash`, along the tag's first
+  axis: a trace of `cg_laserRangePlayer` 1500 under 0x2806831 past the own client.
+  VERIFIED (the instructions). It is `CG_Trace`'s call of 0x459ef0, with two trailing
+  zeros, not the rounds' locational one (12.2), so it passes a script model with no
+  `solid`, as mp_crash's cars. VERIFIED (the instructions, the retail client's
+  pictures).
+- The beam goes into the tracers' pool (12): one segment, no screw, `gfx_laser`, up to
+  `cg_laserEndOffset` 0.5 short of the hit, white, its alpha 1 at the gun and
+  `(int)((1 - fraction) * 255)` at the end. Its half width is `cg_laserRadius` 0.8 at
+  the gun, at the end times `1 + d * cg_laserFlarePct (0.2) * 0.01`, `d` from the eye to
+  the end. VERIFIED (the instructions and the constants).
+- Under `cg_laserLight` (1, archived, 0x43c6a4) a light goes into the list at 0x1113680:
+  from `cg_laserLightBeginOffset` 13 off the gun to `cg_laserLightEndOffset` -3 short
+  of the hit, so 3 past it, plus `cg_laserLightBodyTweak` 15 when the hit's contents
+  meet 0x2004000. Shorter than 4, it is 4 long about its middle. Its radius is
+  `cg_laserLightRadius` 3 times the beam's widening. VERIFIED (the instructions and
+  the constants).
+- `laser.hlsl` blends (InvDestColor, One). With `D` the detail map at
+  `uv * 0.1 + (0.01 x + 0.007 z + 0.05 t, 0.01 y + 0.007 z)`, the point `(x, y, z)` on
+  the beam's axis and `t` the time, and `D'` the same map at 3.2 times that, it writes
+  `lerp(fogColor, colour * (4 D D' + 0.2), fog) * alpha`: dust that drifts through the
+  beam. VERIFIED (bytecode, `--example techset_shaders localized_common_mp laser`).
+- `post_light.hlsl` blends (One, One) with no depth test. It takes the point behind the
+  pixel from `floatZ` and writes the colour map at u = its distance from the light's
+  line over the radius. VERIFIED (bytecode, `post_light`). Retail draws it on an
+  eight-sided prism round the line (0x49f330), vcod over the whole screen: outside the
+  radius the map's edge is black.
+
+vcod: `cod4_laser` places them, `renderer::cod4_laser` draws them as two runs of the
+effects' list, ahead of the sprites of their sort (0x4990ad, 0x4990b8). The other
+`cg_laser*` numbers are constants.

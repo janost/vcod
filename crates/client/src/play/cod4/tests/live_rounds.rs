@@ -247,7 +247,7 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
 }
 
 /// A script mover with no `solid`, traced by its model's collision (`CG_LocationalTraceDObj`,
-/// cod4-combat.md 13.1).
+/// cod4-combat.md 13.1). The laser's plain trace passes it (cod4-effects.md 23).
 #[test]
 fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     use crate::cod4_fx::OwnView;
@@ -381,6 +381,22 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
                     &world.clip,
                     &s.level.shot_solids,
                 ) {
+                    let dir = (h.end - h.start).normalize_or_zero();
+                    let laser = crate::cod4_laser::Laser::new(
+                        (h.start, glam::Quat::from_rotation_arc(Vec3::X, dir)),
+                        scene.eye,
+                        crate::cod4_fx::ShotWorld {
+                            clip: &world.clip,
+                            solids: &s.level.shot_solids,
+                        },
+                        scene.view.client_num,
+                        false,
+                    );
+                    let past = laser.end.distance(h.start) - h.end.distance(h.start);
+                    assert!(
+                        past > 10.0,
+                        "the laser {past} past the round's end on the car"
+                    );
                     rounds.push((h.start, h.end));
                 }
             }

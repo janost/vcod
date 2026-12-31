@@ -1013,6 +1013,9 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ),
         ("player_meleeRange", "64", CHEAT, RANGE),
         ("cg_draw2D", "1", CHEAT, Domain::Bool),
+        // cod4-effects.md 23
+        ("cg_laserForceOn", "0", CHEAT, Domain::Bool),
+        ("cg_laserLight", "1", ARCHIVE, Domain::Bool),
         ("fx_enable", "1", CHEAT, Domain::Bool),
         (
             "cg_scoreboardHeight",
