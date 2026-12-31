@@ -76,6 +76,10 @@ Callback_StartGameType()
 	say("hud_defined", isdefined(h));
 	say("hud_mark", h.mark);
 	say("hud_x", h.x);
+	h.mark = undefined;
+	say("hud_mark_cleared", h.mark);
+	h.x = undefined;
+	say("hud_x_cleared", 1);
 	h2 = newHudElem();
 	say("hud_equals_new", h == h2);
 	wait 0.3;
