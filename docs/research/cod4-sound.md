@@ -157,7 +157,10 @@ vcod plays a 2D row flat on its `Local`, `Menu`, `Music`, `Announcer` or
 `Shellshock` channel by name, an unrestricted 2D row on `Auto2d`, which never
 replaces a voice, and a 3D one on `Weapon`, `Voice`, `Item`, `Body` or `Auto`.
 The mapping is vcod's; retail's per-channel voice limits and priorities are
-not modelled.
+not modelled. A shock record's volume, which `setChannelVolumes` and the held
+breath take too, is read by the row (`cod4-client-view.md` 8):
+`flashbang_explode_*` rides `nonshock`, 1.0 under `shock/flashbang.shock`
+where `auto` has 0.05. VERIFIED (the zones).
 
 ## 4. The event sounds
 

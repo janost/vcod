@@ -84,7 +84,7 @@ impl AudioSystem {
 
     /// The channels' volumes and the room's wet level as the last [`Self::step`] left them.
     #[cfg(test)]
-    pub(crate) fn heard_levels(&self) -> ([f32; 11], f32) {
+    pub(crate) fn heard_levels(&self) -> (alias::ChannelVolumes, f32) {
         (self.table.channel_volumes(), self.room_wet)
     }
 
