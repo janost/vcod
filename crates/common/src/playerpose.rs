@@ -1438,13 +1438,13 @@ pub struct PoseInputs<'a> {
     pub group_pitch: f32,
     /// A gunner's legs: the turret group and its rows and leaves with the
     /// weights the body placement gave them
-    /// (`turretpose::GunnerPlacement::rows`), in place of the group's clip.
+    /// (`turretpose::GunnerPlacement::rows`), wherever the group plays.
     pub turret_leaves: Option<(usize, &'a [TurretRow])>,
     /// The turret group a gunner's legs last left, and the rows its
     /// placement last gave it, which it blends out on
     /// (cod11-turrets.md 13.9).
     pub turret_left: Option<(usize, &'a [TurretRow])>,
-    /// `None` for a mounted or dead body.
+    /// `None` for a 1.1 gunner or a corpse.
     pub controllers: Option<Controllers>,
     /// A UO rider's [`seat_leaves`] by node, played in place of any layer of either channel on it.
     /// The current seat's comes first, then the node a seat change left, on which the old legs clip
@@ -1604,8 +1604,8 @@ fn with_player_tree(
     ]);
 }
 
-/// Whether `l` is the turret group a drawn body left for a clip off the gun. The release's teleport
-/// cleared every leaf under it (`CG_ResetPlayerEntity`, cod11-movers.md 15.8.4).
+/// Whether `l` is the turret group a drawn body left, and no rows are known for it: the release's
+/// teleport cleared every leaf under it (`CG_ResetPlayerEntity`, cod11-movers.md 15.8.4).
 fn left_bare(inputs: &PoseInputs, l: &crate::animclock::Layer) -> bool {
     let group = |wire: i32| {
         let node = inputs.anims.index.node_id(wire);
@@ -1623,37 +1623,87 @@ pub struct Leaf {
     pub weight: f32,
 }
 
+/// A child of the legs or the torso node: a clip, or the turret group or one of its rows at its
+/// weight over its own children.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LeafTree {
+    Leaf(Leaf),
+    Node(f32, Vec<LeafTree>),
+}
+
+impl LeafTree {
+    /// Its leaves in the order [`Self::map`] meets them.
+    pub fn leaves(&self) -> Vec<&Leaf> {
+        match self {
+            LeafTree::Leaf(l) => vec![l],
+            LeafTree::Node(_, kids) => kids.iter().flat_map(LeafTree::leaves).collect(),
+        }
+    }
+
+    /// The sampler's tree, `leaf` making each of its leaves.
+    pub fn map<'a, C>(
+        &self,
+        leaf: &mut dyn FnMut(&Leaf) -> crate::dobjanim::Tree<'a, C>,
+    ) -> crate::dobjanim::Tree<'a, C> {
+        match self {
+            LeafTree::Leaf(l) => leaf(l),
+            LeafTree::Node(weight, kids) => crate::dobjanim::Tree::Node {
+                weight: *weight,
+                children: kids.iter().map(|k| k.map(leaf)).collect(),
+            },
+        }
+    }
+}
+
 /// The tree [`pose_player`] blends, unsampled: `main`'s legs and torso nodes, each its weight and
-/// its leaves in anim index order. `None` for a gunner's or a rider's legs, whose rows this does
-/// not carry.
+/// its children in anim index order. `None` for a rider's legs, whose leaves this does not carry.
 pub fn player_leaves(
     inputs: &PoseInputs,
     mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
-) -> Option<[(f32, Vec<Leaf>); 2]> {
-    if inputs.turret_leaves.is_some() || !inputs.seat_leaves.is_empty() {
+) -> Option<[(f32, Vec<LeafTree>); 2]> {
+    if !inputs.seat_leaves.is_empty() {
         return None;
     }
-    let mut node = |layers: &[crate::animclock::Layer]| -> Vec<Leaf> {
+    let mut leaf = |name: &str, l: &crate::animclock::Layer, weight: f32| -> Option<LeafTree> {
+        let anim = clip(name)?;
+        let time = match l.time.filter(|_| inputs.node_time) {
+            Some(t) => t,
+            None => {
+                let frames = anim.frame_count.saturating_sub(1).max(1) as f32;
+                anim.frame_pos(l.seconds, anim.looping) / frames
+            }
+        };
+        Some(LeafTree::Leaf(Leaf {
+            clip: name.to_string(),
+            time,
+            weight,
+        }))
+    };
+    let nodes = &inputs.anims.tree.nodes;
+    let mut node = |layers: &[crate::animclock::Layer]| -> Vec<LeafTree> {
         let mut layers: Vec<&crate::animclock::Layer> = layers.iter().collect();
         layers.sort_by_key(|l| l.index);
         layers
             .into_iter()
-            .filter(|l| !left_bare(inputs, l))
             .filter_map(|l| {
+                let group = [inputs.turret_leaves, inputs.turret_left]
+                    .into_iter()
+                    .flatten()
+                    .find(|(n, _)| inputs.anims.index.node_id(l.index) == Some(*n));
+                if let Some((_, rows)) = group {
+                    let row = |(w, leaves): &TurretRow| {
+                        let kids = leaves
+                            .iter()
+                            .filter_map(|&(n, w)| leaf(&nodes.get(n)?.name, l, w));
+                        LeafTree::Node(*w, kids.collect())
+                    };
+                    return Some(LeafTree::Node(l.weight, rows.iter().map(row).collect()));
+                }
+                if left_bare(inputs, l) {
+                    return None;
+                }
                 let name = clip_name(inputs.anims, l.index, inputs.group_pitch, 0.0)?;
-                let anim = clip(name)?;
-                let time = match l.time.filter(|_| inputs.node_time) {
-                    Some(t) => t,
-                    None => {
-                        let frames = anim.frame_count.saturating_sub(1).max(1) as f32;
-                        anim.frame_pos(l.seconds, anim.looping) / frames
-                    }
-                };
-                Some(Leaf {
-                    clip: name.to_string(),
-                    time,
-                    weight: l.weight,
-                })
+                leaf(name, l, l.weight)
             })
             .collect()
     };

@@ -11,7 +11,7 @@ use vcod_cod4::pmove::{PlayerState, Rules, button};
 use vcod_common::pmove::{FallHeights, MoveRules};
 use vcod_common::text::float_prefix;
 
-use super::{Landing, MantleProbe, Sources};
+use super::{GameBody, Landing, MantleProbe, Sources};
 use crate::bots::bridge;
 use crate::game::cod4::clip::{Brush4, Cod4Clip};
 use crate::world::World;
@@ -21,17 +21,20 @@ use crate::world::World;
 /// graph walks under 1.5's ([`super::cod2::GRAPH_RULES`]).
 pub const GRAPH_RULES: MoveRules = MoveRules::V1_5;
 
-/// 1.7's `bg_fallDamageMinHeight` and `MaxHeight` (cod4-pmove.md's dvar table): the graph's walks
-/// and the bots judge a drop by them ([`super::with_falls`]), not by CoD1's 256 and 480.
-pub const FALLS: FallHeights = FallHeights {
-    min: 128.0,
-    max: 300.0,
+/// 1.7's `bg_fallDamageMinHeight` and `MaxHeight` (cod4-pmove.md's dvar table), and its wire, which
+/// carries a move key's sign alone: the graph's walks and the bots go by them.
+pub const BODY: GameBody = GameBody {
+    falls: FallHeights {
+        min: 128.0,
+        max: 300.0,
+    },
+    whole_keys: true,
 };
 
 /// Runs `f` with the graph's walks moving and judging drops as CoD4's:
-/// [`GRAPH_RULES`] and [`FALLS`].
+/// [`GRAPH_RULES`] and [`BODY`].
 pub fn moving<R>(f: impl FnOnce() -> R) -> R {
-    super::with_rules(GRAPH_RULES, || super::with_falls(FALLS, f))
+    super::with_rules(GRAPH_RULES, || super::with_body(BODY, f))
 }
 
 /// Whether the graph is built for bots that read a leap's lip: CoD4's

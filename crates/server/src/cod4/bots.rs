@@ -1548,6 +1548,68 @@ mod tests {
         assert!(manned - placed < 300, "manned {} ticks on", manned - placed);
     }
 
+    /// Come up onto the top at this pace, a run off it flies past the ledge 51 under it, down to
+    /// the street.
+    #[test]
+    fn cod4_bot_backs_down_a_drop_its_graph_backed_down() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut sv = Cod4Server::new(
+            super::super::Cod4Config {
+                map: "mp_backlot".into(),
+                gametype: "war".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+            },
+            3,
+        );
+        sv.set_cvar("sv_pure", "0");
+        sv.load(Some(&install)).unwrap();
+        let slot = sv.add_peaceful_bots(1)[0];
+        sv.game.bots.as_mut().unwrap().wait_for_graph();
+        let top = glam::Vec3::new(317.2, -230.4, 236.125);
+        let pace = glam::Vec3::new(88.0, 46.0, 0.0);
+        let ledge = glam::Vec3::new(320.5, -184.1, 184.7);
+        let mut now = Instant::now();
+        let mut placed = None;
+        for tick in 0..1200 {
+            now += Duration::from_millis(50);
+            super::super::Cod4Game::drain_console(&mut sv);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+            let level = sv.game.level.as_mut().unwrap();
+            let playing = level.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
+            let Some(mut ps) = level.pm_state(slot) else {
+                continue;
+            };
+            let free = playing && ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0;
+            match placed {
+                None if free => {
+                    ps.origin = top;
+                    ps.velocity = pace;
+                    ps.write_wire(&mut level.players[slot].as_mut().unwrap().ps);
+                    let bots = sv.game.bots.as_mut().unwrap().bots_mut();
+                    (bots.get_mut(&slot).unwrap()).force_goal(Some(ledge.into()));
+                    placed = Some(tick);
+                }
+                Some(at) if tick > at + 1 => {
+                    assert!(
+                        ps.origin.z > ledge.z - 39.0,
+                        "past the ledge: {}",
+                        ps.origin
+                    );
+                    if ps.on_ground() && ps.origin.distance(ledge) < 24.0 {
+                        break;
+                    }
+                    assert!(tick < at + 200, "never on the ledge: {}", ps.origin);
+                }
+                _ => {}
+            }
+        }
+        assert!(placed.is_some(), "the bot spawned");
+    }
+
     /// The crease holds a body under every key, on retail 1.7 too.
     #[test]
     fn cod4_bot_held_in_a_crease_respawns_without_cheats() {

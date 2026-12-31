@@ -265,8 +265,8 @@ function: read its doc comment. Here is what binds code elsewhere.
 - The fight's footwork turns off any drop `nav::drop_ahead` reads, not only
   one that hurts (`turn_footwork`): that threshold missed runs off slopes. It
   turns the keys: zeroed, bots stood still at every lip.
-- Every walk moves by the rules and the step set on its thread
-  (`nav::with_rules`, `nav::with_step`). A walk that builds its body with
+- Every walk moves by the rules, the step and the game body set on its thread
+  (`nav::with_rules`, `with_step`, `with_body`). A walk that builds its body with
   `PlayerState::spawn` instead proves the edge under 1.1's rules. CoD2's step
   (`Cod2Walk`) is off, CoD4's (`Cod4Walk`) runs with `VC_NAV_COD4=1`.
 - A bot's line that asks who sees whom, a post's and a cover's among them,

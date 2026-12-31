@@ -17,6 +17,7 @@ use vcod_cod4::skel::worlds_of;
 use vcod_common::animclock::Times;
 use vcod_common::bonetrace::{PriorityMap, bone_trace_worlds_cod4};
 use vcod_common::playerpose::{Cod4Arith, Controllers};
+use vcod_common::turretpose::TurretRow;
 use vcod_gsc::{EntId, Value};
 
 use super::level::{Cod4Level, PsExt, ps};
@@ -308,9 +309,9 @@ struct Posed4 {
     built: bool,
 }
 
-/// Everything [`pose4`] reads that moves within a frame: the time, the
-/// rig, the body's frame and its controls, the floats by their bits. The
-/// body's clips move only in its end frame, which drops its kept pose.
+/// Everything [`pose4`] reads that moves within a frame: the time, the rig, the body's frame and its
+/// controls, the floats by their bits. The clips move only in the end frame and a gunner's rows in
+/// his placement, which drop the kept pose.
 struct PoseKey {
     now: i32,
     rig: Arc<PlayerRig>,
@@ -390,7 +391,7 @@ fn pose4(
             sampled,
         },
         None => Pose4 {
-            buf: b.pose_in(rig, set, src, f, now, true, None),
+            buf: b.pose_in(rig, set, src, f, now, true),
             sampled: Vec::new(),
         },
     }
@@ -630,6 +631,13 @@ fn cod4_body() -> PlayerBody {
 }
 
 impl Combat4 {
+    /// The rows a gunner's placement left on his tree.
+    pub(super) fn set_turret(&mut self, slot: usize, rows: Option<(usize, Vec<TurretRow>)>) {
+        let b = &mut self.bodies[slot];
+        b.body.turret = rows;
+        b.pose = None;
+    }
+
     /// `viewKick`'s write (0x80c455c): `slot`'s blood is `damage`, `from` the source to his origin.
     /// `damage_fromWorld` stands if a hit of this frame set it.
     pub(super) fn view_kick(&mut self, slot: usize, damage: i32, from: Vec3) {
@@ -2331,7 +2339,7 @@ impl Cod4Level {
     pub fn corpse_leaves_for_test(
         &mut self,
         number: u32,
-    ) -> Option<[(f32, Vec<vcod_common::playerpose::Leaf>); 2]> {
+    ) -> Option<[(f32, Vec<vcod_common::playerpose::LeafTree>); 2]> {
         let c = self
             .shot_corpses()
             .into_iter()
@@ -2348,7 +2356,7 @@ impl Cod4Level {
     pub fn player_leaves_for_test(
         &mut self,
         slot: usize,
-    ) -> Option<[(f32, Vec<vcod_common::playerpose::Leaf>); 2]> {
+    ) -> Option<[(f32, Vec<vcod_common::playerpose::LeafTree>); 2]> {
         let f = self.body_frame(slot, Vec3::ZERO)?;
         let now = self.level_time();
         let src = self.combat.src.clone()?;

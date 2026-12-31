@@ -240,7 +240,7 @@ not yet confirmed on 1.7.
   and controllers, eased once in a frame that poses it (cod4-combat.md
   3.3).
 - Left out: the clip's float node time and the `duration` floor of 500 ms
-  (`BG_FinalizePlayerAnims`); `hideWeapon` and the knife model; turret gunners' placement.
+  (`BG_FinalizePlayerAnims`); `hideWeapon` and the knife model.
   Death ragdolls are section 10.
 
 ### 6.1 When a watched body's clips start
@@ -275,11 +275,35 @@ not yet confirmed on 1.7.
   returns, a killcam, a round restart, and 100 pictures a second instead of
   20: no node time is 0.002 of a cycle off. VERIFIED (gdb).
   `shots/scenes/crash_clips` keeps the first.
-- Still apart: when a man lets go of a mounted gun, 1.7 fades his gunner's
-  pose out over 400 ms into the stand (goal weights 0.001, 0.126, 0.251 and
-  on, a snapshot each), as nothing clears the leaves of the turret's group.
-  VERIFIED (gdb and pictures, an SAW on mp_overgrown). vcod drops the group
-  in one picture, CoD2's look (`playerpose::left_bare`).
+
+### 6.2 A gunner's pose fades in and out
+
+- While a man is placed on a gun, `CG_PlayerTurretPositionAndBlend` sets the
+  turret group's rows and columns on his own tree at goal time 0
+  (cod4-gsc.md 9.2.3). The group itself comes in over 400 ms, the stance
+  window, as the clip before it goes out. VERIFIED (gdb: 0.001, 0.126,
+  0.251 and on, a picture of 50 ms each).
+- When he lets go, no reset clears the tree (6.1). The setter gives the
+  group, its rows and its leaves goal 0 over the same 400 ms, so their
+  shares stay as the last placement left them and he rises off the gun over
+  eight pictures. VERIFIED (the same).
+- A man who spawns again in place in the middle of the fade fades on. One
+  who dies in it, or on the gun, hands the rows to his corpse with the tree
+  (9), whose death clip comes in over them. His next life enters the
+  snapshot anew and has none. VERIFIED (the same).
+- A gunner's controls get zero targets (0x406a60) and ease to them like any
+  others (0x407250), so his spine and head turn level in the first three
+  pictures on the gun and do not jump. VERIFIED (the instructions, gdb:
+  `back_up` 39, 21, 3, 0 degrees). CoD2's cgame does the same (Mac 0x182b82).
+- The server's placement sets the same goals at time 0 on the tree its hit
+  boxes read (0x80b82dc, 0x80b8328, 0x80b83c9, 0x80b843f, 0x80b849b), and
+  nothing there clears them at the release. VERIFIED (the instructions). So
+  a round meets the pose the client draws, the fade included. INFERRED.
+- vcod: `PlayerBody::turret` keeps the group and its rows with the clips.
+  `playerpose::player_leaves` hands them to 1.7's sampler as nodes of their
+  own. `shots/scenes/overgrown_gunner` holds 1.7's shares of 128 pictures of
+  a gunner, matched to 0.003, and his controls to 0.02 degrees. VERIFIED
+  (the test).
 
 ## 7. The anim script in pmove
 
@@ -550,6 +574,10 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   client, and keeps its own tree. Nothing else writes the slot, so a
   corpse keeps the models it was copied with. INFERRED
   (`CG_ResetEntity`, `CG_CopyCorpseInfo`).
+- The cloned clips stand still on the corpse's first picture: a run's node
+  time reads 0.4298 on the last picture alive and on the first dead, then
+  0.4834, and a fade already under way keeps its weight as long. VERIFIED
+  (gdb, two deaths of a watched man and one in a gunner's fade).
 - `play::cod4_players` copies a corpse's models at its reset and keeps
   them, and takes the live body over only for a fresh one; the server
   clears the fresh bit at `deathAnimDuration` (cod4-combat.md 5).

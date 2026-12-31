@@ -374,6 +374,13 @@ impl Renderer {
         } else {
             self.shader_lib.image_map()
         };
+        // a head icon's name is typed
+        let typed = match sh {
+            None => super::world_load::image_type(fs, "2d", image),
+            Some(_) => None,
+        };
+        let typed = typed.map(|sh| Material::from_shader(&sh));
+        let sh = sh.or(typed.as_ref());
         resolve_fx_texture(
             &self.device,
             &self.queue,

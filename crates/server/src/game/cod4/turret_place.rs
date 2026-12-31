@@ -8,6 +8,7 @@ use glam::Vec3;
 use vcod_cod4::skel::{AnimMat, PosedLocal, SkelModel, angles_to_quat, calc_posed};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::playerpose::Cod4Arith;
+use vcod_common::turretpose::TurretRow;
 use vcod_common::x87::F80;
 use vcod_common::xanim::XAnim;
 
@@ -140,7 +141,7 @@ fn blend(a: Vec3, b: Vec3, frac: f32) -> Vec3 {
 
 /// The weights the search leaves on the group: each weighted row's
 /// engine index and weight with its columns' `(index, weight)`.
-type Weights = Vec<(usize, f32, Vec<(usize, f32)>)>;
+pub(super) type Weights = Vec<(usize, f32, Vec<(usize, f32)>)>;
 
 /// The row search (0x80b7f9f): the first row whose blended root height reaches `target`, weighted
 /// against the row before by the height's fraction. The last row alone when none reaches, the first
@@ -280,7 +281,25 @@ fn abs_delta(rows: &[Vec<Vec3>], weights: &Weights) -> Vec3 {
     Vec3::from_array(out.t)
 }
 
-/// The gunner's origin before the trace down: the gun's axis and origin,
+/// `weights` on the turret group `legs_anim` plays, by the tree's nodes: what the goals leave on
+/// the gunner's own tree (0x81be388, each at goal time 0).
+pub(super) fn leaf_rows(
+    anims: &PlayerAnims,
+    legs_anim: i32,
+    weights: &Weights,
+) -> Option<(usize, Vec<TurretRow>)> {
+    let nodes = &anims.tree.nodes;
+    let child = |n: usize, i: usize| nodes[n].children.iter().rev().nth(i).copied();
+    let group = anims.index.node_id(legs_anim)?;
+    let row = |(r, w, cols): &(usize, f32, Vec<(usize, f32)>)| {
+        let row = child(group, *r)?;
+        let cols = cols.iter().map(|&(c, w)| Some((child(row, c)?, w)));
+        Some((*w, cols.collect::<Option<_>>()?))
+    };
+    Some((group, weights.iter().map(row).collect::<Option<_>>()?))
+}
+
+/// The gunner's origin before the trace down and the group's weights: the gun's axis and origin,
 /// `tag_weapon`'s matrix in the gun's frame, the gunner's origin, the
 /// group's rows ([`turret_rows`]) and the gun's `animHorRotateInc`.
 pub(super) fn place(
@@ -290,7 +309,7 @@ pub(super) fn place(
     player: Vec3,
     rows: &[Vec<Vec3>],
     inc: f32,
-) -> Option<Vec3> {
+) -> Option<(Vec3, Weights)> {
     let yaw = tag_yaw(tag);
     // 0x80b7df0..0x80b7e39: the first product stored, the height kept
     // into the target.
@@ -321,5 +340,5 @@ pub(super) fn place(
             + f(gun[j]))
         .to_f32()
     };
-    Some(Vec3::new(o(0), o(1), o(2)))
+    Some((Vec3::new(o(0), o(1), o(2)), weights))
 }

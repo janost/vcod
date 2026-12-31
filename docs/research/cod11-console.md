@@ -478,6 +478,7 @@ left alone.
 | 4 | `cg_gameMessageWidth` | 70 | CoD4 | 455 (cod4-hud.md 4) |
 | 4 | `cg_gameBoldMessageWidth` | 60 | CoD4 | 390 (cod4-hud.md 4) |
 | 5 | `r_textureMode` | `GL_LINEAR_MIPMAP_NEAREST` | CoD2 | `bilinear` (cod2-fonts-menus.md 4.3) |
+| 6 | `com_maxfps` | 0 | CoD4 | 250: a cmd a frame, so the 128 kept ones cover 512 ms |
 
 The rows are vcod's own defaults. An old default that was retail's
 has no row: `com_maxfps` 85 (vcod's for a day, then 0), `rate` 5000

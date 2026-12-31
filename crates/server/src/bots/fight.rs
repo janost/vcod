@@ -674,7 +674,7 @@ pub(crate) fn turn_off_drop(
     whole: bool,
     mut clear: impl FnMut([f32; 2]) -> bool,
 ) -> (i8, i8) {
-    let sent = |k: i8| if whole { k.signum() * 127 } else { k };
+    let sent = |k: i8| crate::nav::sent_key(k, whole);
     let (forward, right, side) = (sent(keys.0), sent(keys.1), sent(side));
     let pace = vx.hypot(vy);
     let going = vy.atan2(vx).to_degrees();

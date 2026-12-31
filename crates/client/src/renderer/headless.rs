@@ -551,13 +551,23 @@ mod tests {
         }
     }
 
-    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds, and a name's own blend.
+    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds, a name's own blend and its
+    /// 2D type's (pakuo01 `shadertypes/2d/`).
     #[test]
     fn a_2d_quad_draws_its_scripts_stages() {
         let mut fs = fs_with(0xff);
         let script = "gfx/red\n{\n{\nmap $whiteImage\nrgbGen const ( 1 0 0 )\nblendFunc add\n}\n\
             {\nmap gfx/a.tga\nblendFunc filter\nrgbGen const ( 1 0 1 )\n}\n}\n";
         fs.overlay("scripts/t.shader", script.as_bytes().to_vec());
+        for (kind, keys) in [
+            ("hud", "blendFunc blend\nalphaGen vertex\nrgbGen vertex"),
+            ("hudadd", "blendFunc add\nalphaGen vertex\nrgbGen vertex"),
+            ("scope", "blendFunc blend"),
+        ] {
+            let text = format!("{{\nnomipmaps\n{{\nmap clamp $texturename\n{keys}\n}}\n}}\n");
+            fs.overlay(&format!("shadertypes/2d/{kind}.stype"), text.into_bytes());
+            fs.overlay(&format!("gfx/{kind}@a.tga"), gray_tga(0xff));
+        }
         let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
             return;
         };
@@ -578,6 +588,9 @@ mod tests {
             ("$cutout:white", 0.75, [0x66; 3]),
             ("$screen:white", 0.25, [0xa3, 0x85, 0x85]),
             ("$sum:white", 0.25, [0xcc, 0x99, 0x99]),
+            ("gfx/hud@a.tga", 0.25, [0x66, 0x40, 0x40]),
+            ("gfx/hudadd@a.tga", 0.25, [0xcc, 0x99, 0x99]),
+            ("gfx/scope@a.tga", 0.25, [0xff; 3]),
         ] {
             let under = quad("$opaque:white", [0.2, 0.2, 0.4, 1.0]);
             r.set_hud_quads(&fs, vec![under, quad(texture, grey(alpha))], 0.0);
@@ -589,6 +602,33 @@ mod tests {
             );
         }
         assert!(errors.lock().unwrap().is_empty());
+    }
+
+    /// `headicon.stype` says `nopicmip`; an icon without a type shrinks to its mean.
+    #[test]
+    fn a_typed_head_icon_keeps_its_texels_under_r_picmip() {
+        let mut halves = gray_tga(0);
+        halves[18..].copy_from_slice(&[0, 0xff, 0, 0xff]);
+        let mut fs = fs_with(0);
+        fs.overlay(IMAGE, halves.clone());
+        fs.overlay("gfx/headicon@a.tga", halves);
+        let stype =
+            "{\nnopicmip\n{\nmap clamp $texturename\nblendFunc blend\nrgbGen vertex\n}\n}\n";
+        fs.overlay("shadertypes/2d/headicon.stype", stype.as_bytes().to_vec());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_gamma(1.0, 0);
+        r.textures.picmip = 1;
+        let mut left = |shader: &str| {
+            let mut icon = fx_quad();
+            icon.shader = shader.into();
+            r.set_fx_quads(&fs, vec![icon], 1.0);
+            frame(&mut r);
+            let (w, _, px) = r.read_offscreen().unwrap();
+            px[4 * (32 * w as usize + 12)]
+        };
+        assert_eq!((left(IMAGE), left("gfx/headicon@a.tga")), (0x7f, 0));
     }
 
     /// efx-grammar.md 3, `depthHack`.
