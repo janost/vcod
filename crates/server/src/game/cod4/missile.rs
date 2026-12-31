@@ -24,7 +24,7 @@ use crate::game::blast_walk::Victim;
 use crate::game::cod2_combat::set_origin;
 
 /// `ET_GENERAL`, a burst.
-const ET_GENERAL: u32 = 0;
+pub(super) const ET_GENERAL: u32 = 0;
 const ET_MISSILE: u32 = 4;
 
 /// `trType`: still, straight (the spin) and the arc.

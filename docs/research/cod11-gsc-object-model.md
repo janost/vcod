@@ -3309,7 +3309,7 @@ error on a multiplayer server, none is single player only.
 | `getNumParts(model)` | `GScr_GetNumParts` | same | same | the bones of `xmodel/<name>`; 1 for a model no pak has. A name without `xmodel/` ends the level: `bad model name '%s'` |
 | `getPartName(model, i)` | `GScr_GetPartName` | same | same | "index out of range (0 - %d)"; "bad model" for the bone of a missing model |
 | `ambientStop([fade])` | 0x5ee40 | 0x60364 | 0x6c053 | configstring 3 `t\\%i` (cod11-sound-system.md, "Per gsc call") |
-| `setReverb(room [, wet [, fade]])` | 0x44800 | 0x40a26 | 0x4922c | the command `r "%s" %g %g`: room, wet (0.5), fade in seconds (0, though the usage text says 1) |
+| `setReverb(room [, wet [, fade]])` | 0x44800 | 0x40a26 | 0x4922c | the command `r "%s" %g %g`: room, wet (0.5), fade in seconds (0, though the usage text says 1). No client plays it (cod11-shellshock.md 5.1) |
 | `setWinningPlayer(ent)` | 0x5f064 | 0x611b0 | 0x6d094 | `winner` in configstring 20, UO's 21: the entity's number + 1. No cgame reads it |
 | `setWinningTeam(team)` | 0x5b900 | 0x61286 | 0x6d16a | the same: `allies` -2, `axis` -1, `none` 0; "Illegal team string '%s'. Must be allies, axis, or none." |
 | `setEnterTime(n)` | 0x45660 | 0x40327 | 0x48aef | the client's `+0x2154` (UO `+0x458c`); no other instruction of the module names the offset on a client |

@@ -162,7 +162,7 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
         }
         let feet = |s: &Cod4Session| {
             let ps = &s.client().snapshots.last().unwrap().ps;
-            vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
+            Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w)))
         };
         let start = feet(s);
         let eye = start + Vec3::Z * 60.0;
@@ -279,7 +279,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
             }
         };
         let ps = &s.client().snapshots.last().unwrap().ps;
-        let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
+        let feet = Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w)));
         let mut cars: Vec<_> = models.iter().filter(|m| m.2).collect();
         cars.sort_by(|a, b| a.1.distance(feet).total_cmp(&b.1.distance(feet)));
         // A spot 160 units off a car, on the floor, whose eye sees
@@ -325,7 +325,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
         ));
         step(s, 1500);
         let ps = &s.client().snapshots.last().unwrap().ps;
-        let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]"))) + Vec3::Z * 60.0;
+        let eye = Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w))) + Vec3::Z * 60.0;
         let off = eye.truncate().distance(spot.truncate());
         assert!(off <= 1.0, "knocked {off} off the spot by the car");
         let to = aim - eye;
@@ -492,6 +492,58 @@ fn scoped_rounds(bob: Option<&'static str>) {
     assert_eq!(bobbed > 1.5, changed, "bob {bob:?} moves the eye {bobbed}");
 }
 
+/// The sight key held through a hit: what the server's snapshots hold, and the prediction over
+/// each cmd past them.
+#[test]
+fn cod4_live_a_hit_drops_the_scope_under_the_dvar() {
+    use crate::play::input::Action;
+    for dvar in ["0", "1"] {
+        let sets = [
+            ("sv_cheats", "1"),
+            ("scr_game_playerwaittime", "1"),
+            ("scr_game_matchstarttime", "1"),
+            ("player_scopeExitOnDamage", dvar),
+        ];
+        let class = "sniper_mp,0";
+        let Some(rows) = live_join_as("mp_crash", crash_world(), &sets, class, |s, _, t0, tx| {
+            s.input.key(Action::Ads, true);
+            let frame = |s: &mut Cod4Session| {
+                super::live_play::kick_frame(s, t0)?;
+                // `cg.nextSnap`, which the scene predicted from.
+                let (snaps, now) = (&s.client().snapshots, s.level.cg_time?);
+                let next = snaps.iter().find(|x| x.server_time.raw() > now);
+                let snap = &next.or(snaps.last())?.ps;
+                let ours = &s.level.last_frame.as_ref()?.ps;
+                let ahead = ours.command_time > snap.get("commandTime")? as i32;
+                let count = snap.get("damageCount")?;
+                let theirs = snap.get_f32("fWeaponPosFrac")?;
+                Some((count, ahead, theirs, ours.weapon_pos_frac))
+            };
+            let end = since(t0) + Duration::from_secs(30);
+            while since(t0) < end && frame(s).is_none_or(|f| f.2 != 1.0) {}
+            tx.send(Ctl::Hurt(40, None)).unwrap();
+            let start = since(t0);
+            let mut rows = Vec::new();
+            while since(t0) - start < Duration::from_millis(2500) {
+                rows.extend(frame(s));
+            }
+            rows
+        }) else {
+            return;
+        };
+        let hurt: Vec<_> = rows.iter().filter(|r| r.0 != 0 && r.1).collect();
+        assert!(hurt.len() > 10, "{rows:?}");
+        let want = if dvar == "1" { 0.0 } else { 1.0 };
+        let server = rows.iter().map(|r| r.2).fold(1.0, f32::min);
+        assert_eq!(server, want, "the server under {dvar}");
+        assert!(
+            hurt.iter().all(|r| r.3 == want),
+            "ours under {dvar}: {hurt:?}"
+        );
+        assert_eq!(rows.last().unwrap().3, 1.0, "up again under {dvar}");
+    }
+}
+
 fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     use crate::cod4_fx::OwnView;
     use crate::play::input::Action;
@@ -532,7 +584,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         }
         // A yaw along which the eye sees 400 units of open floor.
         let ps = &s.client().snapshots.last().unwrap().ps;
-        let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
+        let feet = Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w)));
         let eye = feet + Vec3::Z * 60.0;
         let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
             let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
@@ -600,7 +652,10 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
             };
             for f in &fired {
                 if f.name == "EV_BULLET_HIT" {
-                    let surf = f.state.as_ref().map_or(0, |e| ent_u32(e, "surfType"));
+                    let surf = f
+                        .state
+                        .as_ref()
+                        .map_or(0, |e| e.0[es_word!(ET_EVENTS, "surfType")]);
                     if surf == 7 {
                         bleeds.push(f.origin);
                         flesh.extend(
@@ -881,7 +936,7 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
                 clk_sleep(Duration::from_millis(16));
             }
             let ps = &s.client().snapshots.last().unwrap().ps;
-            let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
+            let feet = Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w)));
             let eye = feet + Vec3::Z * 60.0;
             let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
                 let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
@@ -917,9 +972,9 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
                     if !f.name.starts_with("EV_FIRE_WEAPON") {
                         continue;
                     }
-                    let wire = ent_u32(e, "legsAnim") & !ANIM_TOGGLEBIT;
+                    let wire = e.0[es_word!(ET_PLAYER, "legsAnim")] & !ANIM_TOGGLEBIT;
                     let def = s.level_def(f.weapon).expect("his weapon's def").clone();
-                    shots.push((wire, ent_u32(e, "lerp.eFlags"), aim, def));
+                    shots.push((wire, e.0[es_word!(ET_GENERAL, "lerp.eFlags")], aim, def));
                 }
                 clk_sleep(Duration::from_millis(16));
             }
@@ -1006,7 +1061,7 @@ fn own_rounds(
             };
             let snap = |s: &Cod4Session, n: &str| {
                 let ps = &s.client().snapshots.last().unwrap().ps;
-                (ps.get(n).unwrap_or(0), ps_f32(ps, n))
+                (ps.get(n).unwrap_or(0), ps.get_f32(n).unwrap_or(0.0))
             };
             // Our cmds have to be past the spawn's `commandTime`, which the spawn's think put ahead
             // of `cl.serverTime`.

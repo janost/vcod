@@ -811,6 +811,18 @@ cod4-handshake.md 14.5. In Old School mode (`scr_oldschool`)
 - `player_adsExitDelay` (0x8061b30, `iw3mp.exe` 0x4170f4): when the sight key
   goes, a sight at exactly 1 stays there until `adsDelayTime`, the cmd's time
   plus the delay. VERIFIED (the instructions).
+- `player_scopeExitOnDamage` (0x8061a60, `iw3mp.exe` 0x41700f): while
+  `damageCount` (ps+0x144) is not 0 and the view weapon has an
+  `overlayReticle`, each cmd raises event 14, clears `pm_flags` 0x10 and
+  stores 0 in `fWeaponPosFrac` and `adsDelayTime`. VERIFIED (the
+  instructions). `P_DamageFeedback` sets the count and clears it 500 ms on
+  (cod4-combat.md 4), so a held sight key raises the scope again only then.
+- `player_sustainAmmo` (0x8054519, `iw3mp.exe` 0x40a7da; 0x80 on both sides,
+  so not mirrored): a shot (0x80641df), a throw (0x8063cc8) and a grenade
+  gone off in the hand (0x8064009) take no round off the clip; the client's
+  own two sites (0x417600, 0x419cf4) read its own dvar. VERIFIED (the
+  instructions). So under a server's 1 the client predicts the round gone
+  until the next snapshot, vcod's too.
 - `player_breath_fire_delay` (0x80642e7, `iw3mp.exe` 0x417220): a scope's
   shot adds it to the breath's timer, up to `player_breath_hold_time` without
   the perk's. VERIFIED (the instructions).
@@ -851,7 +863,9 @@ reads the mirror. The bots' graph keeps the stock values.
 | `player_breath_hold_time` | 4.5 | 0..30 | `player_breath_gasp_time` | 1 | 0..30 |
 | `player_breath_gasp_scale` | 4.5 | 0..50 | `player_breath_hold_lerp` | 1 | 0..50 |
 | `player_breath_gasp_lerp` | 6 | 0..50 | `player_burstFireCooldown` | 0.2 | 0..60 |
+| `player_breath_snd_lerp` | 2 | 0..100 | `player_breath_snd_delay` | 1 | 0..2 |
 | `bg_aimSpreadMoveSpeedThreshold` | 11 | 0..300 | `perk_weapReloadMultiplier` | 0.5 | 0..1 |
+| `player_scopeExitOnDamage` | 0 | | `player_sustainAmmo` | 0 | |
 | `perk_weapRateMultiplier` | 0.75 | 0..1 | `perk_extraBreath` | 5 | 0.. |
 
 ## 13. The moves A/B

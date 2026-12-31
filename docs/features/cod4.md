@@ -195,7 +195,7 @@ The weapon byte is the client's own pick
 **View weapon and view**
 ([cod4-client-view.md](../research/cod4-client-view.md) 4, 14, 16):
 
-- The held weapon's view model at `cg_fov` 65 with the sight's zoom. Its
+- The held weapon's view model at `cg_fov` (65 to 80) with the sight's zoom. Its
   clips follow `weapAnim` (idle, fire, reload, raise, drop, sprint, melee
   with the knife) under the sight layer. `hideTags` hides missing
   attachments. A reflex sight's dot projects off the view angle. The gun
@@ -306,9 +306,11 @@ The weapon byte is the client's own pick
 sounds through each alias's falloff curve and, on 2D rows, its speaker
 map's stereo level: footsteps (Dead Silence's quiet ones), landings,
 shots at the shooter's `tag_flash`, reloads, hits, bounces, explodes, the
-knife, night vision, the map's ambient, entity loop sounds (a brush
-model's at its middle), `playSound` and `playSoundAsMaster`. `EV_STOPSOUNDS` stops an
-entity's voices. A voice started off its entity turns round it.
+knife, night vision, a scope's held breath (which dulls the rest), the map's
+ambient, entity loop sounds (a brush model's at its middle), `playSound` and
+`playSoundAsMaster`, a script's `setReverb` (its wet level) and
+`setChannelVolumes`. `EV_STOPSOUNDS` stops an entity's voices. A voice started
+off its entity turns round it.
 
 **Effects** ([cod4-effects.md](../research/cod4-effects.md)), on the
 CoD2 effect path:
@@ -632,8 +634,6 @@ Ranked by how much a player notices.
 - The moving texture of the single-player `scroll` sets (tank treads, a
   ship's wake) on a custom map: vcod lights them and the texture stands still
   ([cod4-world.md](../research/cod4-world.md) 4).
-- `setReverb` and `setChannelVolumes` of a mod's script: the client drops both
-  commands ([cod4-gsc.md](../research/cod4-gsc.md) 9.5.3).
 
 Pending human checks: pixel and by-ear comparisons with retail.
 

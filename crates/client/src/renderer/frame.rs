@@ -1212,11 +1212,10 @@ impl Renderer {
         // Before the ramp is the gamma scene, unless the frame drew
         // straight into the swapchain past an identity ramp.
         let readback = self.capture_wanted.take().map(|pre_gamma| {
-            let tex = match (&surface_tex, &self.target) {
-                _ if pre_gamma && !self.gamma_skipped => self.gamma.scene_view().texture(),
-                (Some(t), _) => &t.texture,
-                (None, Target::Offscreen(t)) => t,
-                (None, Target::Surface(_)) => unreachable!("a surface frame holds its texture"),
+            let tex = if pre_gamma && !self.gamma_skipped {
+                self.gamma.scene_view().texture()
+            } else {
+                view.texture()
             };
             capture::encode(&self.device, &mut encoder, tex)
         });
@@ -2077,8 +2076,8 @@ impl Renderer {
         }
     }
 
-    /// The frame's target and its view. `None` skips the frame: the
-    /// surface gave no texture.
+    /// The frame's target and its view. `None` skips the frame: the surface gave no texture and no
+    /// capture wants one.
     fn acquire(&mut self) -> Option<(Option<wgpu::SurfaceTexture>, wgpu::TextureView)> {
         if let Target::Offscreen(t) = &self.target {
             return Some((None, t.create_view(&Default::default())));
@@ -2088,6 +2087,25 @@ impl Renderer {
             None => self.acquire_surface(),
         };
         let Some(tex) = tex else {
+            // Drawn off the screen: a film must not lose the picture.
+            if self.capture_wanted.is_some() {
+                let target = self.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("capture target"),
+                    size: wgpu::Extent3d {
+                        width: self.config.width,
+                        height: self.config.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.config.format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                });
+                return Some((None, target.create_view(&Default::default())));
+            }
             // The writes this frame queued go now and do not pile up until one draws.
             self.queue.submit([]);
             return None;

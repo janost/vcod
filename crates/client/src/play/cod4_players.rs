@@ -3,7 +3,7 @@
 //! under CoD4's controllers, the clips and models coming out of the zones through a [`BodySource`].
 
 use glam::{Mat4, Quat, Vec3};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use vcod_cod2::player::{
@@ -121,6 +121,8 @@ pub struct Cod4Players {
     /// Shared across every weapon and head a body is seen with (cod4-client-perf.md 23).
     parts: RigParts,
     bodies: HashMap<u32, Body>,
+    /// The numbers that have held a corpse on this map: each has a DObj from then on.
+    corpses: HashSet<u32>,
     pub swing_speed: f32,
     /// The server's lean dvars, set by the caller.
     pub lean: LeanDvars,
@@ -156,6 +158,7 @@ impl Default for Cod4Players {
             rigs: HashMap::new(),
             parts: RigParts::new(),
             bodies: HashMap::new(),
+            corpses: HashSet::new(),
             swing_speed: BG_SWING_SPEED,
             lean: LeanDvars::default(),
             last_ms: None,
@@ -414,11 +417,15 @@ impl Cod4Players {
             if old.is_some_and(|b| b.corpse.is_some_and(|(_, t)| t == teleport)) {
                 continue;
             }
+            // A number's first corpse has no DObj to step yet (cod4-player-anims.md 9).
+            let still_ms = match self.corpses.insert(*n) {
+                true => frametime_ms,
+                false => 0,
+            };
             let character = corpse_character(&v.character);
             let body = if v.frame.eflags & FRESH_CORPSE != 0 {
                 let live = u32::try_from(client).ok().and_then(|c| self.bodies.get(&c));
-                // The clone's clips stand still on its first picture (cod4-player-anims.md 9).
-                live.map(|b| (character, b.body.clone(), b.seen_ms - frametime_ms))
+                live.map(|b| (character, b.body.clone(), b.seen_ms - still_ms))
             } else {
                 old.map(|b| {
                     let same = b.corpse.is_some_and(|(c, _)| c == client);
@@ -1059,10 +1066,11 @@ pub fn explosion_of(
 
 /// [`explosion_of`] with the fired weapon's `explosionRadius` given.
 pub fn explosion_at(f: &crate::play::cod4::Fired, radius: Option<f32>) -> Option<Explosion> {
+    let words = vcod_cod4::es_word!(crate::play::cod4::ET_EVENTS, 4 "lerp.u.anonymous.data");
     let word = |k: usize| {
-        f.state.as_ref().map_or(0.0, |e| {
-            crate::play::cod4::ent_f32(e, &format!("lerp.u.anonymous.data[{k}]"))
-        })
+        f.state
+            .as_ref()
+            .map_or(0.0, |e| crate::play::cod4::ent_f32(e, words[k]))
     };
     let radius = || radius.filter(|r| *r > 0.0);
     let mut e = Explosion {

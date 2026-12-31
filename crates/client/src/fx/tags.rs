@@ -2,6 +2,7 @@
 
 use crate::fx::sim::{TagBolt, TagPose};
 use glam::{Mat4, Quat, Vec3};
+use std::ops::Deref;
 use vcod_common::skeleton::Skeleton;
 
 /// A model tag's fx bolt slot is this plus the bone's index; the weapons' slots stay below it
@@ -10,13 +11,13 @@ const TAG_SLOT_BASE: i32 = 16;
 
 /// Where a model or a body stands and its bones' poses in its own space. `model` finds its
 /// skeleton.
-pub(crate) struct Placed<M> {
+pub(crate) struct Placed<M, W = Vec<(Vec3, Quat)>> {
     pub model: M,
     pub transform: Mat4,
-    pub worlds: Vec<(Vec3, Quat)>,
+    pub worlds: W,
 }
 
-impl<M> Placed<M> {
+impl<M, W: Deref<Target = [(Vec3, Quat)]>> Placed<M, W> {
     /// The tag of entity `number`, which stands here on the bones of `skeleton`.
     pub fn bolt(&self, number: u32, skeleton: &Skeleton, tag: &str) -> Option<(TagBolt, TagPose)> {
         let bolt = TagBolt {

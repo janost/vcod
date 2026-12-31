@@ -22,12 +22,12 @@ use vcod_common::net::Msec;
 
 use vcod_cod4::install::Install;
 use vcod_cod4::net::clmsg::{self, ClOp, UserCmd};
-use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState};
-use vcod_cod4::net::fields::{CLIENT_STATE, PLAYER_STATE};
+use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState, cs_word};
 use vcod_cod4::net::huffman::Huffman;
 use vcod_cod4::net::parse::{Gamestate, SVC_SERVERCOMMAND};
 use vcod_cod4::net::stats::{STAT_PACKETS, Stats};
 use vcod_cod4::net::wire::{Cod4Wire, EOF, Frame4, PROTOCOL_17};
+use vcod_cod4::ps_word;
 use vcod_cod4::walk::Keep;
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
@@ -497,8 +497,8 @@ impl conn::ConnGame for Cod4Game {
         let clients = &level.rt.host.cod4().clients;
         Some(crate::voice::Voicer {
             perks: clients.get(slot).map_or(0, |c| c.perks),
-            origin: vcod_cod4::ps_word!(3 "origin").map(|w| ps.word_f32(w)),
-            angles: vcod_cod4::ps_word!(3 "viewangles").map(|w| ps.word_f32(w)),
+            origin: ps_word!(3 "origin").map(|w| ps.word_f32(w)),
+            angles: ps_word!(3 "viewangles").map(|w| ps.word_f32(w)),
             ..Default::default()
         })
     }
@@ -1576,7 +1576,6 @@ impl Cod4Server {
                 })
                 .collect();
         }
-        let word = |name: &str| CLIENT_STATE.iter().find(|f| f.name == name).unwrap().word();
         self.core
             .clients
             .iter()
@@ -1585,8 +1584,8 @@ impl Cod4Server {
                 let c = c.as_ref().filter(|c| c.state != State::Connected)?;
                 let mut cs = ClientState::default();
                 cs.0[0] = i as u32;
-                cs.0[word("team")] = TEAM_SPECTATOR;
-                cs.0[word("attachedVehEntNum")] = ENTITYNUM_NONE;
+                cs.0[const { cs_word("team") }] = TEAM_SPECTATOR;
+                cs.0[const { cs_word("attachedVehEntNum") }] = ENTITYNUM_NONE;
                 cs.set_name(&c.name);
                 Some(cs)
             })
@@ -1788,43 +1787,36 @@ fn new_commands(ops: &[ClOp], last: i32) -> Option<i32> {
 /// (0x813f5b5..0x813f615): the move's predicted origin within 0.1 of `ps`'s (its square at
 /// most the float 0.01 at 0x8209644) and its time `commandTime` (cod4-netfields.md 3).
 fn origin_echoed(ps: &PlayerState, (origin, time): ([f32; 3], i32)) -> bool {
-    let at = vcod_cod4::ps_word!(3 "origin");
+    let at = ps_word!(3 "origin");
     let d2: f64 = (0..3)
         .map(|k| f64::from(f32::from_bits(ps.word(at[k]))) - f64::from(origin[k]))
         .map(|d| d * d)
         .sum();
-    d2 <= f64::from(0.01f32) && ps.word(vcod_cod4::ps_word!("commandTime")) as i32 == time
+    d2 <= f64::from(0.01f32) && ps.word(ps_word!("commandTime")) as i32 == time
 }
 
 /// A spectator floating at the intermission spot: the fields the retail
 /// spectator's first snapshot carries (`play-1.7-spec.txt`).
 fn spectator_ps(slot: usize, origin: [f32; 3], angles: [f32; 3], command_time: i32) -> PlayerState {
     let mut ps = PlayerState::default();
-    let mut set = |name: &str, v: u32| {
-        let f = PLAYER_STATE
-            .iter()
-            .find(|f| f.name == name)
-            .unwrap_or_else(|| panic!("no playerstate field {name}"));
-        ps.words[f.word()] = v;
-    };
-    set("commandTime", command_time as u32);
+    ps.words[ps_word!("commandTime")] = command_time as u32;
     for i in 0..3 {
-        set(&format!("origin[{i}]"), origin[i].to_bits());
+        ps.words[ps_word!(3 "origin")[i]] = origin[i].to_bits();
         // The wire's half-short rounding reads the capture's yaw 65 as
         // 65.00061 (`angle16_sent`, VERIFIED live).
         let a = angles[i];
-        set(&format!("viewangles[{i}]"), a.to_bits());
-        set(&format!("delta_angles[{i}]"), a.to_bits());
+        ps.words[ps_word!(3 "viewangles")[i]] = a.to_bits();
+        ps.words[ps_word!(3 "delta_angles")[i]] = a.to_bits();
     }
-    set("eFlags", 2);
-    set("moveSpeedScaleMultiplier", 1.0f32.to_bits());
-    set("throwBackGrenadeOwner", ENTITYNUM_NONE);
-    set("viewlocked_entNum", ENTITYNUM_NONE);
-    set("gravity", 800);
-    set("dofNearBlur", 6.0f32.to_bits());
-    set("dofFarBlur", 1.8f32.to_bits());
-    set("clientNum", slot as u32);
-    set("pm_type", PM_SPECTATOR);
+    ps.words[ps_word!("eFlags")] = 2;
+    ps.words[ps_word!("moveSpeedScaleMultiplier")] = 1.0f32.to_bits();
+    ps.words[ps_word!("throwBackGrenadeOwner")] = ENTITYNUM_NONE;
+    ps.words[ps_word!("viewlocked_entNum")] = ENTITYNUM_NONE;
+    ps.words[ps_word!("gravity")] = 800;
+    ps.words[ps_word!("dofNearBlur")] = 6.0f32.to_bits();
+    ps.words[ps_word!("dofFarBlur")] = 1.8f32.to_bits();
+    ps.words[ps_word!("clientNum")] = slot as u32;
+    ps.words[ps_word!("pm_type")] = PM_SPECTATOR;
     ps.stats[3] = 63;
     ps.stats[4] = 1;
     ps

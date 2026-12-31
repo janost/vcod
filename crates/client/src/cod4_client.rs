@@ -25,16 +25,19 @@ use crate::cod4_viewmodel::{Cod4View, ViewPs, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
 use crate::marks::{MarkBody, MarkEntity, MarkRequest};
+use crate::play::cod2_shock::{BreathDvars, HoldBreath};
 use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
     weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
+use crate::play::cod4_predict::MirrorDvars;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
 use crate::play::quake::Quakes;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::session::ClientFrame;
 use vcod_cod4::anim::BodySource;
+use vcod_cod4::pmove::weapon::wf;
 use vcod_common::asset_source::AssetSource;
 
 /// A window size, fov, aspect and HUD placement, as logged.
@@ -68,9 +71,13 @@ struct Round {
 struct LevelState {
     /// [`Cod4Session::gamestate_count`] of the level.
     gamestate: u32,
-    /// A change is `CG_Respawn`, which ends the quakes (0x4460b8).
+    /// `cg.oldTime`.
+    old_time: Option<i32>,
+    /// A change is `CG_Respawn`, which ends the quakes (0x4460b8) and starts the breath over
+    /// (0x44613f).
     spawn: Option<ViewOwner>,
     quakes: Quakes,
+    breath: HoldBreath,
     shock: crate::play::cod4_shock::Cod4Shock,
     /// `CG_ScanForCrosshairEntity`'s target and its times.
     crosshair: crate::cod4_crosshair::CrosshairTarget,
@@ -250,7 +257,7 @@ fn shot_client(f: &Fired) -> Option<usize> {
     let e = f.state.as_ref()?;
     (matches!(f.name, "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT")
         && e.etype() == crate::play::cod4::ET_PLAYER)
-        .then(|| crate::play::cod4::ent_u32(e, "clientNum") as usize)
+        .then(|| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_PLAYER, "clientNum")] as usize)
 }
 
 /// `vidConfig`'s aspect on a `w` x `h` window, the window's own with `window_aspect`.
@@ -672,6 +679,8 @@ impl Cod4Client {
         };
         self.time = scene.server_time;
         self.render_time = scene.render_time;
+        let old_time = self.level.old_time.replace(scene.render_time);
+        let frametime = old_time.map_or(0, |t| scene.render_time.saturating_sub(t).max(0));
         let night = scene.view.weap_flags;
         let night = crate::cod4_look::night_vision(night, self.session.night_vision_off);
         self.look_frame(cx, night);
@@ -702,6 +711,7 @@ impl Cod4Client {
         let spawn = snap.map(|s| ViewOwner::life(scene.view.client_num as i32, s.ps.stats[4]));
         if std::mem::replace(&mut self.level.spawn, spawn) != spawn {
             self.level.quakes.reset();
+            self.level.breath.reset();
         }
         let third = scene.third_person;
         self.third_person = third.is_some();
@@ -794,6 +804,7 @@ impl Cod4Client {
         }
         prof.next(Stage::Events);
         self.events(cx);
+        self.breath_frame(cx, &scene, frametime, cam.pos);
         prof.next(Stage::Fx);
         self.effects_frame(cx, &scene);
         self.marked.0 = scene.entities;
@@ -941,6 +952,26 @@ impl Cod4Client {
             .set(cx.dt * 1000.0, [f.look.max_pitch, f.look.max_yaw]);
     }
 
+    /// The view weapon's 0x455700 (cod4-sound.md 4), which runs whether or not the gun draws.
+    fn breath_frame(&mut self, cx: &mut ClientFrame, scene: &Scene, frametime: i32, pos: Vec3) {
+        let gun = !self.free && scene.third_person.is_none() && scene.view.draws_gun();
+        let mirror = self.session.mirror.as_ref();
+        let frame = mirror.filter(|_| gun && scene.view.view_weapon() != 0).map(
+            |MirrorDvars { rules: r, .. }| {
+                let dvars = BreathDvars {
+                    hold_s: r.breath_hold_time,
+                    snd_lerp: r.breath_snd_lerp,
+                    snd_delay_s: r.breath_snd_delay,
+                };
+                let record = self.session.world().and_then(|w| w.shock("hold_breath"));
+                let volumes = record.map(crate::play::cod4_shock::channel_volumes);
+                let held = scene.view.weap_flags & wf::HOLDING_BREATH != 0;
+                self.level.breath.step(dvars, held, frametime, volumes)
+            },
+        );
+        self.level.breath.play(cx.audio, cx.fs, frame.as_ref(), pos);
+    }
+
     /// The mouse's turn in degrees under the shellshock's caps (`CL_CapTurnRate`), its move counts
     /// queued for the next cmd.
     pub(crate) fn mouse_move(&mut self, m: MouseMove) -> [f32; 2] {
@@ -989,6 +1020,10 @@ impl Cod4Client {
                 cx.audio.stop_voice(id);
             }
         }
+        for m in self.hud.take_mix_commands() {
+            let volumes = |i| crate::play::cod4_shock::script_volumes(&self.session, i);
+            cx.audio.mix_command(m, volumes);
+        }
         // The script menus' `play` (cod4-hud.md 20).
         for alias in self.session.menus.take_sounds() {
             cx.audio.play_local(cx.fs, &alias);
@@ -1014,7 +1049,8 @@ impl Cod4Client {
     /// Configstring 9's fog faded to when it changes, 824's vision set blended, 825's while `night`
     /// (cod4-world.md 11).
     fn look_frame(&mut self, cx: &mut ClientFrame, night: bool) {
-        cx.r.set_world_blur(self.session.menus.blur_world());
+        let menus = self.session.menus.blur_world();
+        cx.r.set_world_blur(crate::renderer::world_blur(menus, cx.shell));
         if self.session.gamestate().is_some() {
             let cs = |n: u16| self.session.configstring(n);
             if let Some(fog) = self.look.configstrings(cs, self.render_time) {
@@ -1152,6 +1188,7 @@ impl Cod4Client {
             .gamestate()
             .map(weapon_list)
             .unwrap_or_default();
+        self.view_weapon.fov = crate::cod4_viewmodel::FovDvars::read(cx.shell);
         let out = self.view_weapon.frame(
             &scene.view,
             &list,
@@ -1336,7 +1373,7 @@ impl Cod4Client {
             let other = f
                 .state
                 .as_ref()
-                .map(|e| crate::play::cod4::ent_u32(e, "otherEntityNum"));
+                .map(|e| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_EVENTS, "otherEntityNum")]);
             [f.entity, other].into_iter().flatten()
         }));
         if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
@@ -1448,10 +1485,8 @@ impl Cod4Client {
             if let Some(t) = s.take_table() {
                 cx.audio.set_cod4_aliases(t);
             }
-            let key = gs.text(CS_AMBIENT);
-            let (alias, fade_ms) = crate::play::cod2_sound::ambient(&key, self.render_time);
             cx.audio
-                .crossfade_ambient(cx.fs, &key, alias.as_deref(), fade_ms);
+                .ambient_configstring(cx.fs, &gs.text(CS_AMBIENT), self.render_time);
             let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
             let flash = |e: Option<u32>| match e {
                 None => view_flash.map(|f| f.0),
@@ -1826,7 +1861,7 @@ impl Cod4Client {
             .entities
             .iter()
             .find(|e| e.number() == gun)
-            .map(|e| crate::play::cod4::ent_u32(e, "weapon"));
+            .map(|e| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_GENERAL, "weapon")]);
         let list = self
             .session
             .gamestate()
@@ -2055,7 +2090,7 @@ impl Cod4Client {
                     .iter()
                     .filter(|e| e.etype() == crate::play::cod4::ET_MG42)
                     .filter_map(|e| {
-                        let w = crate::play::cod4::ent_u32(e, "weapon");
+                        let w = e.0[vcod_cod4::es_word!(crate::play::cod4::ET_GENERAL, "weapon")];
                         let name = crate::play::cod4::weapon_name(&list, w)?;
                         Some((e.number(), name.to_string()))
                     })
@@ -2217,7 +2252,11 @@ impl Cod4Client {
         let list = weapon_list_of(&self.session)?;
         let def = crate::play::cod4::weapon_name(&list, scene.view.view_weapon())
             .and_then(|w| self.weapons.get(w)?.view.as_ref());
-        let fov = crate::cod4_viewmodel::widest_view_fov(&scene.view, def.map(|d| &d.numbers));
+        let fov = crate::cod4_viewmodel::widest_view_fov(
+            &scene.view,
+            def.map(|d| &d.numbers),
+            crate::cod4_viewmodel::FovDvars::read(cx.shell),
+        );
         // Hor+ (`camera::view_fov_x`) at any aspect `r_aspectRatio` or the
         // window gives: 4:3's vertical fov, wider to the sides.
         let (w, h) = cx.r.screen_size();
@@ -2888,7 +2927,10 @@ mod saw_tests {
                 .last()
                 .and_then(|f| f.entities.iter().find(|e| e.number() == GUN))
                 .and_then(|e| {
-                    crate::play::cod4::weapon_name(&list, crate::play::cod4::ent_u32(e, "weapon"))
+                    crate::play::cod4::weapon_name(
+                        &list,
+                        e.0[vcod_cod4::es_word!(crate::play::cod4::ET_GENERAL, "weapon")],
+                    )
                 })
                 .and_then(|n| weapons.get(n));
             let Some(clips) = weapon.and_then(|w| w.gun_anims.as_ref()) else {

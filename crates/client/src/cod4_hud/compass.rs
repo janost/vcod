@@ -1,37 +1,36 @@
 //! The compass and radar: the minimap, the sweep, the ticker, objective
 //! marks and the players' and vehicles' icons.
 
+use vcod_cod4::es_word;
 use vcod_cod4::hud as h;
 use vcod_cod4::net::delta;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::ps_word;
-use vcod_cod4::scriptmenu::LayoutItem;
+use vcod_cod4::scriptmenu::Layout;
 
 use super::assets::Loaded;
+use super::env::HudEnv;
+use super::ticker::draw_ticker;
 use super::{
-    Cod4Hud, EF_COMPASS_PING, EF_PING, EF_TURRET_ACTIVE, ET_HELICOPTER, ET_PLANE, client_u32,
-    image_of, quad,
+    Cod4Hud, EF_COMPASS_PING, EF_PING, EF_TURRET_ACTIVE, ET_HELICOPTER, ET_PLANE, image_of, quad,
 };
 use crate::cod4_radar::{COMPASS_RANGE, MapAxes, SWEEP_HALF};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::{ScreenPlacement, placed};
-use crate::play::cod4::{Cod4Session, Fired, ent_u32};
+use crate::play::cod4::{Cod4Session, ET_GENERAL, ET_PLAYER, Fired, client_team};
 
-/// `r` placed as `item` is, in window pixels.
-pub(super) fn to_screen(sp: &ScreenPlacement, item: &LayoutItem, r: [f32; 4]) -> [f32; 4] {
-    placed(sp, (r, item.align))
-}
-
-/// `compass_old`'s item `name`.
-fn item<'a>(l: &'a Loaded, name: &str) -> Option<&'a LayoutItem> {
-    l.layout(h::COMPASS_MENU)?.item(name)
-}
-
-/// [`item`] and its background's image.
-pub(super) fn backed<'a>(l: &'a Loaded, name: &str) -> Option<(&'a LayoutItem, String)> {
-    let item = item(l, name)?;
-    let tex = item.background.as_deref().and_then(|m| image_of(l, m))?;
-    Some((item, tex))
+/// `compass_old`'s owner draws (cod4-hud.md 15.7).
+mod od {
+    pub const TICKER_OBJECTIVES: i32 = 145;
+    pub const TICKER: i32 = 146;
+    pub const PLAYER: i32 = 150;
+    pub const BACK: i32 = 151;
+    pub const POINTERS: i32 = 152;
+    pub const HELICOPTERS: i32 = 155;
+    pub const PLANES: i32 = 156;
+    pub const FRIENDLIES: i32 = 158;
+    pub const MAP: i32 = 159;
+    pub const ENEMIES: i32 = 170;
 }
 
 impl Cod4Hud {
@@ -48,7 +47,7 @@ impl Cod4Hud {
             .filter(|e| matches!(e.etype(), ET_HELICOPTER | ET_PLANE))
         {
             let o = crate::play::cod4::position_at(e, now);
-            let tao = ent_u32(e, "lerp.u.vehicle.teamAndOwnerIndex");
+            let tao = e.0[es_word!(ET_HELICOPTER, "lerp.u.vehicle.teamAndOwnerIndex")];
             self.vehicles.seen(
                 now,
                 Vehicle {
@@ -68,8 +67,8 @@ impl Cod4Hud {
             if let Some(i) = infos.get_mut(c.0[0] as usize) {
                 *i = Info {
                     valid: true,
-                    team: client_u32(c, "team"),
-                    perks: client_u32(c, "perks"),
+                    team: client_team(c) as u32,
+                    perks: c.0[const { delta::cs_word("perks") }],
                 };
             }
         }
@@ -79,13 +78,13 @@ impl Cod4Hud {
             .filter(|e| e.etype() == crate::play::cod4::ET_PLAYER)
             .map(|e| {
                 let o = crate::play::cod4::origin_of(e);
-                let client = ent_u32(e, "clientNum");
-                let eflags = ent_u32(e, "lerp.eFlags");
+                let client = e.0[es_word!(ET_PLAYER, "clientNum")];
+                let eflags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
                 Body {
                     client: client as usize,
                     pos: [o.x, o.y],
                     turret: eflags & EF_TURRET_ACTIVE != 0,
-                    yaw: crate::play::cod4::ent_f32(e, "lerp.apos.trBase[1]"),
+                    yaw: crate::play::cod4::ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]")),
                     pinged: eflags & EF_PING != 0,
                     talking: s.is_talking(client),
                 }
@@ -116,7 +115,6 @@ impl Cod4Hud {
     /// event's parm. A player's shot holds 0 ms here; the audio then hands the fire sound's length
     /// to [`Self::hold_shot`].
     fn shots(&self, snap: &Snapshot, fired: &[Fired]) -> Vec<crate::cod4_radar::Shot> {
-        use crate::play::cod4::ET_PLAYER;
         let mut out = Vec::new();
         let Some(l) = &self.loaded else {
             return out;
@@ -134,7 +132,7 @@ impl Cod4Hud {
                     let Some(e) = f.state.as_ref().filter(|e| e.etype() == ET_PLAYER) else {
                         continue;
                     };
-                    let client = ent_u32(e, "clientNum");
+                    let client = e.0[es_word!(ET_PLAYER, "clientNum")];
                     let def = l.weapon(&self.weapons, f.weapon);
                     if client == me || def.is_none_or(|d| d.silenced || d.def.weap_type == 1) {
                         continue;
@@ -153,7 +151,7 @@ impl Cod4Hud {
                         continue;
                     }
                     out.push(crate::cod4_radar::Shot {
-                        client: ent_u32(gunner, "clientNum") as usize,
+                        client: gunner.0[es_word!(ET_PLAYER, "clientNum")] as usize,
                         pos: [f.origin.x, f.origin.y],
                         hold_ms: 50,
                     });
@@ -211,10 +209,10 @@ impl Cod4Hud {
                 let at = match entity {
                     Some(e) => crate::play::cod4::origin_of(e),
                     // on the player himself, whose entity no snapshot carries
-                    None if ent == snap.ps.word(vcod_cod4::ps_word!("clientNum")) => [
-                        vcod_cod4::ps_word!("origin[0]"),
-                        vcod_cod4::ps_word!("origin[1]"),
-                        vcod_cod4::ps_word!("origin[2]"),
+                    None if ent == snap.ps.word(ps_word!("clientNum")) => [
+                        ps_word!("origin[0]"),
+                        ps_word!("origin[1]"),
+                        ps_word!("origin[2]"),
                     ]
                     .map(|k| f32::from_bits(snap.ps.word(k)))
                     .into(),
@@ -229,97 +227,109 @@ impl Cod4Hud {
             .collect()
     }
 
-    /// `compass_old` (cod4-hud.md 6, 15.7), the player's arrow last.
+    /// `compass_old` (cod4-hud.md 6, 15.7), item by item off their owner draws.
     pub(super) fn draw_compass(
         &self,
         l: &Loaded,
         s: &Cod4Session,
+        (menu, env): (&Layout, &HudEnv),
         (eye, yaw): (glam::Vec3, f32),
         now: i32,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
-        if let Some((bg, tex)) = backed(l, "minimapBG") {
-            let [x, y, w, h] = to_screen(sp, bg, bg.rect);
-            out.push(quad(x, y, w, h, [1.0; 4], tex, false));
-        }
-        self.draw_ticker(l, s, sp, yaw, out);
-        let Some(map_item) = item(l, "mini_map") else {
-            return;
-        };
-        let [mx, my, mw, mh] = to_screen(sp, map_item, map_item.rect);
-        let over_map = |uvs, texture: String| HudQuad {
-            uvs,
-            ..HudQuad::rect([mx, my, mw, mh], [1.0; 4], texture)
-        };
-        let minimap = self.minimap(s);
-        if let Some((material, map)) = &minimap
-            && let Some(tex) = image_of(l, material)
-        {
-            out.push(over_map(minimap_uvs(map, [eye.x, eye.y], yaw), tex));
-        }
-        let uav = s
-            .client()
-            .snapshots
-            .last()
-            .is_some_and(|snap| snap.ps.word(ps_word!("radarEnabled")) != 0);
-        if uav
-            && let Some((_, map)) = &minimap
-            && let Some(tex) = image_of(l, "compass_radarline")
-        {
-            let progress = self.radar.progress_at(now);
-            out.push(over_map(sweep_uvs(map, progress, [eye.x, eye.y], yaw), tex));
-        }
-        if let Some(icons_item) = item(l, "compassfriendlies") {
-            let crosshair = backed(l, "compasspointers").map(|(_, tex)| tex);
-            for icon in self.compass_icons(l, s, eye, yaw) {
-                let Some(tex) = image_of(l, &icon.material) else {
-                    continue;
-                };
-                let [cx, cy] = icon.centre;
-                if icon.lines
-                    && let Some(line) = &crosshair
-                {
-                    let [rx, ry, rw, rh] = icons_item.rect;
-                    for r in [[rx, cy - 1.0, rw, 2.0], [cx - 1.0, ry, 2.0, rh]] {
-                        let [x, y, w, h] = to_screen(sp, icons_item, r);
-                        out.push(quad(x, y, w, h, [1.0; 4], line.clone(), false));
+        for it in menu.items.iter().filter(|it| it.visible(env)) {
+            let rect = menu.item_rect(it, env);
+            let to_screen = |r| placed(sp, (r, it.align));
+            let tex = it.background.as_deref().and_then(|m| image_of(l, m));
+            match it.owner_draw {
+                od::BACK => {
+                    if let Some(tex) = tex {
+                        let [x, y, w, h] = to_screen(rect);
+                        let [r, g, b, _] = it.fore_color;
+                        out.push(quad(x, y, w, h, [r, g, b, 1.0], tex, false));
                     }
                 }
-                let [x, y, _, _] = to_screen(sp, icons_item, [cx, cy, 0.0, 0.0]);
-                let [_, _, w, h] = to_screen(sp, icons_item, [0.0, 0.0, icon.size, icon.size]);
-                let (turn, rgba) = ((-icon.turn).to_radians(), [1.0, 1.0, 1.0, icon.alpha]);
-                out.push(HudQuad::turned([x, y], [w, h], turn, rgba, tex));
+                od::TICKER | od::TICKER_OBJECTIVES => {
+                    if let Some(tex) = tex {
+                        let turn = self.north_yaw(s) - yaw;
+                        draw_ticker(to_screen(rect), turn, it.fore_color, tex, out);
+                    }
+                }
+                od::MAP => {
+                    let Some((material, map)) = self.minimap(s) else {
+                        continue;
+                    };
+                    let at = to_screen(rect);
+                    let over_map = |uvs, texture: String| HudQuad {
+                        uvs,
+                        ..HudQuad::rect(at, it.fore_color, texture)
+                    };
+                    if let Some(tex) = image_of(l, &material) {
+                        out.push(over_map(minimap_uvs(&map, [eye.x, eye.y], yaw), tex));
+                    }
+                    let uav = s
+                        .client()
+                        .snapshots
+                        .last()
+                        .is_some_and(|snap| snap.ps.word(ps_word!("radarEnabled")) != 0);
+                    if uav && let Some(tex) = image_of(l, "compass_radarline") {
+                        let progress = self.radar.progress_at(now);
+                        let uvs = sweep_uvs(&map, progress, [eye.x, eye.y], yaw);
+                        out.push(over_map(uvs, tex));
+                    }
+                }
+                od::PLAYER => {
+                    if let Some(tex) = tex {
+                        let [rx, ry, rw, rh] = rect;
+                        let [x, y, w, h] = to_screen([
+                            rx + 0.5 * (rw - PLAYER_ARROW),
+                            ry + 0.5 * (rh - PLAYER_ARROW),
+                            PLAYER_ARROW,
+                            PLAYER_ARROW,
+                        ]);
+                        out.push(quad(x, y, w, h, it.fore_color, tex, false));
+                    }
+                }
+                owner_draw => {
+                    for icon in self.compass_icons(s, owner_draw, rect, eye, yaw) {
+                        let Some(mark) = image_of(l, &icon.material) else {
+                            continue;
+                        };
+                        let [cx, cy] = icon.centre;
+                        if icon.lines
+                            && let Some(line) = &tex
+                        {
+                            let [rx, ry, rw, rh] = rect;
+                            for r in [[rx, cy - 1.0, rw, 2.0], [cx - 1.0, ry, 2.0, rh]] {
+                                let [x, y, w, h] = to_screen(r);
+                                out.push(quad(x, y, w, h, [1.0; 4], line.clone(), false));
+                            }
+                        }
+                        let [x, y, _, _] = to_screen([cx, cy, 0.0, 0.0]);
+                        let [_, _, w, h] = to_screen([0.0, 0.0, icon.size, icon.size]);
+                        let (turn, rgba) = ((-icon.turn).to_radians(), [1.0, 1.0, 1.0, icon.alpha]);
+                        out.push(HudQuad::turned([x, y], [w, h], turn, rgba, mark));
+                    }
+                }
             }
-        }
-        if let Some((arrow, tex)) = backed(l, "compassplayer") {
-            let [rx, ry, rw, rh] = arrow.rect;
-            let at = [
-                rx + 0.5 * (rw - PLAYER_ARROW),
-                ry + 0.5 * (rh - PLAYER_ARROW),
-                PLAYER_ARROW,
-                PLAYER_ARROW,
-            ];
-            let [x, y, w, h] = to_screen(sp, arrow, at);
-            out.push(quad(x, y, w, h, [1.0; 4], tex, false));
         }
     }
 
-    /// The icons on the `compassfriendlies` rect (cod4-hud.md 10, 15). Friendlies need us on a
-    /// team. An icon past the compass's edge sits on the edge (`compassClampIcons` 1).
+    /// `owner_draw`'s icons on `rect` (cod4-hud.md 10, 15). Friendlies need us on a team. An icon
+    /// past the compass's edge sits on the edge (`compassClampIcons` 1).
     fn compass_icons(
         &self,
-        l: &Loaded,
         s: &Cod4Session,
+        owner_draw: i32,
+        rect: [f32; 4],
         eye: glam::Vec3,
         yaw: f32,
     ) -> Vec<CompassIcon> {
         let mut out = Vec::new();
-        let (Some(r), Some(snap)) = (item(l, "compassfriendlies"), s.client().snapshots.last())
-        else {
+        let Some(snap) = s.client().snapshots.last() else {
             return out;
         };
-        let rect = r.rect;
         let centre = [rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5];
         let (ys, yc) = yaw.to_radians().sin_cos();
         let at = |x: f32, y: f32| {
@@ -336,92 +346,98 @@ impl Cod4Hud {
                 alpha,
             };
         let me = snap.ps.word(ps_word!("clientNum"));
-        let team_of = |n: u32| snap.client(n).map_or(0, |c| client_u32(c, "team"));
+        let team_of = |n: u32| snap.client(n).map_or(0, |c| client_team(c) as u32);
         let my_team = team_of(me);
-        for mark in self.objective_marks(s, snap) {
-            out.push(CompassIcon {
-                lines: mark.current,
-                ..icon(
-                    mark.material,
-                    at(mark.at.x, mark.at.y),
-                    OBJECTIVE_SIZE,
-                    0.0,
-                    1.0,
-                )
-            });
-        }
-        // The radar's teammates (0x429880). Under a shot's or a talker's
-        // ping at full alpha the arrow itself is not drawn.
-        if matches!(my_team, 1 | 2) {
-            for f in self.radar.friendlies(self.radar.time(), me as usize) {
-                let spot = at(f.pos[0], f.pos[1]);
-                if f.chat_icon {
-                    out.push(icon(
-                        "objective_friendly_chat".into(),
-                        spot,
-                        FRIENDLY_SIZE,
-                        0.0,
-                        1.0,
-                    ));
-                    continue;
+        match owner_draw {
+            od::POINTERS => {
+                for mark in self.objective_marks(s, snap) {
+                    out.push(CompassIcon {
+                        lines: mark.current,
+                        ..icon(
+                            mark.material,
+                            at(mark.at.x, mark.at.y),
+                            OBJECTIVE_SIZE,
+                            0.0,
+                            1.0,
+                        )
+                    });
                 }
-                let arrow = (f.firing != Some(1.0) && f.voice != Some(1.0))
-                    .then_some(("compassping_friendly_mp", 1.0));
-                let voice = f.voice.map(|a| ("compassping_friendlyyelling_mp", a));
-                let shot = f.firing.map(|a| ("compassping_friendlyfiring_mp", a));
-                for (material, alpha) in arrow.into_iter().chain(voice).chain(shot) {
+            }
+            // The radar's teammates (0x429880). Under a shot's or a talker's
+            // ping at full alpha the arrow itself is not drawn.
+            od::FRIENDLIES if matches!(my_team, 1 | 2) => {
+                for f in self.radar.friendlies(self.radar.time(), me as usize) {
+                    let spot = at(f.pos[0], f.pos[1]);
+                    if f.chat_icon {
+                        out.push(icon(
+                            "objective_friendly_chat".into(),
+                            spot,
+                            FRIENDLY_SIZE,
+                            0.0,
+                            1.0,
+                        ));
+                        continue;
+                    }
+                    let arrow = (f.firing != Some(1.0) && f.voice != Some(1.0))
+                        .then_some(("compassping_friendly_mp", 1.0));
+                    let voice = f.voice.map(|a| ("compassping_friendlyyelling_mp", a));
+                    let shot = f.firing.map(|a| ("compassping_friendlyfiring_mp", a));
+                    for (material, alpha) in arrow.into_iter().chain(voice).chain(shot) {
+                        out.push(icon(
+                            material.into(),
+                            spot,
+                            FRIENDLY_SIZE,
+                            f.yaw - yaw,
+                            alpha,
+                        ));
+                    }
+                }
+            }
+            // The radar's enemy pings, upright; none for a spectator.
+            od::ENEMIES if my_team != 3 => {
+                let show_all = self
+                    .server_dvar(s, "g_compassShowEnemies")
+                    .is_some_and(|v| vcod_cod4::menuexp::atoi(&v) != 0);
+                for p in self.radar.pings(self.radar.time(), show_all) {
+                    let material = match p.firing {
+                        true => "compassping_enemyfiring",
+                        false => "compassping_enemy",
+                    };
                     out.push(icon(
                         material.into(),
-                        spot,
+                        at(p.pos[0], p.pos[1]),
                         FRIENDLY_SIZE,
-                        f.yaw - yaw,
-                        alpha,
+                        0.0,
+                        p.alpha,
                     ));
                 }
             }
-        }
-        // The radar's enemy pings, upright; none for a spectator.
-        if my_team != 3 {
-            let show_all = self
-                .server_dvar(s, "g_compassShowEnemies")
-                .is_some_and(|v| vcod_cod4::menuexp::atoi(&v) != 0);
-            for p in self.radar.pings(self.radar.time(), show_all) {
-                let material = match p.firing {
-                    true => "compassping_enemyfiring",
-                    false => "compassping_enemy",
+            od::HELICOPTERS | od::PLANES => {
+                let (etype, kind, size) = match owner_draw {
+                    od::HELICOPTERS => (ET_HELICOPTER, "helicopter", HELICOPTER_SIZE),
+                    _ => (ET_PLANE, "airstrike", PLANE_SIZE),
                 };
-                out.push(icon(
-                    material.into(),
-                    at(p.pos[0], p.pos[1]),
-                    FRIENDLY_SIZE,
-                    0.0,
-                    p.alpha,
-                ));
+                // cod4-hud.md 15.7: `_busy` for another team's (in free for all another owner's),
+                // `_friendly` for ours.
+                let own = s.gamestate().map_or(me, |g| g.client_num as u32);
+                let own_team = team_of(own);
+                for v in self.vehicles.drawn(self.radar.time(), etype) {
+                    let theirs = match own_team {
+                        0 => own != v.owner,
+                        team => team != v.team,
+                    };
+                    let side = if theirs { "busy" } else { "friendly" };
+                    let material = format!("compass_objpoint_{kind}_{side}");
+                    out.push(icon(
+                        material,
+                        at(v.pos[0], v.pos[1]),
+                        size,
+                        v.yaw - yaw,
+                        1.0,
+                    ));
+                }
             }
-        }
-        // cod4-hud.md 15.7: `_busy` for another team's (in free for all another owner's),
-        // `_friendly` for ours.
-        let own = s.gamestate().map_or(me, |g| g.client_num as u32);
-        let own_team = team_of(own);
-        for (etype, kind, size) in [
-            (ET_HELICOPTER, "helicopter", HELICOPTER_SIZE),
-            (ET_PLANE, "airstrike", PLANE_SIZE),
-        ] {
-            for v in self.vehicles.drawn(self.radar.time(), etype) {
-                let theirs = match own_team {
-                    0 => own != v.owner,
-                    team => team != v.team,
-                };
-                let side = if theirs { "busy" } else { "friendly" };
-                let material = format!("compass_objpoint_{kind}_{side}");
-                out.push(icon(
-                    material,
-                    at(v.pos[0], v.pos[1]),
-                    size,
-                    v.yaw - yaw,
-                    1.0,
-                ));
-            }
+            _ => {}
         }
         out
     }
@@ -578,7 +594,13 @@ mod tests {
                 return;
             };
             frames += 1;
-            let icons = hud.compass_icons(l, s, scene.eye, scene.angles.y);
+            let items = &l.layout(h::COMPASS_MENU).unwrap().items;
+            let icons: Vec<_> = items
+                .iter()
+                .flat_map(|it| {
+                    hud.compass_icons(s, it.owner_draw, it.rect, scene.eye, scene.angles.y)
+                })
+                .collect();
             for i in &icons {
                 if i.material == "compassping_friendly_mp" {
                     pinged += 1;
@@ -616,7 +638,7 @@ mod tests {
         assert_eq!(others, 0);
         // a carried bomb's mark sits on its carrier, whom his own snapshot does not hold
         let mut snap = s.client().snapshots.last().unwrap().clone();
-        let us = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        let us = snap.ps.word(ps_word!("clientNum"));
         let word = |n: &str| {
             let f = vcod_cod4::net::fields::OBJECTIVE.iter();
             f.clone().find(|f| f.name == n).unwrap().word()
@@ -632,6 +654,47 @@ mod tests {
             .collect();
         assert_eq!(x, [snap.ps.get_f32("origin[0]").unwrap(), 5000.0]);
         assert!(tex, "the ping's image draws");
+        // a mod's own items: each owner draw at its place, under its own `visible when`, a plain
+        // one beside them that reads a client dvar no server sent
+        let client_dvar: vcod_cod4::assets::ui::Statement = {
+            use vcod_cod4::assets::ui::ExpEntry::{Op, Str};
+            [Op(28), Str("cg_drawBreathHint".into()), Op(1)].into()
+        };
+        let mut hud = hud;
+        let mut images = |own: bool| {
+            let menus = &mut hud.loaded.as_mut().unwrap().script_menus;
+            for menu in [h::COMPASS_MENU, h::WEAPON_INFO_MENU] {
+                let menu = menus.get_mut(menu).unwrap().layout.as_mut().unwrap();
+                let menu = std::sync::Arc::make_mut(menu);
+                for it in menu.items.iter_mut().filter(|_| own) {
+                    match it.owner_draw {
+                        od::MAP | 117 => it.dynamic_flags = 0,
+                        119 => {
+                            (it.kind, it.owner_draw, it.style) = (0, 0, 3);
+                            it.rect = [0.0, 0.0, 9.0, 9.0];
+                            it.background = Some("hint_mantle".into());
+                            it.exps.visible = client_dvar.clone();
+                        }
+                        _ => it.name = "own".into(),
+                    }
+                }
+            }
+            let scene = s.scene().unwrap();
+            let at = Some((scene.eye, scene.angles.y));
+            let q = hud.build(&s, (1280.0, 960.0), 0, at, &Shell::cod4());
+            [
+                "compass_map_",
+                "ammo_counter_bullet",
+                "tickertape_256",
+                "tickertape_background",
+                "hint_mantle",
+            ]
+            .map(|n| q.iter().any(|q| q.texture.contains(n)))
+        };
+        let stock = [true, true, true, true, false];
+        assert_eq!(images(false), stock, "the stock menus");
+        let own = [false, false, true, true, true];
+        assert_eq!(images(true), own, "a mod's items, its map and clip hidden");
         for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
             s.set_configstring_for_test(h::CS_NORTH_YAW, cs);
             assert_eq!(hud.north_yaw(&s), yaw, "a north yaw of {cs}");

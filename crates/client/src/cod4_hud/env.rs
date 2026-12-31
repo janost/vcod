@@ -232,6 +232,7 @@ impl vcod_cod4::menuexp::Env for HudEnv<'_> {
         self.hud
             .server_dvar(self.s, name)
             .or_else(|| self.s.menus.env().dvar(name))
+            .or_else(|| self.shell.cvar(name).map(str::to_string))
     }
     fn local(&self, name: &str) -> Option<vcod_cod4::menuexp::Value> {
         self.s.menus.env().local(name)

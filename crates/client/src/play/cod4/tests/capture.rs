@@ -246,7 +246,7 @@ fn retail_sedans_draw_with_their_hidden_parts() {
 
 #[test]
 fn kill_capture_draws_the_corpse_and_prints_the_obituary() {
-    let (s, n) = replay("play-1.7-kill-target.txt");
+    let (mut s, n) = replay("play-1.7-kill-target.txt");
     assert_eq!(n.snapshots, s.client().snapshots.len());
     assert_eq!(n.snapshots, 336);
     assert!(n.drawn.contains_key(&ET_PLAYER_CORPSE), "{:?}", n.drawn);
@@ -265,6 +265,9 @@ fn kill_capture_draws_the_corpse_and_prints_the_obituary() {
     assert_eq!(n.lines[0], n.lines[1]);
     assert_eq!(n.fired.get("EV_FIRE_WEAPON"), Some(&32), "{:?}", n.fired);
     assert_eq!(n.lines[0], "shooter killed target (m16_gl_mp)");
+    let mut shell = crate::console::shell::Shell::cod4();
+    s.menus.set_server_dvars(&mut shell);
+    assert_eq!(shell.cvar("ui_xpText"), Some("1"), "a demo's `v`");
 }
 
 /// cod4-sound.md 4, cod4-effects.md 6.

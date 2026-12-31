@@ -1340,7 +1340,7 @@ fn run() -> Result<()> {
                 .unwrap_or_default(),
             false => format!("ambient_{map}"),
         };
-        audio.set_ambient(&fs, Some(&ambient));
+        audio.crossfade_ambient(&fs, &ambient, Some(&ambient), 0);
         let spawn = match &cod4_map {
             Some(c) => Some(c.spawn),
             None => bsp::find_spawn(&bsp.entities),
@@ -2199,9 +2199,7 @@ fn reopen_fs(
     quick_chat: &mut quick_chat::QuickChat,
 ) -> Result<()> {
     use vcod_common::game::Game;
-    // CoD4's lists hold another checksum (`Install::open_iwds`).
-    let lists = (fs.game() != Game::Cod4).then_some(lists);
-    let new = Pk3Fs::open_dirs(fs.game(), dirs, lists, fs.vanilla())?;
+    let new = Pk3Fs::open_dirs(fs.game(), dirs, Some(lists), fs.vanilla())?;
     new.keep_fake_checksum(fs);
     *fs = new;
     *localized = load_strings(fs, shell);
@@ -2364,7 +2362,7 @@ fn load_map(
     laps.lap("bsp");
     // The ambient rides configstring 3 (docs/research/cod11-sound-system.md,
     // section 9); a fresh gamestate may have changed it.
-    audio.set_ambient(fs, net::info_value_for_key(net.configstring(3), "n"));
+    audio.ambient_configstring(fs, net.configstring(3), 0);
     *title = format!("{} — {map}", version_tag());
     fatal::playing(|p| p.title.clone_from(title));
     if let Some(window) = window {
@@ -2480,7 +2478,9 @@ struct App {
     /// A CoD4 join in flight: its session and map take over once loaded.
     cod4_loading: Option<cod4_loading::Loader>,
     window_size: Option<(u32, u32)>,
-    /// Wayland ignores a size in full screen: asked again at the `Resized` that ends it.
+    /// The mode's windowed size last applied: an unchanged one leaves a maximized window alone.
+    mode_size: Option<winit::dpi::PhysicalSize<u32>>,
+    /// Wayland ignores a size in a full screen or maximized window: asked again at its `Resized`.
     owed_size: Option<winit::dpi::PhysicalSize<u32>>,
     /// `--exec`'s lines, run at the end of `resumed`.
     exec: Vec<String>,
@@ -2629,6 +2629,7 @@ impl App {
             cod4_fly: None,
             cod4_loading: None,
             window_size: args.window,
+            mode_size: None,
             owed_size: None,
             exec: args.exec.clone(),
             exec_in_game: args.exec_in_game.clone(),
@@ -3658,7 +3659,10 @@ impl App {
         if let Some(w) = self.window.clone() {
             let mode = video_mode_or(self.window_size, &self.shell);
             if let Some(size) = apply_video_mode(&w, mode, None) {
-                self.request_size(&w, size);
+                let picked = self.mode_size.replace(size) != Some(size);
+                if picked || !w.is_maximized() {
+                    self.request_size(&w, size);
+                }
             }
             self.refresh_mode_lists(&w);
         }
@@ -3700,7 +3704,7 @@ impl App {
     /// no retail counterpart and keeps its ambient.
     fn vid_restart_stop_sounds(&mut self) {
         if !self.mode.keeps_sounds_on_vid_restart() {
-            self.audio.stop_all();
+            self.audio.stop_all_but_room();
         }
     }
 
@@ -4261,10 +4265,7 @@ impl App {
             log::error!("{reason}");
         }
         self.unload_world();
-        // CoD4's search path is its own (`cod4_front::leave_cod4`).
-        if self.fs.game() != vcod_common::game::Game::Cod4 {
-            self.leave_fs_game();
-        }
+        self.leave_fs_game();
         self.mode = Mode::Idle;
         self.set_grab(false);
         self.set_title(version_tag());
@@ -4379,8 +4380,11 @@ impl App {
     }
 
     /// Reopens the search path over `game` under `lists` and rebuilds the front end off it. Nothing
-    /// happens when that is the search path already.
+    /// happens when that is the search path already, nor on CoD4, whose loads open their own.
     fn switch_fs_game(&mut self, game: Option<String>, lists: ServerPaks) {
+        if self.fs.game() == vcod_common::game::Game::Cod4 {
+            return;
+        }
         if self.fs_game == game && self.fs.reads_same_under(&lists) {
             self.fs_lists = lists;
             return;
@@ -4543,7 +4547,7 @@ impl App {
         }
         // `CG_Init` replays configstring 3 (sound doc section 9).
         self.audio
-            .set_ambient(&self.fs, net::info_value_for_key(net.configstring(3), "n"));
+            .ambient_configstring(&self.fs, net.configstring(3), 0);
         if let Some(r) = &mut self.renderer {
             r.clear_marks();
             r.set_screen_blend(None);
@@ -4982,6 +4986,7 @@ impl ApplicationHandler for App {
         let at = place
             .and_then(|(p, _)| p.at)
             .map(winit::dpi::PhysicalPosition::<i32>::from);
+        self.mode_size = mode.size.map(Into::into);
         if let Some(size) = size {
             attrs = attrs.with_inner_size(size);
         }
@@ -5157,12 +5162,24 @@ impl App {
     }
 
     fn request_size(&mut self, window: &Window, size: winit::dpi::PhysicalSize<u32>) {
+        // A maximized window takes no size, and Windows restores its old one over a new one.
+        if window.is_maximized() {
+            window.set_maximized(false);
+        }
         // Wayland sets the size at once, returns it and sends no `Resized`.
         let Some(now) = window.request_inner_size(size) else {
             return;
         };
-        self.owed_size = window.fullscreen().is_some().then_some(size);
+        let held = window.fullscreen().is_some() || window.is_maximized();
+        self.owed_size = held.then_some(size);
         self.resized(now);
+        // A tiled window: rounding to logical pixels moves a size by 1 at most.
+        if !held && (now.width.abs_diff(size.width) > 1 || now.height.abs_diff(size.height) > 1) {
+            self.tell_player(
+                "The desktop keeps this tiled window's size. Untile it, then apply the \
+                 resolution again.",
+            );
+        }
     }
 
     fn resized(&mut self, size: winit::dpi::PhysicalSize<u32>) {
@@ -6415,6 +6432,24 @@ mod tests {
             [fx::registry::Resolved::Spawn { path, .. }] => assert_eq!(path, "fx/mod/hit.efx"),
             other => panic!("impact table from the new pak: {other:?}"),
         }
+    }
+
+    /// Under a picked mod, whose load put its zones' files over the iwds.
+    #[test]
+    fn a_vid_restart_keeps_a_cod4_levels_files() {
+        let root = tempfile::tempdir().unwrap();
+        let main = root.path().join("main");
+        std::fs::create_dir(&main).unwrap();
+        let iwd = vcod_common::testing::pk3_with(&[("a.txt", b"")]);
+        std::fs::write(main.join("iw_00.iwd"), iwd).unwrap();
+        let home = Home::from(root.path());
+        let mut fs = cod4_fly::open_fs(&home, None, None).unwrap();
+        fs.overlay("fx/zone.efx", Vec::new());
+        let mut app = bare_app_on(fs);
+        app.home = home;
+        app.shell.force("fs_game", "mods/picked");
+        app.switch_fs_game(app.fs_game_cvar(), app.fs_lists.clone());
+        assert!(app.fs.contains("fx/zone.efx"));
     }
 
     /// The engine's collision map and clock stay; before the game is live nothing happens.

@@ -271,8 +271,6 @@ struct Level {
     last_delta: Option<(i32, [i32; 3])>,
     events: EventTracker,
     fx: Cod2Fx,
-    /// [`Cod2Session::take_level_effects`] listed them.
-    effects_listed: bool,
     sound_commands: Vec<SoundCommand>,
     /// The newest `b` (the scoreboard, the `score` reply), split into words.
     scores: Option<Vec<String>>,
@@ -1737,18 +1735,10 @@ impl Cod2Session {
         self.level.predicted = Some((p, shown));
     }
 
-    /// Once a gamestate, after [`Self::take_events`]: every effect the level registers, for the
-    /// client to build ahead of their first play.
-    pub fn take_level_effects(&mut self, fs: &dyn AssetSource) -> Option<Vec<String>> {
-        if self.view.gamestates == 0 || self.level.effects_listed {
-            return None;
-        }
-        self.level.effects_listed = true;
-        Some(
-            self.level
-                .fx
-                .level_effects(&self.view.configstrings, &self.level.weapons, fs),
-        )
+    /// Every effect the level registers, for the client to build ahead of their first play.
+    pub fn level_effects(&mut self, fs: &dyn AssetSource) -> Vec<String> {
+        let (cs, level) = (&self.view.configstrings, &mut self.level);
+        level.fx.level_effects(cs, &level.weapons, fs)
     }
 
     /// Each event once, as its snapshot becomes current (the older of [`Self::frame`]'s two, as the

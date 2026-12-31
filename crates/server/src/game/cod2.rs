@@ -208,12 +208,11 @@ pub struct Cod2Player {
     pub damage_blood: i32,
     pub damage_from: Vec3,
     pub damage_from_world: bool,
-    /// `damageEvent`, `damageYaw`, `damagePitch`, `damageCount` (ps+0x11c
-    /// .. ps+0x128) as `P_DamageFeedback` left them.
+    /// `damageEvent`, `damageYaw`, `damagePitch` (ps+0x11c .. ps+0x124) as
+    /// `P_DamageFeedback` left them.
     pub damage_event: i32,
     pub damage_yaw: i32,
     pub damage_pitch: i32,
-    pub damage_count: i32,
     /// The last other client whose `finishPlayerDamage` hurt this one,
     /// and the level time it did: vcod's own, for the bots
     /// (`bots::cod2`), which read the hit's direction off the feedback.
@@ -296,7 +295,6 @@ impl Cod2Player {
             damage_event: 0,
             damage_yaw: 0,
             damage_pitch: 0,
-            damage_count: 0,
             last_attacker: None,
             follow: None,
             follow_copy: None,
@@ -1796,7 +1794,7 @@ fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
     if p.ps.pm_type > pm_type::INTERMISSION {
         return;
     }
-    p.damage_count = 0;
+    p.ps.damage_count = 0;
     if p.damage_blood < 1 || max_health < 1 {
         return;
     }
@@ -1821,7 +1819,7 @@ fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
     }
     p.aim.kick_time = level_time - 20;
     p.damage_event += 1;
-    p.damage_count = count;
+    p.ps.damage_count = count;
     p.damage_blood = 0;
 }
 

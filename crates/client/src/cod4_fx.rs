@@ -7,6 +7,7 @@ use std::sync::Arc;
 use vcod_cod2::efx::{Channel, ChannelDef, Curve, Kind, Primitive, attr, spawn};
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::fx::{Fx, FxVisual};
+use vcod_cod4::es_word;
 use vcod_cod4::fx::{ElemDef, ElemType, Range, Role, flags, roles};
 use vcod_cod4::map::stub_name;
 use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
@@ -20,7 +21,7 @@ use crate::fx::sim::{
     FxLight, FxSound, FxSystem, FxWorld, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose, due,
     offset_frame,
 };
-use crate::play::cod4::{ET_FX, ET_LOOP_FX, Fired, ent_f32, ent_u32, origin_of};
+use crate::play::cod4::{ET_EVENTS, ET_FX, ET_GENERAL, ET_LOOP_FX, Fired, ent_f32, origin_of};
 use crate::play::cod4_players::WeaponTags;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::vis::Frustum;
@@ -615,10 +616,12 @@ struct Looper {
     owner: Option<u32>,
 }
 
-/// `cent->pose.fx`: the `time2` its effect started at, or the next retrigger.
+/// `cent->pose.fx`: the `time2` its effect started at, or the next retrigger, and the play as the
+/// fx system numbers it.
 #[derive(Clone, Copy, Debug)]
 struct EntFx {
     trigger: i32,
+    play: u64,
 }
 
 /// What plays since the round began; [`Cod4Effects::restart`] drops all of it.
@@ -881,7 +884,7 @@ impl Cod4Effects {
         owner: Option<u32>,
     ) -> Vec<FxSound> {
         if play.key == SMOKE_GRENADE {
-            self.running.smokes.push(fx.plays + 1);
+            self.running.smokes.push(self.next_play(fx, play));
         }
         let play = &Play {
             bolt: play.bolt.filter(|_| self.riding.contains(&play.key)),
@@ -998,6 +1001,23 @@ impl Cod4Effects {
         self.running.loopers.len()
     }
 
+    /// The number of the play that [`Self::start`] of `play` begins.
+    fn next_play(&self, fx: &FxSystem, play: &Play) -> u64 {
+        match self.loops.contains_key(&play.key) {
+            true => fx.next_play(&one_shot_key(&play.key), play.at),
+            false => fx.next_play(&play.key, play.at),
+        }
+    }
+
+    /// The loops that the effects of the entities `gone` picks run or started through a runner end
+    /// (iw3mp.exe 0x4a19a0).
+    fn end_entity_loops(&mut self, gone: impl Fn(u32) -> bool) {
+        let ended = self.running.ents.extract_if(|n, _| gone(*n));
+        let plays: Vec<u64> = ended.map(|(_, e)| e.play).collect();
+        let ends = |l: &Looper| l.owner.is_some_and(&gone) || l.parent.is_of(&plays);
+        self.running.loopers.retain(|l| !ends(l));
+    }
+
     /// `CG_Fx` and `CG_LoopFx` (cod4-effects.md 11). `render_ms` is the drawn server time, `now`
     /// the fx clock at it. An entity gone from the snapshot ends its looping elements; those
     /// spawned live out.
@@ -1016,10 +1036,7 @@ impl Cod4Effects {
             .filter(|e| matches!(e.etype(), ET_FX | ET_LOOP_FX))
             .map(|e| e.number())
             .collect();
-        self.running.ents.retain(|n, _| seen.contains(n));
-        self.running
-            .loopers
-            .retain(|l| l.owner.is_none_or(|o| seen.contains(&o)));
+        self.end_entity_loops(|n| !seen.contains(&n));
         // Snapshot times wrap as retail's ints do.
         let at_ms = |t: i32| now + f64::from(t.wrapping_sub(render_ms)) / 1000.0;
         for e in ents {
@@ -1031,7 +1048,7 @@ impl Cod4Effects {
                 continue;
             };
             if etype == ET_FX {
-                let time2 = ent_u32(e, "time2") as i32;
+                let time2 = e.0[es_word!(ET_GENERAL, "time2")] as i32;
                 if self
                     .running
                     .ents
@@ -1041,16 +1058,20 @@ impl Cod4Effects {
                     continue;
                 }
                 // `FX_ThroughWithEffect` on the last one.
-                self.running.loopers.retain(|l| l.owner != Some(num));
-                self.running.ents.insert(num, EntFx { trigger: time2 });
+                self.end_entity_loops(|n| n == num);
+                let started = EntFx {
+                    trigger: time2,
+                    play: self.next_play(fx, &play),
+                };
+                self.running.ents.insert(num, started);
                 sounds.extend(self.start(fx, fs, &play, at_ms(time2), Some(num)));
                 continue;
             }
-            let cull = ent_f32(e, "lerp.u.loopFx.cullDist");
+            let cull = ent_f32(e, es_word!(ET_LOOP_FX, "lerp.u.loopFx.cullDist"));
             if cull != 0.0 && (origin_of(e) - eye).length_squared() >= cull * cull {
                 continue;
             }
-            let period = (ent_u32(e, "lerp.u.loopFx.period") as i32).max(1);
+            let period = (e.0[es_word!(ET_LOOP_FX, "lerp.u.loopFx.period")] as i32).max(1);
             let due = match self.running.ents.get(&num) {
                 None => Some(render_ms),
                 Some(s) if render_ms >= s.trigger => {
@@ -1062,13 +1083,12 @@ impl Cod4Effects {
                 Some(_) => None,
             };
             if let Some(t) = due {
-                self.running.loopers.retain(|l| l.owner != Some(num));
-                self.running.ents.insert(
-                    num,
-                    EntFx {
-                        trigger: t.wrapping_add(period),
-                    },
-                );
+                self.end_entity_loops(|n| n == num);
+                let started = EntFx {
+                    trigger: t.wrapping_add(period),
+                    play: self.next_play(fx, &play),
+                };
+                self.running.ents.insert(num, started);
                 sounds.extend(self.start(fx, fs, &play, at_ms(t), Some(num)));
             }
         }
@@ -1094,13 +1114,14 @@ impl Cod4Effects {
         let mut sounds = Vec::new();
         let at = snap.server_time.raw();
         for e in &snap.entities {
-            let lit = ent_u32(e, "lerp.u.anonymous.data[0]") as i32;
-            let burns = lit <= at && at <= ent_u32(e, "time2") as i32;
-            if ent_u32(e, "lerp.eFlags") & EF_EXPLOSION_RUNS == 0 || !burns {
+            let lit = e.0[es_word!(ET_GENERAL, "lerp.u.anonymous.data[0]")] as i32;
+            let burns = lit <= at && at <= e.0[es_word!(ET_GENERAL, "time2")] as i32;
+            if e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & EF_EXPLOSION_RUNS == 0 || !burns {
                 continue;
             }
-            let last = ent_u32(e, "eventSequence").wrapping_sub(1) & 3;
-            let normal = byte_to_dir(ent_u32(e, &format!("eventParms[{last}]")) as i32);
+            let last = e.0[es_word!(ET_GENERAL, "eventSequence")].wrapping_sub(1) & 3;
+            let normal =
+                byte_to_dir(e.0[es_word!(ET_GENERAL, 4 "eventParms")[last as usize]] as i32);
             let play = Play {
                 key: SMOKE_GRENADE.into(),
                 at: SpawnAt::Oriented {
@@ -1124,7 +1145,7 @@ impl Cod4Effects {
         e: &vcod_cod4::net::delta::EntityState,
         configstring: &dyn Fn(u16) -> String,
     ) -> Option<Play> {
-        let id = ent_u32(e, "un1");
+        let id = e.0[es_word!(ET_FX, "un1")];
         let name = configstring(CS_EFFECT_NAMES + id as u16);
         if id == 0 || name.is_empty() {
             return None;
@@ -1166,7 +1187,7 @@ impl Cod4Effects {
 }
 
 fn angles_of(e: &vcod_cod4::net::delta::EntityState) -> [f32; 3] {
-    [0, 1, 2].map(|k| ent_f32(e, &format!("lerp.apos.trBase[{k}]")))
+    es_word!(ET_GENERAL, 3 "lerp.apos.trBase").map(|w| ent_f32(e, w))
 }
 
 /// An effect on `AnglesToAxis(angles)` at `pos`.
@@ -1334,7 +1355,7 @@ pub fn event_effects(
     view: Option<&(u32, WeaponTags)>,
 ) -> Vec<(String, SpawnAt, Option<TagBolt>)> {
     let weapon = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w));
-    let state_u32 = |name: &str| f.state.as_ref().map_or(0, |e| ent_u32(e, name));
+    let state_u32 = |w: usize| f.state.as_ref().map_or(0, |e| e.0[w]);
     let normal = Vec3::from(byte_to_dir(f.parm as i32));
     let mut out = Vec::new();
     match f.name {
@@ -1342,7 +1363,9 @@ pub fn event_effects(
             let yaw = f
                 .state
                 .as_ref()
-                .map_or(0.0, |e| ent_f32(e, "lerp.apos.trBase[1]"))
+                .map_or(0.0, |e| {
+                    ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]"))
+                })
                 .to_radians();
             let dir = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
             // A body not posed flashes over its origin and ejects nothing.
@@ -1398,15 +1421,15 @@ pub fn event_effects(
                 impact_effect(
                     impacts,
                     w.impact_type,
-                    state_u32("surfType"),
-                    state_u32("un1"),
+                    state_u32(es_word!(ET_EVENTS, "surfType")),
+                    state_u32(es_word!(ET_EVENTS, "un1")),
                 )
             }) {
                 out.push((n, directed(f.origin, normal), None));
             }
         }
         "EV_GRENADE_BOUNCE" => {
-            let surf = state_u32("surfType") as usize;
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(n)) = impacts.nonflesh.get(8).and_then(|r| r.get(surf)) {
                 out.push((n.clone(), directed(f.origin, normal), None));
             }
@@ -1418,8 +1441,14 @@ pub fn event_effects(
         | "EV_CUSTOM_EXPLODE_NOMARKS"
         | "EV_FLASHBANG_EXPLODE" => {
             if f.name != "EV_FLASHBANG_EXPLODE"
-                && let Some(n) = weapon
-                    .and_then(|w| impact_effect(impacts, w.impact_type, state_u32("surfType"), 0))
+                && let Some(n) = weapon.and_then(|w| {
+                    impact_effect(
+                        impacts,
+                        w.impact_type,
+                        state_u32(es_word!(ET_EVENTS, "surfType")),
+                        0,
+                    )
+                })
             {
                 out.push((n, directed(f.origin, normal), None));
             }
@@ -2014,8 +2043,8 @@ pub fn client_bullets(
                 return Vec::new();
             };
             let angles = Vec3::new(
-                ent_f32(e, "lerp.apos.trBase[0]"),
-                ent_f32(e, "lerp.apos.trBase[1]"),
+                ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[0]")),
+                ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]")),
                 0.0,
             );
             (flash.0, vcod_common::x87::angle_vectors(angles), flash.0)
@@ -2120,7 +2149,7 @@ pub fn server_round<'a>(
         _ => return None,
     };
     let e = f.state.as_ref()?;
-    let shooter = ent_u32(e, "otherEntityNum");
+    let shooter = e.0[es_word!(ET_EVENTS, "otherEntityNum")];
     let muzzle = match own.filter(|v| v.client == Some(shooter)) {
         Some(v) => v.eye,
         None => match tags.get(&shooter)?.flash {
@@ -2128,9 +2157,9 @@ pub fn server_round<'a>(
             None => muzzle_of(shooter, shooter_state(shooter)?),
         },
     };
-    let word = |k: usize| ent_f32(e, &format!("lerp.u.anonymous.data[{k}]"));
-    let start = Vec3::new(word(0), word(1), word(2));
-    let leg = (!client_side && ent_u32(e, "un1") & exit_flag == 0).then_some((start, f.origin));
+    let start = Vec3::from(es_word!(ET_EVENTS, 3 "lerp.u.anonymous.data").map(|w| ent_f32(e, w)));
+    let leg = (!client_side && e.0[es_word!(ET_EVENTS, "un1")] & exit_flag == 0)
+        .then_some((start, f.origin));
     Some(ServerRound {
         shooter,
         muzzle,
@@ -2146,7 +2175,7 @@ fn muzzle_of(n: u32, e: &vcod_cod4::net::delta::EntityState) -> Vec3 {
     if n >= 64 {
         return at;
     }
-    let flags = ent_u32(e, "lerp.eFlags");
+    let flags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
     let up = if flags & 0x8 != 0 {
         11.0
     } else if flags & 0x4 != 0 {
@@ -2368,9 +2397,9 @@ pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
     let e = f.state.as_ref()?;
     Some(crate::play::quake::Quake {
         start_ms: 0,
-        scale: ent_f32(e, "lerp.u.anonymous.data[0]"),
-        radius: ent_f32(e, "lerp.u.anonymous.data[1]"),
-        duration_ms: ent_u32(e, "lerp.u.anonymous.data[2]") as i32 as f32,
+        scale: ent_f32(e, es_word!(ET_EVENTS, "lerp.u.anonymous.data[0]")),
+        radius: ent_f32(e, es_word!(ET_EVENTS, "lerp.u.anonymous.data[1]")),
+        duration_ms: e.0[es_word!(ET_EVENTS, "lerp.u.anonymous.data[2]")] as i32 as f32,
         origin: f.origin,
     })
 }
@@ -3079,6 +3108,35 @@ pub(crate) mod tests {
                 e.loopers()
             });
             assert_eq!(loopers, want, "{name}");
+        }
+        // Off an entity, which a new `time2` starts again and the last snapshot leaves out, beside a
+        // play that no entity owns.
+        let concrete = "explosions/grenadeexp_concrete_1";
+        for name in [concrete, "props/barrelexp"] {
+            sim.clear();
+            e.restart();
+            let play = Play {
+                key: key(concrete),
+                at: SpawnAt::Point { pos: Vec3::X },
+                bolt: None,
+                struck: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            let entity = |time2| [ent(ET_FX, 42, &[("un1", 3), ("time2", time2)])];
+            let frames = [(&entity(1)[..], 400), (&entity(500), 900), (&[], 1000)];
+            let loopers = frames.map(|(ents, ms)| {
+                let now = f64::from(ms) / 1000.0;
+                e.entity_fx(&mut sim, &fs, ents, &|_| name.into(), (ms, now), Vec3::ZERO);
+                e.run_loops(&mut sim, &fs, now);
+                sim.spawn_chained(&fs, now);
+                e.run_loops(&mut sim, &fs, now);
+                e.loopers()
+            });
+            assert!(loopers[0] > 1, "{name}: {loopers:?}");
+            assert_eq!(loopers[2], 1, "{name}: its entity is gone, {loopers:?}");
+            if name == concrete {
+                assert_eq!(loopers[1], 2, "{name}: started again, {loopers:?}");
+            }
         }
     }
 

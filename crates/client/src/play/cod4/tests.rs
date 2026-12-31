@@ -2,12 +2,16 @@
 //! of the capture's clock.
 
 use super::*;
+use glam::Vec3;
 use std::collections::BTreeMap;
 
 use super::scene::crosshair_scan;
 
 use super::live::*;
 use crate::harness::*;
+use vcod_cod4::net::delta::{PlayerState, word_at};
+use vcod_cod4::net::fields::CLIENT_STATE;
+use vcod_cod4::{es_word, ps_word};
 use vcod_common::net::Msec;
 
 mod bad_link;

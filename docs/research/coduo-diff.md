@@ -1056,7 +1056,7 @@ VERIFIED (the instructions), `game.mp.uo.i386.so`; no stock script calls one.
   block (82 uses, key `intensity`), emitter keys `rotationAccel`,
   `rotationClamp`, `velocityClamp`, flags `clampRotation`,
   `clampVelocity[XYZ]`, `continualLighting`, spawn flags `oppositeAccel`,
-  `oppositeRotation` (VERIFIED).
+  `oppositeRotation` (VERIFIED; what they do: `efx-grammar.md` R14).
 - **Other.** Cinematics are Bink (`video/*.bik`), not RoQ; WAVs are 1.1's
   PCM16 (VERIFIED). Two `.shock` files hold shell shock presets (VERIFIED).
 - **Size.** About 10,600 files and 1.85 GB unpacked over 12 paks; 19 stock

@@ -861,7 +861,7 @@ Per gsc call:
 | gsc | Handler | What goes on the wire | Reaches a spectator? | Expected observable |
 |---|---|---|---|---|
 | `ambientPlay(alias [, fade])` | `0x5adc4` | `trap_SetConfigstring(3, va("n\\%s\\t\\%i", alias, level.time + fade_ms))` (format `0x77865`); `fade` is seconds, `* 1000 + 0.5` | yes, configstring 3 is in the gamestate and updated by `d 3 ...` | at connect on `mp_carentan`: CS 3 = `n\ambient_mp_carentan\t\<time>`. Client: `CG_ConfigStringModified` (`FUN_3002c6b0` @ `0x3002c6b0`, the index 3 case) and `CG_Init`/map restart (`FUN_30022f90`, `FUN_3002ca60`) call `FUN_30021b30` @ `0x30021b30`: `pick(Info_ValueForKey(cs, "n"))` (keys `0x300636a0` = `"n"`, `0x3006369c` = `"t"`), `fade = max(0, atol(t) - cg.time)`, syscall `0xd6` = `FUN_0044dc80` crossfades into the ambient stream slot; the alias is `local`/`streamed`/`looping`, so a 2D loop |
-| `ambientStop([fade])` | `0x5ee40` | CS 3 = `t\\%i` (`0x778e5`), no `n` | yes | VERIFIED (the decompile): the client picks the empty name, gets 0, and `FUN_0044dc80` returns early on a null record, i.e. **`ambientStop` does nothing on the client**. vcod's client stops the ambient. Not used by stock MP scripts anyway |
+| `ambientStop([fade])` | `0x5ee40` | CS 3 = `t\\%i` (`0x778e5`), no `n` | yes | VERIFIED (the decompile): the client picks the empty name, gets 0, and `FUN_0044dc80` returns early on a null record, i.e. **`ambientStop` does nothing on the client**. VERIFIED (the decompile): 1.5 and UO have both functions unchanged (cgame `0x30022e10` and `0x3002c9c0`, engine `0x450e00` and `0x452f20`). vcod: `AudioSystem::crossfade_ambient`, CoD2's too (cod2-sound.md 7.3). Not used by stock MP scripts anyway |
 | `<ent> playSound(alias)` | `0x5d910` (`Scr_MakeGameMessage+0xc38`) | `G_SoundAliasIndex` -> `G_PlaySoundAlias(ent, idx)`; also `r.svFlags = (svFlags & ~SVF_NOCLIENT) \| 8` (`+0xf4`; bit 8 unnamed in CoDExtended) | yes, `EV_SOUND_ALIAS` on the entity; for a player it rides `ps.events`, which `BG_PlayerStateToEntityState` copies to `es.event` for everyone else (INFERRED, Q3 lineage; seen live, open item 6) | SD: `other playsound("MP_bomb_plant")` -> event 172 on the planter's entity, `parm = idx`, CS `524+idx` = `MP_bomb_plant`; `level.bombmodel playSound("Explo_plant_no_tick")` -> 172 on a non-player entity |
 | `<ent> playLoopSound(alias)` | `0x5d980` | `es.loopSound = idx` (offset 132, 8 bits) | yes, it is a netfield | after a plant, the bomb entity's `loopSound` = idx of `bomb_tick` (`voice`, `1200/6000`, looping) until defuse/explosion sets it back to 0 via `stopLoopSound` (`0x5d9d8`: `es.loopSound = 0`). Client: `FUN_3001af20` @ `0x3001af20` (add-entity) plays CS `524 + loopSound` **every frame** at the entity's lerp origin (brush models: origin + model centre, `DAT_301d39c0[modelindex]`), and the engine's looping dedupe (section 2) plus the end-of-frame reaper (syscall `0xd2`, `FUN_0044e600`: looping voices not refreshed this frame are ended) turn that into one continuous loop. A non-looping alias in `loopSound` would restart every frame |
 | `<player> playLocalSound(alias)` | `0x45800` (`PlayerCmd_pingPlayer+0x75c`) | `trap_SendServerCommand(entnum, 0, va("s %i", idx))` (`0x733d4`) to **that client only**; errors if not a player | only when addressed to the spectator itself | SD round end: `players[i] playLocalSound("MP_announcer_allies_win")` iterates `getentarray("player","classname")`, which includes spectators, so the spectator receives `s <idx>` with CS `524+idx` = `MP_announcer_allies_win`; the same for `MP_announcer_bomb_planted/defused`, `MP_announcer_round_draw`. Sounds addressed to the followed player are **not** forwarded. Client: `CG_LocalSound` (section 5), alias channel `announcer` = 2D |
@@ -1468,13 +1468,11 @@ What vcod knowingly does differently, and why.
   earliest-end tiebreak, and the ambient is unstealable (reserved entity,
   below).
 - **Ambient on a reserved entity.** Retail keeps the ambient in reserved
-  stream slots (section 2), outside the (entity, channel) rule. vcod plays it
-  as a `local` voice on a reserved entity identity (`AMBIENT_ENTITY`) and
-  restarts it if its voice vanishes. On a shared identity it would be exposed
-  to replacement: `player_out_of_ammo` has a `local` row in retail data, so a
-  dry-fire click from the followed player would end the ambient for the rest
-  of the map. The cost: an ambient that should stop plays on until the alias
-  changes.
+  stream slots (section 2), outside the (entity, channel) rule. vcod plays its
+  tracks as `local` voices on reserved entity identities (`AMBIENT_SLOTS`). On
+  a shared identity it would be exposed to replacement: `player_out_of_ammo`
+  has a `local` row in retail data, so a dry-fire click from the followed
+  player would end the ambient for the rest of the map.
 
 ---
 

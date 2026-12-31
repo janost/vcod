@@ -454,20 +454,7 @@ impl ScriptMenus {
             // `CG_MapRestart` of a restart that keeps nothing (0x44b501).
             Some("B") => self.close_all(gs),
             Some("v") => {
-                if let Some(vcod_cod4::hud::Command::Dvars(d)) =
-                    vcod_cod4::hud::Command::parse(text)
-                {
-                    for (k, v) in d {
-                        let key = k.to_ascii_lowercase();
-                        match key.as_str() {
-                            "g_scriptmainmenu" => self.main_menu = Some(v.clone()),
-                            // The cgame keeps these too (0x44bd90): no dvar is set.
-                            "cg_objectivetext" | "hud_drawhud" => {}
-                            _ => self.server_dvars.push((k, v.clone())),
-                        }
-                        self.ui.dvars.insert(key, v);
-                    }
-                }
+                self.dvar_command(text);
                 Vec::new()
             }
             // `CG_ServerCommand`'s `N <index> <value>`, the server's `setStat` (cod4-gsc.md).
@@ -481,6 +468,23 @@ impl ScriptMenus {
                 Vec::new()
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// A server command that is a `v`: all a demo's commands do here.
+    pub fn dvar_command(&mut self, text: &[u8]) {
+        let Some(vcod_cod4::hud::Command::Dvars(d)) = vcod_cod4::hud::Command::parse(text) else {
+            return;
+        };
+        for (k, v) in d {
+            let key = k.to_ascii_lowercase();
+            match key.as_str() {
+                "g_scriptmainmenu" => self.main_menu = Some(v.clone()),
+                // The cgame keeps these too (0x44bd90): no dvar is set.
+                "cg_objectivetext" | "hud_drawhud" => {}
+                _ => self.server_dvars.push((k, v.clone())),
+            }
+            self.ui.dvars.insert(key, v);
         }
     }
 

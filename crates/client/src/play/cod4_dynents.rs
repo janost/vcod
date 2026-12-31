@@ -4,9 +4,10 @@
 
 use glam::Vec3;
 use vcod_cod4::dynent::{Broken, DynEnts, Struck};
+use vcod_cod4::es_word;
 use vcod_cod4::ode::collide::JitterRegion;
 
-use super::cod4::{ET_PLAYER, Fired, ent_f32, ent_u32, weapon_name};
+use super::cod4::{ET_EVENTS, ET_GENERAL, ET_PLAYER, Fired, ent_f32, weapon_name};
 use super::cod4_predict::Cod4World;
 use crate::cod4_fx::OwnView;
 
@@ -32,7 +33,7 @@ fn swing_view(f: &Fired, own: Option<&OwnView>) -> Option<(Vec3, Vec3)> {
         return Some((v.eye, v.angles));
     }
     let e = f.state.as_ref().filter(|e| e.etype() == ET_PLAYER)?;
-    let flags = ent_u32(e, "lerp.eFlags");
+    let flags = e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
     let height = if flags & EF_PRONE != 0 {
         11.0
     } else if flags & EF_CROUCH != 0 {
@@ -41,8 +42,8 @@ fn swing_view(f: &Fired, own: Option<&OwnView>) -> Option<(Vec3, Vec3)> {
         60.0
     };
     let angles = Vec3::new(
-        ent_f32(e, "lerp.apos.trBase[0]"),
-        ent_f32(e, "lerp.apos.trBase[1]"),
+        ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[0]")),
+        ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]")),
         0.0,
     );
     Some((f.origin + Vec3::Z * height, angles))
@@ -91,9 +92,9 @@ pub fn on_fired(
             // pushes `lerp.u` words 0 to 2 (0x437374..0x4373a3).
             "EV_PHYS_JITTER" => {
                 let word = |k: usize| {
-                    f.state
-                        .as_ref()
-                        .map_or(0.0, |e| ent_f32(e, &format!("lerp.u.anonymous.data[{k}]")))
+                    f.state.as_ref().map_or(0.0, |e| {
+                        ent_f32(e, es_word!(ET_EVENTS, 3 "lerp.u.anonymous.data")[k])
+                    })
                 };
                 let j =
                     JitterRegion::new(f.origin.into(), word(0), f.parm as f32, word(1), word(2));

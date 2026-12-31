@@ -143,6 +143,18 @@ fn cod2_live_effects_models_and_view_weapons_build_nothing_in_play() {
         kinds.dedup();
         assert!(kinds.len() >= 3, "three view weapons not drawn: {drawn:?}");
         assert_eq!(first_uses, 0, "a view model uploaded in the draw");
+        rig.sess.reset_render();
+        rig.frame().unwrap();
+        let c = rig.sess.cod2_mut().unwrap();
+        let effects = c.session.as_deref_mut().unwrap().level_effects(&rig.fs);
+        let brass = (rig.fx)
+            .preload(&rig.fs, effects.iter().map(String::as_str))
+            .models;
+        let missing: Vec<&String> = brass.iter().filter(|m| !c.draw.model_loaded(m)).collect();
+        assert!(
+            !brass.is_empty() && missing.is_empty(),
+            "not loaded for a new renderer: {missing:?}"
+        );
     });
 }
 
@@ -317,12 +329,17 @@ flares()
 			else if (p != level.first)
 				p setOrigin(level.first.origin + maps\mp\_utility::vectorScale(anglesToForward(level.first.angles), 100));
 			p.health = 100000;
+			p setChannelVolumes("snd_channelvolprio_holdbreath", "nosuch");
 		}
 		// The snapshot that moves a player drops his events (cod2-efx.md 6.1).
 		wait 0.1;
 		for (i = 0; i < players.size; i++)
 			if (isDefined(players[i]) && isAlive(players[i]))
+			{
 				playFxOnTag(level.flare, players[i], "J_Head");
+				players[i] setReverb("snd_enveffectsprio_level", "hall", 1, 0.3);
+				players[i] setChannelVolumes("snd_channelvolprio_pain", "default");
+			}
 	}
 }
 gun(at)
@@ -345,7 +362,7 @@ gun(at)
 "#;
 
 /// On a script model that moves and is then deleted, on a bot and on us in first person
-/// (cod2-efx.md 6.9, cod2-sound.md 5.2). Needs an adapter.
+/// (cod2-efx.md 6.9, cod2-sound.md 5.2, 7.12, 7.13). Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_effects_and_sounds_ride_their_entities() {
@@ -358,6 +375,8 @@ fn cod2_live_effects_and_sounds_ride_their_entities() {
         // off its start, or had no entity.
         let mut voices: HashMap<VoiceId, (Vec3, Vec3, Option<f32>)> = HashMap::new();
         let mut rode: HashMap<&str, u32> = HashMap::new();
+        let record = super::cod2_shock::load(&rig.fs, "default").unwrap().volumes;
+        let mut mixed = 0;
         rig.play(Duration::from_secs(60), |rig| {
             if !bots && rig.spawned() {
                 console.send("addbot 1".into()).unwrap();
@@ -367,6 +386,9 @@ fn cod2_live_effects_and_sounds_ride_their_entities() {
             rig.key(Action::Forward, secs.is_multiple_of(4));
             rig.key(Action::Back, secs % 4 == 2);
             rig.frame().unwrap();
+            let (volumes, wet) = rig.audio.heard_levels();
+            assert_ne!(volumes, [0.0; 11], "the gun's breath ends priority 1");
+            mixed += u32::from((volumes, wet) == (record, 0.3));
             let c = rig.sess.cod2_mut().unwrap();
             let s = c.session.as_deref().unwrap();
             let Some(f) = s.frame() else {
@@ -433,6 +455,7 @@ fn cod2_live_effects_and_sounds_ride_their_entities() {
         assert!(left >= 30, "no flare stayed where the gun was deleted");
         assert!(bot >= 30, "no flare rode the bot's head");
         assert!(own >= 30, "no flare rode our own body");
+        assert!(mixed >= 30, "the script's mix in {mixed} frames");
         assert_eq!(
             rode.len(),
             4,

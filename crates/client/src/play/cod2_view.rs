@@ -315,8 +315,8 @@ pub struct ViewOut {
     pub shock: ShockFrame,
     /// The view weapon's model to view space.
     pub gun: Mat4,
-    /// The hold-breath cues; its mix is already in `shock.sound`.
-    pub breath: cod2_shock::BreathFrame,
+    /// `None` with no view weapon up.
+    pub breath: Option<cod2_shock::BreathFrame>,
 }
 
 pub struct ViewFx {
@@ -326,7 +326,7 @@ pub struct ViewFx {
     gun: GunState,
     /// The life `gun` sways in (`spawn_key`).
     spawn: Option<vcod_common::net::snapshot::ViewOwner>,
-    breath: cod2_shock::HoldBreath,
+    pub breath: cod2_shock::HoldBreath,
     /// The last frame's `cg.time`, for `cg.frametime` (Mac 0x1d4a50).
     last_ms: Option<i32>,
     /// A console `cg_shellshock`'s arguments, run on the next frame's
@@ -360,11 +360,6 @@ impl ViewFx {
             shock_command: self.shock_command.take(),
             ..ViewFx::default()
         };
-    }
-
-    /// The breath in's length once the sound system started it.
-    pub fn breath_in_ms(&mut self, ms: i32) {
-        self.breath.set_in_ms(ms);
     }
 
     /// The view weapon's sight keys.
@@ -403,6 +398,12 @@ impl ViewFx {
         )
     }
 
+    /// The channel volumes `setChannelVolumes` takes off shellshock record `index`.
+    pub fn shock_volumes(&mut self, cs: &[String], fs: &Pk3Fs, index: usize) -> Option<[f32; 11]> {
+        let name = cs.get(cod2_shock::CS_SHELLSHOCKS + index)?;
+        self.shock.volumes(fs, index, name)
+    }
+
     /// One frame. `first_person` false (a turret's or a free spectator's view) skips
     /// `BG_CalculateViewAngles`; the view kick is already in `angles`; `land_z` is [`Land::gun`]'s
     /// drop, `camera` [`crate::cod2_viewmodel::ViewTags::camera`], `kick` the HUD's damage kick.
@@ -416,7 +417,7 @@ impl ViewFx {
         kick: &DamageKick,
         (mut eye, angles): (Vec3, [f32; 3]),
         camera: Mat4,
-        mut shock: ShockFrame,
+        shock: ShockFrame,
         first_person: bool,
         cg_fov: f32,
         gun_kick: [f32; 2],
@@ -478,7 +479,7 @@ impl ViewFx {
         let hung = out;
         crate::play::view::ride_camera(&mut eye, &mut out, camera);
         out = kicked_angles(out, shock.kick);
-        let mut breath = cod2_shock::BreathFrame::default();
+        let mut breath = None;
         let mut place = Mat4::IDENTITY;
         match defs {
             Some((_, keys))
@@ -489,9 +490,12 @@ impl ViewFx {
                 // `CG_AddPlayerWeapon` (Mac 0x1d9c8e) runs the breath off the
                 // view weapon whether or not it draws.
                 let vols = self.breath.volumes(fs);
-                breath = self
-                    .breath
-                    .step(ps.pm_flags & cod2_shock::PMF_BREATH != 0, msec, vols);
+                breath = Some(self.breath.step(
+                    cod2_shock::BreathDvars::COD2,
+                    ps.pm_flags & cod2_shock::PMF_BREATH != 0,
+                    msec,
+                    vols,
+                ));
                 if land_z != 0.0 {
                     // Along (forward, left, up) of the gun's view.
                     let [f, r, u] = vcod_common::x87::angle_vectors(Vec3::from(hung));
@@ -512,13 +516,6 @@ impl ViewFx {
             .and_then(|d| d.overlay_alpha(pos, self.latch.zooming_in));
         // `CG_AddViewWeapon` steps the latch after the view is set.
         self.latch.step(def.is_some_and(|d| d.ads), pos);
-        // `SND_SetChannelVolumes` (Mac 0x4a2de) keeps the highest priority: the shellshock's 3 over
-        // the breath's 1.
-        if let Some(v) = breath.volumes
-            && shock.sound.volumes == [1.0; 11]
-        {
-            shock.sound.volumes = v;
-        }
         let gun = crate::cod2_viewmodel::view_axes()
             * Mat4::from_mat3(unkicked(shock.kick))
             * camera.inverse()

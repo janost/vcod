@@ -1437,6 +1437,7 @@ impl LiveCx<'_> {
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
             late_fade: uo,
             even_from_min: uo,
+            brakes: uo,
         });
         // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);

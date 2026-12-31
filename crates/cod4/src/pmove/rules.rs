@@ -47,6 +47,9 @@ pub struct Rules {
     pub breath_gasp_lerp: f32,
     /// `player_breath_hold_lerp`.
     pub breath_hold_lerp: f32,
+    /// `player_breath_snd_lerp` and `_snd_delay` (seconds), the client's alone.
+    pub breath_snd_lerp: f32,
+    pub breath_snd_delay: f32,
     /// `mantle_enable`, `mantle_check_range`, `mantle_check_radius`,
     /// `mantle_check_angle` and `mantle_view_yawcap`.
     pub mantle_enable: bool,
@@ -79,6 +82,10 @@ pub struct Rules {
     pub breath_fire_delay: f32,
     /// `player_adsExitDelay`: the ms a full sight stays up past its key.
     pub ads_exit_delay: i32,
+    /// `player_scopeExitOnDamage`: a hit takes a scope down.
+    pub scope_exit_on_damage: bool,
+    /// `player_sustainAmmo`: a shot and a throw cost no round.
+    pub sustain_ammo: bool,
     /// `player_dmgtimer_stumbleTime` and `_flinchTime`: the ms past a hit they play.
     pub stumble_time: i32,
     pub flinch_time: i32,
@@ -154,6 +161,8 @@ impl Default for Rules {
             breath_gasp_scale: 4.5,
             breath_gasp_lerp: 6.0,
             breath_hold_lerp: 1.0,
+            breath_snd_lerp: 2.0,
+            breath_snd_delay: 1.0,
             mantle_enable: true,
             mantle_check_range: 20.0,
             mantle_check_radius: f32::from_bits(0x3dcc_cccd),
@@ -169,6 +178,8 @@ impl Default for Rules {
             perk_extra_breath: 5.0,
             breath_fire_delay: 0.0,
             ads_exit_delay: 0,
+            scope_exit_on_damage: false,
+            sustain_ammo: false,
             stumble_time: 500,
             flinch_time: 500,
             strafe_anim_cos: 0.5,
@@ -185,7 +196,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
-const DVARS: [(&str, Setter); 57] = [
+const DVARS: [(&str, Setter); 61] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -310,6 +321,12 @@ const DVARS: [(&str, Setter); 57] = [
     ("player_breath_hold_lerp", |r, v| {
         r.breath_hold_lerp = fguard::clamp(v, 0.0, 50.0)
     }),
+    ("player_breath_snd_lerp", |r, v| {
+        r.breath_snd_lerp = fguard::clamp(v, 0.0, 100.0)
+    }),
+    ("player_breath_snd_delay", |r, v| {
+        r.breath_snd_delay = fguard::clamp(v, 0.0, 2.0)
+    }),
     ("jump_slowdownEnable", |r, v| {
         r.jump_slowdown_enable = v != 0.0
     }),
@@ -326,6 +343,10 @@ const DVARS: [(&str, Setter); 57] = [
     ("player_adsExitDelay", |r, v| {
         r.ads_exit_delay = (v as i32).clamp(0, 1000)
     }),
+    ("player_scopeExitOnDamage", |r, v| {
+        r.scope_exit_on_damage = v != 0.0
+    }),
+    ("player_sustainAmmo", |r, v| r.sustain_ammo = v != 0.0),
     ("player_dmgtimer_stumbleTime", |r, v| {
         r.stumble_time = (v as i32).clamp(0, 2000)
     }),

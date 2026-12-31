@@ -80,7 +80,39 @@ second round on.
   measured the same, 4 and 8 MB kept 30 to 90 MB more on CoD2 and UO.
 - The price is page faults: about 20000 more a CoD2 change, the 140 ms
   above. A settled level's ticks fault on nothing under either.
-- The client keeps glibc's defaults and `laps::trim_heap`.
+- The client keeps glibc's defaults and `laps::trim_heap` (5.3.2).
+
+#### 5.3.2 The client over a map rotation
+
+The window client on vcod-server with six bots, three stock maps by four
+rounds with a kill, spectating, `vid_restart`, an `r_aaSamples` change and a
+reconnect between them, 26 s after each load. MB at the first, second, third
+and fourth visit of one map, on lavapipe, whose own heap is in `RssAnon` and
+in malloc's live bytes; its textures are in neither.
+
+| map | `RssAnon` | malloc, live | vcod's own live | GPU allocations |
+|---|---|---|---|---|
+| 1.1 mp_carentan | 841, 972, 1117, 1138 | 803, 857, 834, 834 | 100, 118, 103, 103 | 242, 243, 240, 240 |
+| UO mp_foy | 982, 1169, 1366, 1386 | 922, 998, 962, 961 | 206, 254, 224, 232 | 413, 415, 416, 415 |
+| CoD2 mp_toujane | 985, 1215, 1390, 1470 | 952, 1093, 1034, 1043 | 156, 213, 172, 172 (another run) | 309, 317, 314, 314 |
+| CoD4 mp_crash | 1974, 2167, 2372, 2465 | 1739, 1923, 1945, 1950 | 609, 640, 672, 678 | 739, 747, 722, 660 |
+
+- Nothing leaks: open files, threads, voices, effects and GPU allocations
+  come back too. vcod's own bytes move with the sounds decoded (5.3) and
+  CoD4's zone cache (cod4-client-perf.md 34.7).
+- `RssAnon` grows because free pieces stay between live blocks, which
+  `malloc_trim` cannot hand back. Most of it comes in the first three rounds.
+- `laps::steady_heap` in the client, side by side with a client without it,
+  loads alone, from the second round on:
+
+| | `VmRSS` | a load to its first frame |
+|---|---|---|
+| CoD2 | -240 MB (-13%) | +5.4 to +6.1% a map, 36 to 48 ms |
+| UO | -230 MB (-14%) | +4.7 to +8.1% a map, 47 to 57 ms |
+| CoD4 | -230 MB (-5%) | +2.5 to +4.6% a map, 43 to 76 ms |
+
+  A 4 MB bound saves 200 to 250 MB for 3 to 5.5%. The client stays without
+  it: the limit set for it was 5% on a load.
 
 ## 6. The sd level's first frame
 

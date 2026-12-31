@@ -544,7 +544,7 @@ fn a_spawn_drops_what_the_last_life_left_on_the_client() {
         let old = f.level.players[1].as_mut().unwrap();
         assert_ne!(old.damage_blood, 0, "the killing blow is never fed back");
         old.damage_event = 7;
-        old.damage_count = 40;
+        old.ps.damage_count = 40;
         old.gunner.use_target = Some(vcod_gsc::EntId(80, 0));
         f.level.rt.host.set_following(1, Some(0));
         f.level.rt.host.cod2_mut().clients[1].noclip = true;
@@ -566,7 +566,7 @@ fn a_spawn_drops_what_the_last_life_left_on_the_client() {
         }
         let p = f.level.players[1].as_ref().unwrap();
         assert_eq!(
-            (p.damage_blood, p.damage_event, p.damage_count),
+            (p.damage_blood, p.damage_event, p.ps.damage_count),
             (0, 0, 0),
             "the last life's blow, killcam {killcam}"
         );

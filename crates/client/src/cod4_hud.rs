@@ -46,13 +46,14 @@ use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::scriptmenu::ITEM_TYPE_GAME_MESSAGE_WINDOW;
 use vcod_common::material::TexFilter;
 
+use crate::audio::MixCommand;
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
 use crate::console::shell::{Shell, dvar_vec2};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
-use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired, client_u32};
+use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired};
 use glam::Vec3;
 
 /// Per window (`iw3mp.exe` 0x6bdc7c, 0x6bdc8c); fade in 0.25 s (0.75 s for window 2), fade out 0.5
@@ -227,6 +228,8 @@ pub(crate) struct Cod4Hud {
     pub(crate) chat_field: Option<crate::hud::ChatField>,
     /// The `s` (true) and `k` (false) commands, each as the alias its slot named when it came.
     local_sounds: Vec<(String, bool)>,
+    /// A script's reverbs and channel volumes since the last frame.
+    mix_commands: Vec<MixCommand>,
     /// The compass's enemy pings (cod4-hud.md 15).
     radar: crate::cod4_radar::Radar,
     /// The helicopters and planes the compass draws.
@@ -266,6 +269,10 @@ impl Cod4Hud {
     /// Since the last call, in order; true starts an alias, false stops it.
     pub(crate) fn take_local_sounds(&mut self) -> Vec<(String, bool)> {
         std::mem::take(&mut self.local_sounds)
+    }
+
+    pub(crate) fn take_mix_commands(&mut self) -> Vec<MixCommand> {
+        std::mem::take(&mut self.mix_commands)
     }
 
     /// `CL_ParseGamestate` restarts the cgame: what the last level left on the HUD goes.
@@ -334,6 +341,14 @@ impl Cod4Hud {
             if let (true, Some(x)) = (text.starts_with(b"a "), &mut self.selected) {
                 x.weapon = vcod_common::text::atoi(&vcod_common::text::latin1(&text[2..])) as u8;
                 x.at = x.at.max(now);
+            }
+            let words = vcod_common::text::cmd_tokenize(
+                vcod_common::game::Game::Cod4,
+                &vcod_common::text::latin1(&text),
+            );
+            if let Some(m) = MixCommand::parse(&words) {
+                self.mix_commands.push(m);
+                continue;
             }
             let Some(cmd) = Command::parse(&text) else {
                 continue;
@@ -507,11 +522,8 @@ impl Cod4Hud {
         if let Some(m) = shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, m, &sp, now, &mut out);
         }
-        // Its items hide under the location selector.
-        if let (Some(v), Some(m)) = (view, shown(h::COMPASS_MENU))
-            && m.items.iter().any(|it| it.visible(&env))
-        {
-            self.draw_compass(l, s, v, now, &sp, &mut out);
+        if let (Some(v), Some(m)) = (view, shown(h::COMPASS_MENU)) {
+            self.draw_compass(l, s, (m, &env), v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU).is_some() {
             for d in self.weapon_info(l, s, snap, &env, now) {
@@ -528,8 +540,16 @@ impl Cod4Hud {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
-        // The bar and hint menus, item by item (cod4-hud.md 23).
-        for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
+        // The plain items a mod put into the owner drawn menus, then the bar and hint menus, item
+        // by item (cod4-hud.md 23).
+        let plain = [
+            LOW_HEALTH_MENU,
+            h::COMPASS_MENU,
+            h::WEAPON_INFO_MENU,
+            TALKERS_MENU,
+        ];
+        let whole = menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS);
+        for m in plain.into_iter().chain(whole) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
         if let Some(m) = shown(hints::CURSOR_HINTS_MENU) {

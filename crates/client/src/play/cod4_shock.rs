@@ -3,6 +3,7 @@
 //! drives the screen blend, the camera's kick, the mouse and the sound mix.
 
 use super::cod4::Cod4Session;
+use super::shock::ShockMix;
 use vcod_cod4::shock::{ScreenType, ShockParms};
 use vcod_common::fguard;
 
@@ -37,14 +38,9 @@ impl Look {
     };
 }
 
-/// `k` is how far into the shock's mix, 0 none to 1 full: the engine's fade toward
-/// `SND_SetChannelVolumes` and `SND_SetEnvironmentEffects`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
-    /// By `audio::alias::Channel` index, each `1 + (v - 1) * k`.
-    pub volumes: [f32; 11],
-    pub room: String,
-    pub wet: f32,
+    pub mix: ShockMix,
     /// `SND_PlayBlendedSoundAliases(loop, loopSilent, fade)`.
     pub loop_blend: Option<(String, String, f32)>,
     /// A one-shot this frame and how far into it, ms.
@@ -54,9 +50,7 @@ pub struct Sound {
 impl Sound {
     fn idle(cue: Option<(String, i32)>) -> Sound {
         Sound {
-            volumes: [1.0; 11],
-            room: "generic".into(),
-            wet: 0.0,
+            mix: ShockMix::Release { fade_ms: 0 },
             loop_blend: None,
             cue,
         }
@@ -101,29 +95,45 @@ const CHANNELS: [&str; 11] = [
     "auto2d",
 ];
 
+pub(crate) fn channel_volumes(p: &ShockParms) -> [f32; 11] {
+    CHANNELS.map(|c| p.volume(c))
+}
+
+/// The record of `shellshockIndex` `index`, which configstring 1954 + `index` names.
+fn record(s: &Cod4Session, index: u32) -> Option<ShockParms> {
+    let index = (1..16).contains(&index).then_some(index as u16)?;
+    let name = s.gamestate()?.text(1954 + index);
+    s.world()?
+        .shock(&name)
+        .filter(|_| !name.is_empty())
+        .cloned()
+}
+
+/// The channel volumes `setChannelVolumes` takes off record `index`, 0 the console's.
+pub(crate) fn script_volumes(s: &Cod4Session, index: usize) -> Option<[f32; 11]> {
+    match index {
+        0 => s.level.console_shock.as_ref().map(|c| c.0.clone()),
+        i => record(s, i as u32),
+    }
+    .map(|p| channel_volumes(&p))
+}
+
 /// `cg.snap`'s shock, as the frame takes it (`iw3mp.exe` 0x452907): its record, `shellshockTime`
 /// and `shellshockDuration`; under an index of 0 [`command`]'s.
 pub(crate) fn of_session(s: &Cod4Session) -> (Option<ShockParms>, i32, i32) {
     let ps = s.cg_snap_ps();
-    let u = |n: &str| ps.and_then(|ps| ps.get(n)).unwrap_or(0);
+    let u = |w: usize| ps.map_or(0, |ps| ps.word(w));
     let (index, start, duration) = (
-        u("shellshockIndex"),
-        u("shellshockTime") as i32,
-        u("shellshockDuration") as i32,
+        u(vcod_cod4::ps_word!("shellshockIndex")),
+        u(vcod_cod4::ps_word!("shellshockTime")) as i32,
+        u(vcod_cod4::ps_word!("shellshockDuration")) as i32,
     );
     if index == 0
         && let Some((parms, start, duration)) = &s.level.console_shock
     {
         return (Some(parms.clone()), *start, *duration);
     }
-    let name = match (index, s.gamestate()) {
-        (1..16, Some(gs)) => gs.text(1954 + index as u16),
-        _ => String::new(),
-    };
-    let parms = (!name.is_empty())
-        .then(|| s.world().and_then(|w| w.shock(&name).cloned()))
-        .flatten();
-    (parms, start, duration)
+    (record(s, index), start, duration)
 }
 
 /// `cg_shellshock <duration> [file]` (`iw3mp.exe` 0x42ab40, cod4-client-view.md 8.1).
@@ -291,17 +301,23 @@ impl Cod4Shock {
         if !p.sound {
             return Sound::idle(self.drop_end());
         }
-        let share = if span.elapsed() < p.fade_in_ms {
-            ramp(span.elapsed(), p.fade_in_ms)
+        // Fades out over `soundFadeOutTime`, ending `soundModEndDelay` past the shock.
+        let until_off = span
+            .left()
+            .wrapping_add(p.mod_end_delay_ms)
+            .wrapping_add(p.fade_out_ms);
+        let hold = |fade_ms| ShockMix::Hold {
+            volumes: channel_volumes(p),
+            room: p.room.clone(),
+            wet: p.wet,
+            fade_ms,
+        };
+        let mix = if span.elapsed() < p.fade_in_ms {
+            hold(p.fade_in_ms.wrapping_sub(span.elapsed()))
+        } else if until_off > p.fade_out_ms {
+            hold(0)
         } else {
-            // Fades out over `soundFadeOutTime`, ending `soundModEndDelay`
-            // past the shock.
-            ramp(
-                span.left()
-                    .wrapping_add(p.mod_end_delay_ms)
-                    .wrapping_add(p.fade_out_ms),
-                p.fade_out_ms,
-            )
+            ShockMix::Release { fade_ms: until_off }
         };
         // The loop runs to `soundLoopEndDelay` past the shock plus its
         // fade, blending toward the silent twin over that fade.
@@ -332,9 +348,7 @@ impl Cod4Shock {
             None
         };
         Sound {
-            volumes: CHANNELS.map(|c| toward(p.volume(c), share)),
-            room: p.room.clone(),
-            wet: p.wet * share,
+            mix,
             loop_blend,
             cue,
         }
@@ -445,11 +459,17 @@ mod tests {
         let p = flash();
         let mut s = Cod4Shock::default();
         let f = s.frame(Some(&p), 1000, 6000, 1000);
-        assert_eq!(f.sound.volumes[2], 1.0);
+        let hold = |fade_ms| ShockMix::Hold {
+            volumes: channel_volumes(&p),
+            room: p.room.clone(),
+            wet: p.wet,
+            fade_ms,
+        };
+        assert_eq!(f.sound.mix, hold(250));
         let l = f.sound.loop_blend.clone().unwrap();
         assert_eq!((l.0.as_str(), l.2), ("flashbang_tinnitus_loop", 0.0));
         let f = s.frame(Some(&p), 1000, 6000, 2000);
-        assert!((f.sound.volumes[2] - 0.1).abs() < 1e-6);
+        assert_eq!(f.sound.mix, hold(0));
         assert_eq!(s.frame(Some(&p), 1000, 6000, 8000).sound.cue, None);
         let f = s.frame(Some(&p), 1000, 6000, 9050);
         assert!(f.sound.loop_blend.is_some());
@@ -457,6 +477,8 @@ mod tests {
         // 1 s into the loop's 2 s fade.
         let f = s.frame(Some(&p), 1000, 6000, 10_000);
         assert_eq!(f.sound.loop_blend.unwrap().2, 0.5);
+        // The mix goes back over the 2 s from 1.5 s past the shock.
+        assert_eq!(f.sound.mix, ShockMix::Release { fade_ms: 500 });
         assert_eq!(f.sound.cue, None);
         assert_eq!(s.frame(Some(&p), 1000, 6000, 11_050).sound.loop_blend, None);
         // The look is the record's to leave alone; the kick runs.

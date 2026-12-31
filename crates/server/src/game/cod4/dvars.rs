@@ -224,6 +224,7 @@ pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
         0x180,
     ),
     ("player_scopeExitOnDamage", "0", Domain::Bool, 0x180),
+    ("player_sustainAmmo", "0", Domain::Bool, 0x80),
     ("player_adsExitDelay", "0", Domain::Int(0, 1000), 0x180),
     ("player_debugHealth", "0", Domain::Bool, 0x180),
     (

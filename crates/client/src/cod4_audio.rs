@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::weapon::Weapon;
+use vcod_cod4::es_word;
 use vcod_cod4::map::stub_name;
 use vcod_cod4::sound::{Alias, ChannelDef, SURFACES, SoundSet};
 use vcod_cod4::weapon_file::TextWeapon;
@@ -14,7 +15,7 @@ use vcod_cod4::weapon_file::TextWeapon;
 use crate::audio::alias::{AliasRow, AliasTable, Channel, MAX_PROBABILITY, MasterSlave};
 use crate::audio::cod2::{PROBABILITY_SCALE, VfCurve};
 use crate::audio::cues::{self, Cue, Source};
-use crate::play::cod4::{Fired, ent_u32};
+use crate::play::cod4::{ET_EVENTS, ET_GENERAL, Fired};
 
 /// `ENTITYNUM_WORLD`, which retail plays positional one-shots on.
 const ENTITYNUM_WORLD: u32 = 1022;
@@ -428,7 +429,7 @@ pub fn loop_sounds(
 ) -> crate::audio::LoopSounds {
     let mut out = BTreeMap::new();
     for e in ents {
-        let n = ent_u32(e, "loopSound");
+        let n = e.0[es_word!(ET_GENERAL, "loopSound")];
         if n == 0 || e.etype() >= crate::play::cod4::ET_EVENTS {
             continue;
         }
@@ -450,8 +451,8 @@ pub fn loop_origin(
     o: Vec3,
     bounds: &dyn Fn(usize) -> Option<(Vec3, Vec3)>,
 ) -> Vec3 {
-    let model = bounds(ent_u32(e, "index") as usize);
-    crate::audio::loop_origin(o, ent_u32(e, "solid") as i32, model)
+    let model = bounds(e.0[es_word!(ET_GENERAL, "index")] as usize);
+    crate::audio::loop_origin(o, e.0[es_word!(ET_GENERAL, "solid")] as i32, model)
 }
 
 /// The impact sound at the world hit (`CG_BulletHitEvent`, cod4-sound.md 4), and `whizby` when the
@@ -542,7 +543,7 @@ pub fn event_cues(
         // `step_run` / `step_run_plr`, `land` / `land_plr`.
         format!("{q}{s}{plr_tag}")
     };
-    let state_u32 = |name: &str| f.state.as_ref().map_or(0, |e| ent_u32(e, name));
+    let state_u32 = |w: usize| f.state.as_ref().map_or(0, |e| e.0[w]);
     let mut out = Vec::new();
     match f.id {
         // EV_LANDING_DEFAULT..EV_LANDING_PAINTEDMETAL, then the pain ones.
@@ -643,7 +644,7 @@ pub fn event_cues(
                 (false, None, true) => "melee_hit",
                 (false, None, false) => "melee_hit_other",
             };
-            let other = state_u32("otherEntityNum");
+            let other = state_u32(es_word!(ET_EVENTS, "otherEntityNum"));
             out.push(Cue::on(
                 alias,
                 if hit { other } else { ENTITYNUM_WORLD },
@@ -682,22 +683,22 @@ pub fn event_cues(
             }
         }
         "EV_BULLET_HIT" => {
-            let surf = state_u32("surfType");
-            let flags = state_u32("un1");
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType"));
+            let flags = state_u32(es_word!(ET_EVENTS, "un1"));
             if let Some(a) = weapon.and_then(|w| impact_sound(w, surf, flags)) {
                 out.push(at_point(a, f.origin));
             }
         }
         "EV_BULLET_HIT_CLIENT_SMALL" => out.push(at_point(
-            surface("bullet_small", state_u32("surfType")),
+            surface("bullet_small", state_u32(es_word!(ET_EVENTS, "surfType"))),
             f.origin,
         )),
         "EV_BULLET_HIT_CLIENT_LARGE" => out.push(at_point(
-            surface("bullet_large", state_u32("surfType")),
+            surface("bullet_large", state_u32(es_word!(ET_EVENTS, "surfType"))),
             f.origin,
         )),
         "EV_GRENADE_BOUNCE" => {
-            let surf = state_u32("surfType") as usize;
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(a)) = weapon.and_then(|w| w.bounce.get(surf)) {
                 out.push(at_point(a.clone(), f.origin));
             }
@@ -707,7 +708,7 @@ pub fn event_cues(
         | "EV_ROCKET_EXPLODE_NOMARKS"
         | "EV_CUSTOM_EXPLODE"
         | "EV_CUSTOM_EXPLODE_NOMARKS" => {
-            let surf = state_u32("surfType");
+            let surf = state_u32(es_word!(ET_EVENTS, "surfType"));
             if let Some(a) = weapon.and_then(|w| impact_sound(w, surf, 0)) {
                 out.push(at_point(a, f.origin));
             }
@@ -1286,8 +1287,7 @@ mod tests {
         assert!(playing.contains("mp_hit_alert"), "{playing:?}");
     }
 
-    /// Under the probe gsc `loop_stop`: one looping entity is deleted, one hidden and moved, one
-    /// stops its loop (cod4-sound.md 4). Needs an adapter.
+    /// Under the probe gsc `loop_stop` (cod4-sound.md 4, cod2-sound.md 7.13). Needs an adapter.
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1360,6 +1360,48 @@ mod tests {
         );
         // The chain went with its primary, in the same frame.
         assert!(frames[stopped].iter().any(|n| n == "veh_mig29_dist_loop"));
+    }
+
+    /// A scope's breath held 1.5 s, then to the end of the server's 2.5 s (cod4-sound.md 4). Needs
+    /// an adapter.
+    #[test]
+    fn cod4_live_a_held_breath_sounds_and_dulls_the_rest() {
+        let war = War {
+            sets: &[
+                ("sv_cheats", "1"),
+                ("player_breath_hold_time", "2.5"),
+                ("player_breath_snd_lerp", "10"),
+            ],
+            rig: Cod4Opts {
+                class: "sniper_mp,0",
+                ..LISTENER
+            },
+            ..WAR
+        };
+        let Some(HeardBreath { sounds, volumes }) = war.play(hear_breath, |_, _, _| true) else {
+            return;
+        };
+        let names: Vec<&str> = sounds.iter().map(|h| h.1.as_str()).collect();
+        let (first, second) = names.split_at(3);
+        assert_eq!(
+            first,
+            ["breathin", "heartbeat", "breathout"],
+            "let go early"
+        );
+        assert_eq!(second, ["breathin", "heartbeat", "breathgasp"], "held out");
+        let ms: Vec<i32> = sounds.iter().map(|h| h.0).collect();
+        assert!(
+            (7500..7600).contains(&ms[5]),
+            "the server's hold time: {ms:?}"
+        );
+        let at = |ms: i32| volumes.iter().find(|v| v.0 >= ms).unwrap().1;
+        assert!((0.3..0.9).contains(&at(550)), "not at once: {}", at(550));
+        assert!(at(1500) < 0.02, "dulled: {}", at(1500));
+        assert_eq!(
+            [at(2400), at(8500)],
+            [1.0; 2],
+            "after a breath, the key down or not"
+        );
     }
 
     /// Under the probe gsc `sound_turn` the voice starts 100 units off its entity (iw3mp.exe
@@ -1467,6 +1509,53 @@ mod tests {
         frames
     }
 
+    /// By the ms since the sight was up.
+    #[derive(Default)]
+    struct HeardBreath {
+        /// Each of the breath's sounds as it starts.
+        sounds: Vec<(i32, String)>,
+        /// The weapon channel, 0 at `hold_breath.shock`'s volume and 1 undulled.
+        volumes: Vec<(i32, f32)>,
+    }
+
+    fn hear_breath(rig: &mut Rig) -> HeardBreath {
+        use crate::play::input::Action;
+        let world = rig.cod4_mut().session.world().unwrap();
+        let record = world.shock("hold_breath").unwrap();
+        let least = crate::play::cod4_shock::channel_volumes(record)[2];
+        let mut heard = HeardBreath::default();
+        let (mut sighted, mut last): (Option<f64>, Vec<String>) = (None, Vec::new());
+        rig.play(Duration::from_secs(30), |rig| {
+            rig.key(Action::Ads, true);
+            let up = rig.cod4_mut().view_ps().is_some_and(|p| p.pos_frac == 1.0);
+            if up && !rig.frozen() {
+                sighted.get_or_insert(rig.time);
+            }
+            let ms = sighted.map_or(-1, |t| ((rig.time - t) * 1000.0) as i32);
+            let held = (500..2000).contains(&ms) || (5000..9000).contains(&ms);
+            rig.key(Action::HoldBreath, held);
+            rig.frame().unwrap();
+            heard
+                .volumes
+                .push((ms, (rig.audio.heard_levels().0[2] - least) / (1.0 - least)));
+            let mix = rig.audio.mix();
+            let names = mix
+                .iter()
+                .filter_map(|(r, _)| r.name.strip_prefix("weap_sniper_"));
+            let mut now: Vec<String> = names.map(str::to_string).collect();
+            let playing = now.clone();
+            for name in last.drain(..) {
+                if let Some(i) = now.iter().position(|n| *n == name) {
+                    now.remove(i);
+                }
+            }
+            heard.sounds.extend(now.into_iter().map(|name| (ms, name)));
+            last = playing;
+            ms < 10_000
+        });
+        heard
+    }
+
     /// `loop_stop`'s looping model in one frame, `height` its loop's.
     struct LoopingModel {
         hidden: bool,
@@ -1506,6 +1595,10 @@ mod tests {
                     radius: 8.0,
                     life_ms: None,
                 };
+                let world = rig.cod4_mut().session.world().unwrap();
+                let flash = world.shock("flashbang").unwrap();
+                let script = (crate::play::cod4_shock::channel_volumes(flash), 0.3);
+                assert_eq!(rig.audio.heard_levels(), script, "the script's mix");
                 rig.r.set_marks(&rig.fs, &[hole], &[], rig.time, true);
                 assert!(rig.r.mark_count() > 0, "no mark at {floor}");
                 let voice = rig.audio.play_local(&rig.fs, "mp_level_up").unwrap();
@@ -1513,6 +1606,8 @@ mod tests {
                 over.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             rig.frame().unwrap();
+            let levels = rig.audio.heard_levels();
+            assert_ne!(levels.0, [0.0; 11], "the gun's breath ends priority 1");
             if let Some((voice, before)) = left {
                 let playing = rig.audio.voice_source(voice).is_some();
                 restarted = rig.cod4_mut().session.restarts != before;
@@ -1522,6 +1617,7 @@ mod tests {
                 }
                 assert!(!playing, "the round's voice");
                 assert_eq!(rig.r.mark_count(), 0, "the round's marks");
+                assert_eq!(levels, ([1.0; 11], 0.0), "the round's mix");
                 return false;
             }
             let looping: Vec<String> = rig
@@ -1537,13 +1633,13 @@ mod tests {
                 let gs = c.session.gamestate().unwrap();
                 let ents = &c.session.client().snapshots.last().unwrap().entities;
                 let hind = |e: &&vcod_cod4::net::delta::EntityState| {
-                    let n = ent_u32(e, "loopSound");
+                    let n = e.0[es_word!(ET_GENERAL, "loopSound")];
                     n > 0 && gs.text(CS_SOUND_ALIASES + n as u16) == "mp_hind_helicopter"
                 };
                 let e = ents.iter().find(hind).expect("the hind loop left");
                 let n = e.number();
                 let drew = c.drawn_names.borrow().iter().any(|d| d.2 == n);
-                let hidden = ent_u32(e, "lerp.eFlags") & 0x20 != 0;
+                let hidden = e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & 0x20 != 0;
                 let height = c.entity_positions()[&n].z;
                 models.push(LoopingModel {
                     hidden,

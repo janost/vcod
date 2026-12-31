@@ -64,6 +64,8 @@ pub(crate) struct Cod2Client {
     /// What the menus of that gamestate draw.
     menu_images: std::collections::BTreeSet<String>,
     pub(crate) models_for: u32,
+    /// [`Self::models_for`] of the effects.
+    effects_for: u32,
     /// Held from [`Self::effects`] until [`Self::view`] has placed the gun.
     view_plays: Vec<FxPlay>,
     /// vcod's own lines for the chat window (`App::tell_player`).
@@ -101,6 +103,7 @@ impl Cod2Client {
             menus_for: 0,
             menu_images: Default::default(),
             models_for: 0,
+            effects_for: 0,
             view_plays: Vec::new(),
             view_flash: false,
             draw_gun: true,
@@ -188,7 +191,8 @@ impl Cod2Client {
             self.hud.scoreboard.mark_requested(cx.time);
         }
         // `CL_GetMenuBlurRadius`: none on a demo
-        cx.r.set_world_blur(if s.is_demo() { 0.0 } else { cx.ui.blur_world() });
+        let menus = if s.is_demo() { 0.0 } else { cx.ui.blur_world() };
+        cx.r.set_world_blur(crate::renderer::world_blur(menus, cx.shell));
         true
     }
 
@@ -401,7 +405,9 @@ impl Cod2Client {
         audio.crossfade_ambient(cx.fs, &cs3, ambient.as_deref(), fade);
         let blends = s.sound_blends();
         audio.set_sound_blends(cx.fs, &blends);
-        for c in s.take_sound_commands() {
+        let commands = s.take_sound_commands();
+        let cs = s.configstrings();
+        for c in commands {
             use play::cod2_sound::SoundCommand as Sc;
             match c {
                 Sc::Local(a) => {
@@ -410,8 +416,7 @@ impl Cod2Client {
                 Sc::Music(a) => audio.music_play(cx.fs, &a),
                 Sc::MusicStop(ms) => audio.music_stop(ms),
                 Sc::Fade(v, ms) => audio.sound_fade(v, ms),
-                Sc::Reverb { prio, wet, fade_ms } => audio.set_environment(prio, wet, fade_ms),
-                Sc::ReverbOff { prio, fade_ms } => audio.deactivate_environment(prio, fade_ms),
+                Sc::Mix(m) => audio.mix_command(m, |i| self.view_fx.shock_volumes(cs, cx.fs, i)),
             }
         }
         let (loops, missiles) = s.loop_sounds();
@@ -428,7 +433,9 @@ impl Cod2Client {
         cx.fx.set_view(cam_pos);
         // With the gamestate, not in an effect's or a surface's first frame (cod2-client-perf.md,
         // "The soak").
-        if let Some(paths) = s.take_level_effects(cx.fs) {
+        if self.effects_for != s.gamestates() {
+            self.effects_for = s.gamestates();
+            let paths = s.level_effects(cx.fs);
             let t0 = std::time::Instant::now();
             let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
             cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
@@ -535,24 +542,8 @@ impl Cod2Client {
             dt * 1000.0,
             [out.shock.mouse.max_pitch, out.shock.mouse.max_yaw],
         );
-        for alias in &out.breath.cues {
-            let v = audio.play_local(cx.fs, alias);
-            if *alias == "weap_sniper_breathin" {
-                let ms = v.and_then(|v| audio.voice_ms(v));
-                self.view_fx.breath_in_ms(ms.unwrap_or(0));
-            }
-        }
-        if out.breath.heartbeat {
-            let pos = cam.pos;
-            audio.hold(
-                cx.fs,
-                crate::audio::BREATH_ENTITY,
-                "weap_sniper_heartbeat",
-                pos,
-            );
-        } else {
-            audio.release(crate::audio::BREATH_ENTITY);
-        }
+        let breath = out.breath.as_ref();
+        self.view_fx.breath.play(audio, cx.fs, breath, cam.pos);
         let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
         cx.r.set_screen_blend(out.shock.blend_ms.map(trail));
         self.draw_gun = cx.shell.cvar_bool("cg_drawGun");
@@ -847,7 +838,7 @@ impl Cod2Client {
     pub(crate) fn reset_render(&mut self) {
         self.draw = cod2_scene::Cod2Draw::new();
         self.view = cod2_viewmodel::Cod2View::default();
-        self.models_for = 0;
+        (self.models_for, self.effects_for) = (0, 0);
     }
 
     /// What was parsed came off the old search path, misses included.

@@ -1,20 +1,16 @@
-//! The ambient: CoD1's one alias, CoD2's and CoD4's crossfading pairs.
+//! The ambient: two crossfading pairs of tracks.
 
 use super::*;
 
 #[derive(Default)]
 pub(super) struct Ambient {
-    /// Configstring 3 ambient and its voice; the name lets a same-alias
-    /// resend be a no-op.
-    pub(super) current: Option<(String, VoiceId)>,
-    /// The last ambient logged: a silent system starts it every frame.
-    pub(super) asked: Option<String>,
-    /// CoD2's and CoD4's ambient tracks by slot ([`cues::AMBIENT_SLOTS`]).
+    /// The tracks by slot ([`cues::AMBIENT_SLOTS`]).
     pub(super) tracks: [Option<(AliasRow, VoiceId)>; 4],
     /// The current pair of slots, 0 or 1.
     pub(super) pair: usize,
-    /// The configstring as [`AudioSystem::crossfade_ambient`] last applied it.
-    pub(super) key: Option<String>,
+    /// The configstring as [`AudioSystem::crossfade_ambient`] last applied it, and the alias that
+    /// plays since.
+    pub(super) asked: Option<(String, Option<String>)>,
     /// Each fading ambient voice's target volume and change per ms
     /// (`SND_UpdateBackgroundVolume`, Mac 0x4a5d2).
     pub(super) ramps: HashMap<VoiceId, (f32, f32)>,
@@ -23,48 +19,22 @@ pub(super) struct Ambient {
 impl Ambient {
     /// `pair` stays: the next crossfade moves off it.
     pub(super) fn clear(&mut self) {
-        self.current = None;
         self.asked = None;
         self.tracks = Default::default();
-        self.key = None;
         self.ramps.clear();
     }
 }
 
 impl AudioSystem {
-    /// Configstring 3's `n` (research doc, section 9): an unchanged alias with
-    /// a live voice is a no-op, as a round restart resends it. The `t`
-    /// crossfade deadline is ignored; vcod cuts over.
-    pub fn set_ambient(&mut self, fs: &dyn AssetSource, alias: Option<&str>) {
-        let alias = alias.unwrap_or("").trim();
-        if self
-            .ambient
-            .current
-            .as_ref()
-            .is_some_and(|(cur, id)| cur == alias && self.table.looping(*id).is_some())
-        {
-            return;
-        }
-        if let Some((_, id)) = self.ambient.current.take() {
-            self.stop_voice(id);
-        }
-        if alias.is_empty() {
-            return;
-        }
-        // The row is 2D; the position is never read.
-        let cue = Cue::on(alias, cues::AMBIENT_ENTITY, self.listener.pos);
-        if let Some(id) = self.play(fs, cue) {
-            if self.ambient.asked.as_deref() != Some(alias) {
-                log::info!("audio: ambient {alias}");
-                self.ambient.asked = Some(alias.to_string());
-            }
-            self.ambient.current = Some((alias.to_string(), id));
-        }
+    /// The ambient configstring `text` at `cg.time` `now`, 0 in a new cgame.
+    pub fn ambient_configstring(&mut self, fs: &dyn AssetSource, text: &str, now: i32) {
+        let (alias, fade_ms) = crate::play::cod2_sound::ambient(text, now);
+        self.crossfade_ambient(fs, text, alias.as_deref(), fade_ms);
     }
 
-    /// The ambient configstring on CoD2 (`CG_StartAmbient`, Mac 0x143de6; cod2-sound.md 7.3) and
-    /// CoD4 (`iw3mp.exe` 0x43f200, 0x5c4850; cod4-sound.md 4), `key` its text: crossfades between
-    /// two pairs of slots over `fade_ms`.
+    /// The ambient configstring on CoD1 (`CoDMP.exe` 0x44dc80, 1.5 0x450e00, UO 0x452f20), CoD2
+    /// (`CG_StartAmbient`, Mac 0x143de6) and CoD4 (`iw3mp.exe` 0x43f200, 0x5c4850), `key` its
+    /// text: crossfades between two pairs of slots over `fade_ms`.
     pub fn crossfade_ambient(
         &mut self,
         fs: &dyn AssetSource,
@@ -72,15 +42,16 @@ impl AudioSystem {
         alias: Option<&str>,
         fade_ms: i32,
     ) {
-        if self.ambient.key.as_deref() == Some(key) {
+        if self.ambient.asked.as_ref().is_some_and(|(k, _)| k == key) {
             return;
         }
-        self.ambient.key = Some(key.to_string());
+        let playing = self.ambient.asked.take().and_then(|(_, a)| a);
+        self.ambient.asked = Some((key.to_string(), playing));
         let both = self.profile.ambient == AmbientRule::CrossfadeBoth;
         let Some(alias) = alias.map(str::trim).filter(|a| !a.is_empty()) else {
             if both {
                 (0..4).for_each(|slot| self.fade_out_ambient(slot, fade_ms));
-                self.ambient.current = None;
+                self.ambient.asked = Some((key.to_string(), None));
             }
             return;
         };
@@ -91,6 +62,7 @@ impl AudioSystem {
         let Some(primary) = pick(self, alias) else {
             return;
         };
+        self.ambient.asked = Some((key.to_string(), Some(alias.to_string())));
         let second = primary.secondary.clone().filter(|_| both);
         let second = second.and_then(|name| pick(self, &name));
         // A secondary moves to the other pair with its primary alone.
@@ -110,8 +82,6 @@ impl AudioSystem {
             self.start_ambient(fs, pair * 2 + part, row, fade_ms);
         }
         self.ambient.pair = pair;
-        let playing = self.ambient.tracks[pair * 2].as_ref();
-        self.ambient.current = playing.map(|(_, id)| (alias.to_string(), *id));
     }
 
     /// Whether the track in `slot` plays on as `row`: the same one untouched, a row of the same
@@ -190,7 +160,7 @@ impl AudioSystem {
         }
     }
 
-    /// `SND_UpdateBackgroundVolume` (Mac 0x4a5d2) for each CoD2 and CoD4 ambient
+    /// `SND_UpdateBackgroundVolume` (Mac 0x4a5d2) for each ambient
     /// voice over `ms`: the volume moves by its rate and stops on its
     /// target; one falling below a target of 0 ends.
     pub(super) fn advance_ambient_ramps(&mut self, ms: f32) {

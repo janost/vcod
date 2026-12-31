@@ -189,37 +189,55 @@ impl From<vcod_cod2::efx::Kind> for Kind {
     }
 }
 
-/// CoD1's top-level `flags` tokens (grammar doc 3) as CoD2's attribute bits.
+/// United Offensive's flags on how an element slows down, as its templates hold them (grammar doc
+/// R14).
+pub mod brake {
+    pub const CLAMP_VELOCITY_X: u32 = 0x1;
+    pub const CLAMP_VELOCITY_Y: u32 = 0x2;
+    pub const CLAMP_VELOCITY_Z: u32 = 0x4;
+    pub const CLAMP_ROTATION: u32 = 0x8;
+    pub const OPPOSITE_ACCEL: u32 = 0x40000;
+    pub const OPPOSITE_ROTATION: u32 = 0x80000;
+}
+
+/// CoD1's top-level `flags` tokens (grammar doc 3): name, CoD2's attribute bits, [`brake`] bits.
 /// Retail parses and ignores `expensivePhysics` (R9).
-const FLAG_BITS: [(&str, u32); 12] = [
-    ("useAlpha", attr::USE_ALPHA),
-    ("emitFx", attr::EMIT_FX),
-    ("relative", attr::RELATIVE),
-    ("usePhysics", attr::USE_PHYSICS),
-    ("impactKills", attr::IMPACT_KILLS),
-    ("useModel", attr::USE_MODEL),
-    ("useBBox", attr::USE_BBOX),
-    ("impactFx", attr::IMPACT_FX),
-    ("depthHack", attr::DEPTH_HACK),
-    ("deathFx", attr::DEATH_FX),
-    ("setShaderTime", attr::SET_SHADER_TIME),
-    ("expensivePhysics", 0),
+const FLAG_BITS: [(&str, u32, u32); 17] = [
+    ("useAlpha", attr::USE_ALPHA, 0),
+    ("emitFx", attr::EMIT_FX, 0),
+    ("relative", attr::RELATIVE, 0),
+    ("usePhysics", attr::USE_PHYSICS, 0),
+    ("impactKills", attr::IMPACT_KILLS, 0),
+    ("useModel", attr::USE_MODEL, 0),
+    ("useBBox", attr::USE_BBOX, 0),
+    ("impactFx", attr::IMPACT_FX, 0),
+    ("depthHack", attr::DEPTH_HACK, 0),
+    ("deathFx", attr::DEATH_FX, 0),
+    ("setShaderTime", attr::SET_SHADER_TIME, 0),
+    ("expensivePhysics", 0, 0),
+    ("clampVelocity", 0, 0x7),
+    ("clampVelocityX", 0, brake::CLAMP_VELOCITY_X),
+    ("clampVelocityY", 0, brake::CLAMP_VELOCITY_Y),
+    ("clampVelocityZ", 0, brake::CLAMP_VELOCITY_Z),
+    ("clampRotation", 0, brake::CLAMP_ROTATION),
 ];
 
 /// CoD1's `spawnFlags` tokens (grammar doc 3): name, attribute bits, spawn
-/// bits. In CoD2's layout `absoluteVel` and `absoluteAccel` are attribute bits
+/// bits, [`brake`] bits. In CoD2's layout `absoluteVel` and `absoluteAccel` are attribute bits
 /// too.
-const SPAWN_BITS: [(&str, u32, u32); 10] = [
-    ("orgOnCylinder", 0, spawn::ORG_ON_CYLINDER),
-    ("axisFromSphere", 0, spawn::AXIS_FROM_SPHERE),
-    ("evenDistribution", 0, spawn::EVEN_DISTRIBUTION),
-    ("rgbComponentInterpolation", 0, 0),
-    ("orgOnSphere", 0, spawn::ORG_ON_SPHERE),
-    ("absoluteAccel", attr::ABSOLUTE_VEL2, 0),
-    ("cheapOrgCalc", 0, spawn::CHEAP_ORG_CALC),
-    ("absoluteVel", attr::ABSOLUTE_VEL, 0),
-    ("randrotaroundfwd", 0, spawn::RAND_ROT_AROUND_FWD),
-    ("affectedByWind", attr::AFFECTED_BY_WIND, 0),
+const SPAWN_BITS: [(&str, u32, u32, u32); 12] = [
+    ("orgOnCylinder", 0, spawn::ORG_ON_CYLINDER, 0),
+    ("axisFromSphere", 0, spawn::AXIS_FROM_SPHERE, 0),
+    ("evenDistribution", 0, spawn::EVEN_DISTRIBUTION, 0),
+    ("rgbComponentInterpolation", 0, 0, 0),
+    ("orgOnSphere", 0, spawn::ORG_ON_SPHERE, 0),
+    ("absoluteAccel", attr::ABSOLUTE_VEL2, 0, 0),
+    ("cheapOrgCalc", 0, spawn::CHEAP_ORG_CALC, 0),
+    ("absoluteVel", attr::ABSOLUTE_VEL, 0, 0),
+    ("randrotaroundfwd", 0, spawn::RAND_ROT_AROUND_FWD, 0),
+    ("affectedByWind", attr::AFFECTED_BY_WIND, 0, 0),
+    ("oppositeAccel", 0, 0, brake::OPPOSITE_ACCEL),
+    ("oppositeRotation", 0, 0, brake::OPPOSITE_ROTATION),
 ];
 
 /// The farthest a `useBBox` box reaches from its particle on any axis, units:
@@ -248,6 +266,8 @@ pub struct Emitter {
     pub flags: u32,
     /// `spawnFlags` as CoD2's spawn bits ([`spawn`]).
     pub spawn_flags: u32,
+    /// [`brake`] bits.
+    pub brakes: u32,
     pub count: R1,
     pub life: R1,  // ms
     pub delay: R1, // ms
@@ -261,8 +281,13 @@ pub struct Emitter {
     pub gravity: R1,        // units/sec^2, on z
     pub wind: R1,           // percent of the level's, under `affectedByWind`
     pub rotation: R1,       // degrees
-    pub rotation_delta: R1, // deg/sec
-    pub cullrange: f32,     // 0 = never culled
+    pub rotation_delta: R1, // degrees per 100 ms
+    /// Where `brakes` stops the velocity, units/s, and the spin, as `rotation_delta`; what the spin
+    /// gains in a second.
+    pub velocity_clamp: R3,
+    pub rotation_clamp: R1,
+    pub rotation_accel: R1,
+    pub cullrange: f32, // 0 = never culled
     /// `Emitter` only: initial euler angles and their rate, degrees and
     /// degrees per 100 ms (grammar doc R9).
     pub angle: R3,
@@ -374,6 +399,7 @@ impl Default for Emitter {
             name: None,
             flags: 0,
             spawn_flags: 0,
+            brakes: 0,
             count: one,
             life: one,
             delay: zero1,
@@ -388,6 +414,9 @@ impl Default for Emitter {
             wind: zero1,
             rotation: zero1,
             rotation_delta: zero1,
+            velocity_clamp: zero3,
+            rotation_clamp: zero1,
+            rotation_accel: zero1,
             cullrange: 0.0,
             angle: zero3,
             angle_delta: zero3,
@@ -529,21 +558,22 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "name" => em.name = Some(text.to_string()),
         "flags" | "flag" => {
             for v in text.split_ascii_whitespace().take(MAX_FLAGS) {
-                match FLAG_BITS.iter().find(|(n, _)| n.eq_ignore_ascii_case(v)) {
-                    Some((_, bit)) => em.flags |= bit,
+                match FLAG_BITS.iter().find(|(n, ..)| n.eq_ignore_ascii_case(v)) {
+                    Some((_, a, b)) => {
+                        em.flags |= a;
+                        em.brakes |= b;
+                    }
                     None => em.unknown_keys.push(v.to_string()),
                 }
             }
         }
         "spawnflags" | "spawnflag" => {
             for v in text.split_ascii_whitespace().take(MAX_FLAGS) {
-                match SPAWN_BITS
-                    .iter()
-                    .find(|(n, _, _)| n.eq_ignore_ascii_case(v))
-                {
-                    Some((_, a, s)) => {
+                match SPAWN_BITS.iter().find(|(n, ..)| n.eq_ignore_ascii_case(v)) {
+                    Some((_, a, s, b)) => {
                         em.flags |= a;
                         em.spawn_flags |= s;
+                        em.brakes |= b;
                     }
                     None => em.unknown_keys.push(v.to_string()),
                 }
@@ -559,6 +589,9 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "gravity" => r1(&mut em.gravity, text),
         "rotation" => r1(&mut em.rotation, text),
         "rotationdelta" => r1(&mut em.rotation_delta, text),
+        "velocityclamp" => r3(&mut em.velocity_clamp, text),
+        "rotationclamp" => r1(&mut em.rotation_clamp, text),
+        "rotationaccel" => r1(&mut em.rotation_accel, text),
         "cullrange" => em.cullrange = atoi_msvc(text) as f32,
         "origin" => r3(&mut em.origin, text),
         "origin2" => r3(&mut em.origin2, text),

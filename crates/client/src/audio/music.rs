@@ -114,8 +114,16 @@ impl AudioSystem {
         }
         self.music.fade.rate = delta;
         if target == 0.0 {
-            self.stop_all();
+            self.stop_faded();
         }
+    }
+
+    /// The stop of a fade that landed on 0. The ambient stays off until its configstring changes
+    /// or a stop of another kind: retail starts it on those events alone (cod2-sound.md 7.3).
+    fn stop_faded(&mut self) {
+        let asked = self.ambient.asked.take();
+        self.stop_all();
+        self.ambient.asked = asked.map(|(key, _)| (key, None));
     }
 
     /// Linear master gain: `mss_volume` times the `soundFade` level, as
@@ -125,10 +133,15 @@ impl AudioSystem {
     }
 
     /// Before any voice's volume is set, as `S_Update` does (0x44e890 the
-    /// master, 0x44e7a0 the music slot). The master landing on 0 stops every
+    /// master, 0x44e7a0 the music slot, 0x44f430 the room). The master landing on 0 stops every
     /// sound; the music at 0 closes it.
     pub(super) fn advance_fades(&mut self, ms: f32) {
         self.advance_ambient_ramps(ms);
+        self.channel_levels.advance(ms);
+        self.table.set_channel_volumes(self.channel_levels.levels());
+        self.room_levels.advance(ms);
+        let [wet] = self.room_levels.levels();
+        self.set_room_wet(wet);
         let f = &mut self.music.fade;
         if f.rate != 0.0 {
             f.level += f.rate * ms;
@@ -142,7 +155,7 @@ impl AudioSystem {
                 f.rate = 0.0;
             }
             if f.level == 0.0 && f.rate == 0.0 {
-                self.stop_all();
+                self.stop_faded();
             }
         }
         if let Some(Track {

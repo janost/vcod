@@ -82,6 +82,12 @@ impl AudioSystem {
             .collect()
     }
 
+    /// The channels' volumes and the room's wet level as the last [`Self::step`] left them.
+    #[cfg(test)]
+    pub(crate) fn heard_levels(&self) -> ([f32; 11], f32) {
+        (self.table.channel_volumes(), self.room_wet)
+    }
+
     /// The peak of a row's decoded frames as the mixer gets them: the
     /// bank's for a loaded sound, the stream decoder's first chunks for a
     /// streamed one.

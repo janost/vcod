@@ -39,6 +39,12 @@ impl Default for Cod4Options {
     }
 }
 
+/// The world's blur radius under menus that blur it by `menus`: `r_blur`, a server's script's as a
+/// rule, joins it (cod2-materials.md 9.13; CoD4 iw3mp.exe 0x63c1d2).
+pub(crate) fn world_blur(menus: f32, shell: &crate::console::shell::Shell) -> f32 {
+    menus.hypot(shell.cvar_f32("r_blur"))
+}
+
 impl Renderer {
     pub fn resize(&mut self, w: u32, h: u32) {
         if w == 0 || h == 0 {

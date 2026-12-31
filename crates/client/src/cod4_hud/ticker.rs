@@ -1,41 +1,20 @@
 //! The compass ticker: the heading tape.
 
-use super::assets::Loaded;
-use super::compass::{backed, to_screen};
-use super::{Cod4Hud, quad};
 use crate::hud::HudQuad;
-use crate::hud::cod2elem::ScreenPlacement;
-use crate::play::cod4::Cod4Session;
 
-impl Cod4Hud {
-    /// `compass_old`'s tickertape (cod4-hud.md 22; `iw3mp.exe` 0x428310, called without the
-    /// objectives at 0x44426b).
-    pub(super) fn draw_ticker(
-        &self,
-        l: &Loaded,
-        s: &Cod4Session,
-        sp: &ScreenPlacement,
-        yaw: f32,
-        out: &mut Vec<HudQuad>,
-    ) {
-        if let Some((border, tex)) = backed(l, "minimapTickerBorder") {
-            let [x, y, w, h] = to_screen(sp, border, border.rect);
-            out.push(quad(x, y, w, h, [1.0; 4], tex, false));
-        }
-        let Some((tape, tex)) = backed(l, "minimapTicker") else {
-            return;
-        };
-        let [x, y, w, h] = to_screen(sp, tape, tape.rect);
-        let turn = self.north_yaw(s) - yaw;
-        for (from, to, s0, s1) in ticker_spans(turn / 360.0) {
-            let (qx, qw) = (x + from * w, (to - from) * w);
-            out.push(HudQuad::rect_uv(
-                [qx, y, qw, h],
-                [s0, 0.0, s1, 1.0],
-                [1.0; 4],
-                tex.clone(),
-            ));
-        }
+/// The heading tape over the pixels of a rect, the view turned `turn` degrees from north
+/// (cod4-hud.md 22; `iw3mp.exe` 0x428310, the objectives left out).
+pub(super) fn draw_ticker(
+    [x, y, w, h]: [f32; 4],
+    turn: f32,
+    rgba: [f32; 4],
+    tex: String,
+    out: &mut Vec<HudQuad>,
+) {
+    for (from, to, s0, s1) in ticker_spans(turn / 360.0) {
+        let (qx, qw) = (x + from * w, (to - from) * w);
+        let st = [s0, 0.0, s1, 1.0];
+        out.push(HudQuad::rect_uv([qx, y, qw, h], st, rgba, tex.clone()));
     }
 }
 

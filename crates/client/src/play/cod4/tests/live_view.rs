@@ -174,7 +174,8 @@ fn cod4_live_names_over_heads_fade_by_team() {
                         return None;
                     }
                     let ps = &f.e.client().snapshots.last()?.ps;
-                    let chest = vec3(|k| ps_f32(ps, &format!("origin[{k}]"))) + Vec3::Z * 40.0;
+                    let chest =
+                        Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w))) + Vec3::Z * 40.0;
                     let d = chest - f.eye;
                     let yaw = d.y.atan2(d.x).to_degrees();
                     let pitch = -d.z.atan2(d.truncate().length()).to_degrees();
@@ -192,7 +193,7 @@ fn cod4_live_names_over_heads_fade_by_team() {
                 if !lit && on > TURNS[0] {
                     lit = true;
                     // Thrown 4 s ago, at our feet.
-                    let feet = vec3(|k| ps_f32(&snap.ps, &format!("origin[{k}]")));
+                    let feet = Vec3::from(ps_word!(3 "origin").map(|w| snap.ps.word_f32(w)));
                     let thrown = snap.server_time.raw() - 4000;
                     let smoke = crate::cod4_fx::tests::smoke(feet, thrown);
                     let burning = vcod_cod4::net::parse::Snapshot {
@@ -570,7 +571,7 @@ fn cod4_live_a_dropped_camo_gun_draws_its_camo() {
         }
         let snap = f.s.client().snapshots.last()?;
         let e = snap.entities.iter().find(|e| e.etype() == ET_ITEM)?;
-        let (index, number) = (ent_u32(e, "index"), e.number());
+        let (index, number) = (e.0[es_word!(ET_GENERAL, "index")], e.number());
         let scene = f.s.scene()?;
         let d = scene.entities.iter().find(|d| d.number == number)?;
         Some((bodies.take().unwrap(), index, d.visual.clone()))
@@ -604,11 +605,13 @@ fn cod4_live_a_new_attachment_tag_arrives_with_its_snapshot() {
         let snap = f.s.client().snapshots.last()?;
         for c in &snap.clients {
             for i in 0..6 {
-                let Some(model) = model_cs(gs, client_u32(c, &format!("attachModelIndex[{i}]")))
-                else {
+                let Some(model) = model_cs(
+                    gs,
+                    c.0[const { word_at(&CLIENT_STATE, "attachModelIndex", 0) } + i],
+                ) else {
                     continue;
                 };
-                let tag = client_u32(c, &format!("attachTagIndex[{i}]"));
+                let tag = c.0[const { word_at(&CLIENT_STATE, "attachTagIndex", 0) } + i];
                 let named =
                     u16::try_from(tag).is_ok_and(|t| !gs.configstring(CS_TAGS + t).is_empty());
                 if model.contains("_stow") {

@@ -3,9 +3,10 @@
 //! server's `sv_cheats` is on: a public build must hold no aimbot.
 
 use glam::Vec3;
+use vcod_cod4::{es_word, ps_word};
 use vcod_common::pmove::angle_normalize180;
 
-use crate::play::cod4::{Cod4Session, ET_PLAYER, client_team, ent_f32, ent_u32, ps_f32, vec3};
+use crate::play::cod4::{Cod4Session, ET_PLAYER, client_team, origin_of};
 use crate::play::input::Action;
 
 /// The switches, read once a client, and the gunner's state.
@@ -76,9 +77,10 @@ fn gunner(
     target: bool,
     now: f64,
 ) {
-    let alive = s.client().snapshots.last().is_some_and(|s| {
-        (s.ps.word(vcod_cod4::ps_word!("pm_type")) as i32) < vcod_cod4::pmove::pm_type::DEAD
-    });
+    let alive =
+        s.client().snapshots.last().is_some_and(|s| {
+            (s.ps.word(ps_word!("pm_type")) as i32) < vcod_cod4::pmove::pm_type::DEAD
+        });
     s.input.key(Action::Attack, on_gun && alive && target);
     if at[1] > 0.0 && now >= at[1] {
         s.input.key(Action::Use, true);
@@ -100,23 +102,22 @@ fn aim_at_nearest(s: &Cod4Session) -> Option<[f32; 2]> {
     let snap = s.level_snapshot()?;
     let world = s.world()?;
     let ps = &snap.ps;
-    let me = ps.word(vcod_cod4::ps_word!("clientNum"));
+    let me = ps.word(ps_word!("clientNum"));
     let team = s.own_team();
-    let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
-        + Vec3::new(0.0, 0.0, ps_f32(ps, "viewHeightCurrent"));
+    let eye = Vec3::from(ps_word!(3 "origin").map(|w| ps.word_f32(w)))
+        + Vec3::new(0.0, 0.0, ps.word_f32(ps_word!("viewHeightCurrent")));
     let view = s.level.view;
     let team_of = |c: u32| snap.client(c).map_or(0, client_team);
     snap.entities
         .iter()
         .filter(|e| e.etype() == ET_PLAYER)
         .filter_map(|e| {
-            let c = ent_u32(e, "clientNum");
+            let c = e.0[es_word!(ET_PLAYER, "clientNum")];
             // 0 is free-for-all: everyone else is an enemy
             if c == me || (team != 0 && team_of(c) == team) {
                 return None;
             }
-            let at =
-                vec3(|k| ent_f32(e, &format!("lerp.pos.trBase[{k}]"))) + Vec3::new(0.0, 0.0, 40.0);
+            let at = origin_of(e) + Vec3::new(0.0, 0.0, 40.0);
             let d = at - eye;
             if d.length() > 3000.0
                 || world
