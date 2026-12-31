@@ -12,6 +12,7 @@ use super::{text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::font::Font;
 use crate::play::cod4::Cod4Session;
 use crate::play::cod4_input::held_weapons;
 
@@ -332,6 +333,10 @@ fn low_clip_flash(fore: [f32; 4], since_ms: i32) -> [f32; 4] {
     rgba
 }
 
+/// The red of an offhand's 0 and of owner draw 5 (`iw3mp.exe` 0x70b8b0, 0x70b8ac, 0x6df494).
+const SPENT_RGB: [f32; 3] = [0.89, 0.18, 0.01];
+const OD_AMMO_VALUE: i32 = 5;
+
 /// `CG_DrawPlayerWeaponName` (0x441770): opaque until 700 ms before its end.
 fn name_alpha(since_ms: i32) -> f32 {
     vcod_common::fguard::clamp((1800 - since_ms) as f32 / 700.0, 0.0, 1.0)
@@ -342,7 +347,7 @@ const LOW_RESERVE: f32 = 0.2;
 
 /// The [`counted`] weapon's ammo, as the counter and the low-ammo checks read it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct CountedAmmo {
+pub(super) struct CountedAmmo {
     /// `ammoCounterClip`.
     kind: i32,
     pub(super) clip: i32,
@@ -403,12 +408,21 @@ fn counted_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<CountedA
     }
     let list = crate::play::cod4::weapon_list(s.gamestate()?);
     let held = l.weapon_slots(&list, selected_weapon(s, ps))?;
-    let (d, (ammo, clip)) = counted(held, |n| {
+    let weapon = counted(held, |n| {
         let i = list
             .iter()
             .position(|w| !n.is_empty() && w.eq_ignore_ascii_case(n))?;
         l.weapon_slots(&list, i as u32 + 1)
     })?;
+    Some(ammo_of(l, &list, ps, weapon))
+}
+
+fn ammo_of(
+    l: &Loaded,
+    list: &std::sync::Arc<[String]>,
+    ps: &PlayerState,
+    (d, (ammo, clip)): (&h::WeaponHud, (usize, usize)),
+) -> CountedAmmo {
     let clip_n = ps.ammoclip.get(clip).copied().unwrap_or(0);
     // `BG_GetAmmoPlayerMax`: a shared cap, a clip-only weapon's clip, else
     // the sum over every held weapon on this ammo slot.
@@ -418,12 +432,12 @@ fn counted_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<CountedA
         d.def.clip_size
     } else {
         held_weapons(ps)
-            .filter_map(|w| l.weapon_slots(&list, w.into()))
+            .filter_map(|w| l.weapon_slots(list, w.into()))
             .filter(|(_, slots)| slots.0 == ammo)
             .map(|(d, _)| d.def.max_ammo)
             .sum()
     };
-    Some(CountedAmmo {
+    CountedAmmo {
         kind: d.ammo_counter_clip,
         clip: clip_n,
         clip_size: d.def.clip_size,
@@ -435,7 +449,43 @@ fn counted_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<CountedA
             ps.ammo.get(ammo).copied().unwrap_or(0)
         },
         max,
-    })
+    }
+}
+
+/// Owner draw 5 (`iw3mp.exe` 0x441260): the clip at the rect's left, the reserve at its right and a
+/// bar between them, or the only one of them in the middle: each text, how far along the rect it
+/// starts, and its colour.
+fn ammo_value(
+    f: &Font,
+    item: &LayoutItem,
+    w: &CountedAmmo,
+    since_ms: i32,
+) -> Vec<(String, f32, [f32; 4])> {
+    let [r, g, b, _] = item.fore_color;
+    let fore = [r, g, b, 1.0];
+    let red = |a: f32| [SPENT_RGB[0], SPENT_RGB[1], SPENT_RGB[2], a];
+    let stock = if w.low_reserve() { red(1.0) } else { fore };
+    let left = |t: &str| item.rect[2] - text_width(f, t, item.text_scale);
+    let clip = (!w.clip_only && w.clip >= 0).then(|| format!("{:2}", w.clip.min(999)));
+    let reserve = (w.reserve >= 0).then(|| format!("{:3}", w.reserve.min(999)));
+    let both = clip.is_some() && reserve.is_some();
+    let mut out = Vec::new();
+    if let Some(c) = clip {
+        let x = if both { 0.0 } else { 0.5 * left(&c) };
+        out.push((c.clone(), x, fore));
+        if w.low_clip() {
+            let pulse = (800 - since_ms.rem_euclid(800)) as f32 / 800.0;
+            out.push((c, x, red(pulse)));
+        }
+    }
+    if let Some(r) = reserve {
+        let x = if both { left(&r) } else { 0.5 * left(&r) };
+        out.push((r, x, stock));
+    }
+    if both {
+        out.push(("|".into(), 0.5 * left("|") - 5.0, stock));
+    }
+    out
 }
 
 /// One owner draw, with its menu item's font and alignment.
@@ -458,6 +508,13 @@ pub(super) enum OwnerDraw<'a> {
         /// Flashing on a low clip (cod4-hud.md 15.5).
         rgba: [f32; 4],
     },
+    /// [`ammo_value`]'s, `since_ms` after the clip last read not low.
+    AmmoValue {
+        item: &'a LayoutItem,
+        at: [f32; 2],
+        ammo: CountedAmmo,
+        since_ms: i32,
+    },
     /// `CG_DrawPlayerWeaponName`: ending 28 left of `right`.
     Name {
         item: &'a LayoutItem,
@@ -475,8 +532,8 @@ pub(super) enum OwnerDraw<'a> {
 }
 
 impl Cod4Hud {
-    /// The `weaponinfo` menu's owner draws (cod4-hud.md 9): the stock (119), the clip (117), the
-    /// weapon's name (81), and the offhands' icons (103, 104) and counts (105, 106). None for a
+    /// The `weaponinfo` menu's owner draws (cod4-hud.md 9): the stock (119), the clip (117), both as
+    /// numbers (5), the weapon's name (81), and the offhands' icons (103, 104) and counts (105, 106). None for a
     /// spectator, the dead, a turret gunner or `weapFlags` 0x80.
     pub(super) fn weapon_info<'a>(
         &self,
@@ -537,6 +594,18 @@ impl Cod4Hud {
                     item: it,
                     at,
                     rgba,
+                });
+            }
+        }
+        if let Some(held) = def(weapon) {
+            let w = ammo_of(l, &list, ps, held);
+            let of = |it: &&LayoutItem| it.owner_draw == OD_AMMO_VALUE && it.visible(env);
+            if let Some(it) = layout.items.iter().find(of) {
+                out.push(OwnerDraw::AmmoValue {
+                    item: it,
+                    at: [it.rect[0] + dx, it.rect[1] + dy],
+                    ammo: w,
+                    since_ms: now - self.clip_flash_from,
                 });
             }
         }
@@ -603,7 +672,7 @@ impl Cod4Hud {
                 let rgba = if n != 0 {
                     it.fore_color
                 } else {
-                    [0.89, 0.18, 0.01, it.fore_color[3]]
+                    [SPENT_RGB[0], SPENT_RGB[1], SPENT_RGB[2], it.fore_color[3]]
                 };
                 out.push(OwnerDraw::Text {
                     item: it,
@@ -654,6 +723,17 @@ impl Cod4Hud {
                     if let Some(tex) = image_of(l, CLIP_MATERIALS[*kind as usize - 1]) {
                         out.push(quad(x, y, w, h, rgba, tex, false));
                     }
+                }
+            }
+            OwnerDraw::AmmoValue {
+                item,
+                at: [x, y],
+                ammo,
+                since_ms,
+            } => {
+                let f = l.fonts.pick(item.font, item.text_scale, sp);
+                for (t, along, rgba) in ammo_value(f, item, ammo, *since_ms) {
+                    put_text(out, item, &t, [x + along, *y], rgba);
                 }
             }
             OwnerDraw::Name {
@@ -808,6 +888,7 @@ mod tests {
                         }
                         OwnerDraw::Clip { rounds, .. } => ("clip", rounds.to_string(), boxes),
                         OwnerDraw::Pic { material, .. } => ("pic", material.clone(), boxes),
+                        OwnerDraw::AmmoValue { .. } => ("numbers", String::new(), boxes),
                     }
                 };
                 // `gl_m16_mp` up, its one grenade fired: the counter stays the rifle's.
@@ -876,6 +957,36 @@ mod tests {
         let drawn = hud.weapon_info(l, &s, &snap, &hud.env(&s, 0, &shell), 0);
         let zero = |d: &OwnerDraw| matches!(d, OwnerDraw::Text { text, .. } if text == "  0");
         assert!(!drawn.iter().any(zero), "{drawn:?}");
+        // a mod's numbers in place of the bullets, a grenade's own count alone in the middle
+        let frag = hud.weapons.iter().position(|w| w == "frag_grenade_mp");
+        let menus = &mut hud.loaded.as_mut().unwrap().script_menus;
+        let menu = menus.get_mut(h::WEAPON_INFO_MENU).unwrap();
+        let menu = std::sync::Arc::make_mut(menu.layout.as_mut().unwrap());
+        menu.items.retain(|it| it.owner_draw == 119);
+        menu.items[0].name = "ammotext".into();
+        (menu.items[0].owner_draw, menu.items[0].rect[2]) = (OD_AMMO_VALUE, 72.0);
+        let l = hud.loaded.as_ref().unwrap();
+        let mut numbers = |weapon: u32| {
+            snap.ps.words[ps_word!("weapon")] = weapon;
+            let draws = hud.weapon_info(l, &s, &snap, &hud.env(&s, 0, &shell), 0);
+            let [OwnerDraw::AmmoValue { item, ammo, .. }] = &draws[..] else {
+                panic!("{draws:?}");
+            };
+            let f = l
+                .fonts
+                .pick(6, item.text_scale, &ScreenPlacement::new(640.0, 480.0));
+            ammo_value(f, item, &CountedAmmo { clip: 9, ..*ammo }, 200)
+        };
+        let (white, red) = ([1.0; 4], |a| [0.89, 0.18, 0.01, a]);
+        let of = |t: &str, x, rgba| (t.to_string(), x, rgba);
+        let rifle = [
+            of(" 9", 0.0, white),
+            of(" 9", 0.0, red(0.75)),
+            of(" 60", 45.0, white),
+            of("|", 29.0, white),
+        ];
+        assert_eq!(numbers(27), rifle);
+        assert_eq!(numbers(frag.unwrap() as u32 + 1), [of("  1", 26.0, white)]);
         // The bullets touch no other piece.
         for d in seen.iter().filter(|d| d.0 != "clip") {
             for [a0, a1] in &d.2 {
