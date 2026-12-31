@@ -1106,15 +1106,12 @@ impl Cod4Client {
             .trails_made
             .retain(|n| scene.entities.iter().any(|d| d.number == *n));
         for d in &scene.entities {
-            let Visual::Model(name) = &d.visual else {
-                continue;
-            };
-            let Some(("projectile", w)) = name.split_once(':') else {
+            let Visual::Missile { weapon } = &d.visual else {
                 continue;
             };
             let Some(trail) = e
                 .weapons
-                .get(w)
+                .get(weapon)
                 .and_then(|a| a.effects.get("projTrailEffect"))
             else {
                 continue;
@@ -2309,10 +2306,7 @@ impl Cod4Client {
 
     /// The xmodel `d` draws, by name.
     fn model_of(&self, d: &Drawn) -> Option<String> {
-        let Visual::Model(name) = &d.visual else {
-            return None;
-        };
-        crate::cod4_fly::visual_model(&self.weapons, name)
+        crate::cod4_fly::visual_model(&self.weapons, &d.visual)
     }
 
     /// Hidden parts skip surfaces of the whole model's upload (`R_SkinXModel`, cod4-client-view.md

@@ -581,11 +581,12 @@ fn cod4_live_a_dropped_camo_gun_draws_its_camo() {
     };
     let ((models, weapons, _), index, visual) = out.expect("never saw the dropped AK-47");
     assert_eq!(index >> 7, 3, "index {index}");
-    let Visual::Model(key) = visual else {
-        panic!("the item draws {visual:?}");
+    let want = Visual::Item {
+        weapon: "ak47_mp".into(),
+        slot: 3,
     };
-    assert_eq!(key, "weapon:ak47_mp#3");
-    let model = crate::cod4_fly::visual_model(&weapons, &key);
+    assert_eq!(visual, want);
+    let model = crate::cod4_fly::visual_model(&weapons, &visual);
     assert_eq!(model.as_deref(), Some("weapon_ak47_mp_bwmrpt"));
     let mats = &models[model.as_deref().unwrap()].lods[0].materials;
     assert!(
