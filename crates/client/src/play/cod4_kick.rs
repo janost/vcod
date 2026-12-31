@@ -4,9 +4,9 @@
 //! 0x44fe20) and the gun spring keep its constants.
 
 use glam::Vec3;
-use vcod_cod4::pmove::PlayerState;
 use vcod_cod4::pmove::aim::{self, AimKeys, AimState, DamageKick};
 use vcod_cod4::pmove::weapon::WeaponDefs;
+use vcod_cod4::pmove::{Bob, PlayerState};
 use vcod_common::net::snapshot::ViewOwner;
 
 use crate::play::recoil::{KickDef, Kicker};
@@ -110,6 +110,7 @@ impl Cod4Kick {
     pub fn sway(
         &mut self,
         ps: &PlayerState,
+        bob: &Bob,
         defs: Option<&dyn WeaponDefs>,
         predicted: Option<AimState>,
         hit: DamageKick,
@@ -129,17 +130,17 @@ impl Cod4Kick {
             time: hit.time.min(now),
             ..hit
         };
-        let own = self.sway.view_offsets(ps, keys, xyspeed, dt, now);
+        let own = self.sway.view_offsets(ps, bob, keys, xyspeed, dt, now);
         let view = predicted.map_or(own, |mut p| {
             p.kick = self.sway.kick;
-            p.view_offsets(ps, keys, xyspeed, 0.0, now)
+            p.view_offsets(ps, bob, keys, xyspeed, 0.0, now)
         });
         let shock = sway_scale(keys.sway_shellshock_scale, shock_left_ms);
         self.sway.sway(ps, keys, msec, shock);
         let [pitch, yaw] = self.kicker.gun_kick();
         Swayed {
             view,
-            gun: (self.sway).weapon_angles(ps, keys, xyspeed, dt, now, [pitch, yaw, 0.0]),
+            gun: (self.sway).weapon_angles(ps, bob, keys, xyspeed, dt, now, [pitch, yaw, 0.0]),
             gun_lag: self.sway.sway_offset,
         }
     }
@@ -207,7 +208,15 @@ mod tests {
         let d = damage_kick(50, 191, 0, Vec3::ZERO, 1000);
         assert!((d.roll - 10.0).abs() < 0.05 && d.pitch.abs() < 0.1, "{d:?}");
         let mut k = Cod4Kick::default();
-        let s = k.sway(&PlayerState::default(), None, None, d, 0, 1050);
+        let s = k.sway(
+            &PlayerState::default(),
+            &Bob::default(),
+            None,
+            None,
+            d,
+            0,
+            1050,
+        );
         assert!(s.view[2] > 0.0, "{s:?}");
         assert!(s.gun[1] < 0.0 && s.gun[2] > 0.0, "{s:?}");
         // The kick is at least 5, at most 90.
@@ -225,6 +234,7 @@ mod tests {
                 now += 16;
                 let s = k.sway(
                     &PlayerState::default(),
+                    &Bob::default(),
                     None,
                     None,
                     Default::default(),
@@ -242,7 +252,15 @@ mod tests {
         assert!(drift(&mut k, 5) < 0.01);
         // A demo opens in the middle of a life: the drift is whole on its first frame.
         let still = PlayerState::default();
-        let s = Cod4Kick::default().sway(&still, None, None, Default::default(), 0, 18550);
+        let s = Cod4Kick::default().sway(
+            &still,
+            &Bob::default(),
+            None,
+            None,
+            Default::default(),
+            0,
+            18550,
+        );
         let want = 0.8 * 18.55f32.sin();
         assert!((s.gun[0] - want).abs() < 1e-3, "{s:?} for {want}");
     }

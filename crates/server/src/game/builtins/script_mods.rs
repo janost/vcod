@@ -1,13 +1,13 @@
-//! What a mod's script calls on CoD2 and CoD4 and no stock script does: one handler where the two
-//! binaries agree. An address pair is `cod2_lnxded` 1.3's, then `cod4_lnxded` 1.7's; the rules are in
-//! cod2-gsc-diff.md 5.2.3 and cod4-gsc.md 9.5.3.
+//! What a mod's script calls and no stock script does: one handler where the games agree. An address
+//! pair is `cod2_lnxded` 1.3's, then `cod4_lnxded` 1.7's; the rules are in cod2-gsc-diff.md 5.2.3,
+//! cod4-gsc.md 9.5.3 and, for CoD1 and UO, cod11-gsc-object-model.md 23.10.
 
 use std::sync::Arc;
 
 use glam::Vec3;
-use vcod_cod2::rootdelta;
+use vcod_common::rootdelta::{self, Build, Frame, RelDelta};
 use vcod_common::xanim::XAnim;
-use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value, format_g};
+use vcod_gsc::{Cx, EntId, ErrorKind, Value, format_g};
 
 use super::args::{float, int, string};
 use super::client::client_receiver;
@@ -17,29 +17,13 @@ use crate::game::entity::GEntity;
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 
-pub const NAMES: &[(&str, Builtin)] = &[
-    ("setvotestring", set_vote_string),
-    ("setvotetime", |h, cx, _, a| {
-        vote_number(h, cx, a, GameHost::script_vote_time)
-    }),
-    ("setvoteyescount", |h, cx, _, a| {
-        vote_number(h, cx, a, GameHost::script_vote_yes)
-    }),
-    ("setvotenocount", |h, cx, _, a| {
-        vote_number(h, cx, a, GameHost::script_vote_no)
-    }),
+/// Every game's, bound by name through `set::implementations`.
+pub const SHARED: &[(&str, Builtin)] = &[
     ("setwinningplayer", set_winning_player),
     ("setwinningteam", set_winning_team),
-    // Constants of the binaries (0x81105c0, 0x81105d4; 0x80bb2a4, 0x80bb294).
-    ("getclanid", |_, cx, _, _| {
-        Ok(Value::String(cx.intern_exact("0")))
-    }),
-    ("getclanname", empty_string),
     ("getmovedelta", get_move_delta),
     ("getangledelta", get_angle_delta),
     ("getbrushmodelcenter", get_brush_model_center),
-    ("getnorthyaw", get_north_yaw),
-    ("isvalidgametype", is_valid_game_type),
     ("getnormalhealth", get_normal_health),
     ("getfractionstartammo", |h, cx, r, a| {
         fraction_ammo(h, cx, r, a, |w| w.start)
@@ -59,6 +43,32 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setbottomarc", |h, cx, r, a| {
         arc(h, cx, r, a, |g, d| g.pitch_range[1] = d)
     }),
+    ("setentertime", set_enter_time),
+    ("getanimlength", get_anim_length),
+    ("animhasnotetrack", anim_has_notetrack),
+    ("getnumparts", get_num_parts),
+    ("getpartname", get_part_name),
+];
+
+/// CoD2's and CoD4's.
+pub const NAMES: &[(&str, Builtin)] = &[
+    ("setvotestring", set_vote_string),
+    ("setvotetime", |h, cx, _, a| {
+        vote_number(h, cx, a, GameHost::script_vote_time)
+    }),
+    ("setvoteyescount", |h, cx, _, a| {
+        vote_number(h, cx, a, GameHost::script_vote_yes)
+    }),
+    ("setvotenocount", |h, cx, _, a| {
+        vote_number(h, cx, a, GameHost::script_vote_no)
+    }),
+    // Constants of the binaries (0x81105c0, 0x81105d4; 0x80bb2a4, 0x80bb294).
+    ("getclanid", |_, cx, _, _| {
+        Ok(Value::String(cx.intern_exact("0")))
+    }),
+    ("getclanname", empty_string),
+    ("getnorthyaw", get_north_yaw),
+    ("isvalidgametype", is_valid_game_type),
     ("enableaimassist", |h, _, r, _| aim_assist(h, r, true)),
     ("disableaimassist", |h, _, r, _| aim_assist(h, r, false)),
     ("setreverb", set_reverb),
@@ -69,7 +79,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("deactivatechannelvolumes", |h, cx, r, a| {
         deactivate(h, cx, r, a, &CHANNELS, DEACTIVATE_CHANNELS_USAGE)
     }),
-    ("setentertime", set_enter_time),
 ];
 
 pub(super) fn empty_string(_: &mut GameHost, cx: &mut Cx, _: Recv, _: &[Value]) -> Ret {
@@ -94,11 +103,25 @@ fn vote_number(host: &mut GameHost, cx: &Cx, a: &[Value], set: fn(&mut GameHost,
     Ok(Value::Undefined)
 }
 
+/// An argument that is no `want`, in the game's words.
+fn wrong_type(host: &GameHost, v: Option<&Value>, want: &str) -> ErrorKind {
+    let Some(v) = v else {
+        return ErrorKind::Custom(format!("that builtin takes an {want}"));
+    };
+    let v = v.object_name();
+    ErrorKind::Custom(if host.profile.cast_errors {
+        format!("cannot cast {v} to {want}")
+    } else {
+        format!("type {v} is not an {want}")
+    })
+}
+
 /// The live entity an argument names.
 fn entity_arg(host: &GameHost, v: Option<&Value>) -> Result<EntId, ErrorKind> {
     match v {
         Some(&Value::Entity(id)) if host.ents.get(id).is_some_and(|e| e.hud.is_none()) => Ok(id),
-        _ => Err(ErrorKind::BadType("not an entity")),
+        Some(Value::Entity(_)) => Err(ErrorKind::BadType("not an entity")),
+        v => Err(wrong_type(host, v, "entity")),
     }
 }
 
@@ -131,9 +154,23 @@ fn set_winner(host: &mut GameHost, winner: i32) -> Ret {
     Ok(Value::Undefined)
 }
 
+/// An anim argument's name.
+fn anim_name(host: &GameHost, cx: &Cx, v: Option<&Value>) -> Result<String, ErrorKind> {
+    match v {
+        Some(&Value::Anim(a)) => Ok(cx.resolve(a).to_ascii_lowercase()),
+        v => Err(wrong_type(host, v, "anim")),
+    }
+}
+
+/// A leaf of the anim tree as its file holds it; `None` for a branch, which has none.
+fn clip(host: &mut GameHost, name: &str) -> Option<Arc<XAnim>> {
+    let fs = host.fs.clone()?;
+    host.hit_rigs.clip(&*fs, name)
+}
+
 /// The anim and the two node times of `getMoveDelta` and `getAngleDelta`, 0 and 1 unless given. The
 /// end is checked ahead of the start.
-fn delta_args(cx: &Cx, a: &[Value]) -> Result<(String, f32, f32), ErrorKind> {
+fn delta_args(host: &GameHost, cx: &Cx, a: &[Value]) -> Result<(String, f32, f32), ErrorKind> {
     let time = |i: usize, unset: f32, usage| match a.get(i) {
         None => Ok(unset),
         v => match float(cx, v, usage)? {
@@ -143,49 +180,111 @@ fn delta_args(cx: &Cx, a: &[Value]) -> Result<(String, f32, f32), ErrorKind> {
     };
     let end = time(2, 1.0, "end time must be between 0 and 1")?;
     let start = time(1, 0.0, "start time must be between 0 and 1")?;
-    Ok((anim_name(cx, a.first())?, start, end))
+    Ok((anim_name(host, cx, a.first())?, start, end))
 }
 
-pub(super) fn anim_name(cx: &Cx, v: Option<&Value>) -> Result<String, ErrorKind> {
-    match v {
-        Some(&Value::Anim(a)) => Ok(cx.resolve(a).to_ascii_lowercase()),
-        Some(v) => Err(ErrorKind::Custom(format!(
-            "type {} is not an anim",
-            v.type_name()
-        ))),
-        None => Err(ErrorKind::BadType("parameter 1 does not exist")),
-    }
-}
-
-/// A leaf of the anim tree as its file holds it; `None` for a branch, which has none.
-pub(super) fn cod2_clip(host: &mut GameHost, name: &str) -> Option<Arc<XAnim>> {
-    let fs = host.fs.clone()?;
-    host.hit_rigs.clip(&*fs, name)
+/// A clip file's motion, nothing for a branch of the tree. CoD2 turns the travel back by the yaw at
+/// the start (0x80c1664), CoD1 by the yaw at the end.
+fn file_delta(host: &mut GameHost, name: &str, start: f32, end: f32) -> (RelDelta, Build) {
+    let (build, frame) = match host.as_cod2() {
+        Some(_) => (Build::Cod2, Frame::Old),
+        None => (Build::of(host.defs.proto), Frame::New),
+    };
+    let delta = clip(host, name).map_or(RelDelta::NONE, |c| {
+        rootdelta::rel_delta(&c, start, end, frame, build)
+    });
+    (delta, build)
 }
 
 /// `getMoveDelta(anim[, start, end])` (0x8114d74, 0x80bec78): zero for a branch of the tree and for
 /// a clip without a root track.
 fn get_move_delta(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let (name, start, end) = delta_args(cx, a)?;
-    let delta = match host.as_cod4() {
-        Some(c4) => (c4.anim_clips.get(&name))
-            .and_then(|c| c.root.as_ref())
-            .map(|r| r.move_delta(start, end)),
-        None => cod2_clip(host, &name).map(|c| rootdelta::move_delta(&c, start, end)),
+    let (name, start, end) = delta_args(host, cx, a)?;
+    let travel = match host.as_cod4() {
+        Some(c4) => {
+            let root = c4.anim_clips.get(&name).and_then(|c| c.root.as_ref());
+            root.map_or(Vec3::ZERO, |r| r.move_delta(start, end))
+        }
+        None => file_delta(host, &name, start, end).0.travel,
     };
-    Ok(Value::Vector(delta.unwrap_or(Vec3::ZERO).to_array()))
+    Ok(Value::Vector(travel.to_array()))
 }
 
 /// `getAngleDelta(anim[, start, end])` (0x8114e8c, 0x80bed82): the root's turn in degrees.
 fn get_angle_delta(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let (name, start, end) = delta_args(cx, a)?;
+    let (name, start, end) = delta_args(host, cx, a)?;
     let yaw = match host.as_cod4() {
-        Some(c4) => (c4.anim_clips.get(&name))
-            .and_then(|c| c.root.as_ref())
-            .map(|r| r.angle_delta(start, end)),
-        None => cod2_clip(host, &name).map(|c| rootdelta::angle_delta(&c, start, end)),
+        Some(c4) => {
+            let root = c4.anim_clips.get(&name).and_then(|c| c.root.as_ref());
+            root.map_or(0.0, |r| r.angle_delta(start, end))
+        }
+        None => {
+            let (delta, build) = file_delta(host, &name, start, end);
+            delta.yaw(build)
+        }
     };
-    Ok(Value::Float(yaw.unwrap_or(0.0)))
+    Ok(Value::Float(yaw))
+}
+
+/// `getAnimLength(anim)` (0x811116c): frames over the rate.
+fn get_anim_length(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = anim_name(host, cx, args.first())?;
+    let clip = clip(host, &name);
+    clip.map(|c| Value::Float(c.duration()))
+        .ok_or(ErrorKind::BadType(
+            "non-primitive animation has no concept of length",
+        ))
+}
+
+/// `animHasNotetrack(anim, note)` (0x81111ee), in the note's own case. The loader ends every clip's
+/// list with an `end` (0x80c3e62).
+fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let note = string(cx, args.get(1), "animHasNotetrack takes a notetrack")?;
+    let name = anim_name(host, cx, args.first())?;
+    let clip = clip(host, &name);
+    let has = clip.is_some_and(|c| note == "end" || c.notes.iter().any(|(n, _)| *n == note));
+    Ok(Value::Int(i32::from(has)))
+}
+
+/// The part names of an `xmodel/<name>` argument, in the file's order; a model with no file is one
+/// nameless part, as retail's default. Retail ends the server on a name without the `xmodel/`.
+fn part_names(
+    host: &GameHost,
+    cx: &Cx,
+    v: Option<&Value>,
+) -> Result<Vec<Option<String>>, ErrorKind> {
+    let name = string(cx, v, "that builtin takes a model name")?;
+    let dir = |d: &&str| {
+        ["xmodel/", "xmodel\\"]
+            .iter()
+            .any(|x| d.eq_ignore_ascii_case(x))
+    };
+    let file = (name.get(..7).filter(dir))
+        .map(|_| &name[7..])
+        .ok_or_else(|| ErrorKind::Custom(format!("bad model name '{name}'")))?;
+    let bones = (host.fs.as_deref()).and_then(|fs| vcod_common::model::load_bones(fs, file).ok());
+    Ok(bones.map_or(vec![None], |b| {
+        b.into_iter().map(|b| Some(b.name)).collect()
+    }))
+}
+
+/// `getNumParts(model)` (0x81160e0).
+fn get_num_parts(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    Ok(Value::Int(part_names(host, cx, args.first())?.len() as i32))
+}
+
+/// `getPartName(model, index)` (0x8116112).
+fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let parts = part_names(host, cx, args.first())?;
+    let index = int(cx, args.get(1), "getPartName takes an index")?;
+    match usize::try_from(index).ok().and_then(|i| parts.get(i)) {
+        Some(Some(name)) => Ok(Value::String(cx.intern_exact(name))),
+        Some(None) => Err(ErrorKind::BadType("bad model")),
+        None => Err(ErrorKind::Custom(format!(
+            "index out of range (0 - {})",
+            parts.len() as i32 - 1
+        ))),
+    }
 }
 
 /// `getBrushModelCenter(ent)` (0x811125c, 0x80c199a): the middle of `r.absmin` and `r.absmax`, for
@@ -200,8 +299,7 @@ fn get_brush_model_center(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]
         })));
     }
     // vcod files no box for the rest, which are points.
-    let origin = cx.intern_folded("origin");
-    Ok(host.get_field(cx, id, origin))
+    Ok(Value::Vector(host.vec_field(cx, id, "origin").to_array()))
 }
 
 /// `getNorthYaw()` (0x8114fac, 0x80c1f0e): the worldspawn's `northyaw` off its configstring.
@@ -224,9 +322,7 @@ fn is_valid_game_type(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) ->
 /// else's health as it is.
 fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
-    let health = cx.intern_folded("health");
-    let health = host.get_field(cx, id, health);
-    let health = float(cx, Some(&health), "no health")?;
+    let health = host.float_field(cx, id, "health");
     let max = ClientSlot::of_entity(&host.ents, id)
         .map(|s| host.clients[s.index()].vitals.max_health as f32)
         .filter(|_| health != 0.0);
@@ -250,9 +346,8 @@ fn fraction_ammo(
     of: fn(&Reserve) -> i32,
 ) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let reserve = if host.as_cod4().is_some() {
+    let reserve = if let Some(c4) = host.as_cod4() {
         let w = super::cod4_client::weapon_arg(host, cx, a.first())?;
-        let c4 = host.cod4();
         let l = &c4.clients[slot].loadout;
         w.filter(|&w| l.has(w)).map(|w| {
             let d = &c4.table.defs[w];
@@ -511,8 +606,12 @@ mod tests {
         const BRUSH: &str = "Currently only supported on entities with brush models";
         const BOTH: &[(&str, &str)] = &[
             ("setWinningTeam(\"Allies\");", TEAM),
-            ("setWinningPlayer(3);", "not an entity"),
+            ("setWinningPlayer(3);", "type int is not an entity"),
             ("getBrushModelCenter(newHudElem());", "not an entity"),
+            (
+                "getBrushModelCenter(level);",
+                "type struct is not an entity",
+            ),
             ("getMoveDelta(\"walk\");", "type string is not an anim"),
             ("getAngleDelta(\"walk\", -0.1);", "start time must be"),
             ("getAngleDelta(\"walk\", 2, 1.5);", "end time must be"),

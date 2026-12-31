@@ -466,22 +466,12 @@ Client:
   ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md) 3, 7, 8 and 8.1).
 - Audio has had little checking by ear. If something sounds wrong, it
   probably is: [report it](../../README.md#reporting-bugs).
+- A mod's `setReverb` is not heard, and its `ambientStop` stops the ambient,
+  which retail's client plays on
+  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 23.10).
 
 Server:
 
-- Script functions a mod may call and vcod lacks: `ambientstop`,
-  `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
-  `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
-  `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`,
-  `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
-  `setwinningteam`, `unlockdoor`
-  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
-  The server's log warns about each one a map's scripts call; a script
-  thread that reaches one stops there.
-- Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
-  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`
-  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
 - `sv_fps` cannot be changed: the server always runs 20 frames a second
   ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Pings").
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,

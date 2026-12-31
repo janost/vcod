@@ -16,7 +16,7 @@ fn cs0() -> String {
 
 /// The view from `ps`'s eye toward `at` as a cmd's angles.
 fn aim(ps: &vcod_cod4::pmove::PlayerState, at: Vec3) -> [u16; 3] {
-    let eye = crate::game::cod4::combat::view_origin(ps, ps.command_time);
+    let eye = crate::game::cod4::combat::view_origin(ps, &Default::default(), ps.command_time);
     let d = at - eye;
     let flat = (d.x * d.x + d.y * d.y).sqrt();
     let view = [-d.z.atan2(flat).to_degrees(), d.y.atan2(d.x).to_degrees()];
@@ -37,7 +37,8 @@ fn hold(
         Some(at) => aim(ps, at),
         None => aim(
             ps,
-            crate::game::cod4::combat::view_origin(ps, ps.command_time) + Vec3::X,
+            crate::game::cod4::combat::view_origin(ps, &Default::default(), ps.command_time)
+                + Vec3::X,
         ),
     };
     let c = UserCmd {

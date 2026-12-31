@@ -149,9 +149,9 @@ pub struct TurretRecord {
     pub overheated: bool,
     /// UO's `es.animMovetype` 1, which the first overheat sets for good.
     pub overheat_mark: bool,
-    /// A gunner has aimed it: from then on a 1.5 or UO gun sends its arcs
-    /// (1.5's 0x620d3 writes them each manned frame, nothing clears them).
-    pub aimed: bool,
+    /// The arcs at the last manned frame: from the first on a 1.5 or UO gun sends them (1.5's
+    /// 0x620d3 writes them, nothing clears them).
+    pub aimed_arcs: Option<[f32; 4]>,
 }
 
 /// Bind-pose model-space positions of the tags the mounted frame reads
@@ -286,7 +286,7 @@ impl TurretRecord {
             heat: 0.0,
             overheated: false,
             overheat_mark: false,
-            aimed: false,
+            aimed_arcs: None,
             def,
         }
     }
@@ -296,12 +296,7 @@ impl TurretRecord {
     /// What 1.5's and UO's aim (1.5 0x620d3) puts in `leanf` and `origin2[0..3]`: the pitch and yaw
     /// highs, then the lows (turrets doc 14.3). `None` on 1.1 and before the first aim.
     pub fn wire_arcs(&self, p: &Cod1Wire) -> Option<[f32; 4]> {
-        (self.aimed && !p.is_v1()).then_some([
-            self.pitch_range[1],
-            self.yaw_range[1],
-            self.pitch_range[0],
-            self.yaw_range[0],
-        ])
+        self.aimed_arcs.filter(|_| !p.is_v1())
     }
 }
 
@@ -516,7 +511,8 @@ pub fn aim(
         rec.angles2[i] = want;
     }
     rec.angles2[2] = 0.0;
-    rec.aimed = true;
+    let (pitch, yaw) = (rec.pitch_range, rec.yaw_range);
+    rec.aimed_arcs = Some([pitch[1], yaw[1], pitch[0], yaw[0]]);
     if rec.fresh_mount {
         rec.fresh_mount = false;
         rec.teleport_bit = !rec.teleport_bit;
@@ -887,6 +883,11 @@ mod tests {
             (r.wire_arcs(&PROTOCOL_V6), r.wire_arcs(&PROTOCOL_V22)),
             (want, want)
         );
+        // `setLeftArc` on the gun goes out with the next aim.
+        r.yaw_range[1] = 10.0;
+        assert_eq!(r.wire_arcs(&PROTOCOL_V6), want);
+        aim(&mut r, AimRule::V15, [0.0; 3], [0.0; 3]);
+        assert_eq!(r.wire_arcs(&PROTOCOL_V6), Some([40.0, 10.0, -40.0, -45.0]));
     }
 
     #[test]

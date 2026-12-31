@@ -204,6 +204,7 @@ impl App {
         self.fx.clear();
         self.session.reset_view_fx();
         self.audio.on_gamestate(&map);
+        self.audio.prewarm(&self.fs);
         // A demo keeps the title that names it.
         if !demo {
             self.set_title(format!("{} — {map}", version_tag()));
@@ -240,7 +241,7 @@ impl App {
                 let collision = session.map(|clip| {
                     sc.spawn(move || {
                         crate::fatal::contained("the collision", || {
-                            Ok(crate::play::cod2::prediction_world(world, clip))
+                            Ok(crate::play::cod2::LevelWorld::new(world, clip))
                         })
                     })
                 });

@@ -50,6 +50,8 @@ pub struct GEntity {
     pub grenades_pass: bool,
     /// CoD2's and CoD4's `enableAimAssist` on a brush model (`eFlags` 0x800).
     pub aim_assist: bool,
+    /// What a script last stored in the `health` of an entity that is no client (`+0x234`).
+    pub max_health: i32,
     /// `(model, tag)` pairs from `attach`, in call order; `getAttachSize`
     /// and friends index into this.
     pub attachments: Vec<(Atom, Atom)>,
@@ -144,6 +146,7 @@ impl GEntity {
             hidden_from: 0,
             grenades_pass: false,
             aim_assist: false,
+            max_health: 0,
             attachments: Vec::new(),
             attach_ignore_collision: 0,
             hud: None,

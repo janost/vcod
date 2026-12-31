@@ -1816,6 +1816,20 @@ mod weapon_pins {
                 &[(50, keys(ADS), 5), (50, keys(0), 3)],
             );
             assert_eq!(got, SIGHT, "{got}");
+            let arm = Arm {
+                rules: Rules {
+                    ads_exit_delay: 120,
+                    ..Rules::default()
+                },
+                ..Arm::default()
+            };
+            for (n, want) in [(1, (1.0, 1420)), (3, (1.0, 1420)), (4, (0.5, 0))] {
+                let mut ps = kitted();
+                let steps = [(50, keys(ADS), 5), (50, keys(0), n)];
+                drive(&arm, &stock(), &mut ps, &steps);
+                let got = (ps.weapon_pos_frac, ps.ads_delay_time);
+                assert_eq!(got, want, "player_adsExitDelay 120, cmd {n}");
+            }
         }
 
         #[test]
@@ -2162,6 +2176,26 @@ mod weapon_pins {
             ps.hold_breath_timer = 200;
             got += &drive(&none, &kit(scoped, frag()), &mut ps, &[(50, hold, 2)]);
             assert_eq!(got, BREATH, "{got}");
+            for (fire_delay, timer) in [(0.0, 150), (0.1, 250), (30.0, 400)] {
+                let arm = Arm {
+                    rules: Rules {
+                        breath_fire_delay: fire_delay,
+                        ..rules
+                    },
+                    ..Arm::default()
+                };
+                let mut ps = kitted();
+                let shot = keys(ADS | 0x2000 | A);
+                let steps = [(50, keys(ADS), 1), (50, hold, 2), (50, shot, 1)];
+                let scoped = WeaponDef {
+                    overlay_reticle: 1,
+                    oo_pos_anim_length: [1.0 / 50.0; 2],
+                    ..rifle()
+                };
+                drive(&arm, &kit(scoped, frag()), &mut ps, &steps);
+                let got = (ps.weap_flags & 4, ps.hold_breath_timer);
+                assert_eq!(got, (0, timer), "player_breath_fire_delay {fire_delay}");
+            }
         }
 
         /// 1.7 tests the hold time with the perk's added (0x8062ea1): at
@@ -2173,24 +2207,29 @@ mod weapon_pins {
                 oo_pos_anim_length: [1.0 / 50.0, 1.0 / 50.0],
                 ..rifle()
             };
-            let arm = Arm {
-                rules: Rules {
-                    breath_hold_time: 0.0,
-                    breath_gasp_time: 0.3,
-                    ..Rules::default()
-                },
-                ..Arm::default()
-            };
-            let mut ps = kitted();
-            ps.perks |= 0x10;
-            let hold = keys(ADS | 0x2000);
-            drive(
-                &arm,
-                &kit(scoped, frag()),
-                &mut ps,
-                &[(50, keys(ADS), 1), (50, hold, 3)],
-            );
-            assert_eq!((ps.weap_flags & 4, ps.hold_breath_timer), (4, 150));
+            // 0.1 s gasps on the third cmd; past an int's range is `cvttss2si`'s 0x80000000.
+            for (extra, want) in [(5.0, (4, 150)), (0.1, (0, 400)), (f32::MAX, (0, 0))] {
+                let arm = Arm {
+                    rules: Rules {
+                        breath_hold_time: 0.0,
+                        breath_gasp_time: 0.3,
+                        perk_extra_breath: extra,
+                        ..Rules::default()
+                    },
+                    ..Arm::default()
+                };
+                let mut ps = kitted();
+                ps.perks |= 0x10;
+                let hold = keys(ADS | 0x2000);
+                drive(
+                    &arm,
+                    &kit(scoped.clone(), frag()),
+                    &mut ps,
+                    &[(50, keys(ADS), 1), (50, hold, 3)],
+                );
+                let got = (ps.weap_flags & 4, ps.hold_breath_timer);
+                assert_eq!(got, want, "perk_extraBreath {extra}");
+            }
         }
 
         /// The breath reads the view weapon's def (0x8062e42): a sighted
@@ -3064,6 +3103,74 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `PM_FoliageSounds` (0x805d05e) at each `bg_foliagesnd_*`: the ms from one rustle of a run at 190
+/// to the next, and from the last one to the cleared timer once he stops.
+#[test]
+fn foliage_rustles_at_the_dvars_pace() {
+    let stock = Rules::default();
+    let with = |f: fn(&mut Rules)| {
+        let mut r = stock;
+        f(&mut r);
+        r
+    };
+    let cases = [
+        ("stock", stock, Some(550), 550),
+        ("fast", with(|r| r.foliage_fast_ms = 200), Some(250), 550),
+        (
+            "slow",
+            with(|r| (r.foliage_max_speed, r.foliage_slow_ms) = (1e30, 800)),
+            Some(850),
+            550,
+        ),
+        ("reset", with(|r| r.foliage_reset_ms = 900), Some(550), 950),
+        ("min", with(|r| r.foliage_min_speed = 300.0), None, 0),
+        (
+            "0 / 0",
+            with(|r| (r.foliage_min_speed, r.foliage_max_speed) = (190.0, 190.0)),
+            Some(50),
+            550,
+        ),
+        (
+            "past an int",
+            with(|r| (r.foliage_slow_ms, r.foliage_reset_ms) = (i32::MAX, i32::MAX)),
+            Some(550),
+            250,
+        ),
+    ];
+    let full = WeaponMove {
+        move_speed_scale: 1.0,
+        ..RIFLE
+    };
+    for (name, rules, apart, cleared) in cases {
+        let mut ps = standing();
+        ps.origin.x = 200.0;
+        ps.move_speed_scale_multiplier = 1.0;
+        let mut old = cmd(ps.command_time, 0, 0);
+        let mut rustles = Vec::new();
+        for _ in 0..80 {
+            if rustles.len() == 3 {
+                break;
+            }
+            let mut c = cmd(ps.command_time + 50, 0, 127);
+            c.angles[1] = 0x4000;
+            player_step(&mut ps, &c, &mut old, &Brush, rules, full);
+            if ps.foliage_sound_time == ps.command_time {
+                rustles.push(ps.command_time);
+            }
+        }
+        assert_eq!(ps.velocity.length(), 190.0, "{name}");
+        let last = rustles.last().copied();
+        let between = rustles.last_chunk().map(|[a, b]| b - a);
+        assert_eq!(between, apart, "{name}: {rustles:?}");
+        let Some(last) = last else { continue };
+        while ps.foliage_sound_time != 0 {
+            let c = cmd(ps.command_time + 50, 0, 0);
+            player_step(&mut ps, &c, &mut old, &Brush, rules, full);
+        }
+        assert_eq!(ps.command_time - last, cleared, "{name}");
+    }
 }
 
 /// A cap of 0, -1 or 1e-30 off the server's dvar mirror, a yaw of 1e30 or infinity off its

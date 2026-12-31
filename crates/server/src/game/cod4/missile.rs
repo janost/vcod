@@ -400,7 +400,7 @@ impl Cod4Level {
             return;
         };
         let [view, _, _] = self.muzzle_axis(slot, &ps);
-        let eye = super::combat::view_origin(&ps, self.level_time());
+        let eye = super::combat::view_origin(&ps, &self.rules.bob, self.level_time());
         let toss = toss_velocity(view, d, by.level_push(d));
         let (spin, fuse) = by.spin_and_fuse(d);
         let Some(mut m) = self.new_grenade(slot, eye, toss, weapon, d, spin, fuse) else {
@@ -422,7 +422,7 @@ impl Cod4Level {
         };
         let [forward, right, up] = self.muzzle_axis(slot, &ps);
         let dir = self.rocket_dir(forward, right, up, spread);
-        let start = super::combat::view_origin(&ps, self.level_time());
+        let start = super::combat::view_origin(&ps, &self.rules.bob, self.level_time());
         let team = self
             .rt
             .client_field(slot, "sessionteam")

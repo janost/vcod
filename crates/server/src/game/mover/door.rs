@@ -147,6 +147,13 @@ pub fn binary_state(host: &GameHost, id: EntId) -> Option<(Class, u8, bool, bool
         .map(|d| (d.class, d.state, d.toggle, d.locked))
 }
 
+/// `lockDoor` and `unlockDoor` (1.1d 0x5d7f4, 0x5d848): only a door's own lock, not its team's.
+pub fn set_locked(host: &mut GameHost, id: EntId, locked: bool) {
+    if let Some(d) = door_mut(host, id).filter(|d| d.class != Class::Rotating) {
+        d.locked = locked;
+    }
+}
+
 /// The team from `master` down `teamchain`, the master first.
 pub fn chain(host: &GameHost, master: EntId) -> Vec<EntId> {
     let mut out = vec![master];

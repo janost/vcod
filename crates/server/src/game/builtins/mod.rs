@@ -15,6 +15,7 @@ pub type Builtin = fn(&mut GameHost, &mut Cx, Recv, &[Value]) -> Ret;
 pub mod args;
 pub mod attach;
 pub mod client;
+pub mod cod1;
 pub mod cod2;
 pub mod cod2_fx;
 pub mod cod2_trigger;

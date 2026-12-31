@@ -232,9 +232,8 @@ pub struct Cod2Session {
     rules_for: u32,
     /// Off under the probe's `VCOD_PROBE_NO_BODIES`, to measure what other bodies change.
     pub predict_bodies: bool,
-    /// The map's collision world the prediction runs over, and its map: a gamestate for the same
-    /// map keeps it.
-    world: Option<(String, CollisionWorld)>,
+    /// The map's world and its name: a gamestate for the same map keeps it.
+    world: Option<(String, LevelWorld)>,
     /// The prediction counters since the last [`Self::take_predict_stats`].
     predict_log: PredictLog,
     /// Runs on over the levels, as retail's one `rand()` does.
@@ -1164,9 +1163,8 @@ impl Cod2Session {
         const MASK: u32 = 0x811;
         let (mins, maxs) = third_person::BOX;
         let trace = |a, b| {
-            self.world
-                .as_ref()
-                .map_or(1.0, |(_, w)| w.move_trace(a, b, mins, maxs, MASK).fraction)
+            self.world()
+                .map_or(1.0, |w| w.move_trace(a, b, mins, maxs, MASK).fraction)
         };
         let eye = ps.origin + Vec3::Z * ps.view_height_current;
         let yaw = f.snap.ps.raw.stats[1] as f32;
@@ -1385,24 +1383,24 @@ impl Cod2Session {
         {
             return;
         }
-        let built = (|| -> anyhow::Result<CollisionWorld> {
+        let built = (|| -> anyhow::Result<LevelWorld> {
             let map = vcod_cod2::map::LoadedMap::find(fs, &map)?;
-            Ok(prediction_world(&map.world, map.clip))
+            Ok(LevelWorld::new(&map.world, map.clip))
         })();
         self.install_world(fs, &map, built);
     }
 
     pub fn world(&self) -> Option<&CollisionWorld> {
-        self.world.as_ref().map(|(_, w)| w)
+        self.world.as_ref().map(|(_, w)| &w.clip)
     }
 
-    /// `map`'s collision, which the load builds beside the renderer's upload (`cod2_front`).
-    pub fn install_world(&mut self, fs: &Pk3Fs, map: &str, built: anyhow::Result<CollisionWorld>) {
+    /// `map`'s world, which the load builds beside the renderer's upload (`cod2_front`).
+    pub fn install_world(&mut self, fs: &Pk3Fs, map: &str, built: anyhow::Result<LevelWorld>) {
         // The mantle's anims, which the predictor climbs along.
         self.level.predictor.rules.mantle_anims = vcod_cod2::pmove::mantle::anims(fs);
         match built {
-            Ok(cw) => {
-                self.world = Some((map.to_string(), cw));
+            Ok(w) => {
+                self.world = Some((map.to_string(), w));
                 self.level.world_failed = None;
             }
             Err(e) => {
@@ -1663,7 +1661,7 @@ impl Cod2Session {
     /// The collision's brush models as the newest snapshot has them, for the prediction and the
     /// crosshair's trace.
     fn place_brush_models(&self) {
-        if let Some((_, world)) = &self.world {
+        if let Some(world) = self.world() {
             super::cod2_predict::place_brush_models(self.view.snap.as_ref(), world);
         }
     }
@@ -1687,7 +1685,9 @@ impl Cod2Session {
             }
             _ => Vec::new(),
         };
-        let (Some(snap), Some((_, world))) = (&self.view.snap, &self.world) else {
+        let (Some(snap), Some((_, LevelWorld { clip: world, .. }))) =
+            (&self.view.snap, &self.world)
+        else {
             return;
         };
         if snap.ps.followed().is_some() {
@@ -1864,8 +1864,9 @@ impl Cod2Session {
 
     /// The loop sounds and the missiles' projectile sounds.
     pub fn loop_sounds(&self) -> (LoopSounds, LoopSounds) {
+        let models = self.world.as_ref().map_or(&[][..], |(_, w)| &w.models);
         match self.drawn() {
-            Some(f) => cod2_sound::loops(&f, &self.level.weapons),
+            Some(f) => cod2_sound::loops(&f, &self.level.weapons, models),
             None => Default::default(),
         }
     }
@@ -2054,11 +2055,25 @@ impl Cod2Session {
     }
 }
 
-pub fn prediction_world(
-    w: &vcod_common::mapworld::MapWorld,
-    clip: Arc<vcod_cod2::collision::ClipMap>,
-) -> CollisionWorld {
-    vcod_cod2::collision::collision_world(w, clip, &StaticModels::default())
+/// What a session reads of its map.
+pub struct LevelWorld {
+    /// What the prediction runs over.
+    pub clip: CollisionWorld,
+    /// The inline models' bounds, each about its entity's origin.
+    pub models: Vec<(Vec3, Vec3)>,
+}
+
+impl LevelWorld {
+    pub fn new(
+        w: &vcod_common::mapworld::MapWorld,
+        clip: Arc<vcod_cod2::collision::ClipMap>,
+    ) -> LevelWorld {
+        let bounds = |m: &vcod_common::mapworld::Model| (m.mins.into(), m.maxs.into());
+        LevelWorld {
+            clip: vcod_cod2::collision::collision_world(w, clip, &StaticModels::default()),
+            models: w.models.iter().map(bounds).collect(),
+        }
+    }
 }
 
 /// What Enter on the `messagemode` / `messagemode2` field sends (`Con_ChatModePublic_f`,

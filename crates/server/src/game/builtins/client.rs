@@ -406,6 +406,11 @@ pub fn say_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     script_say(host, cx, recv, args, SayMode::Team)
 }
 
+/// `self saySquad(message [, args...])` (1.5b 0x40ea8, UO 0x4977a): [`say_all`] as a `say_squad`.
+pub(super) fn say_squad(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    script_say(host, cx, recv, args, SayMode::Squad)
+}
+
 fn script_say(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], mode: SayMode) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let mut text = format!("\u{14}{}", super::message::construct(host, cx, args)?);
@@ -786,7 +791,7 @@ fn top_up_start_ammo(
 /// `Add_Ammo` (1.1 0x4ca10, CoD2 Mac 0x1b0e30): `add` rounds into the reserve; with `fill`, or for
 /// a `clipOnly` weapon, what the clip lacks moves out of the reserve. The reserve is capped at
 /// `maxAmmo`.
-fn add_ammo(
+pub(super) fn add_ammo(
     host: &mut GameHost,
     client: usize,
     def: &vcod_common::weapon::WeaponDef,

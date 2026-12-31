@@ -41,6 +41,7 @@ at once) are dropped by hand: add no other such list.
 Exceptions that keep `&Pk3Fs`:
 
 - `ui_menu::game_types`, for `file_list`'s search-path order.
+- `SoundBank::measure`, for `read_head`, which marks no pak referenced.
 - The client's CoD2 window load (`load_cod2_map`) reads the bytes itself for
   `Com_LoadBsp`'s error and the parse's panic guard.
 

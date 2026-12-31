@@ -57,6 +57,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("enablegrenadetouchdamage", enable_grenade_touch_damage),
     ("disablegrenadetouchdamage", disable_grenade_touch_damage),
     ("disablegrenadebounce", disable_grenade_bounce),
+    ("enablegrenadebounce", enable_grenade_bounce),
     ("sethintstring", set_hint_string),
     ("setcursorhint", set_cursor_hint),
     ("useby", use_by),
@@ -976,12 +977,7 @@ fn disable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Valu
 }
 
 /// `ent enableGrenadeBounce()` (CoD2 0x81126ba).
-pub(super) fn enable_grenade_bounce(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Recv,
-    _: &[Value],
-) -> Ret {
+fn enable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     set_grenades_pass(host, recv, false)
 }
 

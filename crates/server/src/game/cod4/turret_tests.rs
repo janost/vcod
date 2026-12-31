@@ -585,7 +585,11 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     // Its aim point hung off a brush: well clear, 0.06 off it and 0.075 behind it
     // (cod4-collision.md 3.4.1.9).
     let level = run.level();
-    let eye = super::combat::view_origin(&level.pm_state(slot).unwrap(), level.level_time());
+    let eye = super::combat::view_origin(
+        &level.pm_state(slot).unwrap(),
+        &level.rules.bob,
+        level.level_time(),
+    );
     let clip = level.clip.clone().unwrap();
     // Behind him, where the gun scores behind the drop.
     let mut views = (0..96).map(|k| [(k / 8) as f32 * 5.0, 160.0 + (k % 8) as f32 * 5.0]);

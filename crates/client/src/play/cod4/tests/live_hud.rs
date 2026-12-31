@@ -133,6 +133,9 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                             snap.ps.words[index] = i;
                         }
                     };
+                    // The console's shock gives way to the server's.
+                    let flash = s.world().unwrap().shock("flashbang").cloned();
+                    s.level.console_shock = flash.map(|p| (p, now, 5000));
                     for (row, i) in shocked.iter_mut().zip([frag, flashbang.unwrap().into()]) {
                         put(s, i);
                         let aim = hud.crosshair(s, &scene.view, [0.75, 0.5], size, now, &shell);
@@ -141,6 +144,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                         row.2 |= hud.menu_game(s, now).flashbanged;
                     }
                     put(s, frag);
+                    s.level.console_shock = None;
                 }
                 if !q.is_empty() && icons.is_empty() {
                     icons = hud
