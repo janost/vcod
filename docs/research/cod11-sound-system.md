@@ -1312,8 +1312,16 @@ the ambients are 2D loops (`local`).
 - `CG_ServerCommand` (cgame `0x3002e0d0`) case `q` passes `atol(argv2)`
   in ECX and `atof(argv1)` as a float to `FUN_30031fc0`, which calls
   syscall `0xd7` with (volume, ms). VERIFIED, the disassembly at
-  `0x3002e367`..`0x3002e391` and `0x30031fc0`. Nothing else in cgame
-  reaches `0xd7`. VERIFIED, the only call to `0x30031fc0`.
+  `0x3002e367`..`0x3002e391` and `0x30031fc0`.
+- Three more places in cgame call `0xd7`, each with 1 and 0: `0x300233f0`, which
+  `vmMain` calls (the shutdown, INFERRED), `0x3002fa40` and its inlined copy in
+  `0x300302c0`, which take the first snapshot. So a new map and a
+  `vid_restart` are back at full, a map restart (`0x3002ca60`) keeps the level.
+  1.5 has them at `0x30024790`, `0x30031140` and `0x300319e0`, UO at
+  `0x3002e390`, `0x3003c9d0` and `0x3003d2d0`, CoD2 in `CG_Shutdown` and
+  `CG_SetInitialSnapshot`, CoD4 at `iw3mp.exe` 0x440480 and 0x44d5d6. VERIFIED,
+  the calls and stores. vcod: `AudioSystem::on_gamestate` and
+  `stop_for_vid_restart`.
 - Syscall `0xd7` (`0x4027d4`) = `FUN_0044e0f0`, the master fade: target
   (`0x8e0794`) = volume, rate (`0x8e0798`) = `(volume - level) / ms`, with
   the level at `0x8e0790`. A time of 0 sets the rate to the whole
@@ -1343,8 +1351,7 @@ the ambients are 2D loops (`local`).
   the same; its name string `0x566b20`), and `0x40ee60`, reached only from `SV_SpawnServer`
   (`0x458860`), which sets target 0 and rate `-level` and stops every
   sound. VERIFIED, every store to `0x8e0790..0x8e0798` in the disassembly.
-  So a remote client's fade survives map changes and disconnects. INFERRED
-  from that list. `ui_mp_x86.dll`'s wrapper for syscall 40 (`0x400193f0`)
+  `ui_mp_x86.dll`'s wrapper for syscall 40 (`0x400193f0`)
   has no caller. VERIFIED, no call, jump or pointer to it.
 - vcod ignores a `q` whose level is infinite or NaN, and caps the gain at +12
   dB and a playback rate at 8 (`audio/handle.rs`): bounds on a hostile server,
