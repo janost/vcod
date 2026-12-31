@@ -17,6 +17,7 @@ mod compass;
 mod elems;
 mod env;
 mod fonts;
+pub(crate) mod fps;
 mod level_images;
 mod messages;
 mod text;
@@ -783,7 +784,7 @@ pub(crate) mod tests {
                     hud.crosshair(s, &ps, tan, size, now, &shell).len(),
                     hud.overhead_names(s, &[name], &eye, &names).len(),
                     hud.damage_icons(s, size, now, 0.0).len(),
-                    hud.grenade_indicators(s, &ps, &|| f32::MAX, size, now)
+                    hud.grenade_indicators(s, &ps, &Default::default(), &|| f32::MAX, size, now)
                         .len(),
                     hud.waypoints(s, &view, now).len(),
                     hud.menu_game(s, now).fade_compass as usize,

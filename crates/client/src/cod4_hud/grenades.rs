@@ -3,7 +3,7 @@
 
 use super::hints::FIRST_WEAPON_HINT;
 use super::*;
-use crate::hud::grenades::{self, ICON, POINTER, RING_RADIUS};
+use crate::hud::grenades::{self, ICON, Marker, POINTER};
 use glam::Vec3;
 use vcod_cod4::net::flags::{PM_SPECTATOR, WEAPTYPE_GRENADE};
 
@@ -31,6 +31,7 @@ impl Cod4Hud {
         &self,
         s: &Cod4Session,
         ps: &crate::cod4_viewmodel::ViewPs,
+        marker: &Marker,
         ceiling: &dyn Fn() -> f32,
         now: i32,
     ) -> Vec<HudGrenade> {
@@ -65,7 +66,7 @@ impl Cod4Hud {
                 let offset = origin - ps.origin;
                 if !grenades::in_range(
                     offset,
-                    def.def.explosion_radius,
+                    marker.reach(def.def.explosion_radius),
                     ps.view_height_current,
                     ceiling(),
                 ) {
@@ -87,6 +88,7 @@ impl Cod4Hud {
         &self,
         s: &Cod4Session,
         ps: &crate::cod4_viewmodel::ViewPs,
+        marker: &Marker,
         ceiling: &dyn Fn() -> f32,
         size: (f32, f32),
         now: i32,
@@ -104,13 +106,14 @@ impl Cod4Hud {
             return Vec::new();
         }
         let sp = ScreenPlacement::cod4(size.0, size.1);
-        let ring = sp.virtual_to_real.map(|s| s * RING_RADIUS);
+        let ring = sp.virtual_to_real.map(|s| s * marker.offset);
         let rgba = [1.0, 1.0, 1.0, grenades::pulse_alpha(now)];
         let mut out = Vec::new();
-        for g in self.hud_grenades(s, ps, ceiling, now) {
+        for g in self.hud_grenades(s, ps, marker, ceiling, now) {
             let images = [image_of(l, POINTER), image_of(l, g.icon)];
             grenades::draw_indicator(
                 &sp,
+                marker,
                 ring,
                 g.origin - ps.origin,
                 ps.angles.y,
