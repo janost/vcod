@@ -81,6 +81,7 @@ impl PlayerState {
             ],
             aim_spread_scale: float(w, ps!("aimSpreadScale")),
             damage_timer: i(ps!("damageTimer")),
+            damage_count: i(ps!("damageCount")),
             view_angle_clamp_base: [
                 float(w, ps!("viewAngleClampBase[0]")),
                 float(w, ps!("viewAngleClampBase[1]")),
@@ -175,6 +176,7 @@ impl PlayerState {
         set(s, ps!("fWaistPitch"), self.prone_valid[2].to_bits());
         set(s, ps!("aimSpreadScale"), self.aim_spread_scale.to_bits());
         set(s, ps!("damageTimer"), self.damage_timer as u32);
+        set(s, ps!("damageCount"), self.damage_count as u32);
         for k in 0..2 {
             let (b, r) = (
                 self.view_angle_clamp_base[k],

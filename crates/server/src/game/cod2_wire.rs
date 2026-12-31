@@ -162,7 +162,6 @@ impl Cod2Level {
         set(ps!("damageEvent"), p.damage_event as u32 & 0xff);
         set(ps!("damageYaw"), p.damage_yaw as u32 & 0xff);
         set(ps!("damagePitch"), p.damage_pitch as u32 & 0xff);
-        set(ps!("damageCount"), p.damage_count as u32);
         if let Some(a) = host.clients.get(slot).map(|c| &c.ammo) {
             for (to, from) in w.ammo.iter_mut().zip(a.ammo) {
                 *to = i32::from(from);

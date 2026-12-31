@@ -260,6 +260,8 @@ pub struct PlayerState {
     pub view_height_lerp_down: bool,
     pub damage_timer: i32,
     pub damage_duration: i32,
+    /// `damageCount`: the last hit's per cent, back at 0 some 500 ms after it.
+    pub damage_count: i32,
     pub view_angle_clamp_base: [f32; 2],
     pub view_angle_clamp_range: [f32; 2],
     pub prone_direction: f32,
@@ -355,6 +357,7 @@ impl Default for PlayerState {
             view_height_lerp_down: false,
             damage_timer: 0,
             damage_duration: 0,
+            damage_count: 0,
             view_angle_clamp_base: [0.0; 2],
             view_angle_clamp_range: [0.0; 2],
             prone_direction: 0.0,

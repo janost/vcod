@@ -1830,6 +1830,29 @@ mod weapon_pins {
                 let got = (ps.weapon_pos_frac, ps.ads_delay_time);
                 assert_eq!(got, want, "player_adsExitDelay 120, cmd {n}");
             }
+            // `player_scopeExitOnDamage`, `damageCount`, `overlayReticle`.
+            for (on, count, overlay, down) in [
+                (true, 40, 1, true),
+                (false, 40, 1, false),
+                (true, 0, 1, false),
+                (true, 40, 0, false),
+            ] {
+                let mut arm = Arm::default();
+                arm.rules.scope_exit_on_damage = on;
+                let gun = WeaponDef {
+                    overlay_reticle: overlay,
+                    ..rifle()
+                };
+                let mut ps = kitted();
+                ps.weapon_pos_frac = 1.0;
+                ps.damage_count = count;
+                drive(&arm, &kit(gun, frag()), &mut ps, &[(50, keys(ADS), 1)]);
+                let sighted = ps.pm_flags & pmf::SIGHT != 0;
+                let reset = ps.events[0] == weapon::ev::RESET_ADS && ps.event_sequence == 1;
+                let got = (ps.weapon_pos_frac, sighted, reset);
+                let want = (if down { 0.0 } else { 1.0 }, !down, down);
+                assert_eq!(got, want, "exit on damage {on}, {count}, overlay {overlay}");
+            }
         }
 
         #[test]

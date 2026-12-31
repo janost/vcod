@@ -776,6 +776,40 @@ fn a_prone_player_aims_with_the_forward_key_held() {
     assert!(ps.aim_spread_scale < 255.0, "{}", ps.aim_spread_scale);
 }
 
+/// `PM_UpdateAimDownSightLerp` (0x80ecc9c) under a held sight key.
+#[test]
+fn a_hit_takes_a_scope_down_under_the_dvar() {
+    let w = world(&[]);
+    for (on, count, overlay, down) in [
+        (true, 40, 1, true),
+        (false, 40, 1, false),
+        (true, 0, 1, false),
+        (true, 40, 0, false),
+    ] {
+        let mut defs = rifle();
+        defs[1].as_mut().unwrap().ads_overlay_reticle = overlay;
+        let mut ps = standing(&w);
+        let mut ws = rifle_up();
+        ws.pos_frac = 1.0;
+        ps.damage_count = count;
+        let mut old = cmd(ps.command_time, 0, 0, 0);
+        old.weapon = 1;
+        let c = UserCmd2 {
+            weapon: 1,
+            ..cmd(ps.command_time + 50, button::ADS, 0, 0)
+        };
+        let rules = Rules {
+            scope_exit_on_damage: on,
+            ..Rules::default()
+        };
+        let world = MoveWorld::bare(&w);
+        weapon::armed_step(&mut ps, &mut ws, &c, &mut old, world, rules, &defs);
+        let got = (ws.pos_frac, ps.pm_flags & pmf::SIGHT != 0);
+        let want = (if down { 0.0 } else { 1.0 }, !down);
+        assert_eq!(got, want, "dvar {on}, {count}, overlay {overlay}");
+    }
+}
+
 /// `PM_UpdateAimDownSightLerp` (Mac 0x7c762) under a held sight key: the
 /// sight rises in the reload's last `adsReloadTransTime` ms.
 #[test]
