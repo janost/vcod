@@ -2,6 +2,7 @@
 //! `shellshockIndex` names a configstring (1954 + the index) whose `shock/<name>.shock` record
 //! drives the screen blend, the camera's kick, the mouse and the sound mix.
 
+use super::cod4::Cod4Session;
 use vcod_cod4::shock::{ScreenType, ShockParms};
 use vcod_common::fguard;
 
@@ -101,8 +102,8 @@ const CHANNELS: [&str; 11] = [
 ];
 
 /// `cg.snap`'s shock, as the frame takes it (`iw3mp.exe` 0x452907): its record, `shellshockTime`
-/// and `shellshockDuration`.
-pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i32, i32) {
+/// and `shellshockDuration`; under an index of 0 [`command`]'s.
+pub(crate) fn of_session(s: &Cod4Session) -> (Option<ShockParms>, i32, i32) {
     let ps = s.cg_snap_ps();
     let u = |n: &str| ps.and_then(|ps| ps.get(n)).unwrap_or(0);
     let (index, start, duration) = (
@@ -110,6 +111,11 @@ pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i
         u("shellshockTime") as i32,
         u("shellshockDuration") as i32,
     );
+    if index == 0
+        && let Some((parms, start, duration)) = &s.level.console_shock
+    {
+        return (Some(parms.clone()), *start, *duration);
+    }
     let name = match (index, s.gamestate()) {
         (1..16, Some(gs)) => gs.text(1954 + index as u16),
         _ => String::new(),
@@ -118,6 +124,33 @@ pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i
         .then(|| s.world().and_then(|w| w.shock(&name).cloned()))
         .flatten();
     (parms, start, duration)
+}
+
+/// `cg_shellshock <duration> [file]` (`iw3mp.exe` 0x42ab40, cod4-client-view.md 8.1).
+pub(crate) fn command(s: &mut Cod4Session, args: &[String]) {
+    use crate::console::log::print;
+    let Some(now) = s.level.cg_time else {
+        return;
+    };
+    let record = |name: &str| s.world().and_then(|w| w.shock(name)).cloned();
+    let (duration, parms) = match args {
+        [duration] => {
+            let last = s.level.console_shock.as_ref().map(|(p, ..)| p.clone());
+            (duration, last.or_else(|| record("hold_breath")))
+        }
+        [duration, file] => {
+            let key = file.to_ascii_lowercase();
+            if !s.world().is_some_and(|w| w.shocks.contains_key(&key)) {
+                print(&format!("^1Error: couldn't open 'shock/{file}.shock'."));
+            }
+            (duration, record(file))
+        }
+        _ => return print("USAGE: cg_shellshock <duration> <filename?>"),
+    };
+    let duration = vcod_cod4::shock::ms(super::shock::atof(duration));
+    if let Some(p) = parms {
+        s.level.console_shock = Some((p, now, duration));
+    }
 }
 
 /// The shock's ms left at `now`, 0 or less with none.
@@ -264,13 +297,18 @@ impl Cod4Shock {
             // Fades out over `soundFadeOutTime`, ending `soundModEndDelay`
             // past the shock.
             ramp(
-                span.left() + p.mod_end_delay_ms + p.fade_out_ms,
+                span.left()
+                    .wrapping_add(p.mod_end_delay_ms)
+                    .wrapping_add(p.fade_out_ms),
                 p.fade_out_ms,
             )
         };
         // The loop runs to `soundLoopEndDelay` past the shock plus its
         // fade, blending toward the silent twin over that fade.
-        let loop_left = span.left() + p.loop_end_delay_ms + p.loop_fade_ms;
+        let loop_left = span
+            .left()
+            .wrapping_add(p.loop_end_delay_ms)
+            .wrapping_add(p.loop_fade_ms);
         let loop_blend = (loop_left > 0).then(|| {
             (
                 p.sound_loop.clone(),
@@ -278,7 +316,10 @@ impl Cod4Shock {
                 1.0 - ramp(loop_left, p.loop_fade_ms),
             )
         });
-        let end_at = span.start + span.duration + p.loop_end_delay_ms;
+        let end_at = span
+            .start
+            .wrapping_add(span.duration)
+            .wrapping_add(p.loop_end_delay_ms);
         let cue = if span.now < end_at {
             // A shock restarted or stretched before its end: the end
             // already played is cut off.
@@ -286,7 +327,7 @@ impl Cod4Shock {
                 .take()
                 .map(|_| (p.sound_end_abort.clone(), 0))
         } else if self.end_played_at.replace(end_at) != Some(end_at) {
-            Some((p.sound_end.clone(), span.now - end_at))
+            Some((p.sound_end.clone(), span.now.wrapping_sub(end_at)))
         } else {
             None
         };
@@ -337,12 +378,14 @@ fn look(p: &ShockParms, span: Span) -> Look {
 #[test]
 fn shock_times_at_the_i32_edges_do_not_overflow() {
     assert!(!flashbanged(None, i32::MIN, 100, 1000));
-    let s = Span {
-        start: i32::MIN,
-        duration: i32::MAX,
-        now: 1000,
-    };
-    let _ = (s.elapsed(), s.left());
+    let p = ShockParms::default();
+    for start in [i32::MIN, -5, 990, i32::MAX] {
+        for duration in [i32::MIN, 0, i32::MAX - 5, i32::MAX] {
+            for now in [1000, i32::MIN + 5] {
+                let _ = Cod4Shock::default().frame(Some(&p), start, duration, now);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -492,7 +535,7 @@ mod tests {
 
 #[cfg(test)]
 #[test]
-fn the_zones_hold_the_flashbang_and_concussion_records() {
+fn the_zones_hold_the_shocks_records_and_the_console_plays_them() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
@@ -505,5 +548,35 @@ fn the_zones_hold_the_flashbang_and_concussion_records() {
     let ((sounds, _), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
     for a in [&flash.sound_loop, &flash.sound_end, &conc.sound_loop] {
         assert!(sounds.has(a), "{a}");
+    }
+    let path = vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-csb0-shooter.txt");
+    let mut s = Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap()).unwrap();
+    s.set_world(w.clone());
+    let c = crate::cod4_client::Cod4Client::new(s, Default::default());
+    let mut sess = crate::session::Session::Cod4(Box::new(c));
+    let mut shock = |line: &[&str]| {
+        let known = sess.shellshock(line.iter().map(|a| a.to_string()).collect());
+        assert!(known.is_ok(), "the command is unknown");
+        let s = &mut sess.cod4_mut().unwrap().session;
+        let shock = of_session(s);
+        let mut ms = 0.0;
+        while s.level.cg_time.is_none() {
+            ms += 50.0;
+            s.step(ms).unwrap();
+        }
+        (shock, s.level.cg_time.unwrap())
+    };
+    let (early, now) = shock(&["5", "flashbang"]);
+    assert_eq!(early.0, None, "no snapshot yet");
+    for (line, name, duration) in [
+        (&["2"][..], "hold_breath", 2000),
+        (&["1.5", "Flashbang"], "flashbang", 1500),
+        (&["3"], "flashbang", 3000),
+        (&["1", "no_such_file"], "default", 1000),
+        (&[], "default", 1000),
+        (&["1", "flashbang", "2"], "default", 1000),
+    ] {
+        let want = (w.shock(name).cloned(), now, duration);
+        assert_eq!(shock(line).0, want, "{line:?}");
     }
 }

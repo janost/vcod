@@ -42,7 +42,7 @@ Decoded in `player-model-anim-system.md`.
 | Flag | Effect | vcod |
 |---|---|---|
 | 0x1 loop | `frame_count + 1` key positions; the extra one repeats frame 0 to close the loop | folded into `XAnim::frame_count`, so key indices stay in `0..frame_count` and `duration()` is the loop period |
-| 0x2 delta | one nameless track between the header and the bitsets, shaped like a bone track with yaw-only i16 rotations (root motion) | `XAnim::root`; only the mounted gunner's body placement reads it (`cod11-turrets.md` section 7) |
+| 0x2 delta | one nameless track between the header and the bitsets, shaped like a bone track with yaw-only i16 rotations (root motion) | `XAnim::root`; the mounted gunner's body placement (`cod11-turrets.md` section 7) and the script's `getMoveDelta` and `getAngleDelta` (`cod11-gsc-object-model.md` 23.10.1) read it |
 | 0x3 | both | |
 
 Whatever the flags, the sparse frame-index list is u8 while the highest index fits a byte and u16 above that (`frame_count > 256` in the parser, loop key counted).
@@ -119,4 +119,4 @@ VERIFIED, vcod measurement, `legs_ab`'s torso gate: without the bitset, and with
 
 INFERRED: `w` is quantized to 1/32767, so a near-half-turn key (`w` a few hundred thousandths) rebuilds up to a degree off `sqrt(1 - |v|^2)` in floats. VERIFIED, vcod measurement, `crates/server/tests/legs_ab.rs`: with the float rebuild the right foot of a steady run read 0.39 units and 0.73 degrees off retail's on the rows that sample between keys 6 and 7 of `pb_combatrun_forward_loop`, whose `bip01 r thigh` keys there have `w` 0.007 and 0.010; with the integer rebuild the worst steady row over the whole walk is 0.03 units and 0.13 degrees. vcod: `xanim::dequant`.
 
-CoD1's notetracks are parsed (`XAnim::notes`); nothing on the CoD1 path reads them at run time. The CoD4 view weapon reads its clips' notes (`notes_crossed`, `crates/client/src/cod4_viewmodel.rs`).
+CoD1's notetracks are parsed (`XAnim::notes`); on the CoD1 path only the script's `animHasNotetrack` reads them. The CoD4 view weapon reads its clips' notes (`notes_crossed`, `crates/client/src/cod4_viewmodel.rs`).

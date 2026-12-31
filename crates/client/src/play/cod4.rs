@@ -253,7 +253,7 @@ pub(crate) struct Level {
     /// `cl.serverTimeDelta` and its adjusts (cod4-client-view.md 1).
     clock: ServerClock,
     /// `cl.serverTime`, the time drawn; `None` before a snapshot.
-    cg_time: Option<i32>,
+    pub(in crate::play) cg_time: Option<i32>,
     /// The view live cmds carry (pitch, yaw); the cmd's angles are it less the playerstate's
     /// `delta_angles`.
     pub(crate) view: [f32; 2],
@@ -296,6 +296,8 @@ pub(crate) struct Level {
     kick_seen: usize,
     /// The last scene's solid entities but our own, which the client-side rounds meet.
     pub(crate) shot_solids: Vec<Solid>,
+    /// `cg_shellshock`'s record, start and duration, which play under a `shellshockIndex` of 0.
+    pub(crate) console_shock: Option<(vcod_cod4::shock::ShockParms, i32, i32)>,
     /// The last [`Cod4Session::scene`]'s playerstate.
     pub(crate) drawn_view: Option<crate::cod4_viewmodel::ViewPs>,
 }

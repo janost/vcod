@@ -11,16 +11,8 @@ use glam::Vec3;
 
 use super::breath::diff_track;
 use super::fpu::{angle_delta, d};
-use super::{PlayerState, ef, pmf};
+use super::{Bob, PlayerState, ef, pmf};
 use vcod_common::fguard::{clamp, near, turns};
-
-/// `bg_bobAmplitudeStanding`, `Ducked`, `Prone`, `Sprinting` (horizontal,
-/// vertical) at their defaults, and `bg_bobMax` (cod4-client-view.md 4).
-const BOB_STANDING: [f32; 2] = [0.007, 0.007];
-const BOB_DUCKED: [f32; 2] = [0.0075, 0.0075];
-const BOB_PRONE: [f32; 2] = [0.02, 0.005];
-const BOB_SPRINTING: [f32; 2] = [0.02, 0.014];
-pub const BOB_MAX: f32 = 8.0;
 
 /// `PWF_USING_OFFHAND`: the view weapon is the offhand.
 const USING_OFFHAND: u32 = 2;
@@ -243,19 +235,19 @@ pub fn bob_cycle(ps: &PlayerState) -> f32 {
 
 /// The stance's `bg_bobAmplitude*` off `viewHeightTarget` and the sprint
 /// flag.
-fn amplitude(ps: &PlayerState) -> [f32; 2] {
+fn amplitude(ps: &PlayerState, bob: &Bob) -> [f32; 2] {
     match ps.view_height_target {
-        super::VIEW_PRONE => BOB_PRONE,
-        super::VIEW_CROUCH => BOB_DUCKED,
-        _ if ps.pm_flags & pmf::SPRINTING != 0 => BOB_SPRINTING,
-        _ => BOB_STANDING,
+        super::VIEW_PRONE => bob.prone,
+        super::VIEW_CROUCH => bob.ducked,
+        _ if ps.pm_flags & pmf::SPRINTING != 0 => bob.sprinting,
+        _ => bob.standing,
     }
 }
 
 /// `BG_GetVerticalBobFactor` (0x805fac4): `(sinf(2c) + 0.2 sin(4c + pi/2))
 /// * 0.75` of the capped amplitude, on the stack.
-pub fn vertical_bob(ps: &PlayerState, cycle: f32, speed: f32, max: f32) -> f64 {
-    let amp = (speed * amplitude(ps)[1]).min(max);
+fn vertical_bob(ps: &PlayerState, bob: &Bob, cycle: f32, speed: f32, max: f32) -> f64 {
+    let amp = (speed * amplitude(ps, bob)[1]).min(max);
     let a = (cycle + cycle).sin();
     let b = f64::from(std::f32::consts::FRAC_PI_2 + cycle * 4.0).sin() as f32;
     d(amp) * (d(a) + d(b) * d(0.2f32)) * 0.75
@@ -263,8 +255,8 @@ pub fn vertical_bob(ps: &PlayerState, cycle: f32, speed: f32, max: f32) -> f64 {
 
 /// `BG_GetHorizontalBobFactor` (0x805fa4c): `sinf(c)` of the capped
 /// amplitude.
-pub fn horizontal_bob(ps: &PlayerState, cycle: f32, speed: f32, max: f32) -> f64 {
-    let amp = (speed * amplitude(ps)[0]).min(max);
+fn horizontal_bob(ps: &PlayerState, bob: &Bob, cycle: f32, speed: f32, max: f32) -> f64 {
+    let amp = (speed * amplitude(ps, bob)[0]).min(max);
     d(amp) * d(cycle.sin())
 }
 
@@ -290,13 +282,13 @@ pub fn gun_angles(ps: &PlayerState, held: &AimKeys, weapon: [f32; 3], view: [f32
 /// `BG_GetPlayerViewOrigin` (0x805399c) off a turret: the eye, the vertical bob on z, the
 /// horizontal along the view's right, then `AddLeanToPosition` (0x81a9f8e), never under 8 above the
 /// feet.
-pub fn view_origin(ps: &PlayerState, time: i32) -> Vec3 {
+pub fn view_origin(ps: &PlayerState, bob: &Bob, time: i32) -> Vec3 {
     let mut o = ps.origin;
     o.z += ps.view_height_current;
     let cycle = bob_cycle(ps);
     let speed = get_speed(ps, time);
-    o.z = (vertical_bob(ps, cycle, speed, BOB_MAX) + d(o.z)) as f32;
-    let h = horizontal_bob(ps, cycle, speed, BOB_MAX) as f32;
+    o.z = (vertical_bob(ps, bob, cycle, speed, bob.max) + d(o.z)) as f32;
+    let h = horizontal_bob(ps, bob, cycle, speed, bob.max) as f32;
     let right = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles))[1];
     o = Vec3::new(
         (d(right.x) * d(h) + d(o.x)) as f32,
@@ -391,15 +383,15 @@ fn ease_idle_factor(cur: &mut f32, target: f32, dt: f32) {
 
 /// The weapon bob's angles (`..._BobOffset`, `View_BobAngles`): the cycle a quarter turn on, 0.16
 /// of the speed, capped at 10, scaled by `adsBobFactor` up the sight; the roll never up.
-fn bob_angles(ps: &PlayerState, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
+fn bob_angles(ps: &PlayerState, bob: &Bob, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
     let cycle =
         (f64::from(std::f32::consts::FRAC_PI_4) + d(bob_cycle(ps)) + std::f64::consts::TAU) as f32;
     let cycle = (d(cycle) + std::f64::consts::TAU) as f32;
     let speed = xyspeed * 0.16;
-    let mut p = -(vertical_bob(ps, cycle, speed, 10.0) as f32);
-    let mut y = -horizontal_bob(ps, cycle, speed, 10.0) as f32 as f64;
+    let mut p = -(vertical_bob(ps, bob, cycle, speed, 10.0) as f32);
+    let mut y = -horizontal_bob(ps, bob, cycle, speed, 10.0) as f32 as f64;
     let c2 = (d(cycle) - 0.471_238_94) as f32;
-    let h = horizontal_bob(ps, c2, speed * 1.5, 10.0);
+    let h = horizontal_bob(ps, bob, c2, speed * 1.5, 10.0);
     let mut r = if -h < 0.0 { 0.0 } else { h };
     let frac = d(ps.weapon_pos_frac);
     if frac != 0.0 {
@@ -417,6 +409,7 @@ impl AimState {
     pub fn view_offsets(
         &mut self,
         ps: &PlayerState,
+        bob: &Bob,
         k: &AimKeys,
         xyspeed: f32,
         dt: f32,
@@ -440,7 +433,7 @@ impl AimState {
             let t = self.idle_time as f32;
             a[1] = (d((0.0007f32 * t).sin()) * d(scale) * 0.01 + d(a[1])) as f32;
             a[0] = (d(scale) * d((0.001f32 * t).sin()) * 0.01 + d(a[0])) as f32;
-            let [p, y, r] = bob_angles(ps, k, xyspeed);
+            let [p, y, r] = bob_angles(ps, bob, k, xyspeed);
             let f = d(frac);
             a[0] = (p * f + d(a[0])) as f32;
             a[1] = (y * f + d(a[1])) as f32;
@@ -448,9 +441,9 @@ impl AimState {
         }
         if ps.e_flags & ef::TURRET == 0 && frac != 0.0 && k.ads_view_bob_mult != 0.0 {
             let cycle = bob_cycle(ps);
-            let v = vertical_bob(ps, cycle, xyspeed, 45.0) as f32;
+            let v = vertical_bob(ps, bob, cycle, xyspeed, 45.0) as f32;
             a[0] -= frac * k.ads_view_bob_mult * v;
-            let h = horizontal_bob(ps, cycle, xyspeed, 45.0);
+            let h = horizontal_bob(ps, bob, cycle, xyspeed, 45.0);
             a[1] = (d(a[1]) - d(frac) * d(k.ads_view_bob_mult) * h) as f32;
         }
         a
@@ -498,6 +491,7 @@ impl AimState {
     pub fn weapon_angles(
         &mut self,
         ps: &PlayerState,
+        bob: &Bob,
         k: &AimKeys,
         xyspeed: f32,
         dt: f32,
@@ -552,7 +546,7 @@ impl AimState {
         a[1] = (d((0.0007f32 * t).sin()) * d(scale) * 0.01 + d(a[1])) as f32;
         a[0] = (d(scale) * d((0.001f32 * t).sin()) * 0.01 + d(a[0])) as f32;
         // The walk bob, gone up an overlay's sight.
-        let [mut p, mut y, mut r] = bob_angles(ps, k, xyspeed);
+        let [mut p, mut y, mut r] = bob_angles(ps, bob, k, xyspeed);
         if k.overlay {
             let s = 1.0 - d(frac);
             p *= s;
@@ -610,6 +604,7 @@ impl AimState {
     pub fn fire_angles(
         &mut self,
         ps: &PlayerState,
+        bob: &Bob,
         view: &AimKeys,
         held: &AimKeys,
         level_time: i32,
@@ -617,13 +612,13 @@ impl AimState {
     ) -> [f32; 2] {
         let xyspeed = get_speed(ps, level_time);
         let dt = 0.001f32 * msec as f32;
-        let off = self.view_offsets(ps, view, xyspeed, dt, level_time);
+        let off = self.view_offsets(ps, bob, view, xyspeed, dt, level_time);
         let sum: [f32; 3] = std::array::from_fn(|i| ps.view_angles[i] + off[i]);
         self.sway(ps, view, msec, 1.0);
         if view.ads {
             self.spring_step(view, ps.weapon_pos_frac, dt);
         }
-        let w = self.weapon_angles(ps, view, xyspeed, dt, level_time, self.gun_offset);
+        let w = self.weapon_angles(ps, bob, view, xyspeed, dt, level_time, self.gun_offset);
         gun_angles(ps, held, w, sum)
     }
 
@@ -722,7 +717,10 @@ mod tests {
             view_height_current: 60.0,
             ..PlayerState::default()
         };
-        assert_eq!(view_origin(&ps, 0), Vec3::new(10.0, 20.0, 90.0));
+        assert_eq!(
+            view_origin(&ps, &Bob::default(), 0),
+            Vec3::new(10.0, 20.0, 90.0)
+        );
     }
 
     #[test]
@@ -733,7 +731,7 @@ mod tests {
             ..PlayerState::default()
         };
         // Facing +x, the right is -y; rolled 16 degrees it dips.
-        let o = view_origin(&ps, 0);
+        let o = view_origin(&ps, &Bob::default(), 0);
         let r = 16f32.to_radians();
         assert!((o.y + 20.0 * r.cos()).abs() < 1e-3, "{o}");
         assert!((o.z - (60.0 - 20.0 * r.sin())).abs() < 1e-3, "{o}");
@@ -750,7 +748,10 @@ mod tests {
             sway_view: ps.view_angles,
             ..AimState::default()
         };
-        assert_eq!(s.fire_angles(&ps, &k, &k, 0, 16), [3.0, 40.0]);
+        assert_eq!(
+            s.fire_angles(&ps, &Bob::default(), &k, &k, 0, 16),
+            [3.0, 40.0]
+        );
     }
 
     /// The hit's clock is its `level.time - 20`.
@@ -767,10 +768,16 @@ mod tests {
             ..AimState::default()
         };
         assert_eq!(s.kick.pitch, -8.0);
-        assert_eq!(s.fire_angles(&ps, &k, &k, 1080, 16), [-5.0, 40.0]);
-        let mid = s.fire_angles(&ps, &k, &k, 1280, 16)[0];
+        assert_eq!(
+            s.fire_angles(&ps, &Bob::default(), &k, &k, 1080, 16),
+            [-5.0, 40.0]
+        );
+        let mid = s.fire_angles(&ps, &Bob::default(), &k, &k, 1280, 16)[0];
         assert!(-5.0 < mid && mid < 3.0, "{mid}");
-        assert_eq!(s.fire_angles(&ps, &k, &k, 1480, 16), [3.0, 40.0]);
+        assert_eq!(
+            s.fire_angles(&ps, &Bob::default(), &k, &k, 1480, 16),
+            [3.0, 40.0]
+        );
         let right = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles))[1];
         let kick = DamageKick::feedback(40, Some(right), ps.view_angles, 1000);
         assert!(
@@ -787,7 +794,7 @@ mod tests {
                 bob_cycle,
                 ..PlayerState::default()
             };
-            AimState::default().weapon_angles(&ps, &k, 190.0, 0.0, 0, [0.0; 3])[2]
+            AimState::default().weapon_angles(&ps, &Bob::default(), &k, 190.0, 0.0, 0, [0.0; 3])[2]
         });
         let (lo, hi) = rolls.fold((0.0f32, 0.0f32), |(lo, hi), r| (lo.min(r), hi.max(r)));
         assert!(lo < -0.3 && hi == 0.0, "{lo}..{hi}");
@@ -814,7 +821,7 @@ mod tests {
                 ..PlayerState::default()
             };
             for t in 0..100 {
-                s.fire_angles(&ps, &k, &k, 1000 + 16 * t, 16);
+                s.fire_angles(&ps, &Bob::default(), &k, &k, 1000 + 16 * t, 16);
             }
             s.idle_factor
         };
@@ -849,7 +856,7 @@ mod tests {
                 let mut s = AimState::default();
                 s.fire_recoil(&ps, &k, || 0.5);
                 for t in [1000, 1016, 1032] {
-                    s.fire_angles(&ps, &k, &k, t, 16);
+                    s.fire_angles(&ps, &Bob::default(), &k, &k, t, 16);
                 }
             }
         }

@@ -599,6 +599,7 @@ pub(crate) fn tests_table() -> WeaponTable {
         &[
             ("weaponSlot", "primary"),
             ("clipSize", "20"),
+            ("startAmmo", "160"),
             ("maxAmmo", "320"),
             ("dropAmmoMin", "100"),
             ("dropAmmoMax", "200"),

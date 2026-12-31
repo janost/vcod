@@ -97,7 +97,7 @@ pub fn get_full_clip_ammo(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &
     let name = super::args::string(cx, args.first(), "getFullClipAmmo takes a weapon name")?;
     let size = host
         .defs
-        .weapon_index(&name)
+        .weapon_named(&name)
         .and_then(|i| host.weapons.get(i))
         .map_or(0, |d| d.clip_size as i32);
     Ok(Value::Int(size))

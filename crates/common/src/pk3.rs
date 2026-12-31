@@ -164,6 +164,77 @@ impl Overlay {
     }
 }
 
+/// A file the search path has, not read yet: it reads on any thread, whatever becomes of the
+/// search path meanwhile.
+pub struct FoundFile {
+    path: String,
+    at: FoundAt,
+}
+
+enum FoundAt {
+    Overlay(Overlay),
+    Loose(PathBuf),
+    /// The pak's index, a clone of its open archive, the entry's index.
+    Pak(usize, zip::ZipArchive<SharedFile>, usize),
+}
+
+impl FoundFile {
+    /// `path` with its bytes at hand.
+    pub fn of_bytes(path: &str, bytes: Vec<u8>) -> FoundFile {
+        FoundFile {
+            path: path.to_string(),
+            at: FoundAt::Overlay(bytes.into()),
+        }
+    }
+
+    /// The whole file, `None` when it does not read.
+    pub fn read(self) -> Option<Vec<u8>> {
+        self.read_limited(MAX_ENTRY_BYTES)
+    }
+
+    fn read_limited(self, limit: u64) -> Option<Vec<u8>> {
+        let path = &self.path;
+        let (mut zip, entry) = match self.at {
+            FoundAt::Overlay(file) => {
+                return (file.size() as u64 <= limit).then(|| file.first(file.size()));
+            }
+            FoundAt::Loose(file) => return read_loose(&file, limit),
+            FoundAt::Pak(_, zip, entry) => (zip, entry),
+        };
+        let f = zip.by_index(entry).ok()?;
+        if f.size() > limit {
+            log::warn!("{path}: declared size {} exceeds {limit} bytes", f.size());
+            return None;
+        }
+        let mut buf = Vec::with_capacity(f.size() as usize);
+        // One byte past the limit is read on purpose: it tells "exactly
+        // limit" from "more than limit".
+        f.take(limit + 1).read_to_end(&mut buf).ok()?;
+        if buf.len() as u64 > limit {
+            log::warn!("{path}: entry inflates past {limit} bytes");
+            return None;
+        }
+        Some(buf)
+    }
+
+    /// Its first `len` bytes, all of a shorter file.
+    pub fn head(&mut self, len: usize) -> Option<Vec<u8>> {
+        let mut head = Vec::new();
+        match &mut self.at {
+            FoundAt::Overlay(file) => return Some(file.first(len)),
+            FoundAt::Loose(file) => {
+                let f = File::open(file).ok()?;
+                f.take(len as u64).read_to_end(&mut head).ok()?;
+            }
+            FoundAt::Pak(_, zip, entry) => {
+                let f = zip.by_index(*entry).ok()?;
+                f.take(len as u64).read_to_end(&mut head).ok()?;
+            }
+        }
+        Some(head)
+    }
+}
+
 /// A loose file's bytes, `None` past `limit` as an archive entry is.
 fn read_loose(path: &Path, limit: u64) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
@@ -1178,6 +1249,11 @@ impl Pk3Fs {
         self.read_flagging(path, limit, true, Self::hit)
     }
 
+    /// [`Self::read`] up to the bytes: the lookup and its marks, for a read on another thread.
+    pub fn found(&self, path: &str) -> Option<FoundFile> {
+        self.found_flagging(path, true, Self::hit)
+    }
+
     /// [`Self::read`] that marks no pak referenced: a read ahead of need
     /// (a load's parallel prefetch), whose user calls [`Self::mark_read`]
     /// on the path if and when it takes the bytes.
@@ -1192,62 +1268,60 @@ impl Pk3Fs {
         flag: bool,
         find: impl Fn(&'a Self, &str) -> Option<Hit<'a>>,
     ) -> Option<Vec<u8>> {
+        self.found_flagging(path, flag, find)?.read_limited(limit)
+    }
+
+    fn found_flagging<'a>(
+        &'a self,
+        path: &str,
+        flag: bool,
+        find: impl Fn(&'a Self, &str) -> Option<Hit<'a>>,
+    ) -> Option<FoundFile> {
         let key = path_key(path);
-        if let Some(file) = self.overlay.get(&key) {
-            return (file.size() as u64 <= limit).then(|| file.first(file.size()));
-        }
-        let (ai, entry) = match find(self, &key)? {
-            Hit::Pak(ai, entry) => (ai, entry),
-            Hit::Loose(file) => {
+        let file = self.locate(path, &key, find)?;
+        match &file.at {
+            FoundAt::Overlay(_) => {}
+            FoundAt::Loose(_) => {
                 if self.loose.fakes_checksum(&key) {
                     self.fake_checksum.store(fake_rand(), Ordering::Relaxed);
                 }
-                return read_loose(file, limit);
             }
+            FoundAt::Pak(ai, ..) => {
+                if flag && self.flags(&key) {
+                    self.referenced[*ai].store(true, Ordering::Relaxed);
+                    ReadLog::note(&key);
+                }
+                // `fs_debug 1`'s line, for diffing what a load reads against retail.
+                log::trace!("read {path} from {}", self.paks[*ai].qualified_name());
+            }
+        }
+        Some(file)
+    }
+
+    /// Where `key` is, `path` its name in a warning. Marks no pak referenced.
+    fn locate<'a>(
+        &'a self,
+        path: &str,
+        key: &str,
+        find: impl Fn(&'a Self, &str) -> Option<Hit<'a>>,
+    ) -> Option<FoundFile> {
+        let at = match self.overlay.get(key) {
+            Some(file) => FoundAt::Overlay(file.clone()),
+            None => match find(self, key)? {
+                Hit::Pak(ai, entry) => FoundAt::Pak(ai, self.archive(ai), entry),
+                Hit::Loose(file) => FoundAt::Loose(file.to_path_buf()),
+            },
         };
-        if flag && self.flags(&key) {
-            self.referenced[ai].store(true, Ordering::Relaxed);
-            ReadLog::note(&key);
-        }
-        // `fs_debug 1`'s line, for diffing what a load reads against retail.
-        log::trace!("read {path} from {}", self.paks[ai].qualified_name());
-        let mut zip = self.archive(ai);
-        let f = zip.by_index(entry).ok()?;
-        if f.size() > limit {
-            log::warn!("{path}: declared size {} exceeds {limit} bytes", f.size());
-            return None;
-        }
-        let mut buf = Vec::with_capacity(f.size() as usize);
-        // One byte past the limit is read on purpose: it tells "exactly
-        // limit" from "more than limit".
-        f.take(limit + 1).read_to_end(&mut buf).ok()?;
-        if buf.len() as u64 > limit {
-            log::warn!("{path}: entry inflates past {limit} bytes");
-            return None;
-        }
-        Some(buf)
+        Some(FoundFile {
+            path: path.to_string(),
+            at,
+        })
     }
 
     /// The first `len` bytes of `path`, all of a shorter file: a header
     /// ahead of the read. Marks no pak referenced.
     pub fn read_head(&self, path: &str, len: usize) -> Option<Vec<u8>> {
-        let key = path_key(path);
-        if let Some(file) = self.overlay.get(&key) {
-            return Some(file.first(len));
-        }
-        let mut head = Vec::new();
-        match self.hit(&key)? {
-            Hit::Pak(ai, entry) => {
-                let mut zip = self.archive(ai);
-                let f = zip.by_index(entry).ok()?;
-                f.take(len as u64).read_to_end(&mut head).ok()?;
-            }
-            Hit::Loose(file) => {
-                let f = File::open(file).ok()?;
-                f.take(len as u64).read_to_end(&mut head).ok()?;
-            }
-        }
-        Some(head)
+        self.locate(path, &path_key(path), Self::hit)?.head(len)
     }
 
     /// `path`'s size and the CRC-32 its archive's central directory keeps

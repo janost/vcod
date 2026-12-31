@@ -30,7 +30,7 @@ use crate::game::cod4::bot_feed::{BombGame, Cod4Objectives, Zone};
 use crate::game::cod4::level::Cod4Level;
 use crate::game::combat::Attacker;
 use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS, Team};
-use crate::nav::cod4::{FALLS, GRAPH_RULES, LIP, bot_world, brush_key, cmd_angle, mantle_probe};
+use crate::nav::cod4::{BODY, GRAPH_RULES, LIP, bot_world, brush_key, cmd_angle, mantle_probe};
 use crate::nav::{NavGraph, NavJob};
 use crate::world::World;
 
@@ -508,7 +508,7 @@ impl Cod4Bots {
                 ..Default::default()
             };
             let job = self.driver.nav_job.get_or_insert_with(|| {
-                crate::nav::with_falls(FALLS, || {
+                crate::nav::with_body(BODY, || {
                     NavJob::start_opts(
                         &format!("cod4 {map}{}", self.own.brush_key),
                         world,
@@ -1865,8 +1865,7 @@ const BUTTONS: Buttons = Buttons {
 
 pub(crate) const RULES: BodyRules = BodyRules {
     bits: BUTTONS,
-    // The wire carries only a key's sign.
-    whole_keys: true,
+    whole_keys: BODY.whole_keys,
     // A sill's back offers a second climb, onto a top no standing body
     // fits over.
     mantle_again: false,

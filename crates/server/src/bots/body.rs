@@ -104,10 +104,7 @@ pub(crate) struct BotCmd {
 
 impl BotCmd {
     pub fn new(cmd: &UserCmd, rules: &'static BodyRules) -> BotCmd {
-        let key = |m: i8| match rules.whole_keys {
-            true => m.signum() * 127,
-            false => m,
-        };
+        let key = |m: i8| crate::nav::sent_key(m, rules.whole_keys);
         BotCmd {
             rules,
             buttons: cmd_buttons(cmd, &rules.bits),

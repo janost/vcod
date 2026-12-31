@@ -129,12 +129,6 @@ pub const PLAYER_ANIM_TYPES: [&str; 15] = [
 /// `animStrafeStateStr`.
 const STRAFING: [&str; 3] = ["not", "left", "right"];
 
-/// 1.7's registered defaults: `player_dmgtimer_stumbleTime`, `..flinchTime`,
-/// `player_strafeAnimCosAngle`.
-const STUMBLE_TIME: i32 = 500;
-const FLINCH_TIME: i32 = 500;
-const STRAFE_ANIM_COS: f32 = 0.5;
-
 /// What a cmd's anim calls read beside the playerstate: the animtree with its script, and the
 /// viewmodel weapon's `playerAnimType` (`WeaponDef`+296) and `weapClass` (+304).
 #[derive(Clone, Copy)]
@@ -532,7 +526,7 @@ fn hurt(ps: &PlayerState, window: i32) -> bool {
 pub(crate) fn legs(pm: &mut Pmove, gait: Gait) {
     let Some(input) = pm.anim else { return };
     let ps = &mut *pm.ps;
-    let flinch = hurt(ps, FLINCH_TIME);
+    let flinch = hurt(ps, pm.rules.flinch_time);
     let idle_or_flinch = if flinch {
         movetype::FLINCH_FORWARD
     } else {
@@ -583,8 +577,12 @@ pub(crate) fn legs(pm: &mut Pmove, gait: Gait) {
             walking,
             sprinting,
         } => {
-            ps.anim_strafing = strafing(pm.cmd.forward_move, pm.cmd.right_move);
-            let stumble = hurt(ps, STUMBLE_TIME);
+            ps.anim_strafing = strafing(
+                pm.cmd.forward_move,
+                pm.cmd.right_move,
+                pm.rules.strafe_anim_cos,
+            );
+            let stumble = hurt(ps, pm.rules.stumble_time);
             // A standing sprint has its own clip, 0x80561c1.
             let m = match (row, sprinting, stumble) {
                 (0, true, false) => movetype::SPRINT,
@@ -609,13 +607,13 @@ pub(crate) fn legs(pm: &mut Pmove, gait: Gait) {
     }
 }
 
-/// `STRAFING` off the keys: 0 unless the direction is within `player_strafeAnimCosAngle` of the
-/// side, then left (1, no right key or a left one) or right (2).
-fn strafing(forward: i8, right: i8) -> u8 {
+/// `STRAFING` off the keys: 0 unless the direction is within `limit` of the side, then left (1, no
+/// right key or a left one) or right (2).
+fn strafing(forward: i8, right: i8, limit: f32) -> u8 {
     let (fm, rm) = (f32::from(forward), f32::from(right));
     let len = (rm * rm + fm * fm).sqrt();
     let cos = if len > 0.0 { fm / len } else { 0.0 };
-    if cos.abs() > STRAFE_ANIM_COS {
+    if cos.abs() > limit {
         0
     } else if right > 0 {
         2
@@ -658,7 +656,12 @@ mod tests {
     }
 
     /// One `PM_Footsteps` on `ps` with the forward and right keys.
-    fn footsteps(input: AnimInput, mut ps: PlayerState, keys: (i8, i8)) -> PlayerState {
+    fn footsteps(
+        input: AnimInput,
+        mut ps: PlayerState,
+        keys: (i8, i8),
+        rules: super::super::Rules,
+    ) -> PlayerState {
         use super::super::*;
         let cmd = Cmd {
             server_time: 5000,
@@ -667,7 +670,7 @@ mod tests {
             ..Default::default()
         };
         let grounded = ps.ground_entity_num != ENTITYNUM_NONE;
-        let mut pm = Pmove::new(&mut ps, cmd, cmd, &Open, Rules::default());
+        let mut pm = Pmove::new(&mut ps, cmd, cmd, &Open, rules);
         pm.anim = Some(input);
         let pml = Pml {
             forward: glam::Vec3::X,
@@ -696,6 +699,7 @@ mod tests {
             player_anim_type: 4,
             weapon_class: 0,
         };
+        let stock = Rules::default();
         let mut p = crate::pmove::pin::Pin::bytes();
         let mut seen = std::collections::BTreeSet::new();
         let mut eat = |ps: &PlayerState| {
@@ -753,7 +757,7 @@ mod tests {
                                         flinch_yaw_anim,
                                         ..base.clone()
                                     };
-                                    eat(&footsteps(input, ps, keys));
+                                    eat(&footsteps(input, ps, keys, stock));
                                     n += 1;
                                 }
                             }
@@ -770,13 +774,60 @@ mod tests {
                 velocity: glam::Vec3::new(0.0, 0.0, vz),
                 ..base.clone()
             };
-            eat(&footsteps(input, ps, (0, 0)));
+            eat(&footsteps(input, ps, (0, 0), stock));
         }
         assert_eq!(n, 3 * 3 * 4 * 6 * 5 * 3 * 4);
         // 63 (movetype, strafing) pairs: every walk, run, climb, sprint,
         // flinch and stumble the table names.
         assert_eq!(seen.len(), 63, "{seen:?}");
         p.check("anim_footsteps_legs", 0xc22e_8d7d_3ea8_4bd1);
+        // 400 ms past a hit, the keys 45 degrees off the side.
+        let hurt = PlayerState {
+            damage_timer: 600,
+            damage_duration: 1000,
+            ..base
+        };
+        let picks = |rules: Rules| {
+            let moving = PlayerState {
+                velocity: glam::Vec3::X * 150.0,
+                ..hurt.clone()
+            };
+            let run = footsteps(input, moving, (90, 90), rules);
+            let still = footsteps(input, hurt.clone(), (0, 0), rules);
+            (run.anim_movetype, still.anim_movetype, run.anim_strafing)
+        };
+        let (run, stumble) = (movetype::RUN, movetype::STUMBLE_FORWARD);
+        let (idle, flinch) = (movetype::IDLE, movetype::FLINCH_FORWARD);
+        let short = 300;
+        for (name, rules, want) in [
+            ("stock", stock, (stumble, flinch, 0)),
+            (
+                "player_dmgtimer_stumbleTime",
+                Rules {
+                    stumble_time: short,
+                    ..stock
+                },
+                (run, flinch, 0),
+            ),
+            (
+                "player_dmgtimer_flinchTime",
+                Rules {
+                    flinch_time: short,
+                    ..stock
+                },
+                (stumble, idle, 0),
+            ),
+            (
+                "player_strafeAnimCosAngle",
+                Rules {
+                    strafe_anim_cos: 0.8,
+                    ..stock
+                },
+                (stumble, flinch, 2),
+            ),
+        ] {
+            assert_eq!(picks(rules), want, "{name}");
+        }
     }
 
     #[test]

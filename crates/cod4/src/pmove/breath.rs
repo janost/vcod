@@ -3,20 +3,19 @@
 //! `specialty_holdbreath` (perk 0x10). No capture holds the breath.
 
 use super::{Pml, Pmove, ef, pm_type, pmf};
+use crate::net::delta::cvtt;
 
 /// `weapFlags` 4: the breath held.
 const WEAPFLAG_HOLDING_BREATH: u32 = 4;
 /// `usercmd.buttons` 0x2000, the breath key.
 const HOLD_BREATH_KEY: u32 = 0x2000;
-/// `perk_extraBreath`'s 1.7 default, 5 s (`tools/re/cod4_dvars.py`).
-const PERK_EXTRA_BREATH: f32 = 5.0;
 /// `perks` bit of `specialty_holdbreath`.
 const PERK_HOLD_BREATH: u32 = 0x10;
 
 /// Seconds of a breath dvar as whole ms: the product stored as a float,
 /// then truncated (`cod4_lnxded` 0x8062e66, 0x8062e91, 0x8062ef7).
-fn ms(seconds: f32) -> i32 {
-    (f64::from(seconds) * 1000.0) as f32 as i32
+pub(super) fn ms(seconds: f32) -> i32 {
+    cvtt((f64::from(seconds) * 1000.0) as f32)
 }
 
 /// Run by `PM_Weapon` and on the arms that skip it (cod4-combat.md 2), for a live player off a
@@ -42,11 +41,11 @@ pub(super) fn update(pm: &mut Pmove, pml: &Pml) {
     // 1.7 adds the perk's time before it tests the hold (0x8062e9d, the
     // `jle` at 0x8062ea1): with the perk a hold time of 0 still holds.
     let extra = if ps.perks & PERK_HOLD_BREATH != 0 {
-        ms(PERK_EXTRA_BREATH)
+        ms(r.perk_extra_breath)
     } else {
         0
     };
-    let hold = ms(r.breath_hold_time) + extra;
+    let hold = ms(r.breath_hold_time).wrapping_add(extra);
     if hold <= 0 {
         ps.weap_flags &= !WEAPFLAG_HOLDING_BREATH;
         (ps.hold_breath_scale, ps.hold_breath_timer) = (1.0, 0);
@@ -59,7 +58,7 @@ pub(super) fn update(pm: &mut Pmove, pml: &Pml) {
     let mut timer = (ps.hold_breath_timer + if holding { msec } else { -msec }).max(0);
     if holding && timer > hold {
         holding = false;
-        timer = hold + gasp;
+        timer = hold.wrapping_add(gasp);
     }
     ps.hold_breath_timer = timer;
     if holding {
@@ -70,7 +69,7 @@ pub(super) fn update(pm: &mut Pmove, pml: &Pml) {
     let (sway, rate) = if holding {
         (0.0, r.breath_hold_lerp)
     } else {
-        let left = f64::from(timer) / f64::from(gasp + hold);
+        let left = f64::from(timer) / f64::from(hold.wrapping_add(gasp));
         let gasping = (f64::from(r.breath_gasp_scale) - 1.0) * left + 1.0;
         (gasping, r.breath_gasp_lerp)
     };

@@ -165,6 +165,8 @@ pub enum Domain {
     Bool,
     /// CoD2's colour dvar: four components, no bounds (type 8, 0x80b27a3).
     Color,
+    /// CoD4's two floats, each inside the bounds (type 2, 0x81a24ba).
+    Vec2(f32, f32),
 }
 
 /// CoD2's and CoD4's dvar flags the console's set refuses or holds on (0x80b2bfa..0x80b2c8f,
@@ -209,6 +211,12 @@ pub fn quantize_colour(value: &str) -> String {
         .join(" ")
 }
 
+/// A two-float dvar's text as CoD4 reads it (`sscanf` "%g %g" over zeros, 0x819f196).
+pub(crate) fn atof2(value: &str) -> [f32; 2] {
+    let mut parts = value.split_whitespace().map(Domain::atof);
+    std::array::from_fn(|_| parts.next().unwrap_or(0.0))
+}
+
 impl Domain {
     fn atof(value: &str) -> f32 {
         vcod_common::text::atof(value) as f32
@@ -224,6 +232,7 @@ impl Domain {
                 !(v < lo || v > hi)
             }
             Domain::Bool | Domain::Color => true,
+            Domain::Vec2(lo, hi) => !atof2(value).iter().any(|&v| v < lo || v > hi),
         }
     }
 
@@ -235,6 +244,7 @@ impl Domain {
             // `atoi != 0` (0x80b1a58): `0.5` reads 0, `-3` reads 1.
             Domain::Bool => u8::from(vcod_common::text::atoi(value) != 0).to_string(),
             Domain::Color => quantize_colour(value),
+            Domain::Vec2(..) => atof2(value).map(vcod_gsc::format_g).join(" "),
         }
     }
 
@@ -258,6 +268,9 @@ impl Domain {
                 })
             }
             Domain::Bool | Domain::Color => self.render(value),
+            Domain::Vec2(lo, hi) => atof2(value)
+                .map(|v| vcod_gsc::format_g(fguard::clamp(v, lo, hi)))
+                .join(" "),
         }
     }
 
@@ -278,6 +291,11 @@ impl Domain {
             },
             Domain::Bool => "Domain is 0 or 1".into(),
             Domain::Color => "Domain is any 4-component color, in RGBA format".into(),
+            Domain::Vec2(lo, hi) => format!(
+                "Domain is any 2D vector with components from {} to {}",
+                g(lo),
+                g(hi)
+            ),
         }
     }
 }
@@ -1556,7 +1574,7 @@ mod tests {
     /// cod2-combat.md 6.3.1.1: refused with retail's two lines, the value
     /// stays.
     #[test]
-    fn an_int_dvar_clamps_at_registration_and_refuses_off_its_domain() {
+    fn a_dvar_clamps_at_registration_and_refuses_off_its_domain() {
         for (set, reads) in [("0", "1"), ("-1", "1"), ("33", "32"), ("2", "2")] {
             let mut cv = Cvars::new();
             cv.set("g_maxDroppedWeapons", set);
@@ -1578,6 +1596,17 @@ mod tests {
             cv.set("g_maxDroppedWeapons", v);
         }
         assert_eq!(cv.get("g_maxDroppedWeapons"), "2");
+        cv.set("bob", "0.5 2");
+        cv.register_domain("bob", "0.007 0.007", Domain::Vec2(0.0, 1.0), 0);
+        assert_eq!(cv.get("bob"), "0.5 1", "each number of a pair");
+        assert_eq!(
+            cv.refusal("bob", "-1 0.5").as_deref(),
+            Some(
+                "'-1 0.5' is not a valid value for dvar 'bob'\n  Domain is any 2D vector with components from 0 to 1\n"
+            )
+        );
+        cv.set("bob", ".25");
+        assert_eq!(cv.get("bob"), "0.25 0", "a pair with one number");
     }
 
     /// 0x814f200, with the default rendered off its bytes (cod2-protocol.md

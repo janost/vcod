@@ -434,8 +434,8 @@ impl WeaponDefs for Vec<WeaponDef> {
     }
 }
 
-// `player_adsExitDelay`, `player_breath_fire_delay`, `player_scopeExitOnDamage` and
-// `player_sustainAmmo` run at 1.7's registered 0; the other dvars are [`super::Rules`]'s.
+// `player_scopeExitOnDamage` and `player_sustainAmmo` run at 1.7's registered 0; the other dvars
+// are [`super::Rules`]'s.
 
 fn bit(bits: &[u32; 4], i: u32) -> bool {
     i < 128 && bits[(i / 32) as usize] >> (i % 32) & 1 != 0
@@ -736,17 +736,27 @@ fn sight_lowered(ps: &super::PlayerState, d: &WeaponDef) -> bool {
 }
 
 /// `PM_UpdateAimDownSightLerp` (cod4-combat.md 2). An `adsFireOnly` weapon's delayed shot raises
-/// the sight whatever the flag. `player_adsExitDelay`'s default 0 leaves `adsDelayTime` at 0.
+/// the sight whatever the flag. A full sight comes down `player_adsExitDelay` late (0x8061b30).
 fn ads_lerp(pm: &mut Pmove, pml: &Pml) {
     let d = held(pm).filter(|d| d.aim_down_sight);
+    let (delay, now) = (pm.rules.ads_exit_delay, pm.cmd.server_time);
     let ps = &mut *pm.ps;
-    ps.ads_delay_time = 0;
     let Some(d) = d else {
+        ps.ads_delay_time = 0;
         ps.weapon_pos_frac = 0.0;
         return;
     };
     let fire_only = d.ads_fire_only && ps.weapon_delay != 0 && ps.weapon_state == state::FIRE;
     let up = fire_only || (ps.pm_flags & pmf::SIGHT != 0 && !sight_lowered(ps, d));
+    if !up && ps.weapon_pos_frac == 1.0 && delay > 0 {
+        if ps.ads_delay_time == 0 {
+            ps.ads_delay_time = now.wrapping_add(delay);
+        }
+        if ps.ads_delay_time > now {
+            return;
+        }
+    }
+    ps.ads_delay_time = 0;
     let goal = if up { 1.0 } else { 0.0 };
     if ps.weapon_pos_frac == goal {
         return;
@@ -1546,7 +1556,7 @@ fn load_round(ps: &mut super::PlayerState, d: &WeaponDef, delay_done: bool) -> b
 /// One round off the clip once no delay holds it: anims 2 and 3 (the last round) from the hip, 5
 /// and 6 sighted, `EV_FIRE_WEAPON` or `EV_FIRE_WEAPON_LASTSHOT` (0x8064273), and `EV_NOAMMO` once
 /// clip and reserve are both dry.
-fn release_round(ps: &mut super::PlayerState, d: &WeaponDef) {
+fn release_round(ps: &mut super::PlayerState, d: &WeaponDef, rules: &super::Rules) {
     use_ammo(ps, d, 1);
     if d.weap_type == WEAPTYPE_GRENADE {
         ps.weapon_time = d.fire_time;
@@ -1563,8 +1573,14 @@ fn release_round(ps: &mut super::PlayerState, d: &WeaponDef) {
         0,
     );
     let full_sight = ps.weapon_pos_frac == 1.0;
-    // `player_breath_fire_delay` is 0: a scope's shot only lets the breath go.
+    // 0x80642cd: the timer goes on by `player_breath_fire_delay`, up to the hold time without the
+    // perk's.
     if full_sight && d.overlay_reticle != 0 && d.weap_class != WEAPCLASS_ITEM {
+        let hold = super::breath::ms(rules.breath_hold_time);
+        if ps.hold_breath_timer < hold {
+            let timer = ps.hold_breath_timer + super::breath::ms(rules.breath_fire_delay);
+            ps.hold_breath_timer = timer.min(hold);
+        }
         ps.weap_flags &= !wf::HOLDING_BREATH;
     }
     if !full_sight {
@@ -1598,7 +1614,7 @@ fn fire(pm: &mut Pmove, d: &WeaponDef, delay_done: bool) {
         ps.weapon_shot_count = (ps.weapon_shot_count + 1).min(4);
     }
     if ps.weapon_delay == 0 {
-        release_round(ps, d);
+        release_round(ps, d, &pm.rules);
     }
 }
 

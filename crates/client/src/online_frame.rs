@@ -278,6 +278,7 @@ impl App {
         if let Phase::Live(live) = &mut *phase {
             prewarm_level(&mut self.fx, r, &self.fs, net, live, Some(&steps));
         }
+        self.audio.prewarm(&self.fs);
         fresh_cgame(
             view,
             input,

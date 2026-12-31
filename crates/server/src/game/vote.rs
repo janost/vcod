@@ -36,6 +36,37 @@ impl GameHost {
         let at = self.allocators.layout().vote + v1 - CS_VOTE_TIME;
         self.configstrings.set(at, text);
     }
+
+    /// Configstring 15 for a vote that ends at `end_ms`.
+    fn set_vote_end(&mut self, end_ms: i32) {
+        let text = match self.profile.votes.time {
+            VoteTime::EndAndServerId => format!("{end_ms} {}", self.cvars.int("sv_serverid")),
+            VoteTime::Length => VOTE_MS.to_string(),
+            VoteTime::End => end_ms.to_string(),
+        };
+        self.set_vote_cs(CS_VOTE_TIME, text);
+    }
+
+    /// The scripts' `setVoteString` (CoD2 0x8116eee, CoD4 0x80bb7e0). Each of the four setters
+    /// writes its slot, then what the engine's own vote holds into the ones after it.
+    pub fn script_vote_string(&mut self, text: String) {
+        self.set_vote_cs(CS_VOTE_STRING, text);
+        self.script_vote_time(self.vote.end_ms);
+    }
+
+    pub fn script_vote_time(&mut self, end_ms: i32) {
+        self.set_vote_end(end_ms);
+        self.script_vote_yes(self.vote.yes);
+    }
+
+    pub fn script_vote_yes(&mut self, count: i32) {
+        self.set_vote_cs(CS_VOTE_YES, count.to_string());
+        self.script_vote_no(self.vote.no);
+    }
+
+    pub fn script_vote_no(&mut self, count: i32) {
+        self.set_vote_cs(CS_VOTE_NO, count.to_string());
+    }
 }
 
 const VOTE_MS: i32 = 30_000;
@@ -469,15 +500,7 @@ impl GameHost {
         if let Some(c) = self.clients.get_mut(slot) {
             c.voted = true;
         }
-        let time = match self.profile.votes.time {
-            VoteTime::EndAndServerId => {
-                let id = self.cvars.int("sv_serverid");
-                format!("{} {id}", self.vote.end_ms)
-            }
-            VoteTime::Length => VOTE_MS.to_string(),
-            VoteTime::End => self.vote.end_ms.to_string(),
-        };
-        self.set_vote_cs(CS_VOTE_TIME, time);
+        self.set_vote_end(self.vote.end_ms);
         self.set_vote_cs(CS_VOTE_STRING, display);
         self.set_vote_cs(CS_VOTE_YES, "1".into());
         self.set_vote_cs(CS_VOTE_NO, "0".into());

@@ -18,6 +18,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("spawnplane", spawn_plane),
     ("spawnhelicopter", spawn_helicopter),
     ("freehelicopter", free_helicopter),
+    ("setvehicleteam", set_vehicle_team),
     ("setspeed", set_speed),
     ("getspeed", |h, _, r, _| Ok(Value::Float(heli(h, r)?.speed))),
     ("getspeedmph", |h, _, r, _| {
@@ -170,6 +171,22 @@ fn spawn_helicopter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
     h.info = info;
     host.cod4_mut().helis.push(h);
     Ok(Value::Entity(id))
+}
+
+/// `heli setVehicleTeam(team)` (0x809cb72): the check alone, no code reads the vehicle's team
+/// (+0x1c4).
+fn set_vehicle_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    heli(host, recv)?;
+    let team = string(cx, a.first(), "setVehicleTeam takes a team")?;
+    if ["axis", "allies", "none"]
+        .iter()
+        .any(|t| team.eq_ignore_ascii_case(t))
+    {
+        return Ok(Value::Undefined);
+    }
+    Err(ErrorKind::BadType(
+        "setVehicleTeam: invalid team used must be 'axis', 'allies', or 'none'\n",
+    ))
 }
 
 /// The receiver's helicopter, for a method to change.

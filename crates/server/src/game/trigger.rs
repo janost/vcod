@@ -826,8 +826,15 @@ pub fn aim_trace(
     let aimer = host.ents.handle(pass as u32);
     let line = (start, end);
     let mask = AIM_WORLD_MASK;
-    if crate::game::builtins::combat::script_model_hit(host, cx, line, mask, aimer, lookat_f)
-        .is_some()
+    if crate::game::builtins::combat::script_model_hit(
+        host,
+        cx,
+        line,
+        mask,
+        aimer.as_slice(),
+        lookat_f,
+    )
+    .is_some()
     {
         return None;
     }

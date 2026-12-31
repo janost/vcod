@@ -77,7 +77,7 @@ pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
     let bullet = match weapon {
         Value::String(w) => host
             .defs
-            .weapon_index(cx.resolve(*w))
+            .weapon_named(cx.resolve(*w))
             .and_then(|i| host.weapons.get(i))
             .filter(|d| d.weapon_type == "bullet")
             .map(|d| d.sounds.rifle_bullet),
@@ -175,7 +175,7 @@ fn gun_credit(
         return None;
     };
     host.defs
-        .weapon_index(cx.resolve(name))
+        .weapon_named(cx.resolve(name))
         .filter(|&i| i != 0)?;
     let attacker = attacker?;
     let rec = host.turrets.values().find(|r| r.owner == Some(attacker))?;
@@ -265,7 +265,7 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     let defs = &host.defs;
     let parm = match defs.mod_index(&means) {
         Some(m) if defs.mod_flagged.contains(&m) => 0x80 | m,
-        _ => defs.weapon_index(&weapon).map_or(0, |i| i as i32),
+        _ => defs.weapon_named(&weapon).map_or(0, |i| i as i32),
     };
     let origin_atom = cx.intern_folded("origin");
     let origin = match host.get_field(cx, victim, origin_atom) {
@@ -715,7 +715,7 @@ fn bullet_entities(
     let mut _p = crate::tick_profile::phase("bullet/models");
     let limit = hit.map_or(1.0, |h| h.0);
     let mask = vcod_common::contents::cod1::MASK_SHOT;
-    if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore, limit) {
+    if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore.as_slice(), limit) {
         point = crate::game::combat::trace_point(start, end, e.0, arith);
         hit = Some(e);
     }
@@ -782,13 +782,13 @@ pub(crate) fn script_model_hit(
     cx: &mut Cx,
     (start, end): (Vec3, Vec3),
     mask: u32,
-    ignore: Option<EntId>,
+    ignore: &[EntId],
     best: f32,
 ) -> Option<(f32, Vec3, Option<EntId>, u32)> {
     let mut hit = None;
     let mut best = best;
     for m in host.shot_models(cx) {
-        if Some(m.id) == ignore || ignore.is_some_and(|i| m.owner == Some(i.0)) {
+        if ignore.iter().any(|i| m.id == *i || m.owner == Some(i.0)) {
             continue;
         }
         if let Some((f, n, flags)) = m.clip(start, end, mask, best) {
@@ -1713,7 +1713,7 @@ mod tests {
 
             let mut met = |mask| {
                 let (from, to) = (Vec3::new(100.0, 0.0, 50.0), Vec3::new(100.0, 200.0, 50.0));
-                crate::game::cod2_combat::entity_hit(&mut host, cx, from, to, mask, 1.0, None)
+                crate::game::cod2_combat::entity_hit(&mut host, cx, (from, to), mask, 1.0, &[])
                     .map(|h| h.2)
             };
             let (solid, missile_clip) = (1, 0x80);

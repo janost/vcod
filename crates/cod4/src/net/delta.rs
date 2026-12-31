@@ -441,7 +441,7 @@ impl Code {
 /// `cvttss2si` (the server's) and `_ftol2` (the client's, `iw3mp.exe`
 /// 0x68b360): toward zero, and 0x80000000 for NaN or a float past an
 /// int's range.
-fn cvtt(f: f32) -> i32 {
+pub(crate) fn cvtt(f: f32) -> i32 {
     if (-2_147_483_648.0..2_147_483_648.0).contains(&f) {
         f as i32
     } else {

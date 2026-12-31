@@ -3,16 +3,15 @@
 //! Each command's text is the walk capture's (`play-1.7-walk.txt`) where
 //! the capture carries one.
 
-use super::args::{float, int, noop};
+use super::args::{int, noop};
 use super::cod2::{freeze_controls, is_talking, update_scores};
 use vcod_cod4::pmove::pmf;
 use vcod_cod4::pmove::weapon::{FIRETYPE_SINGLESHOT, WeaponDef, ev, wf};
-use vcod_gsc::{Cx, ErrorKind, Host, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::client::client_receiver;
 use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
-use crate::game::slot::ClientSlot;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("setclientdvar", super::client::set_client_cvar),
@@ -58,6 +57,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("weapontype", weapon_type),
     ("weaponisboltaction", weapon_is_bolt_action),
     ("weaponissemiauto", weapon_is_semi_auto),
+    ("isweapondetonationtimed", is_weapon_detonation_timed),
+    ("setspreadoverride", set_spread_override),
+    ("resetspreadoverride", reset_spread_override),
     ("weaponclipsize", weapon_clip_size),
     ("weaponmaxammo", weapon_max_ammo),
     ("weaponstartammo", weapon_start_ammo),
@@ -72,8 +74,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setpulsefx", set_pulse_fx),
     ("shellshock", shell_shock),
     ("setnormalhealth", set_normal_health),
-    ("getnormalhealth", get_normal_health),
-    ("getfractionmaxammo", get_fraction_max_ammo),
     ("setstablemissile", set_stable_missile),
     ("showtoplayer", super::entity::show_to_player),
     ("stoplocalsound", super::sound::stop_local_sound),
@@ -203,31 +203,34 @@ fn set_normal_health(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -
     Ok(Value::Undefined)
 }
 
-/// `ent getNormalHealth()` (0x80c3bea): a player's health over his maximum, anything else's health
-/// as it is.
-fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
-    let id = super::entity::entity_receiver(recv)?;
-    let health = cx.intern_folded("health");
-    let health = host.get_field(cx, id, health);
-    let health = float(cx, Some(&health), "no health")?;
-    let max = ClientSlot::of_entity(&host.ents, id)
-        .map(|s| host.clients[s.index()].vitals.max_health as f32)
-        .filter(|_| health != 0.0);
-    Ok(Value::Float(max.map_or(health, |max| health / max)))
+/// `self setSpreadOverride(spread)` (0x80a9318): the hip spread's least and most, in degrees.
+fn set_spread_override(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    const USAGE: &str = "USAGE: <player> setspreadoverride( <spread> )\n";
+    let slot = client_receiver(host, recv)?.index();
+    let [spread] = a else {
+        return Err(ErrorKind::BadType(USAGE));
+    };
+    let spread = int(cx, Some(spread), USAGE)?;
+    if spread <= 0 {
+        return Err(ErrorKind::BadType("setspreadoverride: spread must be > 0"));
+    }
+    if spread > 63 {
+        return Err(ErrorKind::BadType("setspreadoverride: spread must be < 64"));
+    }
+    host.cod4_mut().clients[slot].spread_override = Some(SpreadOverride::Set(spread as u32));
+    Ok(Value::Undefined)
 }
 
-/// `self getFractionMaxAmmo(name)` (0x80abf94): the reserve, no clip, over `weaponMaxAmmo`; 1 for
-/// a weapon he does not hold or one with no maximum.
-fn get_fraction_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+/// `self resetSpreadOverride()` (0x80a8bbe), whose count check comes last.
+fn reset_spread_override(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let w = weapon_arg(host, cx, a.first())?;
-    let c4 = host.cod4();
-    let l = &c4.clients[slot].loadout;
-    let held = w.filter(|&w| l.has(w)).map(|w| &c4.table.defs[w]);
-    Ok(Value::Float(match held.filter(|d| d.max_ammo > 0) {
-        Some(d) => (f64::from(l.ammo[d.ammo_slot].max(0)) / f64::from(d.max_ammo)) as f32,
-        None => 1.0,
-    }))
+    host.cod4_mut().clients[slot].spread_override = Some(SpreadOverride::Reset);
+    if !a.is_empty() {
+        return Err(ErrorKind::BadType(
+            "USAGE: <player> resetspreadoverride()\n",
+        ));
+    }
+    Ok(Value::Undefined)
 }
 
 /// `self setStableMissile(on)` (0x80c2c9e): his rockets fly without a wobble from the next shot on.
@@ -249,6 +252,7 @@ fn stop_shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -
     Ok(Value::Undefined)
 }
 
+use crate::game::cod4::SpreadOverride;
 use crate::game::cod4::weapons::{self as w4, Loadout};
 
 /// A weapon name argument's number; `None` for a name never registered
@@ -647,6 +651,14 @@ fn weapon_is_bolt_action(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value])
 /// `weaponIsSemiAuto(name)` (0x80bd6c0): `fireType` 1 alone, so a burst weapon is not.
 fn weapon_is_semi_auto(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     pm_flag(host, cx, a, |d| d.fire_type == FIRETYPE_SINGLESHOT)
+}
+
+/// `isWeaponDetonationTimed(name)` (0x80bd59e): 0 for a name with no weapon too.
+fn is_weapon_detonation_timed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    if weapon_arg(host, cx, a.first())?.is_none() {
+        return Ok(Value::Int(0));
+    }
+    pm_flag(host, cx, a, |d| d.timed_detonation)
 }
 
 /// A yes or no off the def pmove reads of a named weapon.

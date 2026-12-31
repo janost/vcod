@@ -443,22 +443,15 @@ pub fn loop_sounds(
     out
 }
 
-use vcod_cod4::net::flags::SOLID_BMODEL;
-
-/// Where `CG_AddEntityLoopSound` plays the loop of `e` at `o` (cod4-sound.md 4): there, and for a
-/// brush model (`solid` 0xffffff) that plus its bounds' middle, unturned.
+/// Where `CG_AddEntityLoopSound` plays the loop of `e` at `o` (cod4-sound.md 4), `bounds` the
+/// inline models'.
 pub fn loop_origin(
     e: &vcod_cod4::net::delta::EntityState,
     o: Vec3,
     bounds: &dyn Fn(usize) -> Option<(Vec3, Vec3)>,
 ) -> Vec3 {
-    if ent_u32(e, "solid") != SOLID_BMODEL {
-        return o;
-    }
-    match bounds(ent_u32(e, "index") as usize) {
-        Some((mins, maxs)) => o + (mins + maxs) * 0.5,
-        None => o,
-    }
+    let model = bounds(ent_u32(e, "index") as usize);
+    crate::audio::loop_origin(o, ent_u32(e, "solid") as i32, model)
 }
 
 /// The impact sound at the world hit (`CG_BulletHitEvent`, cod4-sound.md 4), and `whizby` when the
@@ -996,7 +989,7 @@ mod tests {
     /// `CG_AddEntityLoopSound`.
     #[test]
     fn a_brush_models_loop_plays_at_its_middle() {
-        use vcod_cod4::net::delta::EntityState;
+        use vcod_cod4::net::{delta::EntityState, flags::SOLID_BMODEL};
         let mut e = EntityState::default();
         e.0[1] = 6;
         let set = |e: &mut EntityState, name: &str, v: u32| {

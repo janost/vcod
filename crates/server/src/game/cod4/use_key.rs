@@ -105,7 +105,7 @@ impl Cod4Level {
         let Some(ps) = self.pm_state(slot) else {
             return Vec::new();
         };
-        let eye = super::combat::view_origin(&ps, self.level_time());
+        let eye = super::combat::view_origin(&ps, &self.rules.bob, self.level_time());
         let forward = Vec3::from(crate::game::spawn::angle_forward(ps.view_angles));
         let exact = (
             (ps.origin + PLAYER_MINS).to_array(),

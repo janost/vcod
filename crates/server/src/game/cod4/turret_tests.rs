@@ -303,10 +303,15 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
         ]
     );
 
-    // The arcs a script gives the gun, a negative one 0 (0x80c5940, 0x80c58c8).
+    // The arcs a script gives the gun, a negative one 0 (0x80c5940, 0x80c58c8, 0x80c59ba, 0x80c5a32).
     run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
     let recv = Some(vcod_gsc::Target::Entity(run.gun()));
-    for (name, degrees) in [("settoparc", 5.0), ("setbottomarc", -3.0)] {
+    for (name, degrees) in [
+        ("settoparc", 5.0),
+        ("setbottomarc", -3.0),
+        ("setleftarc", 7.0),
+        ("setrightarc", 9.0),
+    ] {
         let arc = BuiltinSet::cod4().get(name).unwrap();
         let args = [Value::Float(degrees)];
         (run.level().rt).with_host(|h, cx| arc(h, cx, recv, &args).unwrap());
@@ -314,12 +319,21 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
     run.tick();
     run.tick();
     mount(&mut run);
-    for (look, pitch) in [(-40.0, -5.0), (40.0, 0.0)] {
-        run.think(slot, [look, 0.0], 0);
+    for (look, aim) in [
+        ([-40.0, 0.0], [-5.0, 0.0]),
+        ([40.0, 0.0], [0.0, 0.0]),
+        ([0.0, 40.0], [0.0, 7.0]),
+        ([0.0, -40.0], [0.0, -9.0]),
+    ] {
+        run.think(slot, look, 0);
         run.tick();
         let gun = run.gun();
-        let barrel = run.level().rt.host.turrets[&gun].angles2[0];
-        assert!((barrel - pitch).abs() < 0.001, "looking {look}: {barrel}");
+        let barrel = run.level().rt.host.turrets[&gun].angles2;
+        let off = (0..2).map(|k| (barrel[k] - aim[k]).abs());
+        assert!(
+            off.fold(0.0, f32::max) < 0.001,
+            "looking {look:?}: {barrel:?}"
+        );
     }
 
     // His hit boxes stand by the rows the placement weighted, on the gun and in the fade off it
@@ -571,7 +585,11 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     // Its aim point hung off a brush: well clear, 0.06 off it and 0.075 behind it
     // (cod4-collision.md 3.4.1.9).
     let level = run.level();
-    let eye = super::combat::view_origin(&level.pm_state(slot).unwrap(), level.level_time());
+    let eye = super::combat::view_origin(
+        &level.pm_state(slot).unwrap(),
+        &level.rules.bob,
+        level.level_time(),
+    );
     let clip = level.clip.clone().unwrap();
     // Behind him, where the gun scores behind the drop.
     let mut views = (0..96).map(|k| [(k / 8) as f32 * 5.0, 160.0 + (k % 8) as f32 * 5.0]);

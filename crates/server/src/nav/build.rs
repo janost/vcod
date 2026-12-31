@@ -179,7 +179,7 @@ impl NavGraph {
             safe: Vec::new(),
             ladder_boxes: ladders(world),
             rules: RULES.get(),
-            falls: falls(),
+            body: BODY.get(),
             step: own_step(),
         };
         let mut queue = Vec::new();

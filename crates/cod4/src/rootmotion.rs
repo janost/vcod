@@ -115,14 +115,8 @@ impl RootClip {
         (k, if self.wide { f(frac.to_f32()) } else { frac })
     }
 
-    /// `XAnim_CalcDeltaForTime` at node time `t`: the root's yaw and its
-    /// offset, each stored. At `t == 1` (or without frames) both take their
-    /// last key (0x81b0947..0x81b0965).
-    fn sample(&self, t: f32) -> ([f32; 2], Vec3) {
-        (self.yaw(t), self.offset(t))
-    }
-
-    /// The yaw shorts lerped and stored (0x81b0f28..0x81b1042); a one-key
+    /// `XAnim_CalcDeltaForTime`'s yaw at node time `t`, the last key at 1 or without frames
+    /// (0x81b0947..0x81b0965): the shorts lerped and stored (0x81b0f28..0x81b1042); a one-key
     /// track its key; no yaw track is `(0, 32767)` (0x81b0bde).
     fn yaw(&self, t: f32) -> [f32; 2] {
         let end = t == 1.0 || self.numframes == 0;
@@ -142,7 +136,7 @@ impl RootClip {
         }
     }
 
-    /// `b - a` stored, `a + (b - a) frac` stored, then `mins + size * q` kept until the store
+    /// Its offset: `b - a` stored, `a + (b - a) frac` stored, then `mins + size * q` kept until the store
     /// (0x81b0d15..0x81b0f19); the last key scaled the same (0x81b0a43..0x81b0ae2); a one-key track
     /// its `frame0` (0x81b09b1).
     fn offset(&self, t: f32) -> Vec3 {
@@ -175,8 +169,17 @@ impl RootClip {
     /// (0x81b58ce) at weight 1 (0x81b739f, 0x81b7676). A wrapped clip adds its last key less its
     /// first (0x81b5a29..0x81b5b38); the yaw at `new` turns it back (0x81b59b3..0x81b59fc).
     pub fn delta(&self, old: f32, new: f32) -> Vec3 {
-        let (_, a) = self.sample(old);
-        let ([z, w], b) = self.sample(new);
+        self.travel(old, new, self.yaw(new))
+    }
+
+    /// `getMoveDelta`'s: [`Self::delta`] in the clip's frame at `old` (`XAnimGetRelDelta`
+    /// 0x81b5f84 hands the leaf a 0, `XAnimCalcDelta` a 1).
+    pub fn move_delta(&self, old: f32, new: f32) -> Vec3 {
+        self.travel(old, new, self.yaw(old))
+    }
+
+    fn travel(&self, old: f32, new: f32, [z, w]: [f32; 2]) -> Vec3 {
+        let (a, b) = (self.offset(old), self.offset(new));
         let (mut bx, mut by, mut bz) = (f(b.x), f(b.y), f(b.z));
         if self.looped && new < old && !self.quant.is_empty() {
             let (first, last) = (self.quant[0], self.quant[self.quant.len() - 1]);
@@ -206,6 +209,25 @@ impl RootClip {
             (y + zero).to_f32(),
             (dz + zero).to_f32(),
         )
+    }
+
+    /// `getAngleDelta`'s degrees: `XAnimGetRelDelta`'s rotation (0x81b5944..0x81b5978) through
+    /// `RotationToYaw` (0x819196a). A looping clip's wrap turns nothing.
+    pub fn angle_delta(&self, old: f32, new: f32) -> f32 {
+        let [[z0, w0], [z1, w1]] = [old, new].map(|t| self.yaw(t).map(f));
+        // `1 / 32767^2`, stored (0x823bc48).
+        let k = f(f32::from_bits(0x3080_0200));
+        let z = ((z1 * w0 - w1 * z0) * k).to_f32();
+        let w = ((w1 * w0 + z1 * z0) * k).to_f32();
+        if z == 0.0 && w == 0.0 {
+            return 0.0;
+        }
+        let (z, w) = (f(z), f(w));
+        let scale = f(2.0) / (w * w + z * z);
+        let cos = (f(1.0) - z * z * scale).to_f64();
+        let sin = (z * w * scale).to_f64();
+        (F80::from_f64(sin.atan2(cos)) * F80::from_f64(f64::from_bits(0x404c_a5dc_1a63_c1f8)))
+            .to_f32()
     }
 }
 

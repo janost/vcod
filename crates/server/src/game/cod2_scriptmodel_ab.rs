@@ -182,7 +182,8 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, tol: f32, off: &mut Vec<S
         }
         // A round names the surface `bulletTrace` does.
         let (from, to) = (vec(3).into(), vec(6).into());
-        let round = (level.rt).with_host(|h, cx| entity_hit(h, cx, from, to, MASK_SHOT, 1.0, None));
+        let round =
+            (level.rt).with_host(|h, cx| entity_hit(h, cx, (from, to), MASK_SHOT, 1.0, &[]));
         if let Some((.., flags)) = round.filter(|_| retail.1) {
             let i = (flags & clipmap::SURF_MATERIAL_MASK) >> 20;
             let name = clipmap::SURFACE_NAMES[i as usize];

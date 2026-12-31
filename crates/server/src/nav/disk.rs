@@ -510,7 +510,7 @@ fn decode(
         safe: Vec::new(),
         ladder_boxes,
         rules,
-        falls: super::falls(),
+        body: super::BODY.get(),
         step,
     };
     g.index_components();

@@ -17,12 +17,13 @@ pub mod spatial;
 mod stream;
 pub mod voices;
 
-pub use loops::{LoopSounds, missile_sounds};
+pub use loops::{LoopSounds, loop_origin, missile_sounds};
 
 use ambient::Ambient;
 use loops::Loops;
 use music::{Music, SoundFade, Track};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
@@ -39,7 +40,7 @@ use kira::{AudioManager, AudioManagerSettings, Decibels, DefaultBackend, Mix, St
 use crate::audio::alias::{AliasRow, AliasTable, Pick};
 use crate::audio::bank::SoundBank;
 use crate::audio::cues::{Cue, CueCtx, Source};
-use crate::audio::handle::{Handle, start_sound};
+use crate::audio::handle::{Handle, Waiting, start_sound};
 use crate::audio::spatial::{Listener, amplitude_db};
 use crate::audio::voices::{NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
@@ -49,6 +50,7 @@ use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE};
 use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
 use vcod_common::net::snapshot::Snapshot;
+use vcod_common::pk3::Pk3Fs;
 use vcod_common::weapon::WeaponDef;
 
 /// Kira's per-track sound cap, a backstop: `VoiceTable` enforces retail's pools
@@ -226,9 +228,8 @@ pub(crate) struct AudioProfile {
     /// cod4-sound.md 4). Off, CoD2's: one secondary, refused when it names its
     /// own.
     pub(crate) chain_secondaries: bool,
-    /// CoD4: an entity's voice keeps its start's offset
-    /// (`SND_SetChannelStartInfo`, cod4-sound.md 4), so a brush model sounds at
-    /// its bounds' middle.
+    /// CoD2 and CoD4: an entity's voice keeps its start's offset (cod2-sound.md 5.2,
+    /// cod4-sound.md 4), so a brush model sounds at its bounds' middle.
     pub(crate) entity_offsets: bool,
     /// CoD2: the environment effects set the room.
     pub(crate) environment: bool,
@@ -261,6 +262,7 @@ impl AudioProfile {
         aliases: AliasSource::Cod2Csv,
         volume_scale: COD2_VOLUME_SCALE,
         slave_lerp: true,
+        entity_offsets: true,
         environment: true,
         ambient: AmbientRule::Crossfade,
         ..AudioProfile::COD1
@@ -640,6 +642,14 @@ impl AudioSystem {
         // Not in `stop_all`, which a `soundFade` to 0 runs inside a level.
         self.env = cod2::EnvEffects::default();
         self.subtitles.clear();
+    }
+
+    /// Reads how long the level's sounds are, so that the first play of one waits for no disk.
+    /// CoD4 needs none of it: its loaded sounds are in memory.
+    pub fn prewarm(&mut self, fs: &Pk3Fs) {
+        let rows = self.aliases.rows.values().flatten();
+        let loaded = rows.filter(|r| !r.streamed).map(|r| r.file.as_str());
+        self.bank.measure(fs, loaded);
     }
 
     /// `S_StopAllSounds` (0x44fa40; `CG_MapRestart`'s syscall 0xd3). The caller restarts
@@ -1127,20 +1137,16 @@ impl AudioSystem {
             pitch,
             from_s,
         } = r;
-        let master = self.master();
-        // Decoded before admission, so a failed load never steals a pool slot; the length
+        // Looked up before admission, so a missing file never steals a pool slot; the length
         // feeds the steal tiebreak. A stream has none before playback.
-        let static_data = (!row.streamed)
-            .then(|| self.bank.get(fs, &row.file))
-            .flatten();
-        if !row.streamed && static_data.is_none() {
-            // The bank already counted and warned about the failure.
-            return None;
-        }
+        let length = match row.streamed {
+            true => None,
+            // The bank already counted and warned about a failure.
+            false => self.bank.load(fs, &row.file)?.length,
+        };
         // At its pitch: the samples over the rate just set (1.1 0x44cb90, CoD2 Mac 0x57806).
-        let duration_ms = static_data
-            .as_ref()
-            .map(|d| d.duration().as_secs_f64() / handle::playback_rate(pitch))
+        let duration_ms = length
+            .map(|d| d.as_secs_f64() / handle::playback_rate(pitch))
             .and_then(|s| Duration::try_from_secs_f64(s).ok())
             .and_then(|d| u32::try_from(d.as_millis()).ok());
         let Some(admitted) = self.table.add(
@@ -1180,14 +1186,6 @@ impl AudioSystem {
                 h.stop();
             }
         }
-        // The first audio chunk is already placed; the occlusion map is empty
-        // here and settles over the next frames.
-        let (db, pan) = self
-            .table
-            .update_one(id, &self.listener, master)
-            .map(|u| (amplitude_db(u.gain), u.pan))
-            // Unreachable; silence if it ever is.
-            .unwrap_or((-60.0, 0.0));
         // `from_secs_f32` panics on a negative or NaN delay, and effect files
         // can carry one.
         let start = match Duration::try_from_secs_f32(delay_s) {
@@ -1202,59 +1200,75 @@ impl AudioSystem {
         }
         #[cfg(test)]
         self.rows.insert(id, row.clone());
-        let Some(manager) = self.manager.as_mut() else {
+        if self.manager.is_none() {
             return Some(id);
-        };
-        let started = if row.streamed {
-            // The bank already counted and warned about a failure, here too.
-            self.bank.open_stream(fs, &row.file).map(|decoder| {
-                start_sound!(
-                    manager,
-                    StreamingSoundData::from_decoder(decoder),
-                    Stream,
-                    db,
-                    pan,
-                    pitch,
-                    start,
-                    from_s,
-                    row.looping
-                )
-            })
-        } else {
-            static_data.map(|data| {
-                start_sound!(
-                    manager,
-                    data,
-                    Static,
-                    db,
-                    pan,
-                    pitch,
-                    start,
-                    from_s,
-                    row.looping
-                )
-            })
-        };
+        }
+        if !row.streamed {
+            let waiting = Waiting {
+                file: row.file.clone(),
+                pitch,
+                start,
+                from_s,
+                looping: row.looping,
+            };
+            self.handles.insert(id, Handle::Waiting(waiting));
+            return self.start_waiting(id).then_some(id);
+        }
+        let (db, pan) = self.first_place(id);
+        // The bank already counted and warned about a failure, here too.
+        let decoder = self.bank.open_stream(fs, &row.file);
+        let started = decoder.zip(self.manager.as_mut()).map(|(decoder, m)| {
+            let data = StreamingSoundData::from_decoder(decoder);
+            start_sound!(m, data, Stream, db, pan, pitch, start, from_s, row.looping)
+        });
+        self.keep_started(id, started).then_some(id)
+    }
 
+    /// The gain in dB and the pan a voice's first audio chunk plays at. The occlusion is not in
+    /// it and settles over the next frames.
+    fn first_place(&self, id: VoiceId) -> (f32, f32) {
+        self.table
+            .update_one(id, &self.listener, self.master())
+            .map(|u| (amplitude_db(u.gain), u.pan))
+            // Unreachable; silence if it ever is.
+            .unwrap_or((-60.0, 0.0))
+    }
+
+    /// Puts a voice whose file is decoded by now on the mixer, where it stands; one whose file
+    /// still decodes waits on. `false` ends one that cannot play.
+    fn start_waiting(&mut self, id: VoiceId) -> bool {
+        let (db, pan) = self.first_place(id);
+        let Some(Handle::Waiting(w)) = self.handles.get(&id) else {
+            return true;
+        };
+        let Poll::Ready(data) = self.bank.decoded(&w.file) else {
+            return true;
+        };
+        let started = data.cloned().zip(self.manager.as_mut()).map(|(data, m)| {
+            start_sound!(
+                m, data, Static, db, pan, w.pitch, w.start, w.from_s, w.looping
+            )
+        });
+        self.keep_started(id, started)
+    }
+
+    /// Keeps the handle a voice started with, or drops the voice; `None` is a file that does not
+    /// decode. Whether it plays.
+    fn keep_started(&mut self, id: VoiceId, started: Option<Result<Handle, String>>) -> bool {
         match started {
             Some(Ok(h)) => {
                 self.handles.insert(id, h);
                 self.stats.plays += 1;
-                Some(id)
+                return true;
             }
             Some(Err(e)) => {
-                log::debug!("audio: play {}: {e}", row.name);
+                log::debug!("audio: voice {id}: {e}");
                 self.stats.drops += 1;
-                self.table.remove(id);
-                self.resumable.remove(&id);
-                None
             }
-            None => {
-                self.table.remove(id);
-                self.resumable.remove(&id);
-                None
-            }
+            None => {}
         }
+        self.stop_voice(id);
+        false
     }
 
     /// CoD4 (cod4-sound.md 4): once a frame, a looping voice nothing refreshed
@@ -1393,6 +1407,10 @@ impl AudioSystem {
             self.env.advance(ms);
             self.set_room_wet(self.env.wet());
         }
+        let waiting = |(&id, h): (&VoiceId, &Handle)| matches!(h, Handle::Waiting(_)).then_some(id);
+        for id in self.handles.iter().filter_map(waiting).collect::<Vec<_>>() {
+            self.start_waiting(id);
+        }
         let master = self.master();
         let handles = &mut self.handles;
         self.table.retain(|id| {
@@ -1477,7 +1495,6 @@ pub fn volume_cvar(shell: &crate::console::shell::Shell) -> &'static str {
 mod tests {
     use super::loops::FireLoop;
     use super::*;
-    use vcod_common::pk3::Pk3Fs;
     use vcod_common::weapon::WeaponSounds;
 
     #[test]
@@ -1644,8 +1661,10 @@ mod tests {
         let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::X * 50.0));
         let shot = a.play(&fs, cue("shot")).unwrap();
         let hum = a.play(&fs, cue("hum")).unwrap();
-        assert_eq!(a.handles.len(), 2, "both started on the mixer");
         let none = HashMap::new();
+        a.bank.get(&fs, "a.wav");
+        a.step(&none, &none, None);
+        assert_eq!(a.stats.plays, 2, "both started on the mixer");
         a.pump_mixer(0.05);
         a.step(&none, &none, None);
         assert!(a.table.looping(shot).is_some(), "half-way through");
@@ -1664,6 +1683,69 @@ mod tests {
         assert_eq!(h.state(), PlaybackState::Stopping);
         a.pump_mixer(0.1);
         assert_eq!(h.state(), PlaybackState::Stopped);
+    }
+
+    #[test]
+    fn a_sound_starts_once_decoded_and_only_while_its_voice_lives() {
+        let csv = "name,file,dist_min,dist_max,loop\n\
+                   shot,a.wav,10,5000,\n\
+                   hum,a.wav,10,5000,looping\n";
+        let fs = Pk3Fs::empty();
+        let none = HashMap::new();
+        let wanted = BTreeMap::from([(5u32, (3, Some("hum".to_string()), Vec3::ZERO))]);
+        // A shot and a loop wait three frames for their file, then `ends` happens; `plays` is
+        // what starts once `samples` come, or the file proves broken.
+        let run =
+            |case: &str, ends: &dyn Fn(&mut AudioSystem, VoiceId), samples: bool, plays: u64| {
+                let mut a = silent(&fs, 0);
+                a.aliases_all = AliasTable::parse_csv(csv, "t.csv");
+                a.on_gamestate("mp_crash");
+                a.mock_mixer();
+                let decode = a.bank.hold("a.wav");
+                let shot = a.play(&fs, Cue::new("shot", Source::Point(Vec3::X)));
+                for _ in 0..3 {
+                    a.set_loop_aliases(&fs, &wanted);
+                    a.step(&none, &none, None);
+                }
+                assert_eq!((a.table.len(), a.stats.plays), (2, 0), "both wait");
+                ends(&mut a, shot.unwrap());
+                let data = bank::tests::silence(2205);
+                decode.send(samples.then_some(data)).unwrap();
+                a.bank.get(&fs, "a.wav");
+                for _ in 0..3 {
+                    a.step(&none, &none, None);
+                }
+                assert_eq!(a.stats.plays, plays, "{case}");
+                assert_eq!(a.table.len() as u64, plays, "{case}: no voice waits on");
+            };
+        run("both live on", &|_, _| {}, true, 2);
+        run("the shot stops", &|a, shot| a.stop_voice(shot), true, 1);
+        let gone = |a: &mut AudioSystem, _| a.set_loop_aliases(&Pk3Fs::empty(), &BTreeMap::new());
+        run("the loop's entity leaves", &gone, true, 1);
+        run("the level ends", &|a, _| a.on_gamestate("mp_bog"), true, 0);
+        run("the file is broken", &|_, _| {}, false, 0);
+        // A brush model's loop, 32 over its origin, whose file comes while the model moves.
+        let wanted = BTreeMap::from([(5u32, (3, Some("hum".to_string()), Vec3::Z * 32.0))]);
+        for profile in [AudioProfile::COD2, AudioProfile::COD4] {
+            let mut a = silent(&fs, 0);
+            a.aliases_all = AliasTable::parse_csv(csv, "t.csv");
+            a.on_gamestate("mp_crash");
+            a.profile = profile;
+            a.mock_mixer();
+            let decode = a.bank.hold("a.wav");
+            a.set_loop_aliases(&fs, &wanted);
+            for x in 0..4 {
+                if x == 2 {
+                    assert_eq!(a.stats.plays, 0, "it waits");
+                    decode.send(Some(bank::tests::silence(2205))).unwrap();
+                    a.bank.get(&fs, "a.wav");
+                }
+                a.step(&HashMap::from([(5, Vec3::X * x as f32)]), &none, None);
+                let at = a.table.source(a.loops.entity[&5].id).map(|s| s.pos());
+                assert_eq!(at, Some(Vec3::new(x as f32, 0.0, 32.0)), "{profile:?}");
+            }
+            assert_eq!(a.stats.plays, 1, "{profile:?}");
+        }
     }
 
     /// `cobra_helicopter_dying_loop` and its `_layer`. A primary out of range
@@ -3011,5 +3093,12 @@ mod tests {
         a.play(&fs, cue("vo_c"));
         let ms = a.take_subtitles()[0].1;
         assert!((3900..=4000).contains(&ms), "{ms}");
+        // The length a level load read holds: the play does not open the file for it.
+        let mut a = cod2_silent(csv);
+        a.prewarm(&fs);
+        fs.overlay("sound/vo/c.wav", silent_wav(64));
+        a.play(&fs, cue("vo_c"));
+        let ms = a.take_subtitles()[0].1;
+        assert!((3900..=4000).contains(&ms), "prewarmed: {ms}");
     }
 }

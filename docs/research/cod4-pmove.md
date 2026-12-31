@@ -792,6 +792,32 @@ cod4-handshake.md 14.5. In Old School mode (`scr_oldschool`)
 `_globallogic.gsc` sets `jump_height` 64, `jump_slowdownEnable` 0,
 `bg_fallDamageMinHeight` 256 and `bg_fallDamageMaxHeight` 512.
 
+- The four `bg_bobAmplitude*` are two floats, horizontal and vertical, each
+  0..1 (0x81a24ba, called from 0x8054142 on). `bg_bobAmplitudeStanding` has
+  0x1180 (0x8054154), the others 0x180; nothing in the dvar module
+  (0x819d000..0x81a4000) tests 0x1000. The text is read by `sscanf` "%g %g"
+  over zeros (0x819f196), so one number leaves the second 0, and a set with
+  either number off the domain is refused whole (0x81a0280). VERIFIED (the
+  instructions).
+- The mirror on 1.7's client: `iw3mp.exe` 0x44aa30 walks the names from
+  configstring 20 to the first empty one and sets each dvar by its name
+  (0x56d0a0). A value off the domain prints and changes nothing (0x56b25d).
+  VERIFIED (the instructions). vcod holds such a value to the domain; no 1.7
+  server sends one.
+- `perk_extraBreath` is 0x80 on both sides (0x8055d7b, `iw3mp.exe` 0x40de54):
+  a server that changes it does not tell its clients, whose breath
+  (`iw3mp.exe` 0x4172c5) goes on with their own 5. VERIFIED (the
+  instructions). vcod's client predicts with 5 too.
+- `player_adsExitDelay` (0x8061b30, `iw3mp.exe` 0x4170f4): when the sight key
+  goes, a sight at exactly 1 stays there until `adsDelayTime`, the cmd's time
+  plus the delay. VERIFIED (the instructions).
+- `player_breath_fire_delay` (0x80642e7, `iw3mp.exe` 0x417220): a scope's
+  shot adds it to the breath's timer, up to `player_breath_hold_time` without
+  the perk's. VERIFIED (the instructions).
+- `bg_foliagesnd_*` (0x805d066..0x805d50f): the interval is `slow + (fast -
+  slow) * min(1, (speed - min) / (max - min))`; under `min` the timer clears
+  once it is `reset` old. VERIFIED (the instructions).
+
 vcod: `pmove::Rules` has one name and domain each (`Rules::set`).
 vcod-server registers them at each level load (`game::cod4::dvars`) and
 reads them after each script frame (`Cod4Level::sync_rules`); the client
@@ -806,9 +832,13 @@ reads the mirror. The bots' graph keeps the stock values.
 | `jump_spreadAdd` | 64 | 0..512 | `bg_ladder_yawcap` | 100 | 0..360 |
 | `bg_prone_yawcap` | 85 | 0..360 | `player_view_pitch_up`, `_down` | 85 | 0..90 |
 | `bg_fallDamageMinHeight` | 128 | 1.. | `bg_fallDamageMaxHeight` | 300 | 1.. |
-| `bg_foliagesnd_minspeed` | 40 | | `bg_foliagesnd_maxspeed` | 180 | |
-| `bg_foliagesnd_slowinterval` | 1500 | | `bg_foliagesnd_fastinterval`, `_resetinterval` | 500 | |
+| `bg_foliagesnd_minspeed` | 40 | 0.. | `bg_foliagesnd_maxspeed` | 180 | 0.. |
+| `bg_foliagesnd_slowinterval` | 1500 | 0.. | `bg_foliagesnd_fastinterval`, `_resetinterval` | 500 | 0.. |
 | `player_moveThreshhold` | 10 | 1e-8..20 | `player_footstepsThreshhold` | 0 | 0..50000 |
+| `bg_bobAmplitudeStanding` | 0.007 0.007 | 0..1 | `bg_bobAmplitudeDucked` | 0.0075 0.0075 | 0..1 |
+| `bg_bobAmplitudeProne` | 0.02 0.005 | 0..1 | `bg_bobAmplitudeSprinting` | 0.02 0.014 | 0..1 |
+| `bg_bobMax` | 8 | 0..36 | `player_strafeAnimCosAngle` | 0.5 | 0..1 |
+| `player_adsExitDelay` | 0 | 0..1000 | `player_breath_fire_delay` | 0 | 0..30 |
 | `player_strafeSpeedScale` | 0.8 | 0..20 | `player_backSpeedScale` | 0.7 | 0..20 |
 | `player_spectateSpeedScale` | 1 | 0..20 | `player_sprintForwardMinimum` | 105 | 0..255 |
 | `player_sprintSpeedScale` | 1.5 | 0..5 | `player_sprintTime` | 4 | 0..12.8 |
@@ -822,7 +852,7 @@ reads the mirror. The bots' graph keeps the stock values.
 | `player_breath_gasp_scale` | 4.5 | 0..50 | `player_breath_hold_lerp` | 1 | 0..50 |
 | `player_breath_gasp_lerp` | 6 | 0..50 | `player_burstFireCooldown` | 0.2 | 0..60 |
 | `bg_aimSpreadMoveSpeedThreshold` | 11 | 0..300 | `perk_weapReloadMultiplier` | 0.5 | 0..1 |
-| `perk_weapRateMultiplier` | 0.75 | 0..1 | | | |
+| `perk_weapRateMultiplier` | 0.75 | 0..1 | `perk_extraBreath` | 5 | 0.. |
 
 ## 13. The moves A/B
 

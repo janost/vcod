@@ -4838,6 +4838,38 @@ spawn keys only while 0x83701f4 is set, else from the def (0x80b6fe4,
 instructions). CoD2 has the same two tests (cod2-turrets.md 2). vcod fails the
 script's thread on both and keeps the server up.
 
+#### 9.5.3 What no stock script calls
+
+Read off the handlers in `cod4_lnxded`; the wire and the numbers live on
+mp_crash, `cod4_probe` as the client. VERIFIED (the instructions), VERIFIED
+live where a row says so. A row that says "CoD2's" is cod2-gsc-diff.md 5.2.3's
+at another address.
+
+| builtin | handler | behaviour |
+|---|---|---|
+| `setVoteString`, `setVoteTime`, `setVoteYesCount`, `setVoteNoCount` | 0x80bb7e0, 0x80bb73e, 0x80bb360, 0x80bb320 | CoD2's, on configstrings 14, 13, 15 and 16, the time as `<ms> <sv_serverId>` (`%i %i`, 0x8217f7b). VERIFIED live |
+| `setWinningPlayer`, `setWinningTeam` | 0x80bd504, 0x80bd412 | CoD2's, on configstring 19. VERIFIED live |
+| `getClanId()`, `getClanName()` | 0x80bb2a4, 0x80bb294 | `"0"` and `""`. VERIFIED live |
+| `getMoveDelta`, `getAngleDelta` | 0x80bec78, 0x80bed82 | CoD2's, kept on the x87 stack: `XAnimGetRelDelta` (0x81b5f84) into the leaf 0x81b58ce with a last argument of 0, `RotationToYaw` (0x819196a). VERIFIED live, 6 clips by 4 spans |
+| `getBrushModelCenter(ent)` | 0x80c199a | CoD2's, `r.absmin` at +0x124. VERIFIED live, brush models and triggers |
+| `isValidGameType(name)` | 0x80c25f8 | CoD2's, off the list at 0x8582e50. VERIFIED live |
+| `mapExists(name)` | 0x80bb556 | `SV_MapExists` (0x817c18c): 1 when the file `maps/mp/<name>.d3dbsp` (0x8237842) opens. A map in a fastfile has no such file, so `mapExists("mp_crash")` is 0 on mp_crash, and `map("mp_backlot")` (9.5) leaves the server where it is. VERIFIED live. vcod's `map` loads the map |
+| `getFractionStartAmmo(name)` | 0x80ac09c | `getFractionMaxAmmo`'s (9.5) with `startAmmo` (def+0x320). VERIFIED live |
+| `isWeaponDetonationTimed(name)` | 0x80bd59e | `timedDetonation` (def+0x5ac): 1 for `frag_grenade_mp`, 0 for the claymore, the C4, the RPG and a name with no weapon. VERIFIED live |
+| `setLeftArc(d)`, `setRightArc(d)` | 0x80c59ba, 0x80c5a32 | `pTurretInfo` (+0x160): d at +0x18, -d at +0x10, a negative d 0 |
+| `enableAimAssist()`, `disableAimAssist()` | 0x80c5ed6, 0x80c5e78 | CoD2's. `iw3mp.exe` 0x4036a6 takes a brush model with the bit as a screen target, which on a PC only the melee charge's pick reads (cod4-pmove.md, "The client's pick"). INFERRED (the pick reads the same target list). vcod's client picks players alone |
+| `setReverb`, `setChannelVolumes`, `deactivateReverb`, `deactivateChannelVolumes` | 0x80aa95e, 0x80aaafe, 0x80aa848, 0x80aa726 | CoD2's, the crash included. VERIFIED live. The client's arms are 0x44b8a0, 0x44bab0, 0x44b9f0, 0x44bbb0 |
+| `setSpreadOverride(n)` | 0x80a9318 | one argument, 1 to 63 (`setspreadoverride: spread must be > 0`, `must be < 64`): `ps.spreadOverride` (+0xfc) and `spreadOverrideState` (+0x100) 2, which pins the least and the most spread to n degrees (cod4-combat.md 2.3) |
+| `resetSpreadOverride()` | 0x80a8bbe | the state 1 and `aimSpreadScale` (+0x628) 255, before its argument count is checked. `PM_AdjustAimSpreadScale` puts the state to 0 once the spread is back at the weapon's (0x8060798) |
+| `setViewModelDepthOfField(start, end)` | 0x80c4636 | `ps.dofViewmodelStart` (+0x650) and `dofViewmodelEnd` (+0x654), both 0 unless the start is under the end; `start must be >= 0`, `end must be >= 0` |
+| `setVehicleTeam(team)` | 0x809cb72 | a `script_vehicle` only, `axis`, `allies` or `none` in any case, else `setVehicleTeam: invalid team used must be 'axis', 'allies', or 'none'`: 1, 2 or 0 at `scr_vehicle_t` +0x1c4, which no code reads back as a team. INFERRED (a scan of the offset) |
+| `setEnterTime(ms)` | 0x80a8a46 | `gclient+0x2fec`, which nothing reads |
+| `createPrintChannel(name)` | 0x80bf832 | a developer record |
+| `matchEnd`, `sendLeaderboards`, `searchForOnlineGames`, `quitLobby`, `quitParty`, `startParty`, `startPrivateMatch`, `playRumbleLoopOnPosition`, `stopAllRumbles`, `playRumbleLoopOnEntity` | 0x80bb04c, 0x80bb064, 0x80bb06a, 0x80bb070, 0x80bb076, 0x80bb07c, 0x80bb082, 0x80bb040, 0x80bb046, 0x80bac18 | empty: undefined, no argument read |
+
+The capture is `crates/cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt`; vcod
+prints the same digits (`builtins::script_mods`).
+
 ## 10. Arrays are values
 
 `b = a; b[k] = v;` leaves `a` alone, and a write through `a` after the

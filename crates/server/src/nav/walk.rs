@@ -11,8 +11,8 @@ thread_local! {
     pub(super) static CANCEL: std::cell::RefCell<Option<Arc<std::sync::atomic::AtomicBool>>> = const { std::cell::RefCell::new(None) };
     /// The movement rules every walk's body moves by ([`with_rules`]).
     pub(super) static RULES: std::cell::Cell<MoveRules> = const { std::cell::Cell::new(MoveRules::V1_1) };
-    /// The fall heights every walk and bot judges a drop by ([`with_falls`]).
-    pub(super) static FALLS: std::cell::Cell<FallHeights> = const { std::cell::Cell::new(FallHeights::COD1) };
+    /// What the game says of every walk's and bot's body ([`with_body`]).
+    pub(super) static BODY: std::cell::Cell<GameBody> = const { std::cell::Cell::new(GameBody::COD1) };
     /// A game's own step every walk's body moves by in place of CoD1's
     /// pmove ([`with_step`]).
     static STEP: std::cell::RefCell<Option<Arc<dyn WalkStep>>> = const { std::cell::RefCell::new(None) };
@@ -45,18 +45,38 @@ pub fn with_rules<R>(rules: MoveRules, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Runs `f` with drops judged by `falls`, the game's `bg_fallDamageMinHeight` and `MaxHeight`:
-/// CoD1's 256 and 480 unless a game names its own (`nav::cod4::FALLS`: 128 and 300).
-pub fn with_falls<R>(falls: FallHeights, f: impl FnOnce() -> R) -> R {
-    let was = FALLS.replace(falls);
+/// What a game says of the walks' and the bots' bodies beside its [`MoveRules`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameBody {
+    /// `bg_fallDamageMinHeight` and `MaxHeight`, which drops are judged by.
+    pub falls: FallHeights,
+    /// A move key goes out as its sign times 127 ([`sent_key`]).
+    pub whole_keys: bool,
+}
+
+impl GameBody {
+    pub const COD1: GameBody = GameBody {
+        falls: FallHeights::COD1,
+        whole_keys: false,
+    };
+}
+
+/// Runs `f` with bodies of `body`'s game: CoD1's unless a game names its own (`nav::cod4::BODY`).
+pub fn with_body<R>(body: GameBody, f: impl FnOnce() -> R) -> R {
+    let was = BODY.replace(body);
     let r = f();
-    FALLS.set(was);
+    BODY.set(was);
     r
 }
 
-/// The fall heights in force ([`with_falls`]).
+/// The fall heights in force ([`with_body`]).
 pub fn falls() -> FallHeights {
-    FALLS.get()
+    BODY.get().falls
+}
+
+/// Move key `k` as the game sends it, `whole` or as it is ([`GameBody::whole_keys`]).
+pub fn sent_key(k: i8, whole: bool) -> i8 {
+    if whole { k.signum() * 127 } else { k }
 }
 
 /// What a [`WalkStep`] keeps of a walk's body between its cmds, beside the
@@ -94,22 +114,22 @@ pub fn with_step<R>(step: Option<Arc<dyn WalkStep>>, f: impl FnOnce() -> R) -> R
     r
 }
 
-/// The walks' rules, step and fall heights in force on a thread
-/// ([`with_rules`], [`with_step`], [`with_falls`]), carried to a worker thread that walks for it: the bots'
+/// The walks' rules, step and game body in force on a thread
+/// ([`with_rules`], [`with_step`], [`with_body`]), carried to a worker thread that walks for it: the bots'
 /// pass plans on workers under the ticking thread's (`bots::driver::par`).
 #[derive(Clone)]
-pub(crate) struct WalkRules(MoveRules, Option<Arc<dyn WalkStep>>, FallHeights);
+pub(crate) struct WalkRules(MoveRules, Option<Arc<dyn WalkStep>>, GameBody);
 
 impl WalkRules {
     /// This thread's.
     pub(crate) fn here() -> WalkRules {
-        WalkRules(RULES.get(), own_step(), FALLS.get())
+        WalkRules(RULES.get(), own_step(), BODY.get())
     }
 
     /// Runs `f` under them.
     pub(crate) fn enter<R>(&self, f: impl FnOnce() -> R) -> R {
         with_rules(self.0, || {
-            with_falls(self.2, || with_step(self.1.clone(), f))
+            with_body(self.2, || with_step(self.1.clone(), f))
         })
     }
 }
@@ -162,7 +182,7 @@ pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut out: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
     let rules = RULES.get();
-    let falls = FALLS.get();
+    let game = BODY.get();
     let step = own_step();
     let memo = memo::current();
     std::thread::scope(|s| {
@@ -171,7 +191,7 @@ pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
                 let (step, memo, next, f) = (step.clone(), memo.clone(), &next, &f);
                 s.spawn(move || {
                     RULES.set(rules);
-                    FALLS.set(falls);
+                    BODY.set(game);
                     STEP.set(step);
                     memo::enter(memo);
                     let mut done = Vec::new();
@@ -687,6 +707,7 @@ pub(super) fn walk_sliding(
                 (creep.hold(forward, yaw), forward)
             }
         };
+        let forward = sent_key(forward, BODY.get().whole_keys);
         // On a ladder the view goes up, where `ladder_move` climbs at full
         // rate (a level view climbs at a third); backing off it climbs down.
         let pitch = if ps.on_ladder { -LADDER_PITCH } else { 0.0 };
@@ -1314,6 +1335,23 @@ pub(super) mod tests {
                 "{pace:?}: {at}"
             );
         }
+    }
+
+    /// Slowed to the creep, a body comes down on the ledge; CoD4 sends the creep's key as a full
+    /// one, and the body flies past.
+    #[test]
+    fn a_ledge_only_a_creep_reaches_is_no_link_on_whole_keys() {
+        let w = vcod_common::collision::test_world(&[
+            (Vec3::new(-400.0, -200.0, 0.0), Vec3::new(0.0, 200.0, 600.0)),
+            (Vec3::new(0.0, -200.0, 0.0), Vec3::new(24.0, 200.0, 500.0)),
+        ]);
+        let top = Vec3::new(-36.0, 0.0, 600.125);
+        let ledge = Vec3::new(24.0, 0.0, 500.125);
+        // A creep is tried by a ladder only ([`ladder_near`]).
+        let rungs = [(Vec3::new(0.0, -8.0, 500.0), Vec3::new(1.0, 8.0, 600.0))];
+        let links = || walk_to(&w, &rungs, top, ledge.truncate(), Some(ledge.z)).is_some();
+        assert!(links(), "CoD1");
+        assert!(!crate::nav::cod4::moving(links), "CoD4");
     }
 
     #[test]

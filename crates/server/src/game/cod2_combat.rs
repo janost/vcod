@@ -73,6 +73,22 @@ const MASK_LOOK: u32 = 0x2280_2801;
 /// Its reach (rodata 0x326400, Mac).
 const LOOK_RANGE: f32 = 15000.0;
 
+/// What a trace passes: a client with what he owns, and an entity whose contents read 0.
+#[derive(Clone, Copy)]
+struct Pass {
+    client: Option<usize>,
+    entity: Option<EntId>,
+}
+
+impl From<Option<usize>> for Pass {
+    fn from(client: Option<usize>) -> Pass {
+        Pass {
+            client,
+            entity: None,
+        }
+    }
+}
+
 /// One trace's contact as `G_LocationalTrace` reports it.
 #[derive(Clone, Copy, Debug)]
 struct Contact {
@@ -982,19 +998,20 @@ impl Cod2Level {
     }
 
     /// The entity with no client a segment meets before `limit`
-    /// ([`entity_hit`]); `skip`'s own entity is passed.
+    /// ([`entity_hit`]); what `skip` names is passed.
     fn entity_contact(
         &mut self,
         start: Vec3,
         end: Vec3,
         mask: u32,
-        skip: Option<usize>,
+        skip: Pass,
         limit: f32,
     ) -> Option<Contact> {
-        let ignore = skip.and_then(|s| self.rt.client_entity(s));
+        let client = skip.client.and_then(|s| self.rt.client_entity(s));
+        let ignore: Vec<EntId> = client.into_iter().chain(skip.entity).collect();
         let (fraction, normal, id, surface_flags) = self
             .rt
-            .with_host(|h, cx| entity_hit(h, cx, start, end, mask, limit, ignore))?;
+            .with_host(|h, cx| entity_hit(h, cx, (start, end), mask, limit, &ignore))?;
         Some(Contact {
             fraction,
             normal,
@@ -1022,17 +1039,18 @@ impl Cod2Level {
             .unwrap_or(out)
     }
 
-    /// `G_LocationalTrace` under `mask`, passing `skip`'s body: the world's clip, then the other
+    /// `G_LocationalTrace` under `mask`, passing `skip`: the world's clip, then the other
     /// bodies' hit boxes. `origins` overrides where a client stands (the antilag's rewind).
     fn locational_trace(
         &mut self,
         start: Vec3,
         end: Vec3,
-        skip: Option<usize>,
+        skip: impl Into<Pass>,
         mask: u32,
         priority: &PriorityMap,
         origins: &HashMap<usize, Rewind>,
     ) -> Contact {
+        let skip = skip.into();
         let mut _p = crate::tick_profile::phase("trace/world");
         let mut best = match &self.combat.clip {
             Some(clip) => {
@@ -1080,7 +1098,7 @@ impl Cod2Level {
             return best;
         }
         _p = crate::tick_profile::phase("trace/bodies");
-        for slot in self.targets(skip) {
+        for slot in self.targets(skip.client) {
             let ps = &self.players[slot].as_ref().expect("a target plays").ps;
             let origin = match origins.get(&slot) {
                 Some(Rewind::At(o)) => *o,
@@ -2116,6 +2134,22 @@ impl Cod2Level {
             &BULLET_PRIORITY,
             &origins,
         );
+        // A grenade's move runs again without what `disableGrenadeBounce` marked; the snap below does
+        // not (0x810e35b..0x810e39d).
+        let struck = (tr.client.and_then(|s| self.rt.client_entity(s))).or(tr.entity);
+        let passes = |id| self.rt.host.ents.get(id).is_some_and(|e| e.grenades_pass);
+        if let Some(id) = struck.filter(|&id| !m.rocket && passes(id)) {
+            let marked = tr
+                .client
+                .map(|s| (s, Rewind::Nowhere))
+                .into_iter()
+                .collect();
+            let skip = Pass {
+                client: m.owner,
+                entity: Some(id),
+            };
+            tr = self.locational_trace(m.origin, to, skip, MASK_MISSILE, &BULLET_PRIORITY, &marked);
+        }
         let lerp = vec3_lerp;
         let mut hit = lerp(m.origin, to, tr.fraction);
         // A missile that flew clear or met a floor rides 1.5 above the ground it finds 1.5 down,
@@ -2676,15 +2710,17 @@ fn set_origin(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, at: Vec3) {
 pub(super) fn entity_hit(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
-    start: Vec3,
-    end: Vec3,
+    (start, end): (Vec3, Vec3),
     mask: u32,
     limit: f32,
-    ignore: Option<EntId>,
+    ignore: &[EntId],
 ) -> Option<(f32, Vec3, EntId, u32)> {
+    // A client has no brushes.
+    let brushes = |id: &&EntId| host.ents.get(**id).is_some_and(|e| e.client.is_none());
+    let past = ignore.iter().find(brushes).map(|id| id.0);
     let brush = host.world.as_ref().and_then(|w| {
         let w = &w.collision;
-        let t = w.entity_trace(start, end, mask & !CONTENTS_BODY, limit)?;
+        let t = w.entity_trace(start, end, mask & !CONTENTS_BODY, limit, past)?;
         let surface = super::builtins::combat::point_surface(host, w, &t);
         Some((t.fraction, t.normal, w.entity_num(&t), surface))
     });

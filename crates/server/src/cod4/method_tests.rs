@@ -289,6 +289,21 @@ fn stands(t: &mut Two) -> i32 {
     up * 10_000 + ps.view_angles[1].round() as i32 * 10 + word(t, ps!("pm_type"))
 }
 
+/// Whether the vote's four configstrings read `want`.
+fn vote(t: &mut Two, want: &str) -> i32 {
+    i32::from(t.level.rt.host.configstrings[13..=16].join("|") == want)
+}
+
+fn winner(t: &mut Two) -> i32 {
+    let text = t.level.rt.host.configstrings[19].strip_prefix("\\winner\\");
+    text.unwrap().parse().unwrap()
+}
+
+/// `spreadOverrideState` and `spreadOverride`, two digits.
+fn spread(t: &mut Two) -> i32 {
+    word(t, ps!("spreadOverrideState")) * 100 + word(t, ps!("spreadOverride"))
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 /// How far the view stands off the prone body ([`off_body`]).
@@ -392,6 +407,16 @@ const ROWS: &[Row<Two>] = rows! {
         => |t| word(t, ps!("locationSelectionInfo")), Is(0);
     setdepthoffield: "self setDepthOfField(0, 128, 512, 4000, 6, 1.8);"
         => |t| float(t, ps!("dofFarEnd")) as i32, Is(4000);
+    setviewmodeldepthoffield: "self setViewModelDepthOfField(2, 9);"
+        => |t| (float(t, ps!("dofViewmodelStart")) * 10.0 + float(t, ps!("dofViewmodelEnd"))) as i32,
+        Is(29);
+    setviewmodeldepthoffield: "self setViewModelDepthOfField(9, 9);"
+        => |t| (float(t, ps!("dofViewmodelStart")) * 10.0 + float(t, ps!("dofViewmodelEnd"))) as i32,
+        Is(0);
+    setspreadoverride: "self setSpreadOverride(63);" => spread, Is(263);
+    // The next cmds close the spread and end the state.
+    resetspreadoverride: "self resetSpreadOverride();"
+        => |t| i32::from(float(t, ps!("aimSpreadScale")) > 200.0 && spread(t) == 163), Is(1);
     setmovespeedscale: "self setMoveSpeedScale(0.5);"
         => |t| (float(t, ps!("moveSpeedScaleMultiplier")) * 100.0) as i32, Is(50);
     setactionslot: "self setActionSlot(4, \"weapon\", level.gun);"
@@ -436,6 +461,8 @@ const ROWS: &[Row<Two>] = rows! {
     getfractionmaxammo: "f = self getFractionMaxAmmo(level.gun) * weaponMaxAmmo(level.gun); \
          level.r = (f > 10.99 && f < 11.01) + int(self getFractionMaxAmmo(\"nosuch_mp\"));"
         => answer, Is(2);
+    getfractionstartammo: "level.r = int(self getFractionStartAmmo(level.gun) * weaponStartAmmo(level.gun) + 0.5) \
+         + 1000 * int(self getFractionStartAmmo(\"nosuch_mp\"));" => answer, Is(1011);
     getammocount: "level.r = self getAmmoCount(level.gun);" => answer, Is(18);
     anyammoforweaponmodes: "level.r = self anyAmmoForWeaponModes(level.gun);" => answer, Is(1);
     givemaxammo: "self giveMaxAmmo(level.gun);" => |t| rounds(t).0, Moves;
@@ -472,6 +499,20 @@ const ROWS: &[Row<Two>] = rows! {
          level.r = distance(v, (0, 3, -4)) < 0.01;" => answer, Is(1);
     soundexists: "level.r = soundExists(\"MP_bomb_plant\") + 2 * soundExists(\"nosuch_alias\");"
         => answer, Is(1);
+    // The lines a retail server sends for the same calls (cod4-gsc.md 9.5.3).
+    setreverb: "self setReverb(\"snd_enveffectsprio_level\", \"cave\", 0.3, 0.123456789, 2);"
+        => |t| sent(t, "r 1 \"cave\" 0.3 0.123457 2"), By(1);
+    setchannelvolumes: "self setChannelVolumes(\"snd_channelvolprio_shellshock\", \"nosuch\", 0.1);"
+        => |t| sent(t, "E 3 0 0.1"), By(1);
+    deactivatereverb: "self deactivateReverb(\"snd_enveffectsprio_level\", 0.1); \
+         self deactivateChannelVolumes(\"snd_channelvolprio_pain\");" => |t| sent(t, ""), By(0);
+    setvotestring: "setDvar(\"sv_serverid\", 16); setVoteString(\"again\");"
+        => |t| vote(t, "0 16|again|0|0"), Is(1);
+    setvotetime: "setVoteTime(12345);" => |t| vote(t, "12345 16|again|0|0"), Is(1);
+    setvotenocount: "setVoteYesCount(7); setVoteNoCount(9);"
+        => |t| vote(t, "12345 16|again|7|9"), Is(1);
+    setwinningteam: "setWinningTeam(\"allies\");" => winner, Is(-2);
+    setwinningplayer: "setWinningPlayer(self);" => winner, Is(1);
     distance2d: "level.r = int(distance2D((0, 0, 50), (30, 40, 0)));" => answer, Is(50);
     ambientstop: "ambientStop(2);" => ambient_ends, Is(1);
     getpartname: "m = \"body_mp_usmc_assault\"; level.r = 100 * getNumParts(m) \

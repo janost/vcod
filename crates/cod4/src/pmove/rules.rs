@@ -73,6 +73,47 @@ pub struct Rules {
     /// of Hand's and Double Tap's clock divisors (cod4-combat.md 2.1).
     pub perk_weap_reload_multiplier: f32,
     pub perk_weap_rate_multiplier: f32,
+    /// `perk_extraBreath` (seconds), under `specialty_holdbreath` (perk 0x10).
+    pub perk_extra_breath: f32,
+    /// `player_breath_fire_delay` (seconds): what a scope's shot adds to the breath's timer.
+    pub breath_fire_delay: f32,
+    /// `player_adsExitDelay`: the ms a full sight stays up past its key.
+    pub ads_exit_delay: i32,
+    /// `player_dmgtimer_stumbleTime` and `_flinchTime`: the ms past a hit they play.
+    pub stumble_time: i32,
+    pub flinch_time: i32,
+    /// `player_strafeAnimCosAngle`.
+    pub strafe_anim_cos: f32,
+    /// `bg_foliagesnd_*`: the speeds the rustle's interval (ms) scales between, the intervals at
+    /// either end and the stop that clears its timer.
+    pub foliage_min_speed: f32,
+    pub foliage_max_speed: f32,
+    pub foliage_slow_ms: i32,
+    pub foliage_fast_ms: i32,
+    pub foliage_reset_ms: i32,
+    pub bob: Bob,
+}
+
+/// `bg_bobAmplitude*` (horizontal, vertical) and `bg_bobMax` (cod4-client-view.md 4).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bob {
+    pub standing: [f32; 2],
+    pub ducked: [f32; 2],
+    pub prone: [f32; 2],
+    pub sprinting: [f32; 2],
+    pub max: f32,
+}
+
+impl Default for Bob {
+    fn default() -> Self {
+        Bob {
+            standing: [0.007, 0.007],
+            ducked: [0.0075, 0.0075],
+            prone: [0.02, 0.005],
+            sprinting: [0.02, 0.014],
+            max: 8.0,
+        }
+    }
 }
 
 impl Default for Rules {
@@ -125,6 +166,18 @@ impl Default for Rules {
             aim_spread_move_speed_threshold: 11.0,
             perk_weap_reload_multiplier: 0.5,
             perk_weap_rate_multiplier: 0.75,
+            perk_extra_breath: 5.0,
+            breath_fire_delay: 0.0,
+            ads_exit_delay: 0,
+            stumble_time: 500,
+            flinch_time: 500,
+            strafe_anim_cos: 0.5,
+            foliage_min_speed: 40.0,
+            foliage_max_speed: 180.0,
+            foliage_slow_ms: 1500,
+            foliage_fast_ms: 500,
+            foliage_reset_ms: 500,
+            bob: Bob::default(),
         }
     }
 }
@@ -132,7 +185,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
-const DVARS: [(&str, Setter); 45] = [
+const DVARS: [(&str, Setter); 57] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -264,22 +317,73 @@ const DVARS: [(&str, Setter); 45] = [
     ("player_sprintForwardMinimum", |r, v| {
         r.sprint_forward_minimum = (v as i32).clamp(0, 255)
     }),
+    ("perk_extraBreath", |r, v| {
+        r.perk_extra_breath = fguard::clamp(v, 0.0, f32::MAX)
+    }),
+    ("player_breath_fire_delay", |r, v| {
+        r.breath_fire_delay = fguard::clamp(v, 0.0, 30.0)
+    }),
+    ("player_adsExitDelay", |r, v| {
+        r.ads_exit_delay = (v as i32).clamp(0, 1000)
+    }),
+    ("player_dmgtimer_stumbleTime", |r, v| {
+        r.stumble_time = (v as i32).clamp(0, 2000)
+    }),
+    ("player_dmgtimer_flinchTime", |r, v| {
+        r.flinch_time = (v as i32).clamp(0, 2000)
+    }),
+    ("player_strafeAnimCosAngle", |r, v| {
+        r.strafe_anim_cos = fguard::clamp(v, 0.0, 1.0)
+    }),
+    ("bg_foliagesnd_minspeed", |r, v| {
+        r.foliage_min_speed = fguard::clamp(v, 0.0, f32::MAX)
+    }),
+    ("bg_foliagesnd_maxspeed", |r, v| {
+        r.foliage_max_speed = fguard::clamp(v, 0.0, f32::MAX)
+    }),
+    ("bg_foliagesnd_slowinterval", |r, v| {
+        r.foliage_slow_ms = (v as i32).max(0)
+    }),
+    ("bg_foliagesnd_fastinterval", |r, v| {
+        r.foliage_fast_ms = (v as i32).max(0)
+    }),
+    ("bg_foliagesnd_resetinterval", |r, v| {
+        r.foliage_reset_ms = (v as i32).max(0)
+    }),
+    ("bg_bobMax", |r, v| r.bob.max = fguard::clamp(v, 0.0, 36.0)),
+];
+
+type Pair = fn(&mut Bob) -> &mut [f32; 2];
+
+/// The two-float dvars, each component held to 0..1.
+const PAIRS: [(&str, Pair); 4] = [
+    ("bg_bobAmplitudeStanding", |b| &mut b.standing),
+    ("bg_bobAmplitudeDucked", |b| &mut b.ducked),
+    ("bg_bobAmplitudeProne", |b| &mut b.prone),
+    ("bg_bobAmplitudeSprinting", |b| &mut b.sprinting),
 ];
 
 impl Rules {
     /// The dvars [`Rules::set`] takes.
     pub fn names() -> impl Iterator<Item = &'static str> {
-        DVARS.iter().map(|&(n, _)| n)
+        let pairs = PAIRS.iter().map(|&(n, _)| n);
+        DVARS.iter().map(|&(n, _)| n).chain(pairs)
     }
 
-    /// `name` in any case, `value` held to the dvar's domain; one that is not finite changes
-    /// nothing. `false` for a name pmove does not read.
-    pub fn set(&mut self, name: &str, value: f32) -> bool {
-        let Some((_, set)) = DVARS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) else {
+    /// `name` in any case, `value` held to the dvar's domain, its second number read by a two-float
+    /// dvar alone; one that is not finite changes nothing. `false` for a name pmove does not read.
+    pub fn set(&mut self, name: &str, value: [f32; 2]) -> bool {
+        let finite = value.iter().all(|v| v.is_finite());
+        if let Some((_, set)) = DVARS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            if finite {
+                set(self, value[0]);
+            }
+        } else if let Some((_, pair)) = PAIRS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            if finite {
+                *pair(&mut self.bob) = value.map(|v| fguard::clamp(v, 0.0, 1.0));
+            }
+        } else {
             return false;
-        };
-        if value.is_finite() {
-            set(self, value);
         }
         true
     }
@@ -302,11 +406,17 @@ mod tests {
                 "player_sprintForwardMinimum"
                 | "player_meleeChargeFriction"
                 | "bg_fallDamageMinHeight"
-                | "bg_fallDamageMaxHeight" => 7.0,
+                | "bg_fallDamageMaxHeight"
+                | "player_adsExitDelay"
+                | "player_dmgtimer_stumbleTime"
+                | "player_dmgtimer_flinchTime"
+                | "bg_foliagesnd_slowinterval"
+                | "bg_foliagesnd_fastinterval"
+                | "bg_foliagesnd_resetinterval" => 7.0,
                 _ => 0.4375,
             };
             let mut r = base;
-            assert!(r.set(&name.to_lowercase(), v), "{name}");
+            assert!(r.set(&name.to_lowercase(), [v, 0.0]), "{name}");
             assert_ne!(r, base, "{name} sets nothing");
             let text = format!("{r:?}");
             assert!(
@@ -316,14 +426,16 @@ mod tests {
             seen.push((text, name));
             let mut r = base;
             for junk in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-                assert!(r.set(name, junk));
+                assert!(r.set(name, [junk, 0.0]) && r.set(name, [v, junk]));
             }
             assert_eq!(r, base, "{name}");
         }
         let mut r = base;
-        assert!(!r.set("g_speed", 1.0));
-        r.set("jump_height", 5000.0);
-        r.set("mantle_view_yawcap", -5.0);
+        assert!(!r.set("g_speed", [1.0; 2]));
+        r.set("jump_height", [5000.0, 0.0]);
+        r.set("mantle_view_yawcap", [-5.0, 0.0]);
         assert_eq!((r.jump_height, r.mantle_view_yawcap), (1000.0, 0.0));
+        r.set("bg_bobAmplitudeProne", [-5.0, 5.0]);
+        assert_eq!(r.bob.prone, [0.0, 1.0], "each number of a pair");
     }
 }

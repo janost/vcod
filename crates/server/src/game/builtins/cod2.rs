@@ -85,10 +85,12 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("map", load_map),
     ("allclientsprint", all_clients_print),
     ("clientprint", client_print),
+    ("soundexists", sound_exists),
+    // Constants of the binary (0x81105fc, 0x81105e8, 0x8110610).
+    ("getclandescription", super::script_mods::empty_string),
+    ("getclanmotto", super::script_mods::empty_string),
+    ("getclanurl", super::script_mods::empty_string),
 ];
-
-/// Names a shared CoD1 handler answers and CoD2's own level code does not read yet.
-pub const LACKS: &[&str] = &["disablegrenadebounce"];
 
 /// `self playerADS()` (0x80fac4a, CoD4 0x80ab916): `ps.fWeaponPosFrac`, 0 at the hip and 1 down
 /// the sight.
@@ -155,6 +157,20 @@ pub(super) fn all_clients_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args:
     let cmd = print_command(cx, args.first())?;
     host.client_commands.push(Recipient::All, cmd);
     Ok(Value::Undefined)
+}
+
+/// `soundExists(alias)` (0x8111cfa): a name of the level's alias table, in any case.
+fn sound_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::args::string(cx, args.first(), "soundExists takes an alias")?;
+    let name = name.to_ascii_lowercase();
+    if host.cod2().sound_aliases.is_none() {
+        let map = host.cvars.get("mapname").to_string();
+        let names = (host.fs.as_deref()).map(|fs| vcod_cod2::soundalias::names(fs, &map));
+        host.cod2_mut().sound_aliases = Some(names.unwrap_or_default());
+    }
+    let names = host.cod2().sound_aliases.as_ref();
+    let known = names.is_some_and(|n| n.contains(&name));
+    Ok(Value::Int(i32::from(known)))
 }
 
 /// `isSplitScreen()` (`Scr_IsSplitscreen` 0x8117918).

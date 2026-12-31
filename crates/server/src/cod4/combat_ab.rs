@@ -459,7 +459,7 @@ fn a_shot_at_the_head_scores_the_head() {
         let (Some(head), Some(ps)) = (level.hit_box_center(0, 2), level.pm_state(1)) else {
             return;
         };
-        let eye = crate::game::cod4::combat::view_origin(&ps, ps.command_time);
+        let eye = crate::game::cod4::combat::view_origin(&ps, &level.rules.bob, ps.command_time);
         let d = head - eye;
         let flat = (d.x * d.x + d.y * d.y).sqrt();
         let view = [-d.z.atan2(flat).to_degrees(), d.y.atan2(d.x).to_degrees()];
@@ -506,7 +506,7 @@ fn the_melee_key_swings_and_hits() {
             return;
         };
         events.extend((0..4).map(|k| ps.events[k]));
-        let eye = crate::game::cod4::combat::view_origin(&ps, ps.command_time);
+        let eye = crate::game::cod4::combat::view_origin(&ps, &level.rules.bob, ps.command_time);
         let d = target.origin + glam::Vec3::Z * 45.0 - eye;
         let flat = (d.x * d.x + d.y * d.y).sqrt();
         let view = [-d.z.atan2(flat).to_degrees(), d.y.atan2(d.x).to_degrees()];

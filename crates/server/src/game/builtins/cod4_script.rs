@@ -33,6 +33,18 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("devaddyaw", empty),
     ("devaddroll", empty),
     ("setprintchannel", empty),
+    ("createprintchannel", empty),
+    ("matchend", empty),
+    ("sendleaderboards", empty),
+    ("searchforonlinegames", empty),
+    ("quitlobby", empty),
+    ("quitparty", empty),
+    ("startparty", empty),
+    ("startprivatematch", empty),
+    ("stopallrumbles", empty),
+    ("playrumblelooponposition", empty),
+    ("playrumblelooponentity", empty),
+    ("mapexists", map_exists),
     ("getassignedteam", zero),
     ("buttonpressed", zero),
     ("sqrt", sqrt),
@@ -79,6 +91,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playfxontag", play_fx_on_tag),
     ("gettagangles", get_tag_angles),
     ("setdepthoffield", set_depth_of_field),
+    ("setviewmodeldepthoffield", set_view_model_depth_of_field),
     ("usebuttonpressed", use_button_pressed),
     ("attackbuttonpressed", attack_button_pressed),
     ("adsbuttonpressed", ads_button_pressed),
@@ -116,8 +129,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ),
     ("usetriggerrequirelookat", use_trigger_require_look_at),
     ("vibrate", super::mover::vibrate),
-    ("settoparc", set_top_arc),
-    ("setbottomarc", set_bottom_arc),
     // `s.eFlags` 0x4000, which 1.7's client reads nowhere (cod4-gsc.md 9.5.2).
     ("laseron", empty),
     ("laseroff", empty),
@@ -137,9 +148,9 @@ const MASK_DAMAGE_CONE: u32 = 0x80_2011;
 const MASK_SIGHT_CONE: u32 = 0x801;
 use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 
-/// Empty in 1.7: `sendRanks` 0x80bb058, `endParty` 0x80bb05e, `endLobby` 0x80bb088, `fprintln`
-/// 0x80bb022, `devAddPitch` 0x8099f60, `devAddYaw` 0x8099f66, `devAddRoll` 0x8099f6c.
-/// `setPrintChannel` does nothing at `developer 0`.
+/// Empty in 1.7: the console's and the files' (0x80bb016..0x80bb088, 0x80bac18, 0x80c1c16) and
+/// `devAddPitch` and kin (0x8099f60..0x8099f6c). `setPrintChannel` and `createPrintChannel` do
+/// nothing at `developer 0`.
 fn empty(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
@@ -268,23 +279,16 @@ fn sound_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Int(i32::from(known)))
 }
 
-/// `gun setTopArc(degrees)` (0x80c5940): the pitch it aims up to, 0 for a negative arc.
-fn set_top_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    pitch_range(host, recv)?[0] = -float(cx, a.first(), "setTopArc takes an angle")?.max(0.0);
-    Ok(Value::Undefined)
-}
-
-/// `gun setBottomArc(degrees)` (0x80c58c8): the pitch it aims down to, 0 for a negative arc.
-fn set_bottom_arc(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
-    pitch_range(host, recv)?[1] = float(cx, a.first(), "setBottomArc takes an angle")?.max(0.0);
-    Ok(Value::Undefined)
-}
-
-fn pitch_range(host: &mut GameHost, recv: Recv) -> Result<&mut [f32; 2], ErrorKind> {
-    let id = entity_receiver(recv)?;
-    let gun = host.turrets.get_mut(&id);
-    gun.map(|g| &mut g.pitch_range)
-        .ok_or_else(|| ErrorKind::Custom("entity is not a turret".into()))
+/// `mapExists(name)` (0x80bb556): whether `maps/mp/<name>.d3dbsp` is a file, which no map in a
+/// fastfile is. Undefined without a name.
+fn map_exists(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
+    if a.is_empty() {
+        return Ok(Value::Undefined);
+    }
+    let name = string(cx, a.first(), "mapExists takes a map name")?;
+    let path = format!("maps/mp/{name}.d3dbsp");
+    let known = host.assets.as_ref().is_some_and(|s| s.exists(&path));
+    Ok(Value::Int(i32::from(known)))
 }
 
 /// `trigger useTriggerRequireLookAt()` (0x80c613a): the use list then takes it only from a player
@@ -1018,6 +1022,27 @@ fn set_depth_of_field(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
         *x = float(cx, a.get(i), "setDepthOfField takes six numbers")?;
     }
     host.cod4_mut().clients[slot].dof = Some(v);
+    Ok(Value::Undefined)
+}
+
+/// `player setViewModelDepthOfField(start, end)` (0x80c4636): both 0 unless the start is under the
+/// end.
+fn set_view_model_depth_of_field(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let mut range = [0.0f32; 2];
+    for (i, x) in range.iter_mut().enumerate() {
+        *x = float(cx, a.get(i), "setViewModelDepthOfField takes two numbers")?;
+    }
+    if range[0] < 0.0 {
+        return Err(ErrorKind::BadType("start must be >= 0"));
+    }
+    if range[1] < 0.0 {
+        return Err(ErrorKind::BadType("end must be >= 0"));
+    }
+    if range[0] >= range[1] {
+        range = [0.0; 2];
+    }
+    host.cod4_mut().clients[slot].viewmodel_dof = Some(range);
     Ok(Value::Undefined)
 }
 

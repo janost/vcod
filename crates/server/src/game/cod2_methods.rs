@@ -153,6 +153,36 @@ fn named(f: &mut Fight, name: &str, word: &str) -> i32 {
     i32::from(weapon == Some(f.level.rt.level_field_str(name)))
 }
 
+/// Whether the vote's four configstrings read `want`.
+fn vote(f: &mut Fight, want: &str) -> i32 {
+    i32::from(f.level.rt.host.configstrings[15..=18].join("|") == want)
+}
+
+fn winner(f: &mut Fight) -> i32 {
+    let text = f.level.rt.host.configstrings[22].strip_prefix("\\winner\\");
+    text.unwrap().parse().unwrap()
+}
+
+/// How many entities on the wire hold `eFlags` 0x800.
+fn aim_assisted(f: &mut Fight) -> i32 {
+    let world = f.level.world_entities(f.now);
+    let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
+    let flags = world.values().map(|(e, _)| e.field_i32(p, "eFlags"));
+    flags.filter(|f| f & 0x800 != 0).count() as i32
+}
+
+/// The arcs of `level.mg`: down, up, left and right, a byte each.
+fn arcs(f: &mut Fight) -> i32 {
+    let vcod_gsc::Value::Entity(gun) = f.level.rt.level_field("mg") else {
+        return -1;
+    };
+    let gun = &f.level.rt.host.turrets[&gun];
+    let ([top, bottom], [right, left]) = (gun.pitch_range, gun.yaw_range);
+    [bottom, -top, left, -right]
+        .iter()
+        .fold(0, |n, &d| n << 8 | d as i32)
+}
+
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
 const ROWS: &[Row<Fight>] = rows! {
@@ -284,6 +314,46 @@ const ROWS: &[Row<Fight>] = rows! {
     reset: "level.hud = newClientHudElem(self); level.hud.x = 9; level.hud.fontscale = 2; \
          level.hud setTimer(5);" => fresh_hud, Is(0);
     reset: "level.hud reset();" => fresh_hud, Is(1);
+    getfractionmaxammo: "self setWeaponSlotWeapon(\"primaryb\", \"mp40_mp\"); \
+         self setWeaponSlotAmmo(\"primaryb\", 50); \
+         level.r = int(self getFractionMaxAmmo(\"mp40_mp\") * 1000000);" => answer, Is(260_416);
+    getfractionstartammo: "level.r = int(self getFractionStartAmmo(\"mp40_mp\") * 1000000) \
+         + int(self getFractionStartAmmo(\"nosuch_mp\"));" => answer, Is(260_417);
+    // The lines a retail server sends for the same calls (cod2-gsc-diff.md 5.2.3).
+    setreverb: "self setReverb(\"snd_enveffectsprio_level\", \"cave\", 0.3, 0.123456789, 2);"
+        => |f| sent(f, "r 1 \"cave\" 0.3 0.123457 2"), By(1);
+    setreverb: "self setReverb(\"snd_enveffectsprio_shellshock\", \"ca\\\"ve\");"
+        => |f| sent(f, "r 2 \"ca've\" 1 0.5 0"), By(1);
+    setchannelvolumes: "self setChannelVolumes(\"snd_channelvolprio_pain\", \"default\", 1.5);"
+        => |f| sent(f, "E 2 1 1.5"), By(1);
+    setchannelvolumes: "self setChannelVolumes(\"snd_channelvolprio_shellshock\", \"nosuch\");"
+        => |f| sent(f, "E 3 0 0"), By(1);
+    deactivatereverb: "self deactivateReverb(\"snd_enveffectsprio_level\", 0.1); \
+         self deactivateChannelVolumes(\"snd_channelvolprio_pain\");" => |f| sent(f, ""), By(0);
+    setentertime: "self setEnterTime(5);" => |f| sent(f, ""), By(0);
+    setvotestring: "setVoteString(\"again\"); setVoteString();" => |f| vote(f, "0|again|0|0"), Is(1);
+    setvotetime: "setVoteTime(12345);" => |f| vote(f, "12345|again|0|0"), Is(1);
+    setvoteyescount: "setVoteYesCount(7);" => |f| vote(f, "12345|again|7|0"), Is(1);
+    setvotenocount: "setVoteNoCount(9);" => |f| vote(f, "12345|again|7|9"), Is(1);
+    setvoteyescount: "setVoteYesCount(8);" => |f| vote(f, "12345|again|8|0"), Is(1);
+    setwinningteam: "setWinningTeam(\"allies\");" => winner, Is(-2);
+    setwinningteam: "setWinningTeam(\"axis\");" => winner, Is(-1);
+    setwinningplayer: "setWinningPlayer(self);" => winner, Is(1);
+    setwinningteam: "setWinningTeam(\"none\");" => winner, Is(0);
+    getclanid: "level.r = self getClanId() == \"0\" && self getClanName() == \"\" \
+         && self getClanDescription() == \"\" && self getClanMotto() == \"\" \
+         && self getClanURL() == \"\";" => answer, Is(1);
+    getbrushmodelcenter: "at = self.origin; self spawn(at, self.angles); \
+         level.r = int(distance(getBrushModelCenter(self), at + (0, 0, 35)) * 100);" => answer, Is(0);
+    enableaimassist: "level.bm = spawn(\"script_brushmodel\", self.origin - (0, 0, 9000)); \
+         level.bm enableAimAssist();" => aim_assisted, By(1);
+    disableaimassist: "level.bm disableAimAssist(); level.bm delete();" => aim_assisted, By(-1);
+    settoparc: "level.mg = spawnTurret(\"misc_turret\", self.origin + (0, 0, 300), \
+         \"mg42_bipod_stand_mp\"); \
+         level.mg setTopArc(3); level.mg setBottomArc(4); level.mg setLeftArc(5); \
+         level.mg setRightArc(6);" => arcs, Is(0x0403_0506);
+    settoparc: "level.mg setTopArc(-3); level.mg setBottomArc(-4); level.mg setLeftArc(-5); \
+         level.mg setRightArc(-6);" => arcs, Is(0);
     // `r.clientMask` is the entity's, which a spawn leaves alone.
     hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
     show: "self show();" => shown, Is(1);
@@ -292,6 +362,9 @@ const ROWS: &[Row<Fight>] = rows! {
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
         => |f| stat(f, 0), By(-20);
     setnormalhealth: "self setNormalHealth(0.5);" => |f| stat(f, 0), Is(50);
+    getnormalhealth: "m = spawn(\"script_origin\", self.origin); m.health = 3; \
+         level.r = int(self getNormalHealth() * 100 + 0.5) + 1000 * int(m getNormalHealth()); \
+         m delete();" => answer, Is(3050);
     allowspectateteam: "self allowSpectateTeam(\"axis\", false);"
         => |f| i32::from(f.level.rt.host.clients[0].no_spectate), Moves;
     cloneplayer: "self clonePlayer(1000);"
@@ -347,6 +420,7 @@ fn every_method_the_stock_scripts_call_reaches_the_player() {
     // His back to client 1, whom the attack key's round would kill.
     f.aim[0][1] += 180.0;
     f.frames(2);
+    (f.level.rt.host).precache_items_for_test(&["mg42_bipod_stand_mp"]);
     run(&mut f, SETUP, ROWS);
 }
 

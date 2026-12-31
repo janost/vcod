@@ -76,13 +76,13 @@ pub use spawns::{
 };
 pub(crate) use walk::WalkRules;
 use walk::{
-    CANCEL, CREEP_TOP_PACE, FALLS, Gait, HEAD_NEAR, LADDER_NEAR, RULES, SIDESTEP, SPARE_CORE, Sim,
+    BODY, CANCEL, CREEP_TOP_PACE, Gait, HEAD_NEAR, LADDER_NEAR, RULES, SIDESTEP, SPARE_CORE, Sim,
     Trail, Walked, a_miss_hurts, as_a_bot, beside_a_fall_that_hurts, body, box_flat, coasts_off,
     creep_takes_a_turn, drains, ladder_near, own_step, paced_key_for, par_map, settle, walk,
     walk_as, walk_sliding, walk_to, walk_with,
 };
 pub use walk::{
-    CREEP, Creep, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw, drop_move,
-    falls, jump_key, jump_ready, jump_under, leap_cue, on_jump_top, paced_key, ready_to_leap,
-    tick_times, with_falls, with_rules, with_step,
+    CREEP, Creep, GameBody, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw,
+    drop_move, falls, jump_key, jump_ready, jump_under, leap_cue, on_jump_top, paced_key,
+    ready_to_leap, sent_key, tick_times, with_body, with_rules, with_step,
 };
