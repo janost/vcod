@@ -37,6 +37,9 @@ extension, so those three load under both names.
 
 ## 4. Log lines that are no fault of vcod's
 
+Every game: symphonia's `skipped 1024 bytes of junk at 0` is the ID3 tag at
+the head of a streamed `.mp3`, a line for each stream opened.
+
 1.1:
 
 - `menu file not found` for nine `ui_mp/ingame*.menu`,
