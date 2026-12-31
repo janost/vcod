@@ -212,7 +212,8 @@ The weapon byte is the client's own pick
 - Shellshock from the zones' `.shock` records: a flashbang's or
   concussion's white-out over a still of its first frame, the camera
   kick, the concussion's mouse caps, the flashbang's tinnitus and sound
-  mix (8). Earthquakes shake the view.
+  mix (8), which `cg_shellshock <secs> [file]` tries from the console.
+  Earthquakes shake the view.
 - Third person: `cg_thirdPerson 1` (cheat-protected, as are
   `cg_thirdPersonRange` and `cg_thirdPersonAngle`) draws our own body
   under a camera backed off and traced against the world as 1.7's;
