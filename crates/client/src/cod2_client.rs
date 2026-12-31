@@ -64,6 +64,8 @@ pub(crate) struct Cod2Client {
     /// What the menus of that gamestate draw.
     menu_images: std::collections::BTreeSet<String>,
     pub(crate) models_for: u32,
+    /// [`Self::models_for`] of the effects.
+    effects_for: u32,
     /// Held from [`Self::effects`] until [`Self::view`] has placed the gun.
     view_plays: Vec<FxPlay>,
     /// vcod's own lines for the chat window (`App::tell_player`).
@@ -101,6 +103,7 @@ impl Cod2Client {
             menus_for: 0,
             menu_images: Default::default(),
             models_for: 0,
+            effects_for: 0,
             view_plays: Vec::new(),
             view_flash: false,
             draw_gun: true,
@@ -429,7 +432,9 @@ impl Cod2Client {
         cx.fx.set_view(cam_pos);
         // With the gamestate, not in an effect's or a surface's first frame (cod2-client-perf.md,
         // "The soak").
-        if let Some(paths) = s.take_level_effects(cx.fs) {
+        if self.effects_for != s.gamestates() {
+            self.effects_for = s.gamestates();
+            let paths = s.level_effects(cx.fs);
             let t0 = std::time::Instant::now();
             let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
             cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
@@ -852,7 +857,7 @@ impl Cod2Client {
     pub(crate) fn reset_render(&mut self) {
         self.draw = cod2_scene::Cod2Draw::new();
         self.view = cod2_viewmodel::Cod2View::default();
-        self.models_for = 0;
+        (self.models_for, self.effects_for) = (0, 0);
     }
 
     /// What was parsed came off the old search path, misses included.
