@@ -471,7 +471,7 @@ impl ViewFx {
                 *o += d;
             }
         }
-        let shake = self.quakes.shake(now, eye);
+        let shake = self.quakes.shake(now, eye, false).0;
         for (o, d) in out.iter_mut().zip(shake) {
             *o += d;
         }

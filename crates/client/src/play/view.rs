@@ -534,11 +534,7 @@ impl OnlineView {
 
     /// Wire degrees, and the eye's offset, which only United Offensive's shake moves (`uo`).
     pub fn shake(&mut self, now_ms: i32, eye: Vec3, uo: bool) -> ([f32; 3], Vec3) {
-        if uo {
-            self.quakes.shake_uo(now_ms, eye)
-        } else {
-            (self.quakes.shake(now_ms, eye), Vec3::ZERO)
-        }
+        self.quakes.shake(now_ms, eye, uo)
     }
 
     /// A landing of the drawn client ([`land_change`]) at the render clock.

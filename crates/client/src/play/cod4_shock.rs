@@ -3,7 +3,7 @@
 //! drives the screen blend, the camera's kick, the mouse and the sound mix.
 
 use super::cod4::Cod4Session;
-use super::shock::ShockMix;
+use super::shock::{ShockMix, ShockMouse};
 use vcod_cod4::shock::{ScreenType, ShockParms};
 use vcod_common::fguard;
 
@@ -20,22 +20,6 @@ pub enum Screen {
     /// `RB_BlendSavedScreenFlashedCmd`: the still times `grab` plus `white`, added to the frame;
     /// both the bytes the vertex colour carries.
     Flash { white: f32, grab: f32 },
-}
-
-/// The sensitivity's scale and the turn caps, degrees a second (0 for none).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Look {
-    pub sensitivity: f32,
-    pub max_pitch: f32,
-    pub max_yaw: f32,
-}
-
-impl Look {
-    pub const NONE: Look = Look {
-        sensitivity: 1.0,
-        max_pitch: 0.0,
-        max_yaw: 0.0,
-    };
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +48,7 @@ pub struct Frame {
     /// `cg.shellshock.viewDelta`: the forward axis's turn toward the left
     /// and up axes (`CG_PerturbCamera`).
     pub kick: [f32; 2],
-    pub look: Look,
+    pub look: ShockMouse,
     pub sound: Sound,
 }
 
@@ -73,7 +57,7 @@ impl Frame {
         Frame {
             screen: Screen::Off,
             kick: [0.0, 0.0],
-            look: Look::NONE,
+            look: ShockMouse::NONE,
             sound: Sound::idle(None),
         }
     }
@@ -374,13 +358,13 @@ fn kick(p: &ShockParms, span: Span) -> [f32; 2] {
 
 /// `iw3mp.exe` 0x44ce30: held while `lookControl_fadeTime` or more is left, then eased back to
 /// none.
-fn look(p: &ShockParms, span: Span) -> Look {
+fn look(p: &ShockParms, span: Span) -> ShockMouse {
     let left = span.left();
     if !p.look || left <= 0 {
-        return Look::NONE;
+        return ShockMouse::NONE;
     }
     let share = ramp(left, p.look_fade_ms);
-    Look {
+    ShockMouse {
         sensitivity: toward(p.sensitivity, share),
         max_pitch: p.max_pitch_speed / share,
         max_yaw: p.max_yaw_speed / share,
@@ -482,7 +466,7 @@ mod tests {
         assert_eq!(f.sound.cue, None);
         assert_eq!(s.frame(Some(&p), 1000, 6000, 11_050).sound.loop_blend, None);
         // The look is the record's to leave alone; the kick runs.
-        assert_eq!(f.look, Look::NONE);
+        assert_eq!(f.look, ShockMouse::NONE);
         assert_ne!(s.frame(Some(&p), 1000, 6000, 2000).kick, [0.0, 0.0]);
     }
 
@@ -500,7 +484,7 @@ mod tests {
         let f = s.frame(Some(&p), 1000, 4000, 2000);
         assert_eq!(
             f.look,
-            Look {
+            ShockMouse {
                 sensitivity: 0.1,
                 max_pitch: 35.0,
                 max_yaw: 35.0
@@ -509,7 +493,7 @@ mod tests {
         let f = s.frame(Some(&p), 1000, 4000, 4000);
         assert!((f.look.sensitivity - 0.55).abs() < 1e-6);
         assert_eq!(f.look.max_yaw, 70.0);
-        assert_eq!(s.frame(Some(&p), 1000, 4000, 5000).look, Look::NONE);
+        assert_eq!(s.frame(Some(&p), 1000, 4000, 5000).look, ShockMouse::NONE);
     }
 
     /// The mouse under `p` over a shock: finite turns at every frame.
