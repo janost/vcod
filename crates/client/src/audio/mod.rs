@@ -12,7 +12,6 @@ mod loops;
 #[cfg(any(test, feature = "testing"))]
 mod mock;
 mod music;
-pub mod occlusion;
 pub mod spatial;
 mod stream;
 pub mod voices;
@@ -45,7 +44,6 @@ use crate::audio::spatial::{Listener, amplitude_db};
 use crate::audio::voices::{NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
 use crate::fx::sim::{FxSound, Rng, TagPose};
-use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE};
 use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
@@ -149,9 +147,6 @@ pub struct AudioSystem {
     bank: SoundBank,
     table: VoiceTable,
     handles: HashMap<VoiceId, Handle>,
-    /// Line-of-sight gain per spatial voice (`occlusion.rs`); empty without
-    /// a collision world.
-    occlusion: occlusion::Occlusion,
     listener: Listener,
     /// Entity whose playerState we ride. Its body is never drawn, so `step`
     /// pins its voices to the camera. `u32::MAX` before the first
@@ -455,7 +450,6 @@ impl AudioSystem {
             bank: SoundBank::at_rate(opts.rate),
             table,
             handles: HashMap::new(),
-            occlusion: occlusion::Occlusion::default(),
             listener: Listener::default(),
             ps_entity: u32::MAX,
             last_pick: HashMap::new(),
@@ -1224,8 +1218,7 @@ impl AudioSystem {
         self.keep_started(id, started).then_some(id)
     }
 
-    /// The gain in dB and the pan a voice's first audio chunk plays at. The occlusion is not in
-    /// it and settles over the next frames.
+    /// The gain in dB and the pan a voice's first audio chunk plays at.
     fn first_place(&self, id: VoiceId) -> (f32, f32) {
         self.table
             .update_one(id, &self.listener, self.master())
@@ -1389,13 +1382,8 @@ impl AudioSystem {
     }
 
     /// Once per frame, after the event drain. `entity_angles` turn a tag
-    /// voice's offset; without a `world` (fly mode) nothing occludes.
-    pub fn step(
-        &mut self,
-        entity_pos: &HashMap<u32, Vec3>,
-        entity_angles: &HashMap<u32, Vec3>,
-        world: Option<&CollisionWorld>,
-    ) {
+    /// voice's offset.
+    pub fn step(&mut self, entity_pos: &HashMap<u32, Vec3>, entity_angles: &HashMap<u32, Vec3>) {
         let t0 = Instant::now();
         let ms = self
             .last_step
@@ -1450,20 +1438,7 @@ impl AudioSystem {
                     Mat3::from_cols(f.into(), l.into(), u.into())
                 }),
             };
-            let occluded = match world {
-                Some(w) => {
-                    let voices = self.table.spatial_positions();
-                    self.occlusion.compute(&voices, self.listener.pos, w, ms)
-                }
-                None => {
-                    self.occlusion.reset();
-                    HashMap::new()
-                }
-            };
-            for u in self
-                .table
-                .update(&self.listener, &positions, &axes, &occluded, master)
-            {
+            for u in self.table.update(&self.listener, &positions, &axes, master) {
                 if let Some(h) = handles.get_mut(&u.id) {
                     h.set_volume(amplitude_db(u.gain));
                     h.set_panning(u.pan);
@@ -1511,7 +1486,7 @@ mod tests {
             &fs,
             Cue::new("step_run_dirt", Source::Point(Vec3::splat(100_000.0))),
         );
-        a.step(&HashMap::new(), &HashMap::new(), None);
+        a.step(&HashMap::new(), &HashMap::new());
         let s = a.stats();
         assert_eq!((s.plays, s.misses, s.voices, s.culled), (0, 1, 0, 1));
     }
@@ -1625,7 +1600,7 @@ mod tests {
 
         // A looping voice that lost its table entry is restarted next
         // snapshot.
-        a.step(&HashMap::new(), &HashMap::new(), None);
+        a.step(&HashMap::new(), &HashMap::new());
         assert_eq!(a.table.len(), 0);
         a.set_loop_sounds(&fs, &cs, &loops);
         assert_eq!(a.loops.entity.len(), 1);
@@ -1663,15 +1638,15 @@ mod tests {
         let hum = a.play(&fs, cue("hum")).unwrap();
         let none = HashMap::new();
         a.bank.get(&fs, "a.wav");
-        a.step(&none, &none, None);
+        a.step(&none, &none);
         assert_eq!(a.stats.plays, 2, "both started on the mixer");
         a.pump_mixer(0.05);
-        a.step(&none, &none, None);
+        a.step(&none, &none);
         assert!(a.table.looping(shot).is_some(), "half-way through");
         assert_eq!(a.handles[&shot].state(), PlaybackState::Playing);
         a.pump_mixer(0.1);
         assert_eq!(a.handles[&shot].state(), PlaybackState::Stopped);
-        a.step(&none, &none, None);
+        a.step(&none, &none);
         assert!(a.table.looping(shot).is_none() && !a.handles.contains_key(&shot));
         assert_eq!(a.table.looping(hum), Some(true), "a loop plays on");
         let mut h = a.handles.remove(&hum).unwrap();
@@ -1705,7 +1680,7 @@ mod tests {
                 let shot = a.play(&fs, Cue::new("shot", Source::Point(Vec3::X)));
                 for _ in 0..3 {
                     a.set_loop_aliases(&fs, &wanted);
-                    a.step(&none, &none, None);
+                    a.step(&none, &none);
                 }
                 assert_eq!((a.table.len(), a.stats.plays), (2, 0), "both wait");
                 ends(&mut a, shot.unwrap());
@@ -1713,7 +1688,7 @@ mod tests {
                 decode.send(samples.then_some(data)).unwrap();
                 a.bank.get(&fs, "a.wav");
                 for _ in 0..3 {
-                    a.step(&none, &none, None);
+                    a.step(&none, &none);
                 }
                 assert_eq!(a.stats.plays, plays, "{case}");
                 assert_eq!(a.table.len() as u64, plays, "{case}: no voice waits on");
@@ -1740,7 +1715,7 @@ mod tests {
                     decode.send(Some(bank::tests::silence(2205))).unwrap();
                     a.bank.get(&fs, "a.wav");
                 }
-                a.step(&HashMap::from([(5, Vec3::X * x as f32)]), &none, None);
+                a.step(&HashMap::from([(5, Vec3::X * x as f32)]), &none);
                 let at = a.table.source(a.loops.entity[&5].id).map(|s| s.pos());
                 assert_eq!(at, Some(Vec3::new(x as f32, 0.0, 32.0)), "{profile:?}");
             }
@@ -1936,8 +1911,8 @@ mod tests {
         let wanted = BTreeMap::from([(5u32, (3, Some("veh_loop".to_string()), Vec3::Z * 32.0))]);
         a.mock_mixer();
         a.set_loop_aliases(&fs, &wanted);
-        a.step(&HashMap::from([(5, Vec3::ZERO)]), &HashMap::new(), None);
-        a.step(&HashMap::from([(5, Vec3::X * 10.0)]), &HashMap::new(), None);
+        a.step(&HashMap::from([(5, Vec3::ZERO)]), &HashMap::new());
+        a.step(&HashMap::from([(5, Vec3::X * 10.0)]), &HashMap::new());
         let shot = a.play(&fs, on(5)).unwrap();
         let other = a.play(&fs, on(6)).unwrap();
         let lp = a.loops.entity[&5].id;
@@ -1970,7 +1945,7 @@ mod tests {
         a.set_loop_sounds(&fs, &cs, &loops);
         let id = a.loops.entity[&13].id;
         assert!(!a.loops.entity[&13].looping);
-        a.step(&HashMap::new(), &HashMap::new(), None);
+        a.step(&HashMap::new(), &HashMap::new());
         assert_eq!(a.table.len(), 0);
         a.set_loop_sounds(&fs, &cs, &loops);
         assert_eq!(a.loops.entity[&13].id, id); // not restarted
@@ -2293,7 +2268,7 @@ mod tests {
         assert!(a.table.looping(id).is_some(), "the ambient was replaced");
 
         // No handles on a silent system, so `step` reaps every voice.
-        a.step(&HashMap::new(), &HashMap::new(), None);
+        a.step(&HashMap::new(), &HashMap::new());
         assert!(a.table.looping(id).is_none());
         a.set_ambient(&fs, Some("ambient_mp_carentan"));
         assert_ne!(a.ambient.current.as_ref().unwrap().1, id);
@@ -2888,7 +2863,7 @@ mod tests {
         let frames = |a: &mut AudioSystem, fs: &Pk3Fs| {
             for _ in 0..5 {
                 a.set_ambient(fs, Some("amb"));
-                a.step(&HashMap::new(), &HashMap::new(), None);
+                a.step(&HashMap::new(), &HashMap::new());
             }
         };
         let mut a = cod2_silent(csv);
@@ -2915,7 +2890,7 @@ mod tests {
                 a.pump_mixer(1.0 / 60.0);
             }
             told.extend(a.watch_device(fs, 1000.0 / 60.0));
-            a.step(&HashMap::new(), &HashMap::new(), None);
+            a.step(&HashMap::new(), &HashMap::new());
         }
         told
     }
@@ -3062,12 +3037,12 @@ mod tests {
         let none = HashMap::new();
         let mut a = cod2_silent("name,file\n");
         a.set_environment(1, 0.5, 0);
-        a.step(&none, &none, None);
+        a.step(&none, &none);
         std::thread::sleep(Duration::from_millis(2));
-        a.step(&none, &none, None);
+        a.step(&none, &none);
         assert_eq!(a.room_wet, 0.5);
         a.on_gamestate("mp_toujane");
-        a.step(&none, &none, None);
+        a.step(&none, &none);
         assert_eq!(a.room_wet, 0.0);
     }
 

@@ -1363,7 +1363,8 @@ VERIFIED (the decompilation, sections 2-4): the per-frame gain of every voice cl
 `FUN_0044f100` streams): `s_volume * channelVol * scale * v`, `scale` pure
 distance falloff, plus the master/slave cap. VERIFIED (absence in those paths and in the start path `FUN_0044d670`): no ray test, wall factor or
 lowpass. INFERRED: retail
-1.1 MP plays a sound behind a wall at the same gain as one in the open.
+1.1 MP plays a sound behind a wall at the same gain as one in the open. So does
+vcod.
 
 ### 11c. What syscall `0xd0` actually is
 
@@ -1453,12 +1454,6 @@ What vcod knowingly does differently, and why.
   stream lengths are unknown before decode, so streamed voices never win the
   earliest-end tiebreak, and the ambient is unstealable (reserved entity,
   below).
-- **Occlusion.** Retail has none (section 11). vcod (`audio/occlusion.rs`)
-  traces a zero-extent ray per spatial voice every 100 ms (staggered by
-  voice id) and multiplies the distance term by `OCCLUDED_GAIN` 0.25 when the
-  path to the listener is blocked, eased over some 80 ms against zipper
-  noise; off where no collision world exists (fly mode). The factor sits inside the distance scale, so the
-  master/slave cap still bounds ducked voices.
 - **Ambient on a reserved entity.** Retail keeps the ambient in reserved
   stream slots (section 2), outside the (entity, channel) rule. vcod plays it
   as a `local` voice on a reserved entity identity (`AMBIENT_ENTITY`) and

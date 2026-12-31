@@ -646,7 +646,7 @@ impl ViewTail<'_> {
             }
         }
         prof.next(frame_prof::Stage::Sound);
-        audio.step(&session.entity_positions(), &session.entity_angles(), None);
+        audio.step(&session.entity_positions(), &session.entity_angles());
         prof.next(frame_prof::Stage::FxDraw);
         let view_proj =
             if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {

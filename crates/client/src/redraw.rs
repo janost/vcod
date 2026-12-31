@@ -161,7 +161,7 @@ impl App {
         // The menu's and the connect screen's sounds; a game's frame steps
         // its own.
         if self.mode.menu_sounds() {
-            self.audio.step(&HashMap::new(), &HashMap::new(), None);
+            self.audio.step(&HashMap::new(), &HashMap::new());
         }
         let level_pending = self.session.level_pending();
         let (mut frame, vm) = match &mut self.mode {

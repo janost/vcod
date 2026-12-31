@@ -1763,7 +1763,7 @@ impl LiveCx<'_> {
         // After the drain, so new voices get this frame's positions.
         self.audio
             .step_fire_loops(self.fs, weapons, dt * 1000.0, entity_pos, muzzles);
-        self.audio.step(entity_pos, entity_angles, Some(&*world));
+        self.audio.step(entity_pos, entity_angles);
 
         prof.next(frame_prof::Stage::Pose);
         // Without the effects' models below.

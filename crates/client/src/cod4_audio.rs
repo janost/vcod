@@ -914,7 +914,7 @@ mod tests {
                     .or_insert_with(|| (0.0, a.decoded_peak(&fs, &row).unwrap_or(0.0)));
                 e.0 = e.0.max(gain);
             }
-            a.step(&HashMap::new(), &HashMap::new(), None);
+            a.step(&HashMap::new(), &HashMap::new());
         }
         let audible = |k: &str| heard.get(k).is_some_and(|&(g, p)| g > 0.01 && p > 0.01);
         assert!(audible("ambient_crash"), "{heard:?}");
@@ -1457,7 +1457,7 @@ mod tests {
                         .play(&rig.fs, cue)
                         .expect("the probe voice never started")
                 });
-                probe.step(&positions, &angles, None);
+                probe.step(&positions, &angles);
                 let at = probe.voice_source(id).unwrap().pos();
                 frames.push((a.y, at - o));
             }

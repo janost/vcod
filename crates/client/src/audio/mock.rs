@@ -73,13 +73,9 @@ impl AudioSystem {
     #[cfg(test)]
     pub(crate) fn mix(&mut self) -> Vec<(AliasRow, f32)> {
         let master = self.master();
-        let gains = self.table.update(
-            &self.listener,
-            &|_| None,
-            &|_| None,
-            &HashMap::new(),
-            master,
-        );
+        let gains = self
+            .table
+            .update(&self.listener, &|_| None, &|_| None, master);
         gains
             .into_iter()
             .filter_map(|u| Some((self.rows.get(&u.id)?.clone(), u.gain)))
