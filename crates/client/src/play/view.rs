@@ -172,12 +172,13 @@ pub fn interpolated_ps(
 ) -> msg::PlayerState {
     let next = &next_snap.ps;
     let prev = snap_ps(p, snap, next_snap);
-    let (prev_time, next_time) = (snap.server_time.raw(), next_snap.server_time.raw());
+    let span = next_snap.server_time - snap.server_time;
     let mut out = next.clone();
-    if next_time <= prev_time {
+    if span <= 0 {
         return out;
     }
-    let f = f64::from((f64::from(time - prev_time) / f64::from(next_time - prev_time)) as f32);
+    let since = time.wrapping_sub(snap.server_time.raw());
+    let f = f64::from((f64::from(since) / f64::from(span)) as f32);
     let float = |ps: &msg::PlayerState, i: usize| f64::from(f32::from_bits(ps.fields[i] as u32));
     if let Some(i) = PsField::BobCycle.slot(p) {
         let (a, mut b) = (prev.fields[i], next.fields[i]);
@@ -549,7 +550,7 @@ impl OnlineView {
         let l = &mut self.land;
         let dt = now_ms.wrapping_sub(l.time_ms);
         if dt < 0 {
-            l.time_ms = now_ms - 450;
+            l.time_ms = now_ms.wrapping_sub(450);
         }
         let dt = dt as f32;
         l.dip = if dt < 150.0 {
@@ -814,6 +815,14 @@ mod tests {
             prev.server_time = next.server_time;
             let held = interpolated_ps(p, &prev, &next, 1050);
             assert_eq!(held.fields, next.ps.fields);
+            let at = |a: i32, b: i32, time: i32| {
+                let (mut prev, mut next) = (snap(a, 0.0, 0.0, 0, 1), next.clone());
+                next.server_time = vcod_common::net::Msec::from_raw(b);
+                prev.ps.fields[0] = next.ps.fields[0];
+                interpolated_ps(p, &prev, &next, time).field_f32(p, "origin[0]")
+            };
+            assert_eq!(at(i32::MAX - 24, i32::MIN + 25, i32::MIN), 50.0, "the wrap");
+            assert_eq!(at(i32::MIN, i32::MAX, 0), 100.0, "the whole range apart");
         }
     }
 
@@ -1129,6 +1138,9 @@ mod tests {
         assert_eq!(view.land_dip(1150), -12.0);
         assert_eq!(view.land_dip(1300), -6.0);
         assert_eq!(view.land_dip(1450), 0.0);
+        view.land(-12.0, 0);
+        let at = [0; 2].map(|_| view.land_dip(i32::MIN + 5));
+        assert_eq!(at[1], 0.0, "the clock far below the landing: {at:?}");
     }
 
     /// The viewmodel's projection differs from the world's only in a nearer near plane.

@@ -376,7 +376,7 @@ impl Cod4Players {
             let character = corpse_character(&v.character);
             let body = if v.frame.eflags & FRESH_CORPSE != 0 {
                 let live = u32::try_from(client).ok().and_then(|c| self.bodies.get(&c));
-                live.map(|b| (character, b.body.clone(), b.seen_ms - still_ms))
+                live.map(|b| (character, b.body.clone(), b.seen_ms.wrapping_sub(still_ms)))
             } else {
                 old.map(|b| {
                     let same = b.corpse.is_some_and(|(c, _)| c == client);
@@ -1095,8 +1095,39 @@ pub fn explosion_at(f: &crate::play::cod4::Fired, radius: Option<f32>) -> Option
 
 #[cfg(test)]
 mod tests {
-    use super::Reach;
-    use glam::Vec3;
+    use super::*;
+
+    #[test]
+    fn a_fresh_corpse_takes_the_live_body_at_any_time() {
+        let mut players = Cod4Players::default();
+        let mut v = BodyView {
+            frame: Default::default(),
+            tr_base: Vec3::ZERO,
+            character: Character::default(),
+            weapon: None,
+            weapon_model: 0,
+            ragdoll: false,
+            gun: None,
+        };
+        (v.frame.corpse, v.frame.eflags) = (true, FRESH_CORPSE);
+        players.bodies.insert(
+            0,
+            Body {
+                character: Character::default(),
+                body: PlayerBody::default(),
+                seen_ms: i32::MIN,
+                corpse: None,
+                ragdoll: Rag::None,
+                rig: None,
+                rag_skins: None,
+            },
+        );
+        players.corpses.insert(70);
+        players.adopt_corpses(&[(70, &v)], i32::MIN + 16, 16);
+        assert_eq!(players.bodies[&70].seen_ms, i32::MIN);
+        players.adopt_corpses(&[(72, &v)], i32::MIN + 16, 16);
+        assert_eq!(players.bodies[&72].seen_ms, i32::MAX - 15);
+    }
 
     /// A low sun behind the eye throws his shadow forward into the view.
     #[test]

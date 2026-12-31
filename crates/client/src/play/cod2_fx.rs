@@ -764,11 +764,12 @@ impl Cod2Fx {
         if time < *last {
             *last = time;
         } else {
-            if time - *last < period {
+            let since = time.wrapping_sub(*last);
+            if since < period {
                 return;
             }
             if period > 0 {
-                *last += (time - *last) / period * period;
+                *last += since / period * period;
             } else {
                 *last = time;
             }
@@ -964,6 +965,34 @@ mod tests {
         assert!(loops.iter().all(|w| by[*w].len() >= 2));
         let mut paths = plays.iter().filter_map(FxPlay::path);
         assert!(paths.all(|p| p.starts_with("fx/")));
+    }
+
+    #[test]
+    fn a_looped_effect_stands_a_clock_that_jumps() {
+        let mut e = vcod_cod2::net::EntityState2::null(70);
+        e.f[es!(3 "angles2")[1]] = 100.0f32.to_bits();
+        let e = EntityView::new(&e);
+        let snap = SnapshotView {
+            server_time: Msec::ZERO,
+            message_num: 1,
+            snap_flags: 0,
+            ps: vcod_cod2::net::PlayerView::new(&Default::default(), 0),
+            entities: Vec::new(),
+            clients: Vec::new(),
+        };
+        let mut fx = Cod2Fx::default();
+        let mut last = |time_ms: i32| {
+            let f = Frame {
+                snap: &snap,
+                prev: None,
+                time_ms,
+                frac: 0.0,
+                configstrings: &ConfigStrings::default(),
+            };
+            fx.looped(&e, &f, Vec3::ZERO, &mut Vec::new());
+            fx.loops[&70]
+        };
+        assert_eq!([-60, i32::MAX, 40].map(&mut last), [-60, -60, 40]);
     }
 
     /// `CG_SetNextSnap` (Mac 0x1dee08): the first snapshot, the killcam's start and its end leave
