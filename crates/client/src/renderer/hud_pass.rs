@@ -177,6 +177,8 @@ pub(super) struct HudTexture {
     pub(super) bg: wgpu::BindGroup,
     /// Retail's default shader, which draws whatever the quad's colour.
     pub(super) default: bool,
+    /// The name's 2D type, when it does not draw [`plain`].
+    pub(super) typed: Option<Arc<Material>>,
 }
 
 impl Renderer {
@@ -396,6 +398,15 @@ fn gl_rows(quad: &HudQuad) -> ([[f32; 2]; 4], [[f32; 2]; 4]) {
     (verts, uvs)
 }
 
+/// Whether `sh` is one image in straight alpha under the quad's own colour.
+fn plain(sh: &Material) -> bool {
+    matches!(sh.stages.as_slice(), [st]
+        if st.blend == Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha))
+            && st.rgb_gen == RgbGen::Vertex
+            && st.alpha_gen == AlphaGen::Vertex
+            && matches!(&st.bundles[0], b if b.anim.is_none() && b.tcmods.is_empty()))
+}
+
 /// [`Renderer::set_hud_quads`]'s inputs, apart from the renderer for the
 /// offscreen tests.
 pub(super) struct HudUpload<'a> {
@@ -434,7 +445,10 @@ impl HudUpload<'_> {
             let how = hud_image(name, sh, &pass.mip_names);
             let material_image = cod2_hud_image(fs, self.lib, name);
             let key_image = (unfiltered(key), material_image);
-            let tex = self.load(pass, fs, key_image, self.image_map, how);
+            let mut tex = self.load(pass, fs, key_image, self.image_map, how);
+            if let Some(tex) = tex.as_mut().filter(|t| !t.default) {
+                tex.typed = typed.filter(|sh| !plain(sh)).map(Arc::new);
+            }
             pass.textures.insert(key.to_string(), tex);
         }
         pass.textures.get(key)?.as_ref()
@@ -464,8 +478,8 @@ impl HudUpload<'_> {
         )
     }
 
-    /// The CoD1 script of `texture` when one image in straight alpha under the quad's own colour
-    /// does not say it all: it draws stage by stage, as retail's 2D quads do.
+    /// The CoD1 script of `texture` when it does not draw [`plain`]: it draws stage by stage, as
+    /// retail's 2D quads do.
     fn stage_script(&self, fs: &dyn AssetSource, texture: &str) -> Option<&Material> {
         if fs.game() != Game::Cod1 || matches!(texture, "white" | "black") {
             return None;
@@ -474,12 +488,7 @@ impl HudUpload<'_> {
         // `R_FindShader` cuts the name at its first `.` (0x4fc5c0)
         let name = name.split('.').next()?;
         let sh = self.lib.get(name).filter(|sh| !sh.stages.is_empty())?;
-        let plain = matches!(sh.stages.as_slice(), [st]
-            if st.blend == Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha))
-                && st.rgb_gen == RgbGen::Vertex
-                && st.alpha_gen == AlphaGen::Vertex
-                && matches!(&st.bundles[0], b if b.anim.is_none() && b.tcmods.is_empty()));
-        (!plain).then_some(sh)
+        (!plain(sh)).then_some(sh)
     }
 
     /// The key in `pass`'s cache of the image stage `i` of `sh` draws at `time`, loaded on the first
@@ -571,12 +580,28 @@ impl HudUpload<'_> {
         };
         for group in quads.chunk_by(same) {
             let texture = &group[0].texture;
-            if let Some(sh) = self.stage_script(fs, texture) {
+            let (key, blend) = match hud::split_blend(texture) {
+                (Blend2d::ALPHA, _) => (texture.clone(), Blend2d::ALPHA),
+                (own, k) => (Arc::from(k), own),
+            };
+            let script = self.stage_script(fs, texture);
+            let (default, typed) = match script {
+                Some(_) => (false, None),
+                None => (self.texture(pass, fs, &key))
+                    .map_or((false, None), |t| (t.default, t.typed.clone())),
+            };
+            if let Some(sh) = script.or(typed.as_deref()) {
                 for (i, st) in sh.stages.iter().enumerate() {
                     if verts.len() / 4 + group.len() > MAX_HUD_QUADS {
                         break;
                     }
-                    let Some(key) = self.stage_texture(pass, fs, sh, i, time) else {
+                    // a type's `$texturename` is the image `key` holds
+                    let own = matches!(&st.bundles[0].image, ImageRef::Path(p) if *p == sh.name);
+                    let key = match typed.is_some() && own {
+                        true => Some(key.clone()),
+                        false => self.stage_texture(pass, fs, sh, i, time),
+                    };
+                    let Some(key) = key else {
                         continue;
                     };
                     let uv = bundle_affine(&st.bundles[0].tcmods, time);
@@ -593,12 +618,7 @@ impl HudUpload<'_> {
                 }
                 continue;
             }
-            let (key, blend) = match hud::split_blend(texture) {
-                (Blend2d::ALPHA, _) => (texture.clone(), Blend2d::ALPHA),
-                (own, k) => (Arc::from(k), own),
-            };
             let blend = pass.blend(self.device, blend);
-            let default = self.texture(pass, fs, &key).is_some_and(|t| t.default);
             let name = default_shader_fallback(&key).unwrap_or(&key);
             let scale = colour_scale(self.lib.get(name), self.identity_light);
             for quad in group {
@@ -917,5 +937,6 @@ pub(super) fn resolve_hud_texture(
         how,
         bg,
         default,
+        typed: None,
     })
 }
