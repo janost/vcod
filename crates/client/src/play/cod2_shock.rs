@@ -5,7 +5,9 @@ use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::atoi;
 
+use crate::audio::{AudioSystem, BREATH_ENTITY};
 use crate::play::shock::{ShellShock, ShockParams, atof};
+use glam::Vec3;
 use vcod_common::text::parse_named;
 
 /// One dvar of `_cg_shock_dvar_names` (Mac `.data` 0x34d680, 29 names):
@@ -198,23 +200,34 @@ pub fn state() -> ShellShock {
     ShellShock::with_loader(load, defaults)
 }
 
-/// `player_breath_hold_time`, `player_breath_snd_lerp` and `player_breath_snd_delay` at their
-/// defaults (`BG_RegisterDvars`, Mac 0x694d4).
-const BREATH_HOLD_S: f32 = 4.5;
-const BREATH_SND_LERP: f32 = 2.0;
-const BREATH_SND_DELAY_S: f32 = 1.0;
+/// `player_breath_hold_time`, `player_breath_snd_lerp` and `player_breath_snd_delay`.
+#[derive(Clone, Copy, Debug)]
+pub struct BreathDvars {
+    pub hold_s: f32,
+    pub snd_lerp: f32,
+    pub snd_delay_s: f32,
+}
+
+impl BreathDvars {
+    /// CoD2's, at their defaults (`BG_RegisterDvars`, Mac 0x694d4).
+    pub const COD2: BreathDvars = BreathDvars {
+        hold_s: 4.5,
+        snd_lerp: 2.0,
+        snd_delay_s: 1.0,
+    };
+}
 /// `pm_flags` 0x4000: the breath is held (cod2-movement.md 19).
 pub const PMF_BREATH: i32 = 0x4000;
 
-/// The hold-breath sounds and mix of `CG_AddPlayerWeapon` (Mac 0x1d9c8e), reset by
-/// `CG_HoldBreathInit` (Mac 0x1d7ddc). The mix is `hold_breath.shock`'s eleven volumes, each `(v -
-/// 1) * f + 1`, at channel priority 1.
+/// The hold-breath sounds and mix of `CG_AddPlayerWeapon` (Mac 0x1d9c8e) and CoD4's view weapon
+/// (`iw3mp.exe` 0x455700). The mix is `hold_breath.shock`'s eleven volumes, each `(v - 1) * f + 1`,
+/// at channel priority 1.
 pub struct HoldBreath {
     held_ms: i32,
     in_ms: i32,
     delay_ms: i32,
     lerp: f32,
-    /// `hold_breath.shock`, loaded on first use.
+    /// CoD2's `hold_breath.shock`, loaded on first use.
     record: Option<Option<ShockParams>>,
 }
 
@@ -242,7 +255,7 @@ pub struct BreathFrame {
 }
 
 impl HoldBreath {
-    /// A new cgame: the timers back to rest, the record kept.
+    /// `CG_HoldBreathInit` (Mac 0x1d7ddc): the timers back to rest, the record kept.
     pub fn reset(&mut self) {
         *self = HoldBreath {
             record: self.record.take(),
@@ -250,23 +263,49 @@ impl HoldBreath {
         };
     }
 
-    /// The breath in's length off the sound system, once it started.
-    pub fn set_in_ms(&mut self, ms: i32) {
-        self.in_ms = ms;
+    /// Plays what [`Self::step`] asked for, heard at `pos`; `None` with no view weapon up, which
+    /// leaves the mix as it was.
+    pub fn play(
+        &mut self,
+        audio: &mut AudioSystem,
+        fs: &Pk3Fs,
+        frame: Option<&BreathFrame>,
+        pos: Vec3,
+    ) {
+        if let Some(b) = frame {
+            audio.breath_volumes(b.volumes);
+        }
+        for alias in frame.iter().flat_map(|b| &b.cues) {
+            let v = audio.play_local(fs, alias);
+            if *alias == "weap_sniper_breathin" {
+                self.in_ms = v.and_then(|v| audio.voice_ms(v)).unwrap_or(0);
+            }
+        }
+        if frame.is_some_and(|b| b.heartbeat) {
+            audio.hold(fs, BREATH_ENTITY, "weap_sniper_heartbeat", pos);
+        } else {
+            audio.release(BREATH_ENTITY);
+        }
     }
 
-    /// `ms` is `cg.frametime`, `held` `pm_flags` 0x4000; `volumes` is the record's eleven in
-    /// channel order.
-    pub fn step(&mut self, held: bool, ms: i32, volumes: Option<[f32; 11]>) -> BreathFrame {
+    /// `ms` is `cg.frametime`, `held` CoD2's `pm_flags` 0x4000 or CoD4's `weapFlags` 4; `volumes`
+    /// is the record's eleven in channel order.
+    pub fn step(
+        &mut self,
+        dvars: BreathDvars,
+        held: bool,
+        ms: i32,
+        volumes: Option<[f32; 11]>,
+    ) -> BreathFrame {
         let mut out = BreathFrame::default();
         if self.delay_ms > 0 {
             self.delay_ms -= ms;
         }
-        let delay = (BREATH_SND_DELAY_S * 1000.0) as i32;
+        let delay = (dvars.snd_delay_s * 1000.0) as i32;
         if !held {
             if self.held_ms >= 0 {
-                self.held_ms += ms;
-                if self.held_ms > (BREATH_HOLD_S * 1000.0) as i32 {
+                self.held_ms = self.held_ms.saturating_add(ms);
+                if self.held_ms > (dvars.hold_s * 1000.0) as i32 {
                     out.cues.push("weap_sniper_breathgasp");
                 } else if self.delay_ms < 1 {
                     out.cues.push("weap_sniper_breathout");
@@ -280,7 +319,7 @@ impl HoldBreath {
             self.lerp = vcod_cod2::pmove::aim::diff_track(
                 1.0,
                 self.lerp,
-                BREATH_SND_LERP,
+                dvars.snd_lerp,
                 ms as f32 * 0.001,
             );
             if self.held_ms < 0 {
@@ -294,7 +333,7 @@ impl HoldBreath {
             } else if self.in_ms < self.held_ms {
                 out.heartbeat = true;
             }
-            self.held_ms += ms;
+            self.held_ms = self.held_ms.saturating_add(ms);
         }
         if self.lerp != 0.0 {
             let f = self.lerp;
@@ -411,10 +450,11 @@ pub(in crate::play) mod tests {
     #[test]
     fn the_breath_hold_breathes_and_mixes() {
         let vols = Some([0.5; 11]);
+        let step = |b: &mut HoldBreath, held, ms, vols| b.step(BreathDvars::COD2, held, ms, vols);
         let mut b = HoldBreath::default();
-        let f = b.step(false, 16, vols);
+        let f = step(&mut b, false, 16, vols);
         assert_eq!(f, BreathFrame::default());
-        let f = b.step(true, 100, vols);
+        let f = step(&mut b, true, 100, vols);
         assert_eq!(f.cues, ["weap_sniper_breathin"]);
         assert!(!f.heartbeat);
         // DiffTrack: a fifth of the gap at 2 a second over 100 ms.
@@ -423,29 +463,32 @@ pub(in crate::play) mod tests {
             "{:?}",
             f.volumes
         );
-        b.set_in_ms(300);
-        assert!(!b.step(true, 100, vols).heartbeat, "held 100 of 300");
-        assert!(!b.step(true, 100, vols).heartbeat);
-        assert!(!b.step(true, 100, vols).heartbeat, "held 300 of 300");
-        assert!(b.step(true, 100, vols).heartbeat);
+        b.in_ms = 300;
+        assert!(!step(&mut b, true, 100, vols).heartbeat, "held 100 of 300");
+        assert!(!step(&mut b, true, 100, vols).heartbeat);
+        assert!(!step(&mut b, true, 100, vols).heartbeat, "held 300 of 300");
+        assert!(step(&mut b, true, 100, vols).heartbeat);
         // The breath in's delay runs out 1 s after it.
         for _ in 0..6 {
-            b.step(true, 100, vols);
+            step(&mut b, true, 100, vols);
         }
-        let f = b.step(false, 100, vols);
+        let f = step(&mut b, false, 100, vols);
         assert_eq!(f.cues, ["weap_sniper_breathout"]);
         assert_eq!(f.volumes, None);
         // Again at once: the breath out's delay runs, so no breath in, and
         // the heartbeat starts on the next frame.
-        let f = b.step(true, 100, vols);
+        let f = step(&mut b, true, 100, vols);
         assert!(f.cues.is_empty());
-        assert!(b.step(true, 100, vols).heartbeat);
+        assert!(step(&mut b, true, 100, vols).heartbeat);
         for _ in 0..50 {
-            b.step(true, 100, vols);
+            step(&mut b, true, 100, vols);
         }
-        assert_eq!(b.step(false, 100, vols).cues, ["weap_sniper_breathgasp"]);
+        assert_eq!(
+            step(&mut b, false, 100, vols).cues,
+            ["weap_sniper_breathgasp"]
+        );
         // No record, no mix.
-        assert_eq!(b.step(true, 100, None).volumes, None);
+        assert_eq!(step(&mut b, true, 100, None).volumes, None);
     }
 
     #[test]
