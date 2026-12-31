@@ -70,7 +70,7 @@ Arity is the count of numeric tokens: 1 fixed, 2 min/max (uniform per spawn), 3 
 | `radius` | 1 (137), 2 (192) | `radius 1 14` | `Emitter`, `OrientedParticle`, `Tail`, `Cylinder`, `FxRunner` | game units |
 | `height` | 1 (63), 2 (90) | `height 50 32` | `Particle`, `OrientedParticle`, `Tail`, `Line`, `Cylinder`, `FxRunner` | game units |
 | `rotation` | 1 (5), 2 (665) | `rotation 180 -360` | `Particle`, `Decal`, `OrientedParticle` | degrees, initial roll |
-| `rotationDelta` | 1 (27), 2 (487) | `rotationDelta 1 -2` | `Particle`, `OrientedParticle` | degrees/s |
+| `rotationDelta` | 1 (27), 2 (487) | `rotationDelta 1 -2` | `Particle`, `OrientedParticle` | degrees per 100 ms (R14) |
 | `angle` | 3 (7), 6 (39) | `angle 122 0 0 2 0 0` | `Emitter` only | degrees, initial model angles |
 | `angleDelta` | 6 (65) | `angleDelta 12 0 0 11 0 0` | `Emitter` only | INFERRED: degrees per 100 ms (R9) |
 | `bounce` | 1 (21), 2 (3) | `bounce 0.5 0.7` | `Emitter`, `Tail` | elasticity (R9) |
@@ -180,7 +180,7 @@ R7 reads the template initializer; this table states the result per key, with th
 
 - `life`, `delay`: ms. INFERRED from scale: `fx/explosions/shock.efx`'s `Cylinder` ring `life 211`, `default_hit.efx`'s `Decal` `life 8000` (a bullet hole fading over 8 s), `grenade2.efx`'s scorch `Decal` `life 4e+004`, `tracers.efx`'s `Tail` `life 3700 4300` and `delay 300 100`. Seconds or ticks are off by orders of magnitude. R8's `ftol(life)` for a decal's mark lifetime agrees.
 - `velocity`, `acceleration`, `gravity`: units/s and units/s². VERIFIED (R9): the integrator scales by `frametime * 0.001`. `tracers.efx`'s 11900/11800 is about 990 ft/s at an inch a unit.
-- `rotation`, `angle`: degrees; `rotationDelta`: degrees/s. INFERRED from the values: `[-360, 360]` clusters; radians would make `rotation 360 -360` 22,900 degrees. `angleDelta`: INFERRED per 100 ms (R9).
+- `rotation`, `angle`: degrees. INFERRED from the values: `[-360, 360]` clusters; radians would make `rotation 360 -360` 22,900 degrees. `rotationDelta`: degrees per 100 ms (R14). `angleDelta`: INFERRED per 100 ms (R9).
 - `radius`, `height`, `origin`, `origin2`, `size`, `size2`, `length`, `cullrange`: game units. INFERRED: the only reading consistent with `origin` in the same blocks.
 - `rgb`, `alpha`: `[0, 1]`; every value in the corpus falls there.
 - `bounce`: elasticity (R9); values cluster in `[0.5, 2]`.
@@ -433,7 +433,7 @@ From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0x
 - UO's runner adds the near end back: instance `i` waits `ftol(i * step + delay.min)` ms (`CoDUOMP.exe` 0x4a7218..0x4a723d, the `fadd` at 0x4a722f); 1.5's (`CoDMP.exe` 0x499078..0x499088) does not. VERIFIED (the instructions), and VERIFIED, film: `1st_exp_v2.efx`'s fire (`delay 1000 7000`) shows a second after a vehicle's death on UO. vcod: `UoRules::even_from_min`.
 - VERIFIED, 1.1 paks: 91 blocks in 50 files set it (Particle 67, OrientedParticle 10, Emitter 6, Tail 5, FxRunner 3); 26 blocks in 19 files have a non-zero `delay`. Six with one value (`delay 100`: `cannon/dust`, `fire/medFireLightSmoke`, `fire/medFireTop`, `fire/smallFireWindow`, `smoke/largethick`, `smoke/largethick2`) spawn every instance at 0 ms; count-1 blocks (`tagged/tracers`, `tagged/verlingtracer`, `atmosphere/verlingpop`, `atmosphere/antiair_tracers2`, the `jh_animfire*` ones) take 0 where the range drew; `bridgelinger` (`3e4 4e4`, count 7 or 8) and `oneshotblacksmokelinger` (`1.5e5 2.1e5`, count 90 to 120) step from 0 by about 1.3 s and 0.6 s.
 - Other bits: `org2fromTrace` 0x10, `traceImpactFx` 0x20, `org2isOffset` 0x40, `cheapOrg2Calc` 0x200, `axisFromSphere` 0x2, `randrotaroundfwd` 0x1000, `rgbComponentInterpolation` 0x4000, `affectedByWind` 0x10000, `lessAttenuation` 0x20000.
-- `affectedByWind` (0x10000): VERIFIED (the instructions), CoDUOMP.exe 0x4a7eba..0x4a7f18: on a `Particle`, `OrientedParticle`, `Tail` or `Emitter` one draw of the `wind` range (+0x120/+0x124, parser 0x4ac280, 0 without the key) times 0.01 times the wind vector joins the velocity. It is added after the turn into the element's frame, so it stays in world axes with or without `absoluteVel`, and as the element is created, so a delayed one takes the wind of the frame it falls due in and one in flight keeps what it left with. The vector is what a script set (`coduo-diff.md` 13.1). 1.1 and 1.5 only print `FX_PORT wind TBD.`. vcod: `FxSystem::set_wind`.
+- `affectedByWind` (0x10000): VERIFIED (the instructions, and pictures of the retail client under a `setWind`), CoDUOMP.exe 0x4a7eba..0x4a7f18: on a `Particle`, `OrientedParticle`, `Tail` or `Emitter` one draw of the `wind` range (+0x120/+0x124, parser 0x4ac280, 0 without the key) times 0.01 times the wind vector joins the velocity. It is added after the turn into the element's frame, so it stays in world axes with or without `absoluteVel`, and as the element is created, so a delayed one takes the wind of the frame it falls due in and one in flight keeps what it left with. The vector is what a script set (`coduo-diff.md` 13.1). 1.1 and 1.5 only print `FX_PORT wind TBD.`. vcod: `FxSystem::set_wind`.
 - Its users: one block in 1.1's and 1.5's files (`fx/explosions/exploder1.efx`, no `wind` key) and 355 blocks in 159 of United Offensive's 2194, 338 `Particle` and 17 `Tail`, 42 of them without a `wind` key, so still. The multiplayer files reach nine: the smoke trails of the bazooka, panzerschreck and panzerfaust, `fire_trail_25`, a tank's `1st_exp_v2` and `burn_smoke`, and mp_foy's `mp_belltower_exp`. `lofx/` holds low detail copies. No stock script calls `setWind` in multiplayer.
 
 No per-effect or global size scale exists on these paths, and muzzle-flash world effects get no clamping; they are ordinary `Particle`/`Tail`/`Light` primitives.
@@ -644,9 +644,25 @@ Census: all 459 files of 1.1, 460 of 1.5 and 375 of CoD2 read as they did under 
 - VERIFIED (live), UO: over a burst of the mounted MG42 (`_global_hmg_v.efx`, `glow`) retail's gun is redder by 15 of 255 over the receiver; over one of the deployed MG34 the mean picture of the gun is vcod's within 1 of 255.
 - vcod: `FxQuad::depth_hack`; `fx.wgsl` gives such a vertex the gun's depth. An `Emitter`'s model does not take it on CoD2.
 
+## R14. The spin of a sprite, and United Offensive's brakes
+
+VERIFIED (the instructions), and VERIFIED (pictures, a pak with a sprite a rule played in the retail 1.1 and UO clients and in vcod: every angle and place agrees over five seconds). `dt` is the frame's time in seconds.
+
+- The spin, 1.1 (CoDMP.exe 0x48e9c0 for a `Particle`, 0x48ed39 for an `OrientedParticle`) and 1.5 (0x493f50): each frame `rotation += rotationDelta * 10 * dt`, so the key counts degrees per 100 ms, then `rotationDelta *= 1 - 0.65 * dt` (0x568f00, 0x568efc). A puff of `rotationDelta 15` turns 150 degrees a second at first and 230 in all.
+- United Offensive's (CoDUOMP.exe 0x4a20c0) does the same while `rotationAccel` is within 1e-6 of 0. Else `rotationDelta += rotationAccel * dt` takes the place of the decay.
+- `clampRotation` (`flags`, 0x8 at template +0xb8) with `rotationClamp`, in `rotationDelta`'s unit: the spin that would pass the clamp in this frame, from either side, takes its value, the acceleration goes to 0 and the flag is dropped, so from the next frame on the spin dies away. Until then nothing decays. A spin already past its clamp and moving on starts at the clamp and stays there (0x4a86d1..0x4a8726).
+- `oppositeRotation` (`spawnFlags`, 0x80000): where the drawn `rotationAccel` and `rotationDelta` have one sign, the acceleration changes its own (0x4a869c). Before the clamp's test.
+- `velocityClamp` (template +0x190..+0x1a4) with `clampVelocityX`, `Y`, `Z` or `clampVelocity` for all three (`flags`, 0x1, 0x2, 0x4): 0x4a1700 adds `acceleration * dt` to the velocity, and a flagged axis that would pass its clamp in this frame, from either side, takes the clamp's value and loses its acceleration, gravity's share included. An axis that starts on its clamp, or lands on it to the bit, never meets it, and one that moves away from it runs free (VERIFIED (pictures): 40 units/s braked by 20 at 20 frames a second runs through a clamp of 10). The spin's sum is compared before it is rounded, so it does not slip through that way. The clamp's unflagged components are zeroed, then it turns into the element's frame as the velocity does (`absoluteVel` keeps both, 0x4a7d5a), and into the tag's under `relative`; the flags name the axes of the frame it ends up in.
+- `oppositeAccel` (`spawnFlags`, 0x40000): on each world axis where velocity times acceleration is above 1e-7 the acceleration changes its sign (0x4a7fe7), so it brakes.
+- The order as an element is created: velocity and acceleration turn into world axes, the wind joins (R6), `oppositeAccel`, gravity on z, the overshoot of a delayed one, the tag's frame. Each frame: 0x4a1700, the move, the trace and the bounce (R9) with what is left of the acceleration, then the spin. The bounce does not look at the clamps.
+- `Particle` and `OrientedParticle` spin. The velocity rules hold for every primitive the update 0x4a12e0 moves.
+- 1.1 and 1.5 know none of these six tokens and keys (no such string in either `CoDMP.exe`).
+- Stock United Offensive: `oppositeAccel` in 124 files, `oppositeRotation` 111, `clampVelocity*` 97, `velocityClamp` 48, `clampRotation` 144, `rotationAccel` 146; the multiplayer files reach 9, 23, 9, 5, 23 and 24 of them, `smoke_grenade`, `artillery_*`, `grenade_water` and a tank's `2nd_exp` among them.
+- vcod: `fx::sim::Start`, `update_origin` and `spin`; the UO keys behind `UoRules::brakes`.
+
 ## What vcod implements from this, and what it doesn't
 
-Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` on `Tail` and `Cylinder`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length, `Line`, `OrientedParticle`), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
+Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` on `Tail` and `Cylinder`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length, `Line`, `OrientedParticle`), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`), R11 (the play axes) and R14 (spin and brakes).
 
 Not implemented:
 

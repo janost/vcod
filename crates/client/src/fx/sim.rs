@@ -2,10 +2,10 @@
 //! steps it, and flattens it into [`FxQuad`]/[`FxLight`] data. No wgpu, no
 //! wire knowledge. Engine semantics: `docs/research/efx-grammar.md`, R1 to R10.
 
-use crate::fx::efx::{self, Effect, Emitter, Kind, R1, R3, Ramp, RampMode};
+use crate::fx::efx::{self, Effect, Emitter, Kind, R1, R3, Ramp, RampMode, brake};
 use crate::fx::{cod2, cod2_cloud, cod2_tracer, cod4_trail};
 use crate::marks::{Fade, MarkRequest};
-use glam::Vec3;
+use glam::{BVec3, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use vcod_cod2::efx::{attr, spawn};
@@ -270,19 +270,23 @@ impl Lay {
 
 struct Particle {
     spawn: f64, // absolute seconds, after delay
-    /// Delayed, and stamped with the frame it falls due in (0x49f310).
-    waits: bool,
+    /// A delayed element's, until it falls due.
+    held: Option<Held>,
     lay: Lay,
     life: f32, // seconds
-    /// Bolt-local while `bolt` is set, like `vel` and `accel`.
+    /// Bolt-local while `bolt` is set, like `vel`, `accel` and `vel_clamp`.
     pos: Vec3,
     vel: Vec3,
     /// `acceleration` with `gravity` added on z, world space.
     accel: Vec3,
-    /// The share of the wind a delayed element starts with, 0 to 1.
-    wind: f32,
-    rot: f32, // degrees
-    rot_delta: f32,
+    /// Where each axis in `clamped` stops, units/s (UO only).
+    vel_clamp: Vec3,
+    clamped: BVec3,
+    rot: f32,       // degrees
+    rot_delta: f32, // degrees per 100 ms
+    /// What `rot_delta` gains in a second, and where that ends (UO only).
+    rot_accel: f32,
+    rot_clamp: Option<f32>,
     /// Half-extent at spawn and at death (grammar doc R4).
     size0: f32,
     size1: f32,
@@ -331,10 +335,6 @@ struct Particle {
     /// The bolt's frame as the particle last stood on it: where a deathfx
     /// plays once the tag is gone.
     last_frame: Option<BoltFrame>,
-    /// A delayed element of an effect played on a tag, held in the tag's
-    /// frame until it falls due and posed there on the tag as it then
-    /// stands (0x493f40), with its gravity.
-    repose: Option<f32>,
     /// A CoD2 element's channels and spawn frame (`fx::cod2`).
     cod2: Option<Box<cod2::Live>>,
     /// [`Emitter::cod4`].
@@ -465,6 +465,37 @@ impl Slots {
                 gone.binary_search(&(i - 1)).is_err()
             });
         }
+    }
+}
+
+/// What a delayed element is still owed as it falls due.
+#[derive(Clone, Copy)]
+struct Held {
+    start: Start,
+    /// Kept in its effect's tag's frame till then, and posed on the tag as it then stands
+    /// (0x493f40).
+    repose: bool,
+}
+
+/// What joins an element's motion in world axes in the frame it starts (CoDUOMP.exe
+/// 0x4a7eba..0x4a8052).
+#[derive(Clone, Copy)]
+struct Start {
+    /// The share of the wind it takes, 0 to 1.
+    wind: f32,
+    /// `oppositeAccel`: the acceleration brakes every axis.
+    oppose: bool,
+    gravity: f32,
+}
+
+impl Start {
+    fn join(&self, vel: &mut Vec3, accel: &mut Vec3, wind: Vec3) {
+        *vel += wind * self.wind;
+        if self.oppose {
+            let speeds_up = (*vel * *accel).cmpgt(Vec3::splat(1e-7));
+            *accel = Vec3::select(speeds_up, -*accel, *accel);
+        }
+        accel.z += self.gravity;
     }
 }
 
@@ -1229,14 +1260,6 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         if em.flags & attr::ABSOLUTE_VEL2 == 0 {
             accel = turned(accel);
         }
-        // Never turned by the element's frame (CoDUOMP.exe 0x4a7eba, grammar doc R6).
-        let wind = match em.cod2 {
-            None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
-            _ => 0.0,
-        };
-        if due(spawn, now) {
-            vel += cx.wind * wind;
-        }
         let pose = em.cod4_frame.map(|run| match run {
             efx::Cod4Frame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
             // a bolted element turns with the tag as it stands
@@ -1265,11 +1288,49 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         let mut pos = base;
 
-        // Gravity joins the acceleration on world z (0x494050).
-        let gravity = sample_r1(rng, em.gravity);
-        accel.z += gravity;
+        let brakes = if cx.uo.brakes { em.brakes } else { 0 };
+        let start = Start {
+            wind: match em.cod2 {
+                None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
+                _ => 0.0,
+            },
+            oppose: brakes & brake::OPPOSITE_ACCEL != 0,
+            gravity: sample_r1(rng, em.gravity),
+        };
+        let held = !due(spawn, now);
+        if !held {
+            start.join(&mut vel, &mut accel, cx.wind);
+        }
+        let clamped = BVec3::new(
+            brakes & brake::CLAMP_VELOCITY_X != 0,
+            brakes & brake::CLAMP_VELOCITY_Y != 0,
+            brakes & brake::CLAMP_VELOCITY_Z != 0,
+        );
+        // Turned with the velocity, though the flags name the axes it ends up on (0x4a7d2c).
+        let mut vel_clamp = Vec3::ZERO;
+        if clamped.any() {
+            vel_clamp = Vec3::select(clamped, sample_r3(rng, em.velocity_clamp), Vec3::ZERO);
+            if em.flags & attr::ABSOLUTE_VEL == 0 {
+                vel_clamp = turned(vel_clamp);
+            }
+        }
         let rot = sample_r1(rng, em.rotation);
-        let rot_delta = sample_r1(rng, em.rotation_delta);
+        let mut rot_delta = sample_r1(rng, em.rotation_delta);
+        let (mut rot_accel, mut rot_clamp) = (0.0, None);
+        if cx.uo.brakes {
+            rot_accel = sample_r1(rng, em.rotation_accel);
+            if brakes & brake::OPPOSITE_ROTATION != 0 && rot_accel * rot_delta > 0.0 {
+                rot_accel = -rot_accel;
+            }
+            if brakes & brake::CLAMP_ROTATION != 0 {
+                let clamp = sample_r1(rng, em.rotation_clamp);
+                // Already past it and going on (0x4a86d1).
+                if (rot_delta - clamp) * rot_accel > 0.0 {
+                    (rot_delta, rot_accel) = (clamp, 0.0);
+                }
+                rot_clamp = Some(clamp);
+            }
+        }
         let (size0, size1) = sample_curve(rng, &em.size);
         // The constructor copies `size` into `size2` without the flag
         // (CoDMP.exe 0x49f360), but on a `Cylinder` (0x49ffb0).
@@ -1413,7 +1474,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             Box::new(l)
         });
         // A delayed non-`relative` element waits in the tag's frame.
-        let repose = posed.filter(|_| bolt.is_none() && !due(spawn, now));
+        let repose = posed.filter(|_| bolt.is_none() && held);
         if let Some((_, frame)) = repose {
             if let Some(l) = &mut live {
                 l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
@@ -1421,7 +1482,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             pos = frame.unrotate(pos - frame.origin);
             lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
             vel = frame.unrotate(vel);
-            accel = frame.unrotate(accel - Vec3::Z * gravity);
+            accel = frame.unrotate(accel);
+            vel_clamp = frame.unrotate(vel_clamp);
             if let Some(e) = &mut emit {
                 e.pos = pos;
                 e.vel = vel;
@@ -1438,6 +1500,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
             vel = frame.unrotate(vel);
             accel = frame.unrotate(accel);
+            vel_clamp = frame.unrotate(vel_clamp);
             if let Some(e) = &mut emit {
                 e.pos = pos;
                 e.vel = vel;
@@ -1446,15 +1509,21 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         let p = Particle {
             spawn,
-            waits: !due(spawn, now) && !em.cod4,
+            held: held.then_some(Held {
+                start,
+                repose: repose.is_some(),
+            }),
             lay,
             life,
             pos,
             vel,
             accel,
-            wind,
+            vel_clamp,
+            clamped,
             rot,
             rot_delta,
+            rot_accel,
+            rot_clamp,
             size0,
             size1,
             height0,
@@ -1483,7 +1552,6 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             stop: cx.stop,
             bolt: bolt.or(repose).map(|(id, _)| id),
             last_frame: bolt.map(|(_, f)| f),
-            repose: repose.map(|_| gravity),
             cod2: live,
             cod4: em.cod4,
             lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
@@ -1498,7 +1566,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             cluster: 0,
         };
 
-        if p.waits {
+        if held && !p.cod4 {
             if out.waiting.len() < MAX_WAITING {
                 out.waiting.push(p);
             }
@@ -1606,6 +1674,23 @@ fn start_late(p: &mut Particle, now: f64) {
     }
 }
 
+/// What a frame does to a sprite's spin (CoDMP.exe 0x48e9c0, CoDUOMP.exe 0x4a20c0): it dies away
+/// by itself, or runs on `rotationAccel` up to its clamp.
+fn spin(p: &mut Particle, dt: f32) {
+    let from = f64::from(p.rot_delta);
+    // Compared before it is rounded: a sum that comes out on the clamp has passed it.
+    let to = from + f64::from(p.rot_accel) * f64::from(dt);
+    let left = |v: f64| p.rot_clamp.map_or(0.0, |clamp| f64::from(clamp) - v);
+    if left(to) * left(from) < 0.0 {
+        p.rot_delta = p.rot_clamp.take().unwrap_or_default();
+        p.rot_accel = 0.0;
+    } else if p.rot_clamp.is_none() && p.rot_accel.abs() <= 1e-6 {
+        p.rot_delta *= 1.0 - dt * 0.65;
+    } else {
+        p.rot_delta = to as f32;
+    }
+}
+
 /// Delayed particles wait, expired ones drop. Effects the step starts
 /// (impacts, emits, deaths) land in `chains`.
 fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: &mut Vec<Chain>) {
@@ -1614,34 +1699,41 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
         if now < p.spawn {
             return true;
         }
-        if let Some(gravity) = p.repose.take() {
-            // Posed on the tag as it stands now; a tag that no longer poses
-            // spawns nothing (0x493f40, by its call of 0x49e8d0).
-            let Some(f) = p.bolt.take().and_then(|id| cx.bolts.get(&id).copied()) else {
-                return false;
-            };
-            p.pos = f.origin + f.rotate(p.pos);
-            p.lay = p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d));
-            p.vel = f.rotate(p.vel);
-            p.accel = f.rotate(p.accel) + Vec3::Z * gravity;
-            if let Some(l) = &mut p.cod2 {
-                l.carry(|v| f.origin + f.rotate(v), |d| f.rotate(d));
+        if let Some(Held { start, repose }) = p.held.take() {
+            let tag = p.bolt.and_then(|id| cx.bolts.get(&id).copied());
+            if repose {
+                // Posed on the tag as it stands now; a tag that no longer poses
+                // spawns nothing (0x493f40, by its call of 0x49e8d0).
+                let Some(f) = tag else {
+                    return false;
+                };
+                p.bolt = None;
+                p.pos = f.origin + f.rotate(p.pos);
+                p.lay = p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d));
+                p.vel = f.rotate(p.vel);
+                p.accel = f.rotate(p.accel);
+                p.vel_clamp = f.rotate(p.vel_clamp);
+                if let Some(l) = &mut p.cod2 {
+                    l.carry(|v| f.origin + f.rotate(v), |d| f.rotate(d));
+                }
+                if let Some(e) = &mut p.emit4 {
+                    e.at = p.pos;
+                }
+                if let Some(d) = p.debris.as_mut().filter(|d| d.cod4.is_none()) {
+                    d.angles += super::vectoangles(f.axis.0);
+                }
             }
-            if let Some(e) = &mut p.emit {
-                e.pos = p.pos;
-                e.vel = p.vel;
+            match tag.filter(|_| !repose) {
+                Some(f) => {
+                    let (mut vel, mut accel) = (f.rotate(p.vel), f.rotate(p.accel));
+                    start.join(&mut vel, &mut accel, cx.wind);
+                    (p.vel, p.accel) = (f.unrotate(vel), f.unrotate(accel));
+                }
+                None => start.join(&mut p.vel, &mut p.accel, cx.wind),
             }
-            if let Some(e) = &mut p.emit4 {
-                e.at = p.pos;
+            if !p.cod4 {
+                start_late(p, now);
             }
-            if let Some(d) = p.debris.as_mut().filter(|d| d.cod4.is_none()) {
-                d.angles += super::vectoangles(f.axis.0);
-            }
-        }
-        if std::mem::take(&mut p.waits) {
-            let tag = p.bolt.and_then(|id| cx.bolts.get(&id));
-            p.vel += tag.map_or(cx.wind, |f| f.unrotate(cx.wind)) * p.wind;
-            start_late(p, now);
         }
         let frame = match p.bolt {
             None => None,
@@ -1670,9 +1762,12 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
         }
         if let Some(l) = &p.cod2 {
             // Degrees per 100 ms (cod2-efx.md 4.3).
-            p.rot_delta = l.rotation_delta(p.frac(now)) * 10.0;
+            p.rot_delta = l.rotation_delta(p.frac(now));
         }
-        p.rot += p.rot_delta * dt;
+        p.rot += p.rot_delta * dt * 10.0;
+        if p.cod2.is_none() {
+            spin(p, dt);
+        }
         p.ramps.iter_mut().for_each(|r| r.roll(rng));
         let (age_ms, life_ms) = (p.age(now) * 1000.0, p.life * 1000.0);
         if let Some(d) = &mut p.debris {
@@ -1929,7 +2024,11 @@ fn update_origin(
             at
         }
         None => {
-            p.vel += p.accel * dt;
+            let to = p.vel + p.accel * dt;
+            // An axis that meets its clamp from either side stays there (CoDUOMP.exe 0x4a1700).
+            let meets = ((p.vel_clamp - to) * (p.vel_clamp - p.vel)).cmplt(Vec3::ZERO) & p.clamped;
+            p.vel = Vec3::select(meets, p.vel_clamp, to);
+            p.accel = Vec3::select(meets, Vec3::ZERO, p.accel);
             p.pos + p.vel * dt + 0.5 * p.accel * dt * dt
         }
     };
@@ -2307,15 +2406,18 @@ fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
 fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width: f32) -> Particle {
     Particle {
         spawn,
-        waits: false,
+        held: None,
         lay: Lay::View,
         life,
         pos: head,
         vel,
         accel: Vec3::ZERO,
-        wind: 0.0,
+        vel_clamp: Vec3::ZERO,
+        clamped: BVec3::FALSE,
         rot: 0.0,
         rot_delta: 0.0,
+        rot_accel: 0.0,
+        rot_clamp: None,
         size0: width,
         size1: width,
         height0: width,
@@ -2344,7 +2446,6 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         stop: f64::INFINITY,
         bolt: None,
         last_frame: None,
-        repose: None,
         cod2: None,
         cod4: false,
         lit: Vec3::ONE,
@@ -2438,6 +2539,8 @@ pub struct UoRules {
     /// `evenDistribution` spreads the delays from the shortest one, not from 0
     /// (CoDUOMP.exe 0x4a722f).
     pub even_from_min: bool,
+    /// [`Emitter::brakes`] and `rotationAccel` are read.
+    pub brakes: bool,
 }
 
 /// A United Offensive `CameraShake` element (CoDUOMP.exe 0x4a908a): the
@@ -5370,6 +5473,123 @@ mod tests {
         s.set_tag_bolts(&HashMap::new());
         s.step(0.2, 0.2, None);
         assert_eq!(s.counts().0, 0);
+    }
+
+    /// CoDUOMP.exe 0x4a7fe7, 0x4a869c, 0x4a1700 and 0x4a20c0; the spin that dies away is every
+    /// CoD1 client's (CoDMP.exe 0x48e9c0).
+    #[test]
+    fn an_element_brakes_and_spins_as_its_keys_say() {
+        // Velocity, spin and angle after steps of 0.5 and 1 s, played facing +y.
+        let run = |uo: bool, keys: &str| {
+            let mut fs = Pk3Fs::empty();
+            let file = format!("Particle\n{{\nlife 10000\n{keys}\nshaders gfx/a\n}}\n");
+            fs.overlay("fx/a.efx", file.into_bytes());
+            let mut s = FxSystem::new();
+            s.set_uo_rules(UoRules {
+                brakes: uo,
+                ..UoRules::default()
+            });
+            let at = SpawnAt::Oriented {
+                pos: Vec3::ZERO,
+                axis: [Vec3::Y, -Vec3::X, Vec3::Z],
+            };
+            s.spawn(&fs, "fx/a.efx", at, 0.0);
+            s.step(0.5, 0.5, None);
+            s.step(1.0, 1.5, None);
+            let p = &s.particles[0];
+            (p.vel, p.rot_delta, p.rot)
+        };
+        let vel = "velocity 100 0 100\nacceleration 40 0 -40\n";
+        let clamp = format!("{vel}velocityClamp 110 0 70\n");
+        for (case, uo, keys, want) in [
+            ("as written", true, vel.into(), [0.0, 160.0, 40.0]),
+            (
+                "oppositeAccel",
+                true,
+                format!("{vel}spawnFlags oppositeAccel"),
+                [0.0, 40.0, 40.0],
+            ),
+            (
+                "gravity after oppositeAccel",
+                true,
+                format!("{vel}gravity 20\nspawnFlags oppositeAccel"),
+                [0.0, 40.0, 70.0],
+            ),
+            (
+                "oppositeAccel on 1.1",
+                false,
+                format!("{vel}spawnFlags oppositeAccel"),
+                [0.0, 160.0, 40.0],
+            ),
+            (
+                "clampVelocity",
+                true,
+                format!("{clamp}flags clampVelocity"),
+                [0.0, 110.0, 70.0],
+            ),
+            (
+                "clampVelocityZ",
+                true,
+                format!("{clamp}flags clampVelocityZ"),
+                [0.0, 160.0, 70.0],
+            ),
+            (
+                "clampVelocityX is the world's x",
+                true,
+                format!("{clamp}flags clampVelocityX"),
+                [0.0, 160.0, 40.0],
+            ),
+            ("clamp without its flag", true, clamp, [0.0, 160.0, 40.0]),
+            (
+                "a clamp on the far side",
+                true,
+                format!("{vel}velocityClamp 90 0 120\nflags clampVelocity"),
+                [0.0, 160.0, 40.0],
+            ),
+        ] {
+            let (got, ..) = run(uo, &keys);
+            assert!((got - Vec3::from(want)).length() < 1e-2, "{case}: {got}");
+        }
+        // Half a second, then one: `1 - 0.65 t` of the spin is left after each step.
+        let left = |d: f32| d * 0.675 * 0.35;
+        let turned = |d: f32| d * 5.0 + d * 0.675 * 10.0;
+        for (case, uo, keys, spin, rot) in [
+            ("dies away", true, "", left(4.0), turned(4.0)),
+            ("dies away on 1.1", false, "", left(4.0), turned(4.0)),
+            ("rotationAccel", true, "rotationAccel 2", 7.0, 70.0),
+            (
+                "rotationAccel on 1.1",
+                false,
+                "rotationAccel 2",
+                left(4.0),
+                turned(4.0),
+            ),
+            (
+                "oppositeRotation",
+                true,
+                "rotationAccel 2\nspawnFlags oppositeRotation",
+                1.0,
+                50.0,
+            ),
+            (
+                "clampRotation",
+                true,
+                "rotationAccel 2\nrotationClamp 6\nflags clampRotation",
+                6.0,
+                70.0,
+            ),
+            (
+                "clamped from the start",
+                true,
+                "rotationAccel 2\nrotationClamp 3\nflags clampRotation",
+                3.0,
+                45.0,
+            ),
+        ] {
+            let (_, got, angle) = run(uo, &format!("rotationDelta 4\n{keys}"));
+            assert!((got - spin).abs() < 1e-3, "{case}: spin {got}");
+            assert!((angle - rot).abs() < 1e-2, "{case}: angle {angle}");
+        }
     }
 
     /// CoDUOMP.exe 0x4a7eba.
