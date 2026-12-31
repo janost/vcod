@@ -786,7 +786,7 @@ fn top_up_start_ammo(
 /// `Add_Ammo` (1.1 0x4ca10, CoD2 Mac 0x1b0e30): `add` rounds into the reserve; with `fill`, or for
 /// a `clipOnly` weapon, what the clip lacks moves out of the reserve. The reserve is capped at
 /// `maxAmmo`.
-fn add_ammo(
+pub(super) fn add_ammo(
     host: &mut GameHost,
     client: usize,
     def: &vcod_common::weapon::WeaponDef,

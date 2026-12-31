@@ -180,8 +180,8 @@ no listen server, no PunkBuster, the UI DLL ignored, no authorize server,
 rcon's subset, `sv_fps` fixed at 20.
 
 - Audio has had little checking by ear, tank engines included.
-- Script functions UO adds that vcod lacks: `giveclipammo`, `playfxonplayer`,
-  `setwind` ([coduo-diff.md](../research/coduo-diff.md) 13).
+- Script functions UO adds that vcod lacks: `playfxonplayer`, `setwind`
+  ([coduo-diff.md](../research/coduo-diff.md) 13).
 
 ## Beyond retail
 

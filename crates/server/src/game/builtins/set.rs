@@ -137,7 +137,10 @@ impl BuiltinSet {
     }
 
     fn build(game: Game, functions: &[&[&'static str]], methods: &[&[&'static str]]) -> BuiltinSet {
-        let imps: HashMap<&'static str, Builtin> = implementations().collect();
+        let mut imps: HashMap<&'static str, Builtin> = implementations().collect();
+        if game == Game::Cod1 {
+            imps.extend(super::cod1::NAMES.iter().copied());
+        }
         let mut names: HashMap<&'static str, Entry> = HashMap::new();
         let mut add = |n: &'static str, method: bool| {
             let e = names.entry(n).or_insert(Entry {
@@ -1008,7 +1011,7 @@ mod tests {
     #[test]
     fn implementations_are_unique() {
         let mut seen = std::collections::HashSet::new();
-        for (n, _) in implementations() {
+        for (n, _) in implementations().chain(super::super::cod1::NAMES.iter().copied()) {
             assert!(seen.insert(n), "{n} has two handlers");
         }
     }
@@ -1016,7 +1019,7 @@ mod tests {
     #[test]
     fn every_handler_is_a_retail_name() {
         let uo = BuiltinSet::of(&PROTOCOL_V22);
-        for (n, _) in implementations() {
+        for (n, _) in implementations().chain(super::super::cod1::NAMES.iter().copied()) {
             assert!(uo.get(n).is_some(), "{n} is in no retail table");
         }
     }
@@ -1089,15 +1092,15 @@ mod tests {
     }
 
     /// Each page's `Script functions` bullet holds what a mod's scripts miss there; 1.5's and UO's
-    /// add to the list before them.
+    /// add to the list before them. A version that misses nothing has no bullet.
     #[test]
     fn the_feature_pages_list_every_script_function_without_a_handler() {
         let bullet = |page: &str, head: &str| -> Vec<String> {
             let path = format!("../../docs/features/{page}.md");
             let text = std::fs::read_to_string(path).unwrap();
-            let from = text
-                .find(head)
-                .unwrap_or_else(|| panic!("{page}.md has no {head:?}"));
+            let Some(from) = text.find(head) else {
+                return Vec::new();
+            };
             let list = &text[from + head.len()..];
             let ends = ["\n- ", "\n\n"].map(|e| list.find(e).unwrap_or(list.len()));
             let list = &list[..ends[0].min(ends[1])];
