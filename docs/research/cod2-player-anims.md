@@ -491,7 +491,7 @@ vcod-server runs the event on the playerstate with the line
 corpse's CoD2 `eFlags` on the wire and takes the fresh bit out at
 `deathAnimDuration`. The corpse falls under `TR_GRAVITY` until it rests and moves by its
 death anim's root motion each frame (`game::cod2_corpse::run`,
-`vcod_cod2::rootdelta::rel_delta`; cod2-combat.md 6.2).
+`vcod_common::rootdelta::rel_delta`; cod2-combat.md 6.2).
 
 ## 11. The server's DObj pose
 

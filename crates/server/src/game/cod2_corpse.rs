@@ -8,6 +8,7 @@ use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::rootdelta;
 
 use super::bodies::Body;
 use super::corpse::{CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
@@ -68,7 +69,7 @@ impl CorpseWorld for CollisionWorld {
 
 /// `G_RunCorpseMove` (lnxded 0x8107846, Mac 0x1b00ae) for one CoD2 body,
 /// `delta` its death anim's root motion this frame
-/// ([`vcod_cod2::rootdelta::rel_delta`]).
+/// ([`vcod_common::rootdelta::rel_delta`]).
 pub fn run(
     world: &CollisionWorld,
     body: &mut Body,
@@ -116,7 +117,7 @@ impl super::cod2::Cod2Level {
                 let old = a.time;
                 let f = vcod_cod2::rootdelta::frequency(&x);
                 a.time = vcod_cod2::rootdelta::step_time(old, dtime, 1.0, f, x.looping);
-                delta = vcod_cod2::rootdelta::rel_delta(&x, old, a.time);
+                delta = rootdelta::rel_delta(&x, old, a.time, rootdelta::Build::Cod2).travel;
             }
             let Some(body) = self.rt.host.bodies.body_mut(n) else {
                 continue;

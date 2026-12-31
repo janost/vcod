@@ -91,24 +91,6 @@ fn read_header(name: &str, r: &mut Reader) -> Result<Header> {
     })
 }
 
-/// A root move turned back by the root's yaw, given as a half quaternion's unnormalized `(z, w)`; a
-/// zero one leaves it. The sums group as CoD2's do (lnxded 0x80bdd54, cod2-combat.md 6.2).
-pub fn unturn_by_yaw(v: Vec3, [z, w]: [f32; 2]) -> Vec3 {
-    let len2 = w * w + z * z;
-    if len2 == 0.0 {
-        return v;
-    }
-    let scale = 2.0 / len2;
-    // The turn's sine and 1 - cosine.
-    let sin = scale * (w * z);
-    let versin = scale * (z * z);
-    Vec3::new(
-        v.x * (1.0 - versin) + v.y * sin,
-        v.y - (v.x * sin + v.y * versin),
-        v.z,
-    )
-}
-
 /// The clip's length in ms off the header alone: `XAnimGetLength` (`cod_lnxded`
 /// 0x08088b3d..0x08088b5b), frames over the framerate times 1000.0 on the x87 stack, truncated
 /// (player-model-anim-system.md, "The weapon channel").
