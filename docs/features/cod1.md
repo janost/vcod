@@ -469,11 +469,6 @@ Client:
 
 Server:
 
-- Script functions a mod may call and vcod lacks: `ambientstop`,
-  `setentertime`, `setreverb`, `setwinningplayer`, `setwinningteam`
-  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
-  The server's log warns about each one a map's scripts call; a script
-  thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
   `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`
   ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).

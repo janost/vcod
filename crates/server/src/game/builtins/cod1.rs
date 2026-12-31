@@ -22,6 +22,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getfractionmaxammo", get_fraction_max_ammo),
     ("getnormalhealth", get_normal_health),
     ("setnormalhealth", set_normal_health),
+    ("setwinningplayer", set_winning_player),
+    ("setwinningteam", set_winning_team),
     ("lockdoor", lock_door),
     ("unlockdoor", unlock_door),
     ("isdoorlocked", is_door_locked),
@@ -33,6 +35,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getangledelta", get_angle_delta),
     ("getnumparts", get_num_parts),
     ("getpartname", get_part_name),
+    ("ambientstop", super::env::ambient_stop),
+    ("setreverb", set_reverb),
+    ("setentertime", set_enter_time),
     // UO's.
     ("giveclipammo", give_clip_ammo),
 ];
@@ -153,6 +158,32 @@ fn entity(v: Option<&Value>) -> Result<EntId, ErrorKind> {
         ))),
         None => Err(ErrorKind::BadType("that builtin takes an entity")),
     }
+}
+
+fn set_winner(host: &mut GameHost, winner: i32) -> Ret {
+    let slot = host.allocators.layout().winner;
+    host.configstrings.set(slot, format!("\\winner\\{winner}"));
+    Ok(Value::Undefined)
+}
+
+fn set_winning_player(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let id = entity(args.first())?;
+    set_winner(host, id.0 as i32 + 1)
+}
+
+fn set_winning_team(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let team = string(cx, args.first(), "setWinningTeam takes a team name")?;
+    let winner = match &*team {
+        "allies" => -2,
+        "axis" => -1,
+        "none" => 0,
+        other => {
+            return Err(ErrorKind::Custom(format!(
+                "Illegal team string '{other}'. Must be allies, axis, or none."
+            )));
+        }
+    };
+    set_winner(host, winner)
 }
 
 fn lock_door(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
@@ -286,6 +317,34 @@ fn get_part_name(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> R
         Some(bones) => Ok(Value::String(cx.intern_exact(&bones[index].name))),
         None => Err(ErrorKind::BadType("bad model")),
     }
+}
+
+/// `setReverb(room, wet = 0.5, fade = 0)`: the usage text says 1 for the fade, the code sends 0.
+fn set_reverb(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    const USAGE: &str = "USAGE: player setReverb(\"roomtype\", wetlevel = 0.5, fadetime = 1);\n\
+                         wetlevel is a float from 0 (no effect) to 1 (full effect), fadetime is in \
+                         sec and just modifies wetlevel\n";
+    let to = client_receiver(host, recv)?;
+    if !(1..=3).contains(&args.len()) {
+        return Err(ErrorKind::BadType(USAGE));
+    }
+    let number = |i: usize, or: f32| match args.get(i) {
+        None => Ok(or),
+        v => float(cx, v, USAGE),
+    };
+    let (fade, wet) = (number(2, 0.0)?, number(1, 0.5)?);
+    let room = string(cx, args.first(), USAGE)?;
+    let [wet, fade] = [wet, fade].map(|f| cx.format_number(Value::Float(f)).unwrap_or_default());
+    host.client_commands
+        .push(to, format!("r \"{room}\" {wet} {fade}"));
+    Ok(Value::Undefined)
+}
+
+/// Stores the client's `+0x2154` (UO `+0x458c`), which nothing in the three modules reads.
+fn set_enter_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    client_receiver(host, recv)?;
+    int(cx, args.first(), "setEnterTime takes a number")?;
+    Ok(Value::Undefined)
 }
 
 /// `giveClipAmmo(weapon, clips)`: tops a held weapon's reserve up to that many clips, then fills
