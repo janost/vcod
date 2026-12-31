@@ -268,7 +268,7 @@ mod tests {
             for _ in 0..4 {
                 sv.tick(now);
                 for (_, pkt) in sv.take_outgoing() {
-                    if let Some(msg) = nc.process_in(&pkt, &huff).expect("a netchan packet") {
+                    if let Some(msg) = nc.process_in(&pkt).expect("a netchan packet") {
                         let mut r = MsgReader::new(&msg[4..], &huff);
                         while r.read_byte() == msg::SVC_SERVER_COMMAND {
                             r.read_long();

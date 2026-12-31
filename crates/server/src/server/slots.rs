@@ -678,13 +678,13 @@ mod tests {
         assert_eq!(out[..2], stale[..]);
         let fragment = |p: &[u8]| u32::from_le_bytes(p[..4].try_into().unwrap()) & (1 << 31) != 0;
         assert!(fragment(&out[2]));
-        let mut whole = nc.process_in(&out[2], &huff).unwrap();
+        let mut whole = nc.process_in(&out[2]).unwrap();
         let mut frames = 0;
         while whole.is_none() {
             sv.tick(now + Duration::from_millis(50 * (frames + 1)));
             let out = sv.take_outgoing();
             assert_eq!(out.len(), 1, "one fragment a frame");
-            whole = nc.process_in(&out[0].1, &huff).unwrap();
+            whole = nc.process_in(&out[0].1).unwrap();
             frames += 1;
         }
         assert!(frames >= 1);
@@ -707,7 +707,7 @@ mod tests {
             for (to, pkt) in sv.take_outgoing() {
                 assert_eq!(pkt.len(), 9, "a bare message");
                 let nc = if to == wan { &mut wan_nc } else { &mut lan_nc };
-                let msg = nc.process_in(&pkt, &huff).unwrap().unwrap();
+                let msg = nc.process_in(&pkt).unwrap().unwrap();
                 let mut r = MsgReader::new(&msg[4..], &huff);
                 assert_eq!(r.read_byte(), msg::SVC_EOF, "no commands, no snapshot");
                 *if to == wan { &mut wan_n } else { &mut lan_n } += 1;
@@ -944,7 +944,7 @@ mod tests {
         let pkts = zombie_message(&mut c, 2050, 4, None, p, &huff);
         let mut nc = Netchan::new(1, 7);
         nc.incoming_sequence = 40;
-        let msgbytes = nc.process_in(&pkts[0], &huff).unwrap().unwrap();
+        let msgbytes = nc.process_in(&pkts[0]).unwrap().unwrap();
         let mut r = MsgReader::new(&msgbytes[4..], &huff);
         assert_eq!(r.read_byte(), SVC_SNAPSHOT);
         let mut ring = SnapshotRing::new();
@@ -970,12 +970,12 @@ mod tests {
             };
             sv.tick(t);
             for (_, pkt) in sv.take_outgoing() {
-                let _ = nc.process_in(&pkt, &huff);
+                let _ = nc.process_in(&pkt);
             }
             sv.drop_client(0, "EXE_DISCONNECTED");
             sv.tick(t);
             let out = sv.take_outgoing();
-            let msg = nc.process_in(&out[0].1, &huff).unwrap().unwrap();
+            let msg = nc.process_in(&out[0].1).unwrap().unwrap();
             let mut r = MsgReader::new(&msg[4..], &huff);
             loop {
                 match r.read_byte() {
@@ -1038,7 +1038,7 @@ mod tests {
         for i in 0..40 {
             sv.tick(t);
             for (_, pkt) in sv.take_outgoing() {
-                let _ = nc.process_in(&pkt, &huff);
+                let _ = nc.process_in(&pkt);
             }
             last.server_time = 100 + i * 50;
             let ack = nc.incoming_sequence as i32;
@@ -1075,7 +1075,7 @@ mod tests {
             clock += 50;
             sv.frame_sent(ms(clock));
             for (_, pkt) in sv.take_outgoing() {
-                let _ = nc.process_in(&pkt, &huff);
+                let _ = nc.process_in(&pkt);
             }
             last.server_time = 100 + i * 50;
             let ack = nc.incoming_sequence as i32;
