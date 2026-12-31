@@ -799,6 +799,11 @@ const ENUM_DVARS: &[(Game, &str, &[&str])] = &[
         "r_aspectRatio",
         &["auto", "standard", "wide 16:10", "wide 16:9"],
     ),
+    (
+        Game::Cod4,
+        "cg_drawFPS",
+        &["Off", "Simple", "SimpleRanges", "Verbose"],
+    ),
     (Game::Cod4, "r_normalMap", &["Flat", "Unchanged"]),
     (
         Game::Cod4,
@@ -927,6 +932,18 @@ impl Domain {
     }
 }
 
+/// The grenade icon's dvars on CoD2 and CoD4 alike.
+const RANGE: Domain = Domain::Float(0.0, 1000.0);
+const ICON: Domain = Domain::Float(0.0, 512.0);
+
+/// CoD2's with a domain (cod2-hud.md 20).
+const COD2_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = &[
+    ("cg_hudGrenadeIconMaxRange", "250", CHEAT, RANGE),
+    ("cg_hudGrenadeIconOffset", "50", ARCHIVE, ICON),
+    ("cg_hudGrenadeIconHeight", "25", ARCHIVE, ICON),
+    ("cg_hudGrenadeIconWidth", "25", ARCHIVE, ICON),
+];
+
 /// 1.7's HUD places and message widths (`iw3mp.exe` 0x43ba5f..0x43d23f), its field of view
 /// (0x43ad70..0x43ae89) and `r_blur` (0x62c55d): name, default, flags, domain.
 const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
@@ -938,6 +955,7 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ("cg_hudChatIntermissionPosition", "5 110", ARCHIVE, PLACE),
         ("cg_hudSayPosition", "5 180", ARCHIVE, PLACE),
         ("cg_hudVotePosition", "5 220", ARCHIVE, PLACE),
+        ("cg_hudProneY", "-160", ARCHIVE, Domain::Float(-1e4, 1e4)),
         ("cg_gameMessageWidth", "455", ARCHIVE, WIDTH),
         ("cg_gameBoldMessageWidth", "390", ARCHIVE, WIDTH),
         ("cg_fov", "65", ARCHIVE, Domain::Float(65.0, 80.0)),
@@ -980,6 +998,20 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
         ("bg_viewKickScale", "0.2", CHEAT, Domain::Float(0.0, 1.0)),
         ("bg_viewKickMin", "5", CHEAT, Domain::Float(0.0, 90.0)),
         ("bg_viewKickMax", "90", CHEAT, Domain::Float(0.0, 90.0)),
+        // cod4-combat.md 2.4
+        (
+            "perk_weapSpreadMultiplier",
+            "0.65",
+            CHEAT,
+            Domain::Float(0.0, 1.0),
+        ),
+        (
+            "perk_weapRateMultiplier",
+            "0.75",
+            CHEAT,
+            Domain::Float(0.0, 1.0),
+        ),
+        ("player_meleeRange", "64", CHEAT, RANGE),
         ("cg_draw2D", "1", CHEAT, Domain::Bool),
         // cod4-effects.md 23
         ("cg_laserForceOn", "0", CHEAT, Domain::Bool),
@@ -991,6 +1023,10 @@ const COD4_DOMAIN_DVARS: &[(&str, &str, u32, Domain)] = {
             0,
             Domain::Float(0.0, f32::MAX),
         ),
+        ("cg_hudGrenadeIconMaxRangeFrag", "250", CHEAT, RANGE),
+        ("cg_hudGrenadeIconOffset", "50", ARCHIVE, ICON),
+        ("cg_hudGrenadeIconHeight", "25", ARCHIVE, ICON),
+        ("cg_hudGrenadeIconWidth", "25", ARCHIVE, ICON),
         // cod4-world.md 9.11
         ("r_texFilterDisable", "0", CHEAT, Domain::Bool),
         // 0x4408b1
@@ -1075,6 +1111,8 @@ const COD4_OPTION_DVARS: &[(&str, &str, u32)] = &[
     ("cg_thirdPerson", "0", CHEAT),
     ("cg_thirdPersonRange", "120", CHEAT),
     ("cg_thirdPersonAngle", "0", CHEAT),
+    // cod4-hud.md 28
+    ("cg_drawFPS", "Off", ARCHIVE),
     // the scoreboard's ping graph (cod4-hud.md 7.1)
     ("cg_scoreboardPingGraph", "0", 0),
     ("cg_ScoresPing_MaxBars", "4", ARCHIVE),
@@ -1700,6 +1738,7 @@ impl Shell {
         // archived (cod2-efx.md 6.8).
         self.register("cg_drawGun", "1", CHEAT);
         self.register_table(COD2_DVARS);
+        self.register_domains(COD2_DOMAIN_DVARS);
         self.register_table(BROWSER_FILTERS);
         self.register_enums(Game::Cod2);
         self.set_picmip();
@@ -1808,13 +1847,7 @@ impl Shell {
         // `iw3mp.exe` 0x46f541).
         self.cvars.edit().remove("timedemo");
         self.register_table(COD4_OPTION_DVARS);
-        for &(name, value, flags, domain) in COD4_DOMAIN_DVARS {
-            self.register_kept(name, value, flags);
-            if let Some(c) = self.cvars.edit().get_mut(&name.to_ascii_lowercase()) {
-                c.value = domain.clamp(&c.value);
-                c.domain = Some(domain);
-            }
-        }
+        self.register_domains(COD4_DOMAIN_DVARS);
         self.register_enums(Game::Cod4);
         self.set_picmip();
     }
@@ -1837,6 +1870,17 @@ impl Shell {
             }
             if let Some(c) = self.cvars.edit().get_mut(name) {
                 c.value = "0".into();
+            }
+        }
+    }
+
+    /// A value the config set stays, held to the domain.
+    fn register_domains(&mut self, table: &[(&str, &str, u32, Domain)]) {
+        for &(name, value, flags, domain) in table {
+            self.register_kept(name, value, flags);
+            if let Some(c) = self.cvars.edit().get_mut(&name.to_ascii_lowercase()) {
+                c.value = domain.clamp(&c.value);
+                c.domain = Some(domain);
             }
         }
     }
@@ -4033,6 +4077,7 @@ mod tests {
                     "BROWSER_FILTERS",
                     "UO_BROWSER_FILTERS",
                     "ENUM_DVARS",
+                    "COD2_DOMAIN_DVARS",
                     "COD4_DOMAIN_DVARS",
                     "COD4_OPTION_DVARS",
                     "NOT_READ",
@@ -4065,14 +4110,25 @@ mod tests {
         }
         let shared = [names(COMMON_CVARS), names(MENU_CVARS)].concat();
         let filters = [names(BROWSER_FILTERS), names(UO_BROWSER_FILTERS)].concat();
-        let hud: Vec<&str> = COD4_DOMAIN_DVARS.iter().map(|row| row.0).collect();
+        let held = |table: &[(&'static str, &str, u32, Domain)]| -> Vec<&str> {
+            table.iter().map(|row| row.0).collect()
+        };
         let games = [
             (Game::Cod1, [shared.clone(), filters.clone()].concat()),
             (
                 Game::Cod2,
-                [shared.clone(), names(COD2_DVARS), filters].concat(),
+                [
+                    shared.clone(),
+                    names(COD2_DVARS),
+                    held(COD2_DOMAIN_DVARS),
+                    filters,
+                ]
+                .concat(),
             ),
-            (Game::Cod4, [shared, hud, names(COD4_OPTION_DVARS)].concat()),
+            (
+                Game::Cod4,
+                [shared, held(COD4_DOMAIN_DVARS), names(COD4_OPTION_DVARS)].concat(),
+            ),
         ];
         let sources = client_sources();
         let mut wrong = Vec::new();

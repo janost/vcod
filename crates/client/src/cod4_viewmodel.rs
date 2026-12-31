@@ -19,6 +19,7 @@ use vcod_common::{skeleton, xanim::XAnim};
 use crate::cod2_viewmodel::ViewFrame;
 use crate::cod4_fly::WeaponModels;
 use crate::play::cod4_players::WeaponTags;
+use crate::play::cod4_predict::OwnRules;
 use crate::renderer::VmDraw;
 use crate::viewmodel::ViewModels;
 
@@ -485,18 +486,16 @@ impl Default for ViewAnim {
 /// (`specialty_rof`).
 const PERK_FAST_RELOAD: u32 = 0x4;
 const PERK_ROF: u32 = 0x8;
-/// `perk_weapReloadMultiplier` and `perk_weapRateMultiplier`'s defaults
-/// (iw3mp.exe 0x40dd4d, 0x40dda9).
+/// `perk_weapReloadMultiplier`'s default (iw3mp.exe 0x40dd4d).
 const PERK_RELOAD_MULTIPLIER: f32 = 0.5;
-const PERK_RATE_MULTIPLIER: f32 = 0.75;
 const WEAPON_RECHAMBERING: u32 = 6;
 
 /// `iw3mp.exe` 0x453a40 (cod4-client-view.md 4.7): Sleight of Hand in a reload state (7..=11),
-/// Double Tap while rechambering, else 1.
-fn perk_divisor(ps: &ViewPs) -> f32 {
+/// Double Tap while rechambering (the client's own `perk_weapRateMultiplier`), else 1.
+fn perk_divisor(ps: &ViewPs, own: &OwnRules) -> f32 {
     match ps.weaponstate {
         7..=11 if ps.perks & PERK_FAST_RELOAD != 0 => PERK_RELOAD_MULTIPLIER,
-        WEAPON_RECHAMBERING if ps.perks & PERK_ROF != 0 => PERK_RATE_MULTIPLIER,
+        WEAPON_RECHAMBERING if ps.perks & PERK_ROF != 0 => own.rate,
         _ => 1.0,
     }
 }
@@ -509,6 +508,7 @@ struct ViewTree {
     tree: FlatTree,
     prev: Option<u32>,
     anim: ViewAnim,
+    own: OwnRules,
 }
 
 impl ViewTree {
@@ -526,13 +526,14 @@ impl ViewTree {
             tree,
             prev: Some(0),
             anim: ViewAnim::default(),
+            own: OwnRules::default(),
         }
     }
 
     /// 0x453a40: `node` restarts toward weight 1 over `crossfade` seconds; every other main node
     /// goes toward 0 at rate 1.
     fn start(&mut self, node: usize, crossfade: f32, ps: &ViewPs) {
-        let divisor = perk_divisor(ps);
+        let divisor = perk_divisor(ps, &self.own);
         let mut rate = self.def.rate(node);
         if divisor != 1.0 {
             rate /= divisor;
@@ -838,6 +839,7 @@ pub struct Cod4View {
     last_weapon: Option<u32>,
     gun: GunState,
     pub fov: FovDvars,
+    pub own_rules: OwnRules,
     last_ms: Option<i32>,
     /// The weapon list the clip slots were built for, and the slots.
     clip_slots: (Vec<String>, Vec<usize>),
@@ -1045,6 +1047,7 @@ impl Cod4View {
             .trees
             .entry(weapon)
             .or_insert_with(|| ViewTree::new(rig.def.clone()));
+        tree.own = self.own_rules;
         // The view is made before the gun steps, off the last frame's pose (0x451c92).
         if let Some(b) = rig.skeleton.bone_index("tag_camera") {
             let (p, q) = rig.worlds(&tree.tree)[b];
@@ -1337,19 +1340,23 @@ mod tests {
 
     #[test]
     fn the_perks_divide_the_rates_of_the_states_they_speed() {
+        let mut shell = crate::console::shell::Shell::cod4();
+        shell.server_set("perk_weapRateMultiplier", "0.25");
+        let own = OwnRules::read(&shell);
+        let divisor = |ps: &ViewPs| perk_divisor(ps, &own);
         let ps = |weaponstate, perks| ViewPs {
             weaponstate,
             perks,
             ..Default::default()
         };
         for state in 7..=11 {
-            assert_eq!(perk_divisor(&ps(state, PERK_FAST_RELOAD)), 0.5);
-            assert_eq!(perk_divisor(&ps(state, PERK_ROF)), 1.0);
+            assert_eq!(divisor(&ps(state, PERK_FAST_RELOAD)), 0.5);
+            assert_eq!(divisor(&ps(state, PERK_ROF)), 1.0);
         }
-        assert_eq!(perk_divisor(&ps(6, PERK_ROF)), 0.75);
-        assert_eq!(perk_divisor(&ps(6, PERK_FAST_RELOAD)), 1.0);
-        assert_eq!(perk_divisor(&ps(5, PERK_ROF | PERK_FAST_RELOAD)), 1.0);
-        assert_eq!(perk_divisor(&ps(7, 0)), 1.0);
+        assert_eq!(divisor(&ps(6, PERK_ROF)), 0.25);
+        assert_eq!(divisor(&ps(6, PERK_FAST_RELOAD)), 1.0);
+        assert_eq!(divisor(&ps(5, PERK_ROF | PERK_FAST_RELOAD)), 1.0);
+        assert_eq!(divisor(&ps(7, 0)), 1.0);
     }
 
     /// `None` on a frame that hands none.

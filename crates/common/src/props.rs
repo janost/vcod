@@ -415,7 +415,8 @@ const MAX_CACHED_VERTS: usize = 512;
 type GroupKey = (String, Option<u32>);
 
 /// [`build`] baking no more than `max_verts` vertices: a placement past
-/// them is skipped as an unloadable model is.
+/// them is skipped as an unloadable model is. Six indices, or a surface
+/// without a vertex, count as one.
 fn build_with(
     placed: &Placed,
     mut lighting: Option<&mut StaticLighting>,
@@ -440,6 +441,7 @@ fn build_with(
     let mut runs: Vec<(u32, u8, GroupKey, u32, u32)> = Vec::new();
     let mut bounds: Vec<(Vec3, Vec3)> = Vec::new();
     let mut lods: Vec<PropLod> = Vec::new();
+    let mut baked_verts = 0;
     for (pi, p) in placements.iter().enumerate() {
         let mut lod = PropLod {
             origin: p.origin,
@@ -466,9 +468,9 @@ fn build_with(
             .lods
             .iter()
             .flat_map(|l| &l.surfaces)
-            .map(|s| s.verts.len())
+            .map(|s| s.verts.len().max(s.indices.len() / 6).max(1))
             .sum();
-        if verts.len() + n > max_verts {
+        if baked_verts + n > max_verts {
             log::warn!(
                 "props: {} past {max_verts} baked vertices, not drawn",
                 p.model
@@ -477,6 +479,7 @@ fn build_with(
             lods.push(lod);
             continue;
         }
+        baked_verts += n;
         lod.dists = model.lod_dists();
         lods.push(lod);
         let rot = rotation(p.angles);
@@ -1118,6 +1121,38 @@ mod tests {
         assert_eq!(statics.placed.len(), 1);
         assert!(statics.placed[0].axis.is_finite());
         assert_eq!(statics.placed[0].origin, Vec3::new(100.0, 200.0, 300.0));
+    }
+
+    #[test]
+    fn placements_that_share_a_mesh_stop_at_the_budget() {
+        for (what, verts, indices, drawn) in [
+            ("vertices", 10, 3, 5),
+            ("triangles", 3, 60, 5),
+            ("empty surfaces", 0, 0, 50),
+        ] {
+            let mut m = model::Model::rig("a", Vec::new());
+            m.lods[0].materials = vec!["a".into()];
+            m.lods[0].surfaces = vec![model::Surface {
+                verts: vec![bytemuck::Zeroable::zeroed(); verts],
+                indices: vec![0; indices],
+                material: 0,
+                tiles: false,
+            }];
+            let place = |_| Placement {
+                model: "a".into(),
+                origin: Vec3::ZERO,
+                angles: Vec3::ZERO,
+                scale: Vec3::ONE,
+                precalc: Vec3::ONE,
+            };
+            let placed = Placed {
+                placements: (0..100).map(place).collect(),
+                clipped: Vec::new(),
+                models: [("a".to_string(), Some(m))].into(),
+            };
+            let props = build_with(&placed, None, &|_| SkinDraw::default(), 50);
+            assert_eq!(props.surfs.len(), drawn, "{what}");
+        }
     }
 
     /// The clip load's refusal names the first zero axis of the later scale

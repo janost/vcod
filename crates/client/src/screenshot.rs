@@ -429,17 +429,20 @@ pub fn avidemo(
 /// 0x3002fa61) while `cg_autoscreenshot` is 1: `screenshotJPEG
 /// <yyyyMMdd-HHmmss>-<name>`, the name kept to letters and digits.
 pub fn auto_command(
-    tokens: &[String],
     v1: bool,
     auto: &str,
     name: &str,
-    stamp: &str,
-) -> Option<String> {
-    if v1 || vcod_common::text::atoi_msvc(auto) != 1 || tokens.first()? != "E" {
+    stamp: impl FnOnce() -> String,
+) -> Option<Command> {
+    if v1 || vcod_common::text::atoi_msvc(auto) != 1 {
         return None;
     }
     let clean: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
-    Some(format!("screenshotJPEG {stamp}-{clean}"))
+    Some(Command::Screen(Request {
+        format: Format::Jpeg,
+        name: Some(format!("{}-{clean}", stamp())),
+        silent: false,
+    }))
 }
 
 #[cfg(test)]
@@ -720,11 +723,9 @@ mod tests {
 
     #[test]
     fn the_server_e_shoots_under_cg_autoscreenshot_1() {
-        let e = |v1, auto| auto_command(&args("E"), v1, auto, "^1Big Joe!", "20261112-213045");
-        assert_eq!(
-            e(false, "1").as_deref(),
-            Some("screenshotJPEG 20261112-213045-1BigJoe")
-        );
+        let e = |v1, auto| auto_command(v1, auto, "^1Big Joe!", || "20261112-213045".into());
+        let typed = parse(true, &args("20261112-213045-1BigJoe"));
+        assert_eq!(e(false, "1"), Some(typed));
         assert_eq!(e(false, "0"), None);
         assert_eq!(e(false, "2"), None);
         assert_eq!(e(true, "1"), None);

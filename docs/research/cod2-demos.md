@@ -181,7 +181,7 @@ retail does not (INFERRED from the store above).
 csv closes and its handle clears; `CL_Disconnect`; `CL_NextDemo` (Mac
 0x1472ea), which runs `nextdemo` once and clears it (VERIFIED).
 
-vcod's csv: `Cod2Session::write_timedemo_csv` hands the session the
+vcod's csv: `Playback::write_csv` hands the playback the
 directory `record` writes to and `r_mode`'s index (`Shell::int`, vcod's
 own `r_mode` -1 reading as -1); `TimedemoCsv` opens and writes as above
 and closes as the demo ends (`timedemo_writes_a_row_a_frame_after_the_first`,

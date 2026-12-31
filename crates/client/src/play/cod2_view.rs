@@ -167,7 +167,7 @@ impl DamageKick {
             time: snap_time,
             pitch: p,
             roll: r,
-            flash_until: now + 500,
+            flash_until: now.wrapping_add(500),
         }
     }
 
@@ -176,7 +176,7 @@ impl DamageKick {
         if now >= self.flash_until {
             return None;
         }
-        let f = ((self.flash_until - now) as f32 * self.pitch / 500.0).abs();
+        let f = (self.flash_until.wrapping_sub(now) as f32 * self.pitch / 500.0).abs();
         let a = if f <= 5.0 { f / 5.0 } else { 1.0 };
         Some([0.2, 0.0, 0.0, a * 0.7])
     }
@@ -227,7 +227,7 @@ impl Land {
     pub fn eye(&mut self, now: i32) -> f32 {
         let dt = now.wrapping_sub(self.time_ms) as f32;
         if dt < 0.0 {
-            self.time_ms = now - 450;
+            self.time_ms = now.wrapping_sub(450);
         }
         if dt < 150.0 {
             dt / 150.0 * self.change
@@ -477,7 +477,7 @@ impl ViewFx {
                 *o += d;
             }
         }
-        let shake = self.quakes.shake(now, eye);
+        let shake = self.quakes.shake(now, eye, false).0;
         for (o, d) in out.iter_mut().zip(shake) {
             *o += d;
         }
@@ -593,6 +593,9 @@ mod tests {
         assert_eq!(l.eye(1925), 6.0);
         assert_eq!(l.time_ms, 1925 - 450);
         assert_eq!((l.eye(1925), l.gun(1925)), (0.0, 0.0));
+        l.land(-12.0, 0);
+        let at = [0; 2].map(|_| l.eye(i32::MIN + 5));
+        assert_eq!(at[1], 0.0, "the clock far below the landing: {at:?}");
     }
 
     fn scope() -> SightDef {
@@ -673,6 +676,9 @@ mod tests {
         let a = k.flash(1450).unwrap()[3];
         assert!((a - 0.28).abs() < 1e-5, "{a}");
         assert_eq!(k.flash(1500), None);
+        let _ = k.flash(i32::MIN);
+        let k = DamageKick::feedback(0, 0, 10, [Vec3::X, Vec3::Y, Vec3::Z], 0, i32::MAX);
+        assert_eq!(k.flash_until, i32::MIN + 499, "a hit as the clock wraps");
     }
 
     fn scoped_rifle() -> LevelWeapons {

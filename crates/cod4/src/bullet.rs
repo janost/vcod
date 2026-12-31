@@ -58,31 +58,29 @@ pub fn random_dir(mut seed: i32) -> (f32, f32) {
     (r * t.cos(), r * t.sin())
 }
 
-/// `perk_weapSpreadMultiplier`'s default, 0.65 (the float at `iw3mp.exe`
-/// 0x70b390 its registration at 0x40dd48 loads).
-pub const PERK_SPREAD_MULTIPLIER: f32 = 0.65;
-
 /// `BG_GetSpreadForWeapon` (iw3mp.exe calls it at 0x4566bb, and
 /// `CG_CalcReticleSpread` at 0x430e40) off `ps`: see [`hip_spread`].
-pub fn spread_for_weapon(ps: &PlayerState, d: &WeaponDef) -> (f32, f32) {
+pub fn spread_for_weapon(ps: &PlayerState, d: &WeaponDef, steady_aim: f32) -> (f32, f32) {
     hip_spread(
         d,
         ps.view_height_current,
         ps.perks,
         ps.spread_override_state,
         ps.spread_override,
+        steady_aim,
     )
 }
 
 /// `BG_GetSpreadForWeapon` (`iw3mp.exe` 0x416c70): the hip spread's min and max by eye height (11,
 /// 40, 60). A `spreadOverride` of state 2 pins both, of 1 the max; Steady Aim (`perks` bit 1)
-/// scales both, pinned too (0x416d35 ahead of the test at 0x416d45).
+/// scales both by `steady_aim`, pinned too (0x416d35 ahead of the test at 0x416d45).
 pub fn hip_spread(
     d: &WeaponDef,
     view_height: f32,
     perks: u32,
     override_state: i32,
     override_value: i32,
+    steady_aim: f32,
 ) -> (f32, f32) {
     let h = view_height;
     let (min, mut max) = if override_state == 2 {
@@ -104,7 +102,7 @@ pub fn hip_spread(
         max = override_value as f32;
     }
     if perks & 2 != 0 {
-        return (min * PERK_SPREAD_MULTIPLIER, max * PERK_SPREAD_MULTIPLIER);
+        return (min * steady_aim, max * steady_aim);
     }
     (min, max)
 }
@@ -172,10 +170,13 @@ mod tests {
             hip_spread_stand_max: 6.0,
             ..Default::default()
         };
-        assert_eq!(hip_spread(&d, 60.0, 0, 2, 10), (10.0, 10.0));
-        assert_eq!(hip_spread(&d, 60.0, 2, 2, 10), (6.5, 6.5));
-        assert_eq!(hip_spread(&d, 60.0, 0, 1, 10), (2.0, 10.0));
-        assert_eq!(hip_spread(&d, 60.0, 2, 0, 0), (2.0 * 0.65, 6.0 * 0.65));
+        assert_eq!(hip_spread(&d, 60.0, 0, 2, 10, 0.65), (10.0, 10.0));
+        assert_eq!(hip_spread(&d, 60.0, 2, 2, 10, 0.65), (6.5, 6.5));
+        assert_eq!(hip_spread(&d, 60.0, 0, 1, 10, 0.65), (2.0, 10.0));
+        assert_eq!(
+            hip_spread(&d, 60.0, 2, 0, 0, 0.65),
+            (2.0 * 0.65, 6.0 * 0.65)
+        );
     }
 
     #[test]

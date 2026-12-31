@@ -200,6 +200,14 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
         s.level.view = [0.0, yaw];
         step(s, 6000);
         let before = feet(s);
+        // A script's longer reach asks for no lunge at him.
+        s.own_rules.melee_range = 200.0;
+        s.input.key(Action::Melee, true);
+        step(s, 100);
+        s.input.key(Action::Melee, false);
+        step(s, 2000);
+        let stood = feet(s).distance(before);
+        s.own_rules = Default::default();
         s.input.key(Action::Melee, true);
         let (mut charged, mut path) = (false, Vec::new());
         let t1 = clk_now();
@@ -212,11 +220,15 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
             path.push(feet(s));
         }
         let predicted = s.level.last_frame.as_ref().expect("a frame").ps.origin;
-        (before, at, charged, path, predicted, feet(s))
+        (stood, before, at, charged, path, predicted, feet(s))
     }) else {
         return;
     };
-    let (before, bot, charged, path, predicted, server) = out;
+    let (stood, before, bot, charged, path, predicted, server) = out;
+    assert!(
+        stood < 1.0,
+        "lunged {stood} inside his own player_meleeRange"
+    );
     println!("from {before} bot {bot} path {path:?}");
     assert!(charged, "the server never ran the charge");
     // At least the lunge's 100 units toward him (the forced forward

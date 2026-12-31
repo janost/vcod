@@ -17,10 +17,11 @@ use crate::cod4_fly::EntityAssets;
 use crate::play::clock::{self, ServerClock, SnapTimes};
 use crate::play::cod4_input::Cod4Input;
 use crate::play::cod4_kick;
-use crate::play::cod4_menus::ScriptMenus;
+use crate::play::cod4_menus::{MenuPointer, ScriptMenus};
 use crate::play::cod4_predict::{self, Cod4Predictor, Cod4World, MirrorDvars, Ring, Solid};
 use crate::play::cod4_profile;
 use crate::play::cod4_third_person;
+use crate::play::demos::DemoSource;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use vcod_cod4::pmove::weapon::WeaponDef;
@@ -206,6 +207,7 @@ pub struct Cod4Session {
     recording: Option<vcod_cod4::net::demo::Recording>,
     /// The last hit's kick, which the drawn view eases in; the caller sets it each frame.
     pub(crate) damage_kick: vcod_cod4::pmove::aim::DamageKick,
+    pub(crate) own_rules: cod4_predict::OwnRules,
     /// [`KEEP_SNAPSHOTS`]; a test sheds sooner.
     keep_snapshots: usize,
     /// The `physicsLaunch`ed parts this client flies (`play::cod4_physics`).
@@ -247,7 +249,7 @@ pub(crate) struct Level {
     /// ([`Cod4Session::send_packet`]), else the next step.
     packet_due: bool,
     /// A live session's cmds as sent, oldest first, at most `CMD_BACKUP`.
-    sent_cmds: VecDeque<Cmd>,
+    pub(crate) sent_cmds: VecDeque<Cmd>,
     /// The newest cmd's angles: a snapshot leaves the view out unless it is locked
     /// (cod4-netfields.md 7).
     cmd_angles: Option<[u16; 3]>,
@@ -383,6 +385,7 @@ impl Cod4Session {
             systeminfo_seen: None,
             recording: None,
             damage_kick: Default::default(),
+            own_rules: Default::default(),
             keep_snapshots: KEEP_SNAPSHOTS,
             physics: Default::default(),
             restarts: 0,
@@ -595,7 +598,7 @@ impl Cod4Session {
         match &self.source {
             Source::Capture { lines, next, .. } => *next >= lines.len(),
             Source::Live { .. } => false,
-            Source::Demo(d) => d.ended,
+            Source::Demo(d) => d.play.ended,
         }
     }
 
@@ -913,7 +916,8 @@ impl Cod4Session {
     fn step_clock(&mut self) {
         let realtime = self.now_ms.floor() as i32;
         if let Source::Demo(d) = &mut self.source {
-            let time = d.frame(realtime);
+            let time = d.demo_frame(realtime);
+            self.dropped = self.dropped.take().or(d.dropped.take());
             if d.gamestates != self.gamestates {
                 self.on_gamestate();
             } else if time.is_some() {
@@ -988,8 +992,8 @@ impl Cod4Session {
     }
 
     /// [`ScriptMenus::mouse_move`]; sends the menu's answers.
-    pub fn menu_mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
-        self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(d, at, size, gs)));
+    pub fn menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) {
+        self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(p, size, gs)));
     }
 
     /// [`ScriptMenus::button`]; sends the menu's answers.

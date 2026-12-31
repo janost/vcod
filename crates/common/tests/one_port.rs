@@ -40,7 +40,6 @@ const SHARED: &[(u32, usize, &str)] = &[
     (0x7a8f4, 2, "CoD2 pmove playerstate ammo against the server host's client ammo"),
     (0x7e91f, 2, "muzzle_point_in calls add_muzzle_bob for the bob step"),
     (0x149856, 2, "client command checks and opens the file, cod2 builds its first message"),
-    (0x14c096, 2, "the client demo_over calls the session demo_over and adds the report line"),
     (0x14c288, 2, "play_cod2_demo calls Cod2Session play_demo and does the client side around it"),
     (0x14f5e2, 2, "mute_rows reads the snapshot, offer_clients takes those rows on the clock"),
     (0x195a06, 2, "cod2_cmds calls the archive lookup and resolves the live client case"),

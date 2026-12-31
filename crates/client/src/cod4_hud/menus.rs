@@ -1,9 +1,10 @@
 //! The HUD's zone menus drawn item by item off their expressions (docs/research/cod4-hud.md 23),
-//! and the hint menus' owner draws: 71 the hold breath line, 80 the mantle line and its icon, 113
-//! the invalid command line.
+//! and the hint menus' owner draws: 20 the prone-blocked line, 71 the hold breath line, 80 the
+//! mantle line and its icon, 113 the invalid command line.
 
 use vcod_cod4::menuexp;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::pmove::pmf;
 use vcod_cod4::ps_word;
 use vcod_cod4::scriptmenu::{ITEM_TYPE_OWNERDRAW, LayoutItem};
 
@@ -14,6 +15,7 @@ use super::{Cod4Hud, image_of, quad, text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::{ScreenPlacement, placed};
+use crate::hud::player::ProneBlocked;
 use crate::play::cod4::{Cod4Session, Fired};
 
 /// The bar menus, in the zone's menu list order (`common_mp`).
@@ -80,7 +82,6 @@ fn invalid_cmd_key(kind: u8) -> Option<&'static str> {
 /// `CG_DrawPlayerStance`'s icon (0x442120, 0x441b30; cod4-hud.md 23). `None` unless
 /// `hud_fade_stance` is 0: above it 1.7 shows the icon that long after a stance key only.
 fn stance_icon(snap: &Snapshot, shell: &Shell) -> Option<&'static str> {
-    use vcod_cod4::pmove::pmf;
     let flags = snap.ps.word(ps_word!("pm_flags"));
     (shell.cvar_f32("hud_fade_stance") == 0.0).then_some(match flags {
         f if f & pmf::PRONE != 0 => "stance_prone",
@@ -89,18 +90,55 @@ fn stance_icon(snap: &Snapshot, shell: &Shell) -> Option<&'static str> {
     })
 }
 
+/// `CG_DrawPlayerStance`'s clocks (cod4-hud.md 23).
+#[derive(Default)]
+pub(super) struct StanceClock {
+    /// The last frame with a stance button in its two newest cmds (0x42e490), or on a gun manned
+    /// prone or crouched (0x42e9d0).
+    key_at: Option<i32>,
+    blocked: ProneBlocked,
+    /// The prone-blocked line's alpha while it runs.
+    blocked_alpha: Option<f32>,
+}
+
+impl StanceClock {
+    pub(super) fn update(&mut self, s: &Cod4Session, now: i32) {
+        use vcod_cod4::net::flags::{EF_CROUCH, EF_PRONE};
+        use vcod_cod4::pmove::button;
+        const STANCE: u32 = button::STANCE_HELD | button::PRONE | button::CROUCH;
+        let Some(v) = &s.level.drawn_view else {
+            return;
+        };
+        let manned = [EF_PRONE | 0x100, EF_CROUCH | 0x200]
+            .iter()
+            .any(|gun| v.eflags & gun == *gun);
+        let mut newest = s.level.sent_cmds.iter().rev().take(2);
+        if manned || newest.any(|c| c.buttons & STANCE != 0) {
+            self.key_at = Some(now);
+        }
+        let blocked = v.pm_flags & pmf::PRONE_REFUSED != 0;
+        self.blocked_alpha = self.blocked.step(blocked, false, now);
+    }
+
+    /// Whether the owner draw's fade (0x440f30) is above 0 under a `hud_fade_stance` of `secs`.
+    fn shows(&self, secs: f32, now: i32) -> bool {
+        let ms = (secs * 1000.0).round() as i32;
+        secs == 0.0 || self.key_at.is_some_and(|at| now - at < ms)
+    }
+}
+
 /// The event is stamped with the newest snapshot's time, up to a frame past the drawn one, so
 /// `since` can be negative.
 fn blink_alpha(since: i32) -> f32 {
     (since.max(0) % INVALID_CMD_BLINK_MS) as f32 / INVALID_CMD_BLINK_MS as f32
 }
 
-/// On the 640x480 grid, placed by the item's alignment: a line with its baseline at `at`, and a
-/// picture.
+/// On the 640x480 grid, placed by `align`: a line with its baseline at `at`, and a picture.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Hint {
     pub(crate) text: String,
     pub(crate) at: [f32; 2],
+    align: [i32; 2],
     pub(crate) rgba: [f32; 4],
     pub(crate) pic: Option<(&'static str, [f32; 4])>,
 }
@@ -274,6 +312,26 @@ impl Cod4Hud {
         let key = |cmds: &[&str]| self.first_key(shell, cmds);
         let [x, y, w, h] = rect;
         match it.owner_draw {
+            OD_STANCE => {
+                // `CG_DrawPlayerStance`'s line, off the item's rect (0x442211).
+                let alpha = self.stance.blocked_alpha?;
+                if !self.stance.shows(shell.cvar_f32("hud_fade_stance"), now) {
+                    return None;
+                }
+                let [red, green, blue, _] = it.fore_color;
+                let held = l.weapon(&self.weapons, s.level.drawn_view?.weapon);
+                let t = tr(match held.is_some_and(|d| d.blocks_prone) {
+                    true => "CGAME_PRONE_BLOCKED_WEAPON",
+                    false => "CGAME_PRONE_BLOCKED",
+                });
+                Some(Hint {
+                    at: [width(&t).trunc() * -0.5, shell.cvar_f32("cg_hudProneY")],
+                    align: [7, 3],
+                    text: t,
+                    rgba: [red, green, blue, alpha],
+                    pic: None,
+                })
+            }
             OD_HOLD_BREATH => {
                 // `CG_DrawHoldBreathHint` (0x443900).
                 if !shell.cvar_bool("cg_drawBreathHint") || u(ps_word!("weapFlags")) & 4 != 0 {
@@ -302,6 +360,7 @@ impl Cod4Hud {
                 );
                 Some(Hint {
                     at: [x - (width(&t) * 0.5).round(), y],
+                    align: it.align,
                     text: t,
                     rgba: [1.0; 4],
                     pic: None,
@@ -318,6 +377,7 @@ impl Cod4Hud {
                 let tx = x - (w + tw) * 0.5;
                 Some(Hint {
                     at: [tx, th * 0.5 + y],
+                    align: it.align,
                     text: t,
                     rgba: it.fore_color,
                     pic: Some(("hint_mantle", [tx + tw, y - h * 0.5, w, h])),
@@ -335,6 +395,7 @@ impl Cod4Hud {
                 rgba[3] = blink_alpha(now - at);
                 Some(Hint {
                     at: [x - (width(&t) * 0.5).round(), y],
+                    align: it.align,
                     text: t,
                     rgba,
                     pic: None,
@@ -367,22 +428,70 @@ pub(super) fn material_name(l: &Loaded, m: &str) -> String {
     }
 }
 
-/// A hint's line, then its picture, at the item's alignment.
+/// A hint's line, then its picture.
 fn draw_hint(l: &Loaded, it: &LayoutItem, h: &Hint, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
     let font = (it.font, it.text_scale);
-    line(l, sp, font, &h.text, h.at, it.align, h.rgba, out);
+    line(l, sp, font, &h.text, h.at, h.align, h.rgba, out);
     if let Some((m, [x, y, w, hh])) = h.pic
         && let Some(tex) = image_of(l, m)
     {
-        let (rx, rw) = sp.axis(0, x, w, it.align[0]);
-        let (ry, rh) = sp.axis(1, y, hh, it.align[1]);
+        let (rx, rw) = sp.axis(0, x, w, h.align[0]);
+        let (ry, rh) = sp.axis(1, y, hh, h.align[1]);
         out.push(quad(rx, ry, rw, rh, h.rgba, tex, false));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::replay;
     use super::*;
+    use vcod_cod4::pmove::{Cmd, button};
+
+    /// The capture's player holds prone where he does not fit. A demo has no stance button, so
+    /// only a server's `hud_fade_stance` 0 brings the line up in one.
+    #[test]
+    fn a_refused_prone_shows_its_line() {
+        let shell = |fade: &str| {
+            let mut shell = Shell::cod4();
+            shell.server_set("hud_fade_stance", fade);
+            shell
+        };
+        let (mut kept, faded) = (shell("0"), shell("1.7"));
+        let (mut shown, mut last) = (Vec::new(), 0);
+        let (mut hud, mut s) = replay("play-1.7-walk.txt", |hud, s, now| {
+            let line = hud.hint_at(s, STANCE_MENU, &faded, now);
+            assert_eq!(line, None, "no stance button was down");
+            shown.extend(hud.hint_at(s, STANCE_MENU, &kept, now));
+            last = now;
+        });
+        if hud.loaded.is_none() {
+            return;
+        }
+        let first = shown.first().expect("the refusal shows no line");
+        assert_eq!(first.text, "Prone Blocked");
+        assert_eq!((first.at, first.align), ([-62.0, -160.0], [7, 3]));
+        let bright = shown.iter().map(|h| h.rgba[3]).fold(0.0, f32::max);
+        assert!(bright > 0.99, "{bright}");
+        let at = last + 10_000;
+        s.level.drawn_view.as_mut().unwrap().pm_flags |= pmf::PRONE_REFUSED;
+        for (buttons, t) in [(button::PRONE, 1000), (0, 1000), (0, 0)] {
+            s.level.sent_cmds.push_back(Cmd {
+                buttons,
+                ..Cmd::default()
+            });
+            hud.stance.update(&s, at - t);
+        }
+        let line = |hud: &Cod4Hud, shell: &Shell, now| hud.hint_at(&s, STANCE_MENU, shell, now);
+        assert!(line(&hud, &faded, at + 699).is_some(), "1699 ms after it");
+        assert_eq!(line(&hud, &faded, at + 700), None, "1700 ms after it");
+        for w in hud.loaded.as_mut().unwrap().weapon_hud.values_mut() {
+            w.blocks_prone = true;
+        }
+        kept.server_set("cg_hudProneY", "-100");
+        let line = line(&hud, &kept, at).unwrap();
+        assert_eq!(line.text, "Can't Go Prone With This Weapon");
+        assert_eq!(line.at[1], -100.0, "cg_hudProneY");
+    }
 
     /// Also on a frame drawn before the snapshot its event came in.
     #[test]

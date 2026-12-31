@@ -724,7 +724,7 @@ mod tests {
     use super::*;
     use crate::cod4_hud::Cod4Hud;
     use crate::frontend::listbox::ListKey;
-    use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Join, MenuKey};
+    use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Join, MenuKey, MenuPointer};
     use vcod_cod4::net::parse::Gamestate;
     use winit::keyboard::KeyCode;
 
@@ -827,13 +827,13 @@ mod tests {
         assert!(texts.iter().all(|(s, _)| s != "Controls"), "{texts:?}");
         // A mouse at rest off the item ends the focus `onOpen` set, not one a key stepped.
         let mut out = Vec::new();
-        m.mouse_move(None, None, size, &gs);
+        m.mouse_move(MenuPointer::Rests, size, &gs);
         assert_eq!(m.open().unwrap().focus, None, "at rest off auto_assign");
         assert!(m.key(MenuKey::Next, &gs, &mut out));
-        m.mouse_move(None, None, size, &gs);
+        m.mouse_move(MenuPointer::Rests, size, &gs);
         assert!(m.open().unwrap().focus.is_some(), "at rest after Tab");
         // The team menu's buttons do not close it; the server does.
-        m.mouse_move(None, Some([110.0, 239.0]), size, &gs);
+        m.mouse_move(MenuPointer::At([110.0, 239.0]), size, &gs);
         let f = m.open().unwrap().focus.unwrap();
         assert_eq!(m.open().unwrap().layout.as_ref().unwrap().items[f].kind, 1);
         assert_eq!(m.click(size, &gs), ["mr 16 8 allies"]);
@@ -869,9 +869,9 @@ mod tests {
             assert!(quads.iter().any(|q| *q.texture == *tex), "{perk}");
         }
         // Demolitions (stat 257 0) is the greyed text, no button.
-        m.mouse_move(None, Some([110.0, 141.0]), size, &gs);
+        m.mouse_move(MenuPointer::At([110.0, 141.0]), size, &gs);
         assert!(m.click(size, &gs).is_empty());
-        m.mouse_move(None, Some([110.0, 69.0]), size, &gs);
+        m.mouse_move(MenuPointer::At([110.0, 69.0]), size, &gs);
         assert_eq!(m.click(size, &gs), ["mr 16 15 assault_mp,0"]);
         assert!(m.open().is_none());
         // Offline, `changeclass_marines` opens `changeclass_offline`.
@@ -908,7 +908,7 @@ mod tests {
         m.startup = hud.startup_dvars().unwrap().clone();
         assert_eq!(m.dvar("scr_game_spectatetype").as_deref(), Some("1"));
         assert!(shown(&m));
-        m.mouse_move(None, Some([110.0, 297.0]), size, &gs);
+        m.mouse_move(MenuPointer::At([110.0, 297.0]), size, &gs);
         assert_eq!(m.click(size, &gs), ["mr 16 8 spectator"]);
         // A spectator's own menu has no Spectator row.
         m.team = 3;
@@ -941,7 +941,7 @@ mod tests {
         let size = (640.0, 480.0);
         let (_, texts) = paint(&m, &a, size, 0, true);
         let p = texts.iter().find(|(s, _)| s == "Options").unwrap().1;
-        m.mouse_move(None, Some([p[0] + 2.0, p[1] - 4.0]), size, &gs);
+        m.mouse_move(MenuPointer::At([p[0] + 2.0, p[1] - 4.0]), size, &gs);
         let over = m.take_sounds();
         m.click(size, &gs);
         let click = m.take_sounds();
@@ -1010,7 +1010,7 @@ mod tests {
         let row = |m: &mut ScriptMenus, label: &str| {
             let (_, texts) = paint(m, &a, size, 0, true);
             let p = texts.iter().find(|(s, _)| s == label).unwrap().1;
-            m.mouse_move(None, Some([p[0] + 2.0, p[1] - 4.0]), size, &gs);
+            m.mouse_move(MenuPointer::At([p[0] + 2.0, p[1] - 4.0]), size, &gs);
             m.click(size, &gs)
         };
         assert_eq!(row(&mut m, "Change Team"), ["mr 16 14 changeteam"]);
@@ -1130,7 +1130,7 @@ mod tests {
             .find(|(s, _)| s == label)
             .unwrap_or_else(|| panic!("no {label:?} in {t:?}"))
             .1;
-        m.mouse_move(None, Some([p[0] + 2.0, p[1] - 4.0]), SIZE, gs);
+        m.mouse_move(MenuPointer::At([p[0] + 2.0, p[1] - 4.0]), SIZE, gs);
         m.click(SIZE, gs)
     }
 
@@ -1241,7 +1241,7 @@ mod tests {
         let (_, align) = m.rect(it, &layout);
         let sp = ScreenPlacement::new(SIZE.0, SIZE.1);
         let [x, y, _, _] = placed(&sp, ([126.0 + 6.0 + 42.0, s.y + 4.0, 0.0, 0.0], align));
-        m.mouse_move(None, Some([x, y]), SIZE, &gs);
+        m.mouse_move(MenuPointer::At([x, y]), SIZE, &gs);
         assert_eq!(m.open().unwrap().focus, Some(i));
         m.click(SIZE, &gs);
         assert_eq!(m.take_console(), ["set sensitivity \"15.5\""]);
@@ -1388,8 +1388,7 @@ mod tests {
         assert!(bar.max > 0, "{bar:?}");
         // The down arrow, 8 in from the bottom right corner.
         m.mouse_move(
-            None,
-            Some(at(r[0] + r[2] - 8.0, r[1] + r[3] - 8.0)),
+            MenuPointer::At(at(r[0] + r[2] - 8.0, r[1] + r[3] - 8.0)),
             SIZE,
             &gs,
         );
@@ -1403,15 +1402,15 @@ mod tests {
         assert_eq!(m.list_state(i).0, 2, "a released one does not");
         // Hold the thumb and drag it past the bottom.
         let bar = m.scroll_bar(i).unwrap();
-        m.mouse_move(None, Some(at(bar.x + 8.0, bar.thumb + 8.0)), SIZE, &gs);
+        m.mouse_move(MenuPointer::At(at(bar.x + 8.0, bar.thumb + 8.0)), SIZE, &gs);
         m.click(SIZE, &gs);
-        m.mouse_move(None, Some(at(bar.x + 8.0, r[1] + r[3])), SIZE, &gs);
+        m.mouse_move(MenuPointer::At(at(bar.x + 8.0, r[1] + r[3])), SIZE, &gs);
         assert_eq!(m.list_state(i).0, bar.max);
         m.release();
-        m.mouse_move(None, Some(at(bar.x + 8.0, r[1] + 20.0)), SIZE, &gs);
+        m.mouse_move(MenuPointer::At(at(bar.x + 8.0, r[1] + 20.0)), SIZE, &gs);
         assert_eq!(m.list_state(i).0, bar.max, "released, no drag");
         // The keys move the pick with the cursor over the list, Tab the focus.
-        m.mouse_move(None, Some(at(r[0] + 20.0, r[1] + 20.0)), SIZE, &gs);
+        m.mouse_move(MenuPointer::At(at(r[0] + 20.0, r[1] + 20.0)), SIZE, &gs);
         let page = 40 - bar.max;
         for (k, want) in [
             (ListKey::Home, (0, 0)),

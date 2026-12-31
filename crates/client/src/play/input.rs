@@ -340,17 +340,6 @@ pub fn stance_press(action: Action, stance: Stance, held: bool) -> StancePress {
     }
 }
 
-/// `+prone` wins over `+movedown`.
-pub fn held_stance(down: &HashSet<Action>) -> Option<Stance> {
-    if down.contains(&Action::HoldProne) {
-        Some(Stance::Prone)
-    } else if down.contains(&Action::MoveDown) {
-        Some(Stance::Crouch)
-    } else {
-        None
-    }
-}
-
 /// One game's button layout.
 pub struct StanceBits<B> {
     /// `+prone` or `+movedown` held.
@@ -361,17 +350,21 @@ pub struct StanceBits<B> {
     pub ads: B,
 }
 
-/// The key state CoD2's and CoD4's inputs share. `S` is the spawn the selection was last reset for.
+/// The key state every game's input shares.
 #[derive(Default)]
 pub struct KeyState {
     down: HashSet<Action>,
+    /// `cl_stance`: only the binds, the respawn reset, the forced-stance events and CoD1's `v
+    /// cl_stance` write it, never the playerstate (cod11-console.md 9). A held `+prone` or
+    /// `+movedown` overrides it in the cmd.
     pub stance: Stance,
     /// `cl.toggleADS` / `cl->usingAds`.
     pub ads_toggle: bool,
     /// The held `+gostand` / `+moveup` keys that pressed the jump rather
-    /// than moving the stance.
+    /// than moving the stance (CoDMP.exe 0x40ad40, 0x40a670).
     jump_by: HashSet<Action>,
-    /// `cg_weaponSelect`, the weapon every cmd asks for.
+    /// `cg_weaponSelect` (0x301cbb0c), what every cmd asks for. On CoD1 a playerstate moves it at a
+    /// respawn alone, so a ladder's empty hands keep it (docs/research/cod11-combat.md, 9.8).
     pub selected: u8,
     pub offhand: u8,
     /// `cg.time`, which the session sets each frame.
@@ -388,16 +381,19 @@ impl KeyState {
         self.down.contains(&action)
     }
 
+    /// Whether the key was already down.
+    fn set_down(&mut self, action: Action, pressed: bool) -> bool {
+        if pressed {
+            return !self.down.insert(action);
+        }
+        self.jump_by.remove(&action);
+        self.down.remove(&action)
+    }
+
     /// A fresh `+gostand` or `+moveup` press steps the stance. Returns whether the key was already
     /// down.
     pub fn key(&mut self, action: Action, pressed: bool) -> bool {
-        let was = self.down.contains(&action);
-        if pressed {
-            self.down.insert(action);
-        } else {
-            self.down.remove(&action);
-            self.jump_by.remove(&action);
-        }
+        let was = self.set_down(action, pressed);
         if pressed && !was && matches!(action, Action::Jump | Action::MoveUp) {
             self.stance_press(action);
         }
@@ -407,13 +403,20 @@ impl KeyState {
     /// `IN_GoStandDown`, `IN_UpDown` and the stance one-shots, each gated
     /// on the held `+prone` and `+movedown`.
     pub fn stance_press(&mut self, action: Action) {
-        match stance_press(action, self.stance, held_stance(&self.down).is_some()) {
+        let press = stance_press(action, self.stance, self.held_stance().is_some());
+        self.apply_press(action, press);
+    }
+
+    /// Whether it pressed the jump.
+    fn apply_press(&mut self, action: Action, press: StancePress) -> bool {
+        match press {
             StancePress::Set(s) => self.stance = s,
             StancePress::Jump => {
                 self.jump_by.insert(action);
             }
             StancePress::Nothing => {}
         }
+        press == StancePress::Jump
     }
 
     /// False for any other action.
@@ -432,9 +435,15 @@ impl KeyState {
         true
     }
 
-    /// The stance a held `+prone` or `+movedown` forces, if either is.
+    /// The stance a held `+prone` or `+movedown` forces, if either is. `+prone` wins.
     pub fn held_stance(&self) -> Option<Stance> {
-        held_stance(&self.down)
+        if self.held(Action::HoldProne) {
+            Some(Stance::Prone)
+        } else if self.held(Action::MoveDown) {
+            Some(Stance::Crouch)
+        } else {
+            None
+        }
     }
 
     /// Lets go of every held key; the stance and the selection stay.
@@ -505,7 +514,7 @@ impl KeyState {
         bits: &StanceBits<B>,
     ) -> B {
         let mut b = B::default();
-        let key_stance = held_stance(&self.down);
+        let key_stance = self.held_stance();
         if key_stance.is_some() {
             b |= bits.held;
         }
@@ -595,6 +604,20 @@ fn seat_refuses(p: &Cod1Wire, eflags_ps: &PlayerState, seat_ps: &PlayerState) ->
         && !(seat_ps.get(p, PsField::VehType) == 1 && seat_ps.get(p, PsField::VehPos) == 3)
 }
 
+/// [`Held::loaded`].
+fn loaded_bits(weapons: &[Option<WeaponDef>], ammo: &[i16], clip: &[i16]) -> u128 {
+    let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
+    let mut loaded = 0;
+    for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
+        if let Some(def) = def
+            && count(ammo, def.ammo_index) + count(clip, def.clip_index) != 0
+        {
+            loaded |= 1 << n;
+        }
+    }
+    loaded
+}
+
 impl Held {
     pub fn from_ps(ps: &PlayerState, p: &Cod1Wire, weapons: &[Option<WeaponDef>]) -> Held {
         let lo = ps.get(p, PsField::Weaponslots0).to_le_bytes();
@@ -602,24 +625,17 @@ impl Held {
         let mut slots = [0u8; 8];
         slots[..4].copy_from_slice(&lo);
         slots[4..].copy_from_slice(&hi);
-        let owned = ps.weapon_bits(p, PsField::WEAPONS);
-        let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
-        let mut loaded = 0;
         let mut alt = vec![0u8; weapons.len()];
-        for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
-            let Some(def) = def else { continue };
-            if count(&ps.arrays.ammo, def.ammo_index) + count(&ps.arrays.ammoclip, def.clip_index)
-                != 0
-            {
-                loaded |= 1 << n;
-            }
-            alt[n] = u8::try_from(def.alt_index).unwrap_or(0);
+        for (alt, def) in alt.iter_mut().zip(weapons).take(MAX_HELD) {
+            *alt = def
+                .as_ref()
+                .map_or(0, |d| u8::try_from(d.alt_index).unwrap_or(0));
         }
         Held {
             weapon: ps.get(p, PsField::Weapon) as u8,
             slots,
-            owned,
-            loaded,
+            owned: ps.weapon_bits(p, PsField::WEAPONS),
+            loaded: loaded_bits(weapons, &ps.arrays.ammo, &ps.arrays.ammoclip),
             alt,
             own_view: ps.get(p, PsField::PmFlags) & PMF_OWN_VIEW != 0,
             spawn: Some((ps.get(p, PsField::ClientNum), ps.arrays.stats[5])),
@@ -651,14 +667,7 @@ impl Held {
         self.weapon = ps.weapon;
         self.slots = ps.weapon_slots;
         self.owned = ps.weapons_held;
-        self.loaded = 0;
-        for (n, def) in weapons.iter().enumerate().take(MAX_HELD) {
-            let Some(def) = def else { continue };
-            let count = |a: &[i16], i: usize| a.get(i).copied().map_or(0, i32::from);
-            if count(&ps.ammo, def.ammo_index) + count(&ps.ammoclip, def.clip_index) != 0 {
-                self.loaded |= 1 << n;
-            }
-        }
+        self.loaded = loaded_bits(weapons, &ps.ammo, &ps.ammoclip);
     }
 
     /// The weapon slots (`0x300382f0`, uo cgame 0x30047750); 0 is `none`.
@@ -781,7 +790,7 @@ impl GoStand {
 /// Held keys, mouse motion and the weapon selection between `build` calls.
 #[derive(Default)]
 pub struct PlayInput {
-    down: HashSet<Action>,
+    pub keys: KeyState,
     /// The keys pressed since the last cmd, and whether one pressed the jump: a key let go again
     /// still counts for the next cmd (`wasPressed`, CoDMP.exe 0x40b600).
     fresh: HashSet<Action>,
@@ -789,26 +798,13 @@ pub struct PlayInput {
     /// Set while a wheel notch runs its bind. Retail gives its press and its release one time
     /// (0x466be0): long enough for a button, too short for a move or a jump.
     pub notch: bool,
-    /// `cl_stance`: only the binds, the respawn reset, the forced-stance events and the server's `v
-    /// cl_stance` write it, never the playerstate (cod11-console.md 9). A held `+prone` or
-    /// `+movedown` overrides it in the cmd.
-    wanted_stance: Stance,
-    /// Retail's `cg_weaponSelect` (`0x301cbb0c`). The playerstate never moves it, so the ladder's
-    /// empty hands and a mounted gun keep it (docs/research/cod11-combat.md, 9.8).
-    selected: u8,
     /// The selection [`PlayInput::update_select`] last read, which the frame draws.
     drawn_select: u8,
-    /// The `Held::spawn` the selection was last reset for; `None` until the
-    /// first snapshot of a gamestate.
-    spawn: Option<(i32, i32)>,
     /// The newest playerstate seen, which a bind resolves against.
     held: Held,
     /// A select or a respawn reset `cl_run` to 1 since the last
     /// [`PlayInput::take_run_reset`].
     run_reset: bool,
-    /// The held `+gostand` / `+moveup` keys that pressed the jump, which
-    /// they do only standing (CoDMP.exe 0x40ad40, 0x40a670).
-    jump_by: HashSet<Action>,
     /// Raw view angles, ANGLE2SHORT units; pitch (index 0) down-positive, yaw (index 1) as
     /// `FlyCamera`'s own sign, index 2 unused. Unclamped: retail's server clamps pitch at 16000
     /// short units, and so does the drawn view.
@@ -832,20 +828,11 @@ pub struct PlayInput {
     pub talking: bool,
     /// This frame's turn caps under a shellshock.
     pub turn_cap: TurnCap,
-    /// The mouse's `forwardmove` and `rightmove` counts ([`MouseMove`])
-    /// not yet in a cmd.
-    mouse_axes: [i32; 2],
 }
 
 impl PlayInput {
     pub fn key(&mut self, action: Action, pressed: bool) {
-        let was_down = self.down.contains(&action);
-        if pressed {
-            self.down.insert(action);
-        } else {
-            self.down.remove(&action);
-            self.jump_by.remove(&action);
-        }
+        let was_down = self.keys.set_down(action, pressed);
         if pressed && !was_down {
             use Action::{Attack, LeanLeft, LeanRight, Melee, Reload, Use};
             if !self.notch || matches!(action, Attack | Melee | Use | Reload | LeanLeft | LeanRight)
@@ -859,7 +846,7 @@ impl PlayInput {
     /// While set the stance binds and the forced-stance events leave `cl_stance` alone
     /// (`cl_stanceTemp` 1, docs/research/cod11-console.md 9).
     pub fn stance_held(&self) -> bool {
-        held_stance(&self.down).is_some()
+        self.keys.held_stance().is_some()
     }
 
     fn on_press(&mut self, action: Action) {
@@ -867,13 +854,9 @@ impl PlayInput {
         let timed = (action == Action::Jump)
             .then(|| self.go_stand.press(held))
             .flatten();
-        match timed.unwrap_or_else(|| stance_press(action, self.wanted_stance, held)) {
-            StancePress::Set(s) => self.wanted_stance = s,
-            StancePress::Jump => {
-                self.jump_by.insert(action);
-                self.fresh_jump |= !self.notch;
-            }
-            StancePress::Nothing => {}
+        let press = timed.unwrap_or_else(|| stance_press(action, self.keys.stance, held));
+        if self.keys.apply_press(action, press) {
+            self.fresh_jump |= !self.notch;
         }
         match action {
             Action::Slot(n) => self.weapon_slot(n),
@@ -886,14 +869,13 @@ impl PlayInput {
     /// The stance an `EV_STANCE_FORCE_*` sets, retail cgame's write of
     /// `cl_stance` (0x3001df6d).
     pub fn force_stance(&mut self, stance: Stance) {
-        self.wanted_stance = stance;
+        self.keys.stance = stance;
     }
 
     /// Lets go of every held key, for a grab release or focus loss. The
     /// stance and the weapon selection stay: neither is a held key.
     pub fn release_all(&mut self) {
-        self.down.clear();
-        self.jump_by.clear();
+        self.keys.release_all();
         self.fresh.clear();
         self.fresh_jump = false;
     }
@@ -901,7 +883,12 @@ impl PlayInput {
     /// Turns the view by `[pitch, yaw]` degrees ([`MouseLook::degrees`]),
     /// the frame's sum held inside its cap.
     pub fn mouse(&mut self, delta: [f32; 2]) {
-        for (axis, d) in self.turn_cap.turn(delta).into_iter().enumerate() {
+        let turn = self.turn_cap.turn(delta);
+        self.turn(turn);
+    }
+
+    fn turn(&mut self, degrees: [f32; 2]) {
+        for (axis, d) in degrees.into_iter().enumerate() {
             // An infinite rest would hold the axis still from here on.
             let total = finite(self.mouse_rest[axis] + d * SHORT_PER_DEG);
             let whole = total.trunc();
@@ -914,26 +901,12 @@ impl PlayInput {
     /// the next cmd built.
     pub fn mouse_move(&mut self, m: MouseMove) {
         self.mouse(m.turn);
-        self.mouse_axes[0] += m.forward;
-        self.mouse_axes[1] += m.side;
+        self.keys.mouse_counts(m);
     }
 
     /// [`AngleSpeeds::turn`], first in every cmd. The shellshock cap is the mouse's alone.
     pub fn adjust_angles(&mut self, frame_ms: i32, speeds: AngleSpeeds) {
-        for (axis, d) in speeds.turn(&self.down, frame_ms).into_iter().enumerate() {
-            let total = self.mouse_rest[axis] + d * SHORT_PER_DEG;
-            let whole = total.trunc();
-            self.raw_angles[axis] += whole as i32;
-            self.mouse_rest[axis] = total - whole;
-        }
-    }
-
-    /// Whether `+mlook` and `+strafe` are held, which `CL_MouseMove` reads.
-    pub fn mlook_strafe(&self) -> (bool, bool) {
-        (
-            self.down.contains(&Action::MLook),
-            self.down.contains(&Action::Strafe),
-        )
+        self.turn(self.keys.turn_keys(frame_ms, speeds));
     }
 
     /// `centerview` (CoDMP.exe 0x40ab60) and `-mlook` under `cl_freelook` 0
@@ -945,13 +918,13 @@ impl PlayInput {
 
     /// `cg_weaponSelect`.
     pub fn selected(&self) -> u8 {
-        self.selected
+        self.keys.selected
     }
 
     /// `CG_UpdateCvars` at the head of a frame (0x30033980): a bind's select is in, one the frame's
     /// own snapshot makes (`CG_Respawn`, the `a` command, a pickup) draws from the next frame on.
     pub fn update_select(&mut self) {
-        self.drawn_select = self.selected;
+        self.drawn_select = self.keys.selected;
     }
 
     /// The selection the HUD names, counts the ammo of and grows the strip's icon for.
@@ -962,26 +935,22 @@ impl PlayInput {
     /// A new `(clientNum, stats[5])` is the cgame's respawn reset (0x30028a70): the playerstate's
     /// weapon, `cl_run` 1 and `cl_stance` 0.
     pub fn sync(&mut self, held: &Held) {
-        if let Some(spawn) = held.spawn
-            && self.spawn.replace(spawn) != Some(spawn)
-        {
-            self.selected = held.weapon;
+        let spawn = held
+            .spawn
+            .map(|(client, spawns)| ViewOwner::life(client, spawns));
+        if spawn.is_some() && self.keys.spawn != spawn {
+            self.keys.spawn = spawn;
+            self.keys.selected = held.weapon;
             self.run_reset = true;
-            self.wanted_stance = Stance::Stand;
+            self.keys.stance = Stance::Stand;
         }
         self.held.clone_from(held);
     }
 
-    /// A map load: the first snapshot resets the selection whatever its
-    /// spawn count (0x3002fa8f, 0x3003037f).
+    /// A map load (0x3002fa8f, 0x3003037f) or `cg.mapRestart` (0x30207154): the next snapshot goes
+    /// through the respawn reset whatever its spawn count (0x30030009).
     pub fn new_gamestate(&mut self) {
-        self.spawn = None;
-    }
-
-    /// `cg.mapRestart` (0x30207154) takes the next snapshot through the respawn reset whatever its
-    /// spawn count (0x30030009).
-    pub fn map_restart(&mut self) {
-        self.spawn = None;
+        self.keys.forget_spawn();
     }
 
     /// Whether `cl_run` went back to 1 since the last call: the caller writes the cvar.
@@ -992,11 +961,11 @@ impl PlayInput {
     /// The cgame's select (0x30037f20): a new weapon resets `cl_run` to 1
     /// unless it is the selection's `altWeapon`, a mode switch on one gun.
     fn select(&mut self, weapon: u8) {
-        if weapon == self.selected {
+        if weapon == self.keys.selected {
             return;
         }
-        let alt_mode = weapon != 0 && self.held.alt_of(self.selected) == weapon;
-        self.selected = weapon;
+        let alt_mode = weapon != 0 && self.held.alt_of(self.keys.selected) == weapon;
+        self.keys.selected = weapon;
         self.run_reset |= !alt_mode;
     }
 
@@ -1020,7 +989,7 @@ impl PlayInput {
             return AltWeapon::Refused;
         }
         let h = &self.held;
-        let alt = h.alt_of(self.selected);
+        let alt = h.alt_of(self.keys.selected);
         if alt == 0 {
             return AltWeapon::NoAlternate;
         }
@@ -1063,8 +1032,8 @@ impl PlayInput {
     /// `CG_ItemPickup` (0x3001da80): it becomes the selection only while nothing is selected, and
     /// leaves `cl_run` alone.
     pub fn picked_up(&mut self, weapon: u8) {
-        if self.selected == 0 {
-            self.selected = weapon;
+        if self.keys.selected == 0 {
+            self.keys.selected = weapon;
         }
     }
 
@@ -1080,7 +1049,7 @@ impl PlayInput {
 
     /// [`Held::out_of_ammo`]'s pick becomes the selection. Whether there was one.
     pub fn out_of_ammo(&mut self) -> bool {
-        let pick = self.held.out_of_ammo(self.selected);
+        let pick = self.held.out_of_ammo(self.keys.selected);
         if let Some(w) = pick {
             self.select(w);
         }
@@ -1101,7 +1070,7 @@ impl PlayInput {
 
     /// `weapnext` (`forward`) and `weapprev` (0x30038040, 0x300380b0).
     fn cycle(&mut self, forward: bool) {
-        if let Some(w) = self.held.cycled(self.selected, forward, false) {
+        if let Some(w) = self.held.cycled(self.keys.selected, forward, false) {
             self.select(w);
         }
     }
@@ -1127,12 +1096,12 @@ impl PlayInput {
     }
 
     pub fn build(&mut self, server_time: i32, held: &Held) -> UserCmd {
-        let key_stance = held_stance(&self.down);
+        let key_stance = self.keys.held_stance();
         self.sync(held);
-        let weapon = self.selected;
+        let weapon = self.keys.selected;
         // `CL_KeyMove` reads the sight, the sprint and a held stance off the key alone.
-        let on = &self.down | &std::mem::take(&mut self.fresh);
-        let jump = std::mem::take(&mut self.fresh_jump) || !self.jump_by.is_empty();
+        let on = &self.keys.down | &std::mem::take(&mut self.fresh);
+        let jump = std::mem::take(&mut self.fresh_jump) || !self.keys.jump_by.is_empty();
 
         // `CL_KeyMove` (CoDMP.exe 0x40ae90): the jump's 127 and a stance's -127 add
         // (0x40afc2..0x40b010).
@@ -1141,7 +1110,7 @@ impl PlayInput {
         if key_stance.is_some() {
             wbuttons |= msg::WBUTTON_STANCE_HELD;
         }
-        match key_stance.unwrap_or(self.wanted_stance) {
+        match key_stance.unwrap_or(self.keys.stance) {
             Stance::Crouch => {
                 wbuttons |= msg::WBUTTON_CROUCH;
                 up -= 127;
@@ -1176,7 +1145,7 @@ impl PlayInput {
         if on.contains(&Action::Attack) {
             buttons |= msg::BUTTON_ATTACK;
         }
-        if self.cl_run.0 == self.down.contains(&Action::Ads) as i32 {
+        if self.cl_run.0 == self.keys.held(Action::Ads) as i32 {
             buttons |= msg::BUTTON_ADS;
         }
         if on.contains(&Action::Melee) {
@@ -1185,15 +1154,15 @@ impl PlayInput {
         if on.contains(&Action::Use) {
             buttons |= msg::BUTTON_USE;
         }
-        if held.sprint_button && self.down.contains(&Action::Sprint) {
+        if held.sprint_button && self.keys.held(Action::Sprint) {
             buttons |= msg::BUTTON_SPRINT_V22;
         }
         if self.talking {
             buttons |= msg::BUTTON_TALK;
         }
 
-        let strafe = self.down.contains(&Action::Strafe);
-        let mouse = std::mem::take(&mut self.mouse_axes);
+        let strafe = self.keys.held(Action::Strafe);
+        let mouse = std::mem::take(&mut self.keys.mouse_axes);
         let [forward, right] = move_axes(&on, strafe, mouse);
 
         UserCmd {
@@ -2425,7 +2394,7 @@ mod tests {
 
         press(&mut i, Action::Slot(3));
         assert_eq!(i.build(124, &alive).weapon, 3);
-        i.map_restart();
+        i.new_gamestate();
         assert_eq!(
             i.build(132, &alive).weapon,
             10,

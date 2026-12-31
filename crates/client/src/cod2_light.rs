@@ -608,7 +608,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             weapon: None,
             gun: None,
         };
-        let mut players = crate::cod2_players::Cod2Players::new();
+        let mut players = crate::cod2_players::Cod2Players::default();
         let posed = players.posed(&Default::default(), &fs, &[view], 1000, 50, 1000);
         let mut warns = vcod_common::shader::WarnSet::default();
         let mut surfaces = 0;

@@ -89,6 +89,16 @@ pub struct OpenMenu {
     pub edits: HashMap<usize, EditPos>,
 }
 
+/// What a frame or an event does to the menus' cursor, in window pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuPointer {
+    /// By a captured pointer's raw counts.
+    Moved([f32; 2]),
+    At([f32; 2]),
+    /// The poll of a frame without motion.
+    Rests,
+}
+
 /// A menu key, as `Menu_HandleKey` reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuKey {
@@ -882,25 +892,19 @@ impl ScriptMenus {
         self.cursor.unwrap_or([0.5 * size.0, 0.5 * size.1])
     }
 
-    /// The mouse moved by raw counts `d` (a captured pointer) or to `at`; with neither it rests.
-    /// 1.7 polls it each frame (`IN_MouseMove`, iw3mp.exe 0x575fb0), so an item that came under the
-    /// cursor takes the focus, and a menu's `setfocus` off the cursor lasts one frame.
-    pub fn mouse_move(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-        gs: &Gamestate,
-    ) -> Vec<String> {
-        if d.is_none() && at.is_none() && self.keyed {
+    /// 1.7 polls the mouse each frame (`IN_MouseMove`, iw3mp.exe 0x575fb0), so an item that came
+    /// under the cursor takes the focus, and a menu's `setfocus` off the cursor lasts one frame.
+    pub fn mouse_move(&mut self, p: MenuPointer, size: (f32, f32), gs: &Gamestate) -> Vec<String> {
+        if p == MenuPointer::Rests && self.keyed {
             return Vec::new();
         }
         self.keyed = false;
         let c = self.cursor(size);
-        let c = at.unwrap_or_else(|| {
-            let d = d.unwrap_or_default();
-            [c[0] + d[0], c[1] + d[1]]
-        });
+        let c = match p {
+            MenuPointer::Moved(d) => [c[0] + d[0], c[1] + d[1]],
+            MenuPointer::At(at) => at,
+            MenuPointer::Rests => c,
+        };
         self.cursor = Some([
             fguard::clamp(c[0], 0.0, size.0),
             fguard::clamp(c[1], 0.0, size.1),
@@ -1408,6 +1412,9 @@ impl Env for Ctx<'_> {
             .get(&table.to_ascii_lowercase())
             .map_or_else(String::new, |t| t.lookup(column, value, ret).to_string())
     }
+    fn millis(&self) -> i32 {
+        crate::frame_clock::wall_ms()
+    }
     fn gametype(&self) -> String {
         self.0.gametype.clone()
     }
@@ -1539,7 +1546,7 @@ mod tests {
         let mut m = ScriptMenus::front_end();
         m.set_defs(HashMap::from([("m".into(), menu)]), HashMap::new());
         m.open_by_name("m", &gs);
-        m.mouse_move(None, Some([5.0, 5.0]), (640.0, 480.0), &gs);
+        m.mouse_move(MenuPointer::At([5.0, 5.0]), (640.0, 480.0), &gs);
         let def = m.defs["m"].layout.clone().unwrap();
         let open = m.open.as_ref().unwrap().layout.as_ref().unwrap();
         assert!(Arc::ptr_eq(&def, open));
