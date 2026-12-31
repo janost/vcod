@@ -196,6 +196,10 @@ impl<W: BotWorld> Env for Sight<'_, W> {
     fn table_lookup(&self, _: &str, _: i32, _: &str, _: i32) -> String {
         String::new()
     }
+    /// The level's clock, as `setdvartotime` reads on this server.
+    fn millis(&self) -> i32 {
+        self.0.w.now()
+    }
 }
 
 /// One tick of the bot in `slot` at its menus, after the stock answers, `replies[from..]`: drops

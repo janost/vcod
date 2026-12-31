@@ -115,10 +115,8 @@ pub trait Env {
     fn team(&self) -> i32;
     /// `StringTable_Lookup(table, column, value, ret)`.
     fn table_lookup(&self, table: &str, column: i32, value: &str, ret: i32) -> String;
-    /// `milliseconds()`.
-    fn millis(&self) -> i32 {
-        0
-    }
+    /// `milliseconds()`: `Sys_Milliseconds`, the process's wall clock.
+    fn millis(&self) -> i32;
     /// `gametype()`: the level's `g_gametype` (the internal game type).
     fn gametype(&self) -> String {
         String::new()
@@ -864,6 +862,9 @@ pub(crate) mod tests {
         fn table_lookup(&self, table: &str, column: i32, value: &str, ret: i32) -> String {
             format!("{table}:{column}:{value}:{ret}")
         }
+        fn millis(&self) -> i32 {
+            0
+        }
         fn gametype(&self) -> String {
             "war".into()
         }
@@ -986,6 +987,9 @@ pub(crate) mod tests {
             }
             fn table_lookup(&self, _: &str, _: i32, _: &str, _: i32) -> String {
                 String::new()
+            }
+            fn millis(&self) -> i32 {
+                0
             }
             fn game(&self) -> Option<&GameView> {
                 Some(&self.0)

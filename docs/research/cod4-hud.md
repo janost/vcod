@@ -384,6 +384,7 @@ The offsets are INFERRED from the struct order; the walk loads 1.7's zones at th
   - `player( name )` reads `teamname`, `otherteamname`, `dead`, `clipAmmo`, `nightvision`, and the player's own score row's `score`, `deaths`, `kills` and `ping`; any other name 0.
   - `team( score )` is `cg.teamScores[team]`; `scoreAtRank( n )` the n-th row's score for an int n from 1.
   - `timeLeft()` is `(cgs.gameEndTime - nextSnap.serverTime) / 1000`; `secondsAsCountdown( s )` `%2i:%02i`, `""` below 0; `secondsAsTime( s )` `%id %ih %im` of the rounded minutes.
+  - `milliseconds()` (op 0x1b, arm 0x53e993, helper 0x53caf0) is `Sys_Milliseconds`: `timeGetTime` (0x69136c) less its first read (0xcc18c84), an int. VERIFIED (the instructions). So it is the process's wall clock, not `cg.time`: `cl_avidemo` and a demo's pause do not touch it, and two runs of one demo show other tenths on the bomb clock (`scorebars`, under 30 s with `ui_bomb_timer`). vcod: `frame_clock::wall_ms`, for the HUD and for the menus, whose main menu's fog layers scroll on it (`animbg_fogscroll` a turn in 60 s, `animbg_fogscrollthin` in 100). A server's bots read the level's clock.
   - `statRangeAnyBitsSet( lo, hi, mask )` is 1 when any stat lo..hi has a mask bit.
   - `keyBinding( cmd )` is the first bound key's name (`KEY_UNBOUND` with none).
   - `actionSlotUsable( n )` is the cgame's test on slots 1..4.

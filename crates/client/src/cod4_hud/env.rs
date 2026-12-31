@@ -246,6 +246,9 @@ impl vcod_cod4::menuexp::Env for HudEnv<'_> {
     fn table_lookup(&self, table: &str, column: i32, value: &str, ret: i32) -> String {
         self.s.menus.env().table_lookup(table, column, value, ret)
     }
+    fn millis(&self) -> i32 {
+        crate::frame_clock::wall_ms()
+    }
     fn game(&self) -> Option<&vcod_cod4::menuexp::GameView> {
         Some(&self.game)
     }
@@ -363,6 +366,37 @@ mod tests {
             !dead.is_empty() && dead.iter().all(|t| *t == empty),
             "{dead:?}"
         );
+    }
+
+    /// The stock `scorebars` with 20 s to the blast, over a second of the wall clock.
+    #[test]
+    fn the_bomb_clocks_tenths_run_on_the_wall_clock() {
+        use crate::harness::sim;
+        let mut last = 0;
+        let (hud, mut s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
+        if hud.loaded.is_none() {
+            return;
+        }
+        let newest = s.client().snapshots.last().unwrap().server_time.raw();
+        s.set_configstring_for_test(CS_GAME_END_TIME, &(newest + 20_000).to_string());
+        let mut shell = Shell::cod4();
+        shell.server_set("ui_bomb_timer", "1");
+        let clock = sim::Clock::new();
+        sim::install(Some(clock.clone()));
+        let tenths: Vec<i32> = (0..10)
+            .map(|_| {
+                clock.stand_still(std::time::Duration::from_millis(100));
+                let texts = hud.zone_menu_texts(&s, "scorebars", &shell, last);
+                let tenth = texts.iter().find_map(|t| t.trim().strip_prefix("0:20."));
+                tenth
+                    .unwrap_or_else(|| panic!("{texts:?}"))
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        sim::install(None);
+        let down = tenths.windows(2).all(|t| t[1] == (t[0] + 9) % 10);
+        assert!(down, "a tenth each 100 ms: {tenths:?}");
     }
 
     /// vcod's default bind, F (cod4-hud.md 8).
