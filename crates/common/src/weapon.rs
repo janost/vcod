@@ -527,6 +527,9 @@ pub struct WeaponDef {
     pub world_model: Option<String>,
     /// UO's `pickupModel`, on the ground in `world_model`'s place (uo cgame 0x3001041a).
     pub pickup_model: Option<String>,
+    /// CoD2's `offhandClass` (weaponDef+0x84): 0 none, 1 frag, 2 smoke. Its server's
+    /// `register_weapon` fills it in; no CoD1 file has the key.
+    pub offhand_class: i32,
     /// Third-person muzzle flash, a full `fx/*.efx` path as written
     /// (docs/research/cod11-events-and-fx.md, section 5b). `None` lets
     /// `fx::registry::resolve` pick a class-based flash.
@@ -999,6 +1002,7 @@ impl WeaponDef {
             }),
             pickup_model: opt_str(map, "pickupModel")
                 .map(|m| m.strip_prefix("xmodel/").unwrap_or(&m).to_string()),
+            offhand_class: 0,
             world_flash_effect: opt_str(map, "worldFlashEffect"),
             view_flash_effect: opt_str(map, "viewFlashEffect"),
             shell_eject_effect: opt_str(map, "shellEjectEffect"),

@@ -112,10 +112,6 @@ pub struct Cod2HostState {
     /// CoD2's weapons in registration order, index 1 first
     /// (`builtins::cod2::register_weapon`).
     pub weapons: Vec<String>,
-    /// Each of `weapons`' `offhandClass` (weaponDef+0x84): 0 none, 1 frag,
-    /// 2 smoke (`vcod_cod2::weapon::OFFHAND_CLASSES`). A grenade's give
-    /// makes it the offhand rather than a slot's.
-    pub offhands: Vec<i32>,
     /// CoD2's `script_struct` blocks in lump order, for the load to turn
     /// into `level.struct` entries once the spawn pass is done, each block's
     /// keys in lump order.
@@ -155,13 +151,6 @@ pub struct Cod2HostState {
     /// The world's clip map, for the scripts' passed traces and the blasts'
     /// (`game::cod2_blast::passed`).
     pub clip: Option<std::sync::Arc<vcod_cod2::collision::ClipMap>>,
-}
-
-impl Cod2HostState {
-    /// Weapon `index`'s `offhandClass`, as `offhands` has it.
-    pub fn offhand_class(&self, index: usize) -> i32 {
-        self.offhands.get(index - 1).copied().unwrap_or(0)
-    }
 }
 
 /// The weapon files CoD2's registrations read, by the name the script gave, kept across levels over
@@ -215,7 +204,6 @@ impl Default for Cod2HostState {
     fn default() -> Self {
         Cod2HostState {
             weapons: Vec::new(),
-            offhands: Vec::new(),
             script_structs: Vec::new(),
             callback: Cod2CallbackArgs::default(),
             clients: vec![Default::default(); MAX_CLIENTS],

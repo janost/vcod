@@ -343,12 +343,11 @@ impl Cod2Level {
             return;
         }
         let host = &mut self.rt.host;
-        let offhand = host.cod2().offhand_class(i) != 0;
         let w = &mut host.clients[slot].weapons;
         if w.holds(i) {
             return;
         }
-        if class == "item" || offhand {
+        if !weapons.needs_slot(i) {
             w.give(i, 0);
             if class != "item" {
                 super::builtins::cod2::give_offhand(host, slot, i);

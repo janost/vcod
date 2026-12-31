@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use crate::defs::Defs;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::game::Game;
 use vcod_common::pmove::weapon;
 use vcod_common::weapon::WeaponDef;
 
@@ -226,6 +227,20 @@ impl WeaponTable {
             alt = self.get(alt).map_or(0, |d| d.alt_index);
         }
         chain
+    }
+
+    /// [`WeaponDef::offhand_class`], 0 for no weapon.
+    pub fn offhand_class(&self, index: usize) -> i32 {
+        self.get(index).map_or(0, |d| d.offhand_class)
+    }
+
+    /// CoD2's `BG_DoesWeaponNeedSlot` (0x80ebfb6): not the binoculars, not an offhand. CoD1's grab
+    /// and take know no such weapon (1.1d 0x2c561, 1.5b 0x1b745, UO 0x1fd31).
+    pub fn needs_slot(&self, index: usize) -> bool {
+        self.list.proto.transport.game != Game::Cod2
+            || self
+                .get(index)
+                .is_none_or(|d| d.weapon_class != "item" && d.offhand_class == 0)
     }
 
     /// The `SLOT_NAMES` index the weapon file's `weaponSlot` names, 0 for a

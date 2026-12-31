@@ -211,7 +211,8 @@ pub fn add_ammo(
     i32::from(inv.ammo[a]) + i32::from(inv.clip[c]) - before
 }
 
-/// `BG_CanItemBeGrabbed` (section 3).
+/// `BG_CanItemBeGrabbed` (section 3; CoD2's 0x80df39e, cod2-combat.md 6.3): room for a round of a
+/// weapon held or that needs no slot, else the use key, which on CoD2 wants the room as well.
 pub fn can_grab(
     inv: &Inventory,
     kind: ItemKind,
@@ -224,10 +225,12 @@ pub fn can_grab(
         return false;
     }
     match kind {
-        ItemKind::Weapon(w) if inv.weapons.holds(w as usize) => {
-            max_pickupable(inv, table, w as usize) > 0
+        ItemKind::Weapon(w) => {
+            let w = w as usize;
+            let by_touch = inv.weapons.holds(w) || !table.needs_slot(w);
+            let asks_room = by_touch || table.list().proto.transport.game == Game::Cod2;
+            (by_touch || !touched) && (!asks_room || max_pickupable(inv, table, w) > 0)
         }
-        ItemKind::Weapon(_) => !touched,
         ItemKind::Ammo => false,
         ItemKind::Health { .. } => inv.health < inv.max_health,
     }
@@ -386,6 +389,42 @@ fn outgoing(inv: &Inventory, table: &WeaponTable, w: usize) -> Result<Option<u8>
     }
 }
 
+/// `Pickup_Weapon`'s way to a slot for unowned `wi`: the weapon it pushes out goes to `out.drop`.
+/// False when the take is refused.
+fn free_slot(inv: &mut Inventory, wi: usize, table: &WeaponTable, out: &mut Outcome) -> bool {
+    // A `ps.weapon` no longer held refuses every unowned grab, silently, until pmove clears it
+    // (items doc 5).
+    let current = inv.weapons.current as usize;
+    if current != 0 && !inv.weapons.holds(current) {
+        return false;
+    }
+    // Case 5: a held weapon in no slot is never swapped out.
+    if current != 0
+        && !in_a_slot(&inv.weapons, table, current)
+        && empty_slot_for(&inv.weapons, table.slot(wi)).is_none()
+    {
+        return false;
+    }
+    let out_weapon = match outgoing(inv, table, wi) {
+        Ok(o) => o,
+        Err(()) => {
+            out.commands
+                .push("f \"GAME_CANT_GET_PRIMARY_WEAP_MESSAGE\"".to_string());
+            return false;
+        }
+    };
+    if let Some(o) = out_weapon {
+        // The new weapon is not given either (0x4d160), but for UO when that emptied its slot
+        // (0x54037; coduo-diff.md 12.1).
+        out.drop = drop_weapon(inv, table, o);
+        let uo = table.list().proto.is_uo();
+        if out.drop.is_none() && !(uo && empty_slot_for(&inv.weapons, table.slot(wi)).is_some()) {
+            return false;
+        }
+    }
+    true
+}
+
 fn pickup_weapon(
     inv: &mut Inventory,
     it: &mut ItemCounts,
@@ -426,38 +465,13 @@ fn pickup_weapon(
         out.event = Some(EV_AMMO_PICKUP);
         return true;
     }
-    // A `ps.weapon` no longer held refuses every unowned grab, silently, until pmove clears it
-    // (items doc 5).
-    let current = inv.weapons.current as usize;
-    if current != 0 && !inv.weapons.holds(current) {
+    // A weapon that needs no slot goes past all of it, the `a` too (CoD2 0x8105350).
+    let needs_slot = table.needs_slot(wi);
+    if needs_slot && !free_slot(inv, wi, table, out) {
         return false;
-    }
-    // Case 5: a held weapon in no slot is never swapped out.
-    if current != 0
-        && !in_a_slot(&inv.weapons, table, current)
-        && empty_slot_for(&inv.weapons, table.slot(wi)).is_none()
-    {
-        return false;
-    }
-    let out_weapon = match outgoing(inv, table, wi) {
-        Ok(o) => o,
-        Err(()) => {
-            out.commands
-                .push("f \"GAME_CANT_GET_PRIMARY_WEAP_MESSAGE\"".to_string());
-            return false;
-        }
-    };
-    if let Some(o) = out_weapon {
-        // The new weapon is not given either (0x4d160), but for UO when that emptied its slot
-        // (0x54037; coduo-diff.md 12.1).
-        out.drop = drop_weapon(inv, table, o);
-        let uo = table.list().proto.is_uo();
-        if out.drop.is_none() && !(uo && empty_slot_for(&inv.weapons, table.slot(wi)).is_some()) {
-            return false;
-        }
     }
     give(inv, table, wi);
-    if !touched {
+    if needs_slot && !touched {
         out.commands.push(format!("a {w}"));
     }
     // The item's clip replaces the player's, and `fillClip` is never set

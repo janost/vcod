@@ -317,9 +317,24 @@ fn retail_use_key_swap_replays_on_the_cod2_server() {
     );
 }
 
-/// What a frame shows of the health items: health and max health, the last event with its parm, the
-/// items by row, the server commands.
-type Shown = ([i32; 2], [i32; 2], Vec<i32>, Vec<String>);
+/// What a frame shows of a take: health and max health, the last event with its parm, the items by
+/// row, the server commands, the hands and the rounds.
+type Shown = (
+    [i32; 2],
+    [i32; 2],
+    Vec<i32>,
+    Vec<String>,
+    [i32; 5],
+    [Vec<i32>; 2],
+);
+
+const HANDS: [&str; 5] = [
+    "weapon",
+    "weapons[0]",
+    "weaponslots[0]",
+    "offHandIndex",
+    "cursorHint",
+];
 
 fn shown(ps: &PlayerState2, ents: &BTreeMap<u32, EntityState2>, commands: Vec<String>) -> Shown {
     let last = (i(ps, "eventSequence") - 1) & 3;
@@ -328,7 +343,14 @@ fn shown(ps: &PlayerState2, ents: &BTreeMap<u32, EntityState2>, commands: Vec<St
         .filter(|e| e.i32("eType") == vcod_cod2::net::events::ET_ITEM)
         .map(|e| e.i32("index"))
         .collect();
-    ([ps.stats[0], ps.stats[2]], event, items, commands)
+    (
+        [ps.stats[0], ps.stats[2]],
+        event,
+        items,
+        commands,
+        HANDS.map(|n| i(ps, n)),
+        [ps.ammo.to_vec(), ps.ammoclip.to_vec()],
+    )
 }
 
 /// The runs of equal frames as one, and the script's log without its clock.
