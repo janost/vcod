@@ -264,8 +264,8 @@ impl Playback {
         self.csv = None;
     }
 
-    /// Once the demo ended, `CL_DemoCompleted`'s line if it has one. The caller then disconnects and
-    /// runs `nextdemo`.
+    /// Once the demo ended, `CL_DemoCompleted`'s line (`iw3mp.exe` 0x468e2b) if it has one. The caller
+    /// then disconnects and runs `nextdemo`.
     pub fn over(&self) -> Option<Option<String>> {
         self.ended.then(|| self.clock.timedemo_report())
     }
