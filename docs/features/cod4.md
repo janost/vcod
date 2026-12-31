@@ -195,7 +195,7 @@ The weapon byte is the client's own pick
 **View weapon and view**
 ([cod4-client-view.md](../research/cod4-client-view.md) 4, 14, 16):
 
-- The held weapon's view model at `cg_fov` 65 with the sight's zoom. Its
+- The held weapon's view model at `cg_fov` (65 to 80) with the sight's zoom. Its
   clips follow `weapAnim` (idle, fire, reload, raise, drop, sprint, melee
   with the knife) under the sight layer. `hideTags` hides missing
   attachments. A reflex sight's dot projects off the view angle. The gun

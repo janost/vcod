@@ -5,6 +5,18 @@ use crate::renderer::headless::{read_texture, test_device};
 use vcod_common::fguard;
 use wgpu::util::DeviceExt;
 
+#[test]
+fn a_servers_r_blur_joins_the_menus_blur() {
+    use crate::{console::shell::Shell, renderer::world_blur};
+    let mut cod2 = Shell::of(vcod_common::game::Game::Cod2);
+    cod2.use_cod2_cvars();
+    for mut shell in [cod2, Shell::cod4()] {
+        assert_eq!(world_blur(7.0, &shell), 7.0, "a menu alone");
+        shell.server_set("r_blur", "4");
+        assert_eq!([0.0, 3.0].map(|m| world_blur(m, &shell)), [4.0, 5.0]);
+    }
+}
+
 /// 0.5 * 1 at 0 and exp(-0.32) at 1, exp(-1.28) at 2 and exp(-2.88) at 3, normalised to 0.5.
 #[test]
 fn points_follow_the_gaussian_and_share_the_centre() {

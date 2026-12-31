@@ -147,7 +147,9 @@ and `walker_draws_its_view_weapon`; the zones' census is
   VERIFIED (iw3mp.exe: the floats 65.0 at 0x70bb8c pushed at 0x43ad70
   before the register of `cg_fov` (0x6c9010) at 0x43adc0; `fld1` at
   0x43adca before `cg_fovScale` (0x6c903c); 10.0 at 0x6bdf70 at 0x43ae2c
-  before `cg_fovMin`).
+  before `cg_fovMin`). `cg_fov` is archived and takes 65 to 80 (0x70b568),
+  the other two are cheats and take 0.2 to 2 and 1 to 160 (0x70b198,
+  0x700c0c, 0x70bbac). VERIFIED (the pushes).
 - `cg_gun_x`, `cg_gun_y` and `cg_gun_z` default to 0. VERIFIED (iw3mp.exe
   0x43bec1, 0x43bf23, 0x43bf85: `fldz` after each register, names at
   0x6c9fd8, 0x6ca000, 0x6ca028).
@@ -288,7 +290,8 @@ and `walker_draws_its_view_weapon`; the zones' census is
   10.0 at 0x6bdf70; `adsBobFactor` at `[edi+0x448]`, 1096).
 - The fov is `CG_GetViewFov`'s: `cg_fov`, the sight's `adsZoomFov`
   eased in over the raise's last `adsZoomInFrac` (out over
-  `adsZoomOutFrac`), 55 on a turret, 90 at the intermission. INFERRED.
+  `adsZoomOutFrac`), 55 on a turret, 90 at the intermission, all times
+  `cg_fovScale` and at least `cg_fovMin`. VERIFIED (0x4503a0).
 - vcod: `play::cod4_kick::Cod4Kick::sway` steps the server's port
   (`vcod_cod4::pmove::aim`) by the frame for the angles and the sway, the
   recoil's spring handed in; `cod4_viewmodel` adds the rest of the offset.

@@ -42,10 +42,36 @@ const EMPTY_IDLE: usize = 2;
 const ADS_UP: usize = 31;
 const ADS_DOWN: usize = 32;
 
-/// `cg_fov` and `cg_fovMin`'s defaults (iw3mp.exe 0x43ad70, 0x43ae2c); `cg_fovScale`'s is 1
-/// (0x43adca), `cg_gun_x/y/z` default 0 (0x43beb7..).
+/// `cg_fov`'s default (iw3mp.exe 0x43ad70). `cg_gun_x/y/z` default 0 (0x43beb7..).
 pub const CG_FOV: f32 = 65.0;
-const CG_FOV_MIN: f32 = 10.0;
+
+/// `cg_fov`, `cg_fovScale` and `cg_fovMin`.
+#[derive(Clone, Copy, Debug)]
+pub struct FovDvars {
+    pub fov: f32,
+    pub scale: f32,
+    pub least: f32,
+}
+
+impl Default for FovDvars {
+    fn default() -> Self {
+        Self {
+            fov: CG_FOV,
+            scale: 1.0,
+            least: 10.0,
+        }
+    }
+}
+
+impl FovDvars {
+    pub fn read(shell: &crate::console::shell::Shell) -> Self {
+        Self {
+            fov: shell.cvar_f32("cg_fov"),
+            scale: shell.cvar_f32("cg_fovScale"),
+            least: shell.cvar_f32("cg_fovMin"),
+        }
+    }
+}
 
 /// The newer snapshot's fields, `fWeaponPosFrac`, the velocity and `leanf` lerped as
 /// `CG_InterpolatePlayerState` lerps them; the view angles are the scene's.
@@ -737,8 +763,8 @@ fn landing_dip(ps: &ViewPs) -> [f32; 3] {
 
 /// `CG_GetViewFov` (cod4-client-view.md 4.3): 90 at the intermission, 55 on a turret, times
 /// `cg_fovScale`, at least `cg_fovMin`.
-pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
-    let mut fov = CG_FOV;
+pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool, d: FovDvars) -> f32 {
+    let mut fov = d.fov;
     if ps.pm_type == PM_INTERMISSION {
         fov = 90.0;
     } else if let Some(n) = n.filter(|n| n.aim_down_sight) {
@@ -761,18 +787,18 @@ pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
     if ps.eflags & EF_TURRET != 0 {
         fov = 55.0;
     }
-    fov.max(CG_FOV_MIN)
+    (fov * d.scale).max(d.least)
 }
 
 /// At any sight fraction, either way the sight moves.
-pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>) -> f32 {
+pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, d: FovDvars) -> f32 {
     let fov = match ps.pm_type == PM_INTERMISSION {
         true => 90.0,
         false => n
             .filter(|n| n.aim_down_sight)
-            .map_or(CG_FOV, |n| n.ads_zoom_fov.max(CG_FOV)),
+            .map_or(d.fov, |n| n.ads_zoom_fov.max(d.fov)),
     };
-    fov.max(CG_FOV_MIN)
+    (fov * d.scale).max(d.least)
 }
 
 /// The weapon, the hands, the `gunModel[]` slot drawn, and whether the rocket and the knife are on.
@@ -809,6 +835,7 @@ pub struct Cod4View {
     /// The weapon `WeaponRunXModelAnims` last acted for (0x79e6b0).
     last_weapon: Option<u32>,
     gun: GunState,
+    pub fov: FovDvars,
     last_ms: Option<i32>,
     /// The weapon list the clip slots were built for, and the slots.
     clip_slots: (Vec<String>, Vec<usize>),
@@ -919,7 +946,12 @@ impl Cod4View {
         let def = name.and_then(|w| weapons.get(w)?.view.clone());
         let mut out = Cod4ViewFrame {
             frame: None,
-            fov: view_fov(ps, def.as_ref().map(|d| &d.numbers), self.gun.to_ads),
+            fov: view_fov(
+                ps,
+                def.as_ref().map(|d| &d.numbers),
+                self.gun.to_ads,
+                self.fov,
+            ),
             tags: WeaponTags::default(),
             sounds: Vec::new(),
             gun_dir: None,
@@ -1207,16 +1239,31 @@ mod tests {
             pos_frac: f,
             ..Default::default()
         };
-        assert_eq!(view_fov(&ps(0.0), Some(&n), true), CG_FOV);
-        assert_eq!(view_fov(&ps(0.4), Some(&n), true), CG_FOV);
-        assert!((view_fov(&ps(0.75), Some(&n), true) - 57.5).abs() < 1e-4);
-        assert_eq!(view_fov(&ps(0.75), Some(&n), false), CG_FOV);
-        assert_eq!(view_fov(&ps(1.0), Some(&n), false), 50.0);
+        let fov = |f, to_ads| view_fov(&ps(f), Some(&n), to_ads, FovDvars::default());
+        assert_eq!(fov(0.0, true), CG_FOV);
+        assert_eq!(fov(0.4, true), CG_FOV);
+        assert!((fov(0.75, true) - 57.5).abs() < 1e-4);
+        assert_eq!(fov(0.75, false), CG_FOV);
+        assert_eq!(fov(1.0, false), 50.0);
         let turret = ViewPs {
             eflags: EF_TURRET,
             ..ps(0.0)
         };
-        assert_eq!(view_fov(&turret, Some(&n), true), 55.0);
+        assert_eq!(view_fov(&turret, Some(&n), true, FovDvars::default()), 55.0);
+        // as a server's script sets them, out of their bounds and in
+        let mut shell = crate::console::shell::Shell::cod4();
+        let mut hip = |name, value| {
+            shell.server_set(name, value);
+            let d = FovDvars::read(&shell);
+            (
+                view_fov(&ps(0.0), Some(&n), true, d),
+                widest_view_fov(&ps(0.0), Some(&n), d),
+            )
+        };
+        assert_eq!(hip("cg_fov", "95"), (65.0, 65.0), "cg_fov past 80");
+        assert_eq!(hip("cg_fov", "80"), (80.0, 80.0), "cg_fov");
+        assert_eq!(hip("cg_fovScale", "1.125"), (90.0, 90.0), "cg_fovScale");
+        assert_eq!(hip("cg_fovMin", "100"), (100.0, 100.0), "cg_fovMin");
     }
 
     #[test]
