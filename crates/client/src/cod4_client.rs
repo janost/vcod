@@ -633,22 +633,7 @@ impl Cod4Client {
         }
         let menu_was = self.session.menus.open().is_some();
         if self.session.is_live() {
-            // The mouse turns `cl.viewangles`; the camera draws the predicted view, which the pitch
-            // clamp holds (cod4-client-view.md 2).
-            match self.cam_left {
-                // The location selector takes the mouse; the view holds.
-                Some((p, y)) if self.session.selecting_location() != 0 => {
-                    let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
-                    self.session
-                        .move_selector([-turn(cam.pitch, p), turn(cam.yaw, y)]);
-                    (cam.pitch, cam.yaw) = (p, y);
-                }
-                Some((p, y)) => {
-                    let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
-                    self.session.turn([-turn(cam.pitch, p), turn(cam.yaw, y)]);
-                }
-                None => self.session.level.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
-            }
+            self.mouse_view(cam);
             let on_gun = self.own_gun().is_some();
             self.perf_drive.run(&mut self.session, on_gun, cx.dt, now);
             // a quick message menu passes the keys on to the binds
@@ -685,19 +670,7 @@ impl Cod4Client {
         if !menu_was && self.session.menus.open().is_some() && !self.session.menus.bypass_mouse() {
             self.session.input.release_all();
         }
-        if self.session.menus.open().is_some() {
-            self.session.menus.mirror = self.hud.mirrored_dvars(&self.session);
-            let players = self.session.players();
-            self.session.menus.host.refresh(cx.shell, players);
-            self.session.menus.repeat_arrow(std::time::Instant::now());
-            self.session.menus.game = self.hud.menu_game(&self.session, self.render_time);
-            let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
-            let m = &mut self.session.menus;
-            (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
-            if self.menu_has_mouse() {
-                self.session.menu_mouse(None, None, cx.r.screen_size());
-            }
-        }
+        self.script_menus(cx);
         let (team, map) = (self.session.own_team(), self.session.map_name());
         self.session.menus.team = team;
         self.session.menus.mapname = map.unwrap_or_default();
@@ -758,53 +731,12 @@ impl Cod4Client {
         self.view = Some((third.map_or(scene.eye, |t| t.origin), scene.angles.y));
         self.view_ps = Some(scene.view);
         self.aim = Some((scene.eye, scene.drawn_angles));
-        // Live, the server flies a free spectator by its cmd's moves; a capture's camera leaves the
-        // recorded view once a key flies it.
-        let live = self.session.is_live();
-        self.free = !live && !scene.following && (self.free || self.keys.moving());
-        if self.free {
-            cam.update(&self.keys.input(), cx.dt);
-        } else {
-            // A capture's recorded view, live the predicted one, or the third-person camera. The
-            // earthquakes shake it (`CG_ShakeCamera`).
-            let (pos, angles) =
-                third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
-            cam.pos = pos;
-            let [p, y, _] = self.level.quakes.shake(self.render_time, scene.eye);
-            // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
-            // own pitch clamp reads -180..180.
-            cam.pitch = -angle_normalize180(angles.x + p).to_radians();
-            cam.yaw = (angles.y + y).to_radians();
-        }
+        self.place_camera(cx, &scene, cam);
         self.shellshock(cx, scene.render_time);
         prof.next(Stage::Pose);
         self.players.view_origin = cam.pos;
         self.draw(cx, &scene, cam);
-        // `CG_CalcTurretViewValues` (cod4-client-view.md 13): the eye is the gun's `tag_player`. In
-        // third person nothing jitters (0x4508ba).
-        if !self.free
-            && let Some(eye) = self.turret_eye()
-        {
-            self.aim = Some((eye, scene.angles));
-            if let Some(t) = third {
-                let (pos, angles) = self.session.third_person_camera(
-                    eye + Vec3::Z * t.view_height,
-                    scene.angles,
-                    t.dead_yaw,
-                    scene.view.client_num,
-                );
-                cam.pos = pos;
-                cam.pitch = -angle_normalize180(angles.x).to_radians();
-                cam.yaw = angles.y.to_radians();
-                self.view = Some((pos, scene.angles.y));
-            } else {
-                cam.pos = eye;
-                self.view = Some((eye, scene.angles.y));
-                let [p, y] = self.turret_jitter();
-                cam.pitch -= p.to_radians();
-                cam.yaw += y.to_radians();
-            }
-        }
+        self.gunner_camera(&scene, cam);
         scene.view.drawn_angles = Vec3::new(
             -cam.pitch.to_degrees(),
             cam.yaw.to_degrees(),
@@ -848,6 +780,91 @@ impl Cod4Client {
         self.effects_frame(cx, &scene);
         self.marked.0 = scene.entities;
         true
+    }
+
+    /// The mouse turns `cl.viewangles`; the camera draws the predicted view, which the pitch clamp
+    /// holds (cod4-client-view.md 2).
+    fn mouse_view(&mut self, cam: &mut FlyCamera) {
+        let Some((pitch, yaw)) = self.cam_left else {
+            self.session.level.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];
+            return;
+        };
+        let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
+        let turned = [-turn(cam.pitch, pitch), turn(cam.yaw, yaw)];
+        if self.session.selecting_location() == 0 {
+            self.session.turn(turned);
+        } else {
+            // The location selector takes the mouse; the view holds.
+            self.session.move_selector(turned);
+            (cam.pitch, cam.yaw) = (pitch, yaw);
+        }
+    }
+
+    /// What an open menu reads of the game this frame.
+    fn script_menus(&mut self, cx: &mut ClientFrame) {
+        if self.session.menus.open().is_none() {
+            return;
+        }
+        self.session.menus.mirror = self.hud.mirrored_dvars(&self.session);
+        let players = self.session.players();
+        self.session.menus.host.refresh(cx.shell, players);
+        self.session.menus.repeat_arrow(std::time::Instant::now());
+        self.session.menus.game = self.hud.menu_game(&self.session, self.render_time);
+        let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
+        let m = &mut self.session.menus;
+        (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
+        if self.menu_has_mouse() {
+            self.session.menu_mouse(None, None, cx.r.screen_size());
+        }
+    }
+
+    fn place_camera(&mut self, cx: &ClientFrame, scene: &Scene, cam: &mut FlyCamera) {
+        // Live, the server flies a free spectator by its cmd's moves; a capture's camera leaves the
+        // recorded view once a key flies it.
+        let live = self.session.is_live();
+        self.free = !live && !scene.following && (self.free || self.keys.moving());
+        if self.free {
+            cam.update(&self.keys.input(), cx.dt);
+        } else {
+            // A capture's recorded view, live the predicted one, or the third-person camera. The
+            // earthquakes shake it (`CG_ShakeCamera`).
+            let (pos, angles) = scene
+                .third_person
+                .map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
+            cam.pos = pos;
+            let [p, y, _] = self.level.quakes.shake(self.render_time, scene.eye);
+            // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
+            // own pitch clamp reads -180..180.
+            cam.pitch = -angle_normalize180(angles.x + p).to_radians();
+            cam.yaw = (angles.y + y).to_radians();
+        }
+    }
+
+    /// `CG_CalcTurretViewValues` (cod4-client-view.md 13): the eye is the gun's `tag_player`. In
+    /// third person nothing jitters (0x4508ba).
+    fn gunner_camera(&mut self, scene: &Scene, cam: &mut FlyCamera) {
+        let Some(eye) = self.turret_eye().filter(|_| !self.free) else {
+            return;
+        };
+        self.aim = Some((eye, scene.angles));
+        if let Some(t) = scene.third_person {
+            let (pos, angles) = self.session.third_person_camera(
+                eye + Vec3::Z * t.view_height,
+                scene.angles,
+                t.dead_yaw,
+                scene.view.client_num,
+            );
+            cam.pos = pos;
+            cam.pitch = -angle_normalize180(angles.x).to_radians();
+            cam.yaw = angles.y.to_radians();
+            self.view = Some((pos, scene.angles.y));
+        } else {
+            cam.pos = eye;
+            self.view = Some((eye, scene.angles.y));
+            let [p, y] = self.turret_jitter();
+            cam.pitch -= p.to_radians();
+            cam.yaw += y.to_radians();
+        }
     }
 
     /// The marks on the frame's entities, those `requests` put there too (cod4-effects.md 21.1).
