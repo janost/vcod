@@ -11,8 +11,19 @@ use crate::pk3::Pk3Fs;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io::Write;
+use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::Duration;
+
+/// Returns once every loopback datagram sent before is in: macOS delivers after the send returns,
+/// so it waits for a later one.
+pub fn loopback_delivered() {
+    let s = UdpSocket::bind("127.0.0.1:0").unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    s.send_to(&[0], s.local_addr().unwrap()).unwrap();
+    crate::net::recv_waiting(&s, &mut [0]).expect("loopback delivery");
+}
 
 /// Comma list of installs whose absence fails a test instead of skipping it.
 pub const REQUIRE: &str = "VCOD_REQUIRE_INSTALL";
