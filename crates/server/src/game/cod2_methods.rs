@@ -288,7 +288,13 @@ const ROWS: &[Row<Fight>] = rows! {
     giveweapon: "self giveWeapon(\"mp40_mp\");" => guns, By(1);
     setspawnweapon: "self setSpawnWeapon(\"mp40_mp\");" => |f| ps(f, "weapon"), Moves;
     dropitem: "self dropItem(\"mp40_mp\");" => guns, By(-1);
-    viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
+    // It takes this frame's hits their feedback, and no more (cod2-gsc-diff.md 5.2.2).
+    viewkick: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \"none\", self.origin, \
+         (0, 0, 1), \"none\", 0); self viewKick(40, self.origin + (100, 0, 0));"
+        => |f| ps(f, "damageEvent"), By(0);
+    viewkick: "self viewKick(40, self.origin + (100, 0, 0)); \
+         self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \"none\", self.origin, \
+         (0, 0, 1), \"none\", 0); self.health = 100;" => |f| ps(f, "damageEvent"), By(1);
     // The body a script blasts is the new life's.
     spawn: "old = self.origin + (0, 0, 10); self setOrigin(self.origin); \
          self spawn(old + (0, 0, 110), self.angles); radiusDamage(old, 60, 30, 30); \
@@ -387,11 +393,6 @@ fn prone_view(f: &mut Fight) -> i32 {
     let ps = &f.level.players[0].as_ref().unwrap().ps;
     let body = [ps.prone_torso_pitch, ps.prone_direction];
     off_body(script, ps.view_angles, body)
-}
-
-/// `damageCount`, `damageYaw` and the health, three digits each.
-fn kicked(f: &mut Fight) -> i32 {
-    (ps(f, "damageCount") * 1000 + ps(f, "damageYaw")) * 1000 + stat(f, 0)
 }
 
 fn frozen(f: &mut Fight) -> i32 {

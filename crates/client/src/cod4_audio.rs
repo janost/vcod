@@ -222,6 +222,7 @@ fn row(a: &Alias, channels: &[ChannelDef]) -> AliasRow {
         pitch: a.pitch,
         dist: (dist_min, dist_max.max(dist_min)),
         channel: channel(c),
+        volume_row: a.channel(),
         streamed: a.streamed(),
         looping: a.looping(),
         probability: ((a.probability * PROBABILITY_SCALE) as u32).clamp(1, MAX_PROBABILITY),
@@ -379,7 +380,7 @@ pub(crate) fn place(f: &Fired, cues: Vec<Cue>, at: &Placement) -> Vec<SoundOp> {
     }
     let shot = matches!(
         f.name,
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42"
+        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" | "EV_USE_OFFHAND"
     );
     let flash = shot.then(|| (at.flash)(f.entity)).flatten();
     cues.into_iter()
@@ -619,6 +620,19 @@ pub fn event_cues(
         "EV_WEAPON_ALT" => out.extend(pick("altSwitchSound", "altSwitchSoundPlayer").map(on_ent)),
         "EV_PULLBACK_WEAPON" => {
             out.extend(pick("pullbackSound", "pullbackSoundPlayer").map(on_ent))
+        }
+        // The pin and the swing, for the thrower's own view alone (`iw3mp.exe` 0x4367b9, 0x45a9d0).
+        "EV_PREP_OFFHAND" | "EV_USE_OFFHAND" if plr => {
+            let offhand = crate::play::cod4::weapon_name(weapons, f.parm).and_then(|w| defs.get(w));
+            let field = match f.name {
+                "EV_PREP_OFFHAND" => "pullbackSound",
+                _ => "fireSound",
+            };
+            out.extend(
+                offhand
+                    .and_then(|w| w.sound(field))
+                    .map(|a| on_ent(a.into())),
+            );
         }
         "EV_RECHAMBER_WEAPON" => {
             out.extend(pick("rechamberSound", "rechamberSoundPlayer").map(on_ent))
@@ -972,6 +986,15 @@ mod tests {
             SoundOp::Play(tagged(3, Vec3::ONE)),
             "our view's flash"
         );
+        let own_throw = Fired {
+            name: "EV_USE_OFFHAND",
+            ..own_shot.clone()
+        };
+        assert_eq!(
+            one(&own_throw, cue(0, Vec3::X)),
+            SoundOp::Play(tagged(3, Vec3::ONE)),
+            "our grenade's swing"
+        );
         let master = Fired {
             name: "EV_SOUND_ALIAS_AS_MASTER",
             entity: Some(9),
@@ -1171,38 +1194,45 @@ mod tests {
         assert!(names(&other(&remove)).is_empty());
     }
 
-    /// The stock M16 adds nothing.
+    /// The stock M16 adds nothing to the goggles.
     #[test]
-    fn night_vision_presses_play_the_item_sounds() {
+    fn the_viewers_own_presses_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let path =
-            vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-nvg-wearer.txt");
-        let mut s =
-            crate::play::cod4::Cod4Session::open_capture(&std::fs::read_to_string(path).unwrap())
-                .unwrap();
-        let map = s.map_name().unwrap();
-        let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.home(), &map).unwrap();
-        let mut heard = Vec::new();
-        let mut ms = 0.0;
-        while !s.finished() {
-            ms += 1000.0 / 60.0;
-            s.step(ms).unwrap();
-            let fired = s.take_fired();
-            let Some(gs) = s.gamestate() else { continue };
-            let weapons = crate::play::cod4::weapon_list(gs);
-            let cs = |k: u16| gs.text(k);
-            for f in fired
-                .iter()
-                .filter(|f| f.name.starts_with("EV_NIGHTVISION"))
-            {
-                assert_eq!(f.entity, None, "{f:?}");
-                heard.extend(sounds.cues(f, &weapons, &cs).into_iter().map(|c| c.alias));
-            }
-        }
         let (on, off) = ("item_nightvision_on", "item_nightvision_off");
-        assert_eq!(heard, [on, off, on, off, on]);
+        let (pin, swing) = ("weap_fraggrenade_pin", "weap_fraggrenade_fire");
+        for (tag, kind, want) in [
+            ("nvg-wearer", "NIGHTVISION", vec![on, off, on, off, on]),
+            ("throwback-shooter", "OFFHAND", vec![pin, swing]),
+        ] {
+            let path = format!(
+                "{}/play-1.7-{tag}.txt",
+                vcod_common::manifest_path!("/../cod4/tests/fixtures/net")
+            );
+            let mut s = crate::play::cod4::Cod4Session::open_capture(
+                &std::fs::read_to_string(path).unwrap(),
+            )
+            .unwrap();
+            let map = s.map_name().unwrap();
+            let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.home(), &map).unwrap();
+            let mut heard = Vec::new();
+            let mut ms = 0.0;
+            while !s.finished() {
+                ms += 1000.0 / 60.0;
+                s.step(ms).unwrap();
+                let fired = s.take_fired();
+                let Some(gs) = s.gamestate() else { continue };
+                let weapons = crate::play::cod4::weapon_list(gs);
+                let cs = |k: u16| gs.text(k);
+                for f in fired.iter().filter(|f| f.name.contains(kind)) {
+                    let cues = sounds.cues(f, &weapons, &cs);
+                    assert!(f.entity.is_none() || cues.is_empty(), "{f:?}");
+                    heard.extend(cues.into_iter().map(|c| c.alias));
+                }
+            }
+            assert_eq!(heard, want, "{tag}");
+        }
     }
 
     /// Configstring 1342 + the index.
@@ -1255,11 +1285,13 @@ mod tests {
         assert_eq!(cues[0].alias, "scr_alarm");
     }
 
-    /// `mp_level_up` and `MP_hit_alert` ride `auto2d`, which `channels.def` leaves unrestricted.
+    /// `mp_level_up` and `MP_hit_alert` ride `auto2d`, which `channels.def` leaves unrestricted. The
+    /// volumes are `shock/flashbang.shock`'s.
     #[test]
-    fn an_unrestricted_2d_cue_does_not_cut_the_last() {
+    fn a_cue_plays_by_its_channels_def_row() {
         use crate::audio::{AudioOpts, AudioSystem};
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let install = vcod_cod4::testing::cod4_install();
+        let (Some(install), Some(world)) = (install, crate::play::cod4::live::crash_world()) else {
             return;
         };
         let ((mut sounds, _), files) =
@@ -1278,15 +1310,45 @@ mod tests {
         );
         a.on_gamestate("mp_crash");
         a.set_cod4_aliases(sounds.take_table().unwrap());
-        assert!(a.play_local(&fs, "mp_level_up").is_some());
-        assert!(a.play_local(&fs, "MP_hit_alert").is_some());
-        let playing: HashSet<String> = a
-            .mix()
-            .into_iter()
-            .map(|(r, _)| r.name.to_ascii_lowercase())
-            .collect();
-        assert!(playing.contains("mp_level_up"), "{playing:?}");
-        assert!(playing.contains("mp_hit_alert"), "{playing:?}");
+        let shocked = [
+            ("mp_level_up", 0.05),
+            ("mp_hit_alert", 0.05),
+            ("flashbang_explode_default", 1.0),
+            ("breathing_hurt", 0.3),
+            ("weap_mark19_fire_plr_layer2", 0.3),
+            ("bomb_tick", 0.05),
+        ];
+        for (n, (alias, _)) in shocked.iter().enumerate() {
+            let on = if n < 2 { 0 } else { n as u32 };
+            let started = a.play(&fs, Cue::on(*alias, on, Vec3::ZERO));
+            assert!(started.is_some(), "{alias}");
+        }
+        let gains = |a: &mut AudioSystem| -> HashMap<String, f32> {
+            let mix = a.mix().into_iter();
+            mix.map(|(r, g)| (r.name.to_ascii_lowercase(), g)).collect()
+        };
+        let before = gains(&mut a);
+        for (alias, _) in shocked {
+            assert!(before.contains_key(alias), "{alias} in {before:?}");
+        }
+        let flash = world.shock("flashbang").unwrap();
+        let sound = crate::play::cod4_shock::Sound {
+            mix: crate::play::shock::ShockMix::Hold {
+                volumes: crate::play::cod4_shock::channel_volumes(flash),
+                room: "generic".into(),
+                wet: 0.0,
+                fade_ms: 0,
+            },
+            loop_blend: None,
+            cue: None,
+        };
+        a.set_cod4_shellshock(&fs, &sound);
+        a.advance_fades(16.0);
+        let after = gains(&mut a);
+        for (alias, want) in shocked {
+            let got = after[alias] / before[alias];
+            assert!((got - want).abs() < 1e-3, "{alias}: {got}, not {want}");
+        }
     }
 
     /// Under the probe gsc `loop_stop` (cod4-sound.md 4, cod2-sound.md 7.13). Needs an adapter.
@@ -1516,7 +1578,7 @@ mod tests {
     struct HeardBreath {
         /// Each of the breath's sounds as it starts.
         sounds: Vec<(i32, String)>,
-        /// The weapon channel, 0 at `hold_breath.shock`'s volume and 1 undulled.
+        /// `channels.def`'s row 18, `weapon`: 0 at `hold_breath.shock`'s volume and 1 undulled.
         volumes: Vec<(i32, f32)>,
     }
 
@@ -1524,7 +1586,7 @@ mod tests {
         use crate::play::input::Action;
         let world = rig.cod4_mut().session.world().unwrap();
         let record = world.shock("hold_breath").unwrap();
-        let least = crate::play::cod4_shock::channel_volumes(record)[2];
+        let least = crate::play::cod4_shock::channel_volumes(record)[18];
         let mut heard = HeardBreath::default();
         let (mut sighted, mut last): (Option<f64>, Vec<String>) = (None, Vec::new());
         rig.play(Duration::from_secs(30), |rig| {
@@ -1539,7 +1601,7 @@ mod tests {
             rig.frame().unwrap();
             heard
                 .volumes
-                .push((ms, (rig.audio.heard_levels().0[2] - least) / (1.0 - least)));
+                .push((ms, (rig.audio.heard_levels().0[18] - least) / (1.0 - least)));
             let mix = rig.audio.mix();
             let names = mix
                 .iter()
@@ -1609,7 +1671,7 @@ mod tests {
             }
             rig.frame().unwrap();
             let levels = rig.audio.heard_levels();
-            assert_ne!(levels.0, [0.0; 11], "the gun's breath ends priority 1");
+            assert_ne!(levels.0, [0.0; 33], "the gun's breath ends priority 1");
             if let Some((voice, before)) = left {
                 let playing = rig.audio.voice_source(voice).is_some();
                 restarted = rig.cod4_mut().session.restarts != before;
@@ -1619,7 +1681,7 @@ mod tests {
                 }
                 assert!(!playing, "the round's voice");
                 assert_eq!(rig.r.mark_count(), 0, "the round's marks");
-                assert_eq!(levels, ([1.0; 11], 0.0), "the round's mix");
+                assert_eq!(levels, ([1.0; 33], 0.0), "the round's mix");
                 return false;
             }
             let looping: Vec<String> = rig

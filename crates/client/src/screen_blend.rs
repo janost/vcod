@@ -29,12 +29,7 @@ impl ScreenBlend {
                 gpu_util::uniform(1, wgpu::ShaderStages::FRAGMENT),
             ],
         });
-        let params = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("screen blend params"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let params = gpu_util::uniform_buffer(device, "screen blend params", 16);
         let shader = device.create_shader_module(wgpu::include_wgsl!("screen_blend.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("screen blend pipeline layout"),
@@ -42,7 +37,7 @@ impl ScreenBlend {
             immediate_size: 0,
         });
         let pipeline = |entry: &str, blend: wgpu::BlendState| {
-            gpu_util::Fullscreen::new(
+            gpu_util::Pipeline::new(
                 Some(entry),
                 Some(&pipeline_layout),
                 &shader,

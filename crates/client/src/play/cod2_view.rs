@@ -3,6 +3,7 @@
 //! `BG_CalculateViewAngles` (0x8033a), `CG_ShakeCamera` (0x1cea88), `CG_PerturbCamera` (0x1d6c10),
 //! `CG_CalcFov` (0x1d351e).
 
+use crate::audio::alias::ChannelVolumes;
 use crate::play::cod2_weapons::LevelWeapons;
 use vcod_common::fguard;
 
@@ -399,7 +400,12 @@ impl ViewFx {
     }
 
     /// The channel volumes `setChannelVolumes` takes off shellshock record `index`.
-    pub fn shock_volumes(&mut self, cs: &[String], fs: &Pk3Fs, index: usize) -> Option<[f32; 11]> {
+    pub fn shock_volumes(
+        &mut self,
+        cs: &[String],
+        fs: &Pk3Fs,
+        index: usize,
+    ) -> Option<ChannelVolumes> {
         let name = cs.get(cod2_shock::CS_SHELLSHOCKS + index)?;
         self.shock.volumes(fs, index, name)
     }

@@ -1169,7 +1169,7 @@ impl Renderer {
                 });
                 pass.set_bind_group(0, &hud.bind_group, &[]);
                 pass.set_vertex_buffer(0, hud.vertex_buf.slice(..));
-                pass.set_index_buffer(hud.index_buf.slice(..), wgpu::IndexFormat::Uint16);
+                pass.set_index_buffer(self.hud_pass.index_buf.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..(hud_quads * 6) as u32, 0, 0..1);
             }
         }
@@ -1338,12 +1338,8 @@ impl Renderer {
             w.moved.iter().map(|&(_, pose)| pose).collect()
         });
         while self.moved_cams.len() < moved.len() {
-            let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("moved brush model camera"),
-                size: CAMERA_BYTES,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let buf =
+                gpu_util::uniform_buffer(&self.device, "moved brush model camera", CAMERA_BYTES);
             let bg = self.camera_group(&buf, TexFilter::Common);
             self.moved_cams.push((buf, bg));
         }

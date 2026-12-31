@@ -158,7 +158,10 @@ vcod plays a 2D row flat on its `Local`, `Menu`, `Music`, `Announcer` or
 `Shellshock` channel by name, an unrestricted 2D row on `Auto2d`, which never
 replaces a voice, and a 3D one on `Weapon`, `Voice`, `Item`, `Body` or `Auto`.
 The mapping is vcod's; retail's per-channel voice limits and priorities are
-not modelled.
+not modelled. A shock record's volume, which `setChannelVolumes` and the held
+breath take too, is read by the row (`cod4-client-view.md` 8):
+`flashbang_explode_*` rides `nonshock`, 1.0 under `shock/flashbang.shock`
+where `auto` has 0.05. VERIFIED (the zones).
 
 ## 4. The event sounds
 
@@ -276,6 +279,13 @@ replay gate resolves each it meets).
   the drawn tags `play::cod4_players` and the guns keep, our view
   weapon's for our own ring (`cod4_audio::place`), held at that offset.
   VERIFIED (ours, `events_place_their_voices_as_the_cgame_does`).
+- `EV_PREP_OFFHAND` (32, 0x4367b9) and `EV_USE_OFFHAND` (33, 0x4367fa)
+  sound for the thrower's own view alone (`otherFlags` 6 and the client's
+  number): the `pullbackSound` (+360) of the weapon in the parm on the
+  entity, and through 0x45a9d0 its `fireSound` (+368) at the view weapon's
+  `tag_flash`, else at the entity. Neither reads the `*Player` twin. VERIFIED
+  (the instructions). `play-1.7-throwback-shooter.txt` carries both with the
+  rifle as the weapon and the frag in the parm. VERIFIED (the capture).
 - The playerstate's own ring plays on the drawn client's entity. vcod
   played it on entity 0, so a client in any other slot heard its own
   steps and shots follow player 0; `cod4_audio::place` moves them to the

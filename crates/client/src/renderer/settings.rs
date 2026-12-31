@@ -239,8 +239,8 @@ impl Renderer {
                     vertex: crate::entity_material::vertex_layout(),
                 },
                 shadows::WorldLayouts {
-                    material: &self.material_layout,
-                    stage: &self.stage_layout,
+                    material: &self.kit.material_layout,
+                    stage: &self.kit.stage_layout,
                 },
             )
         });

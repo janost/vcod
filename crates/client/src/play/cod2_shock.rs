@@ -5,6 +5,7 @@ use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::atoi;
 
+use crate::audio::alias::ChannelVolumes;
 use crate::audio::{AudioSystem, BREATH_ENTITY};
 use crate::play::shock::{ShellShock, ShockParams, atof};
 use glam::Vec3;
@@ -148,7 +149,13 @@ pub fn from_values(v: &[String]) -> ShockParams {
         room: room.to_string(),
         wet: f(11),
         mod_end_delay_ms: ms(f(12)),
-        volumes: VOLUMES.map(|i| fguard::clamp(f(i), 0.0, 1.0)),
+        volumes: {
+            let mut v = [1.0; 33];
+            for (o, i) in v.iter_mut().zip(VOLUMES) {
+                *o = fguard::clamp(f(i), 0.0, 1.0);
+            }
+            v
+        },
         mouse: f(24) != 0.0,
         max_pitch: f(25),
         max_yaw: f(26),
@@ -220,7 +227,7 @@ impl BreathDvars {
 pub const PMF_BREATH: i32 = 0x4000;
 
 /// The hold-breath sounds and mix of `CG_AddPlayerWeapon` (Mac 0x1d9c8e) and CoD4's view weapon
-/// (`iw3mp.exe` 0x455700). The mix is `hold_breath.shock`'s eleven volumes, each `(v - 1) * f + 1`,
+/// (`iw3mp.exe` 0x455700). The mix is `hold_breath.shock`'s volumes, each `(v - 1) * f + 1`,
 /// at channel priority 1.
 pub struct HoldBreath {
     held_ms: i32,
@@ -251,7 +258,7 @@ pub struct BreathFrame {
     /// `weap_sniper_heartbeat` (a looping alias) asked for this frame.
     pub heartbeat: bool,
     /// The channel volumes at priority 1, `None` deactivated.
-    pub volumes: Option<[f32; 11]>,
+    pub volumes: Option<ChannelVolumes>,
 }
 
 impl HoldBreath {
@@ -289,13 +296,13 @@ impl HoldBreath {
     }
 
     /// `ms` is `cg.frametime`, `held` CoD2's `pm_flags` 0x4000 or CoD4's `weapFlags` 4; `volumes`
-    /// is the record's eleven in channel order.
+    /// is the record's.
     pub fn step(
         &mut self,
         dvars: BreathDvars,
         held: bool,
         ms: i32,
-        volumes: Option<[f32; 11]>,
+        volumes: Option<ChannelVolumes>,
     ) -> BreathFrame {
         let mut out = BreathFrame::default();
         if self.delay_ms > 0 {
@@ -343,7 +350,7 @@ impl HoldBreath {
     }
 
     /// `CG_RegisterGraphics` makes a missing file a `Com_Error`, vcod a silent mix.
-    pub fn volumes(&mut self, fs: &Pk3Fs) -> Option<[f32; 11]> {
+    pub fn volumes(&mut self, fs: &Pk3Fs) -> Option<ChannelVolumes> {
         self.record
             .get_or_insert_with(|| load(fs, "hold_breath"))
             .as_ref()
@@ -407,7 +414,7 @@ pub(in crate::play) mod tests {
         // auto, menu, weapon <- body, voice <- item, item <- weapon,
         // body <- voice, local, music, announcer, shellshock, auto2d.
         assert_eq!(
-            p.volumes,
+            p.volumes[..11],
             [0.1, 1.0, 0.1, 0.1, 0.5, 0.2, 0.1, 0.1, 1.0, 1.0, 0.1]
         );
         assert!(p.sound && p.mouse);
@@ -449,7 +456,7 @@ pub(in crate::play) mod tests {
 
     #[test]
     fn the_breath_hold_breathes_and_mixes() {
-        let vols = Some([0.5; 11]);
+        let vols = Some([0.5; 33]);
         let step = |b: &mut HoldBreath, held, ms, vols| b.step(BreathDvars::COD2, held, ms, vols);
         let mut b = HoldBreath::default();
         let f = step(&mut b, false, 16, vols);

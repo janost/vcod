@@ -7,7 +7,7 @@ use vcod_common::fguard;
 
 use glam::{Mat3, Vec3};
 
-use crate::audio::alias::{Channel, MasterSlave};
+use crate::audio::alias::{Channel, ChannelVolumes, MasterSlave};
 use crate::audio::cod2::VfCurve;
 use crate::audio::cues::Source;
 use crate::audio::spatial::{Listener, Toward, falloff, toward};
@@ -56,6 +56,8 @@ pub struct Admitted {
 pub struct NewVoice {
     pub source: Source,
     pub channel: Channel,
+    /// Its place in [`ChannelVolumes`].
+    pub volume_row: usize,
     /// Linear, already sampled from the row's `vol` range.
     pub volume: f32,
     pub dist: (f32, f32),
@@ -101,8 +103,8 @@ pub struct VoiceUpdate {
 pub struct VoiceTable {
     voices: Vec<Voice>,
     next_id: VoiceId,
-    /// Per-channel multipliers, by [`Channel`] index; `None` is all 1.
-    channel_volume: Option<[f32; 11]>,
+    /// `None` is all 1.
+    channel_volume: Option<ChannelVolumes>,
     /// CoD2's slave duck, `SND_GetLerpedSlavePercentage`'s 0..1 lerp
     /// (`g_snd` +0x274, Mac 0x49c02); `None` is CoD 1's cap.
     slave_lerp: Option<f32>,
@@ -264,13 +266,13 @@ impl VoiceTable {
 
     /// The engine's per-channel volumes (CoDMP.exe `0x8e079c`, set through
     /// cgame syscall 0xd8), multiplied into every voice after the duck.
-    pub fn set_channel_volumes(&mut self, volumes: [f32; 11]) {
-        self.channel_volume = (volumes != [1.0; 11]).then_some(volumes);
+    pub fn set_channel_volumes(&mut self, volumes: ChannelVolumes) {
+        self.channel_volume = (volumes != [1.0; 33]).then_some(volumes);
     }
 
     #[cfg(test)]
-    pub fn channel_volumes(&self) -> [f32; 11] {
-        self.channel_volume.unwrap_or([1.0; 11])
+    pub fn channel_volumes(&self) -> ChannelVolumes {
+        self.channel_volume.unwrap_or([1.0; 33])
     }
 
     pub fn remove(&mut self, id: VoiceId) {
@@ -389,7 +391,7 @@ struct Mix<'a> {
     listener: &'a Listener,
     master_live: bool,
     slave_lerp: Option<f32>,
-    channel_volume: Option<[f32; 11]>,
+    channel_volume: Option<ChannelVolumes>,
     master_volume: f32,
 }
 
@@ -420,7 +422,7 @@ impl Mix<'_> {
         };
         let channel = self
             .channel_volume
-            .map_or(1.0, |c| c.get(v.channel as usize).copied().unwrap_or(1.0));
+            .map_or(1.0, |c| c.get(v.volume_row).copied().unwrap_or(1.0));
         VoiceUpdate {
             id,
             gain: capped * self.master_volume * channel,
@@ -440,6 +442,7 @@ mod tests {
         NewVoice {
             source,
             channel,
+            volume_row: channel as usize,
             volume: 1.0,
             dist: (100.0, 1100.0),
             curve: None,
@@ -633,7 +636,7 @@ mod tests {
         let mut t = VoiceTable::new();
         let w = put(&mut t, nv(Source::Point(Vec3::ZERO), Channel::Weapon));
         let m = put(&mut t, nv2d(Channel::Menu));
-        let mut vols = [1.0; 11];
+        let mut vols = [1.0; 33];
         vols[Channel::Weapon as usize] = 0.1;
         t.set_channel_volumes(vols);
         let ups = t.update(&Listener::default(), &|_| None, &|_| None, 1.0);

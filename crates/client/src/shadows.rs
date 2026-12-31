@@ -883,18 +883,15 @@ fn slots_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 
 /// Every caster pipeline's depth state. Casters draw two-sided; the
 /// receiver's offsets handle acne.
-fn caster_depth() -> Option<wgpu::DepthStencilState> {
-    Some(wgpu::DepthStencilState {
-        format: MAP_FORMAT,
-        depth_write_enabled: Some(true),
-        depth_compare: Some(wgpu::CompareFunction::LessEqual),
-        stencil: Default::default(),
+fn caster_depth() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
         bias: wgpu::DepthBiasState {
             constant: 0,
             slope_scale: 1.0,
             clamp: 0.0,
         },
-    })
+        ..gpu_util::depth_state(MAP_FORMAT, true, wgpu::CompareFunction::LessEqual)
+    }
 }
 
 /// The entity casters' pipeline over `cast` (shadow_cast.wgsl): the light
@@ -905,32 +902,15 @@ fn entity_pipeline(
     slots_layout: &wgpu::BindGroupLayout,
     ent: EntLayouts<'_>,
 ) -> wgpu::RenderPipeline {
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("shadow entity layout"),
-        bind_group_layouts: &[Some(slots_layout), Some(ent.tables), Some(ent.bones)],
-        immediate_size: 0,
-    });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("shadow entity casters"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: cast,
-            entry_point: Some("vs_entity"),
-            compilation_options: Default::default(),
-            buffers: &[Some(ent.vertex)],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: cast,
-            entry_point: Some("fs_entity"),
-            compilation_options: Default::default(),
-            targets: &[],
-        }),
-        primitive: Default::default(),
-        depth_stencil: caster_depth(),
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    gpu_util::caster_pipeline(
+        device,
+        "shadow entity casters",
+        &[Some(slots_layout), Some(ent.tables), Some(ent.bones)],
+        cast,
+        ("vs_entity", ent.vertex),
+        Some("fs_entity"),
+        caster_depth(),
+    )
 }
 
 impl ShadowPass {
@@ -977,12 +957,8 @@ impl ShadowPass {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let slots_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shadow light slots"),
-            size: MAX_SLOTS as u64 * SLOT_STRIDE,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let slots_buf =
+            gpu_util::uniform_buffer(device, "shadow light slots", MAX_SLOTS as u64 * SLOT_STRIDE);
         let slots_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow light slots"),
             layout: &slots_layout,
@@ -1000,49 +976,29 @@ impl ShadowPass {
             label: Some("shadow_cast.wgsl"),
             source: wgpu::ShaderSource::Wgsl(shadow_cast_wgsl().into()),
         });
-        let depth = caster_depth();
-        let world_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow world layout"),
-            bind_group_layouts: &[Some(&slots_layout)],
-            immediate_size: 0,
-        });
-        let world_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow world casters"),
-            layout: Some(&world_layout),
-            vertex: wgpu::VertexState {
-                module: &cast,
-                entry_point: Some("vs_world"),
-                compilation_options: Default::default(),
-                // only the position is read
-                buffers: &[Some(gpu_util::world_vertex_layout(
-                    &gpu_util::WORLD_VERTEX_ATTRS[..1],
-                ))],
-            },
-            fragment: None,
-            primitive: Default::default(),
-            depth_stencil: depth.clone(),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        // only the position is read
+        let vertex = gpu_util::world_vertex_layout(&gpu_util::WORLD_VERTEX_ATTRS[..1]);
+        let world_pipeline = gpu_util::caster_pipeline(
+            device,
+            "shadow world casters",
+            &[Some(&slots_layout)],
+            &cast,
+            ("vs_world", vertex),
+            None,
+            caster_depth(),
+        );
         let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow clear layout"),
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let clear_pipeline = gpu_util::Fullscreen::depth(
+        let clear_pipeline = gpu_util::Pipeline::depth(
             Some("shadow static clear"),
             Some(&clear_layout),
             &cast,
             "vs_clear",
             None,
-            wgpu::DepthStencilState {
-                format: MAP_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            },
+            gpu_util::depth_state(MAP_FORMAT, true, wgpu::CompareFunction::Always),
         )
         .build(device);
         let cut = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1050,32 +1006,16 @@ impl ShadowPass {
             source: wgpu::ShaderSource::Wgsl(SHADOW_CUT_WGSL.into()),
         });
         let cut_pipeline = |label, groups: &[Option<&wgpu::BindGroupLayout>], vs, fs| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: groups,
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &cut,
-                    entry_point: Some(vs),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(gpu_util::world_vertex_layout(&CUT_ATTRS))],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &cut,
-                    entry_point: Some(fs),
-                    compilation_options: Default::default(),
-                    targets: &[],
-                }),
-                primitive: Default::default(),
-                depth_stencil: depth.clone(),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            let vertex = (vs, gpu_util::world_vertex_layout(&CUT_ATTRS));
+            gpu_util::caster_pipeline(
+                device,
+                label,
+                groups,
+                &cut,
+                vertex,
+                Some(fs),
+                caster_depth(),
+            )
         };
         let cut_pipelines = [
             cut_pipeline(
@@ -1111,12 +1051,8 @@ impl ShadowPass {
                 gpu_util::filtering_sampler(7),
             ],
         });
-        let mask_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("shadow mask uniform"),
-            size: MASK_FLOATS as u64 * 4,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let mask_buf =
+            gpu_util::uniform_buffer(device, "shadow mask uniform", MASK_FLOATS as u64 * 4);
         let mask = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow_mask.wgsl"),
             source: wgpu::ShaderSource::Wgsl(crate::renderer::depth_wgsl(
@@ -1142,9 +1078,9 @@ impl ShadowPass {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let mask_pipeline = gpu_util::Fullscreen {
+        let mask_pipeline = gpu_util::Pipeline {
             samples,
-            ..gpu_util::Fullscreen::new(
+            ..gpu_util::Pipeline::new(
                 Some("shadow mask"),
                 Some(&mask_pipeline_layout),
                 &mask,
@@ -1353,21 +1289,7 @@ impl ShadowPass {
         cf: &CastFrame<'_>,
         cut: &dyn Fn(u32) -> Option<CutBinding<'a>>,
     ) {
-        let pass_desc = |view, load, tw| wgpu::RenderPassDescriptor {
-            label: Some("shadow casters"),
-            color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view,
-                depth_ops: Some(wgpu::Operations {
-                    load,
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: tw,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        };
+        let label = Some("shadow casters");
         let timer = self.timer.as_ref();
         if !self.pieces.is_empty() {
             self.stats.static_draws += 1;
@@ -1376,11 +1298,13 @@ impl ShadowPass {
             } else {
                 wgpu::LoadOp::Load
             };
-            let mut pass = encoder.begin_render_pass(&pass_desc(
+            let mut pass = gpu_util::depth_pass(
+                encoder,
+                label,
                 &self.views[0],
                 load,
                 timer.and_then(|t| t.writes(0)),
-            ));
+            );
             pass.set_vertex_buffer(0, world_vertices.slice(..));
             pass.set_index_buffer(casters.index_buf.slice(..), wgpu::IndexFormat::Uint32);
             let (mut drawn, mut cut_drawn) = (0, 0);
@@ -1415,11 +1339,13 @@ impl ShadowPass {
             self.stats.static_drawn = (drawn + cut_drawn) / 3;
             self.stats.static_cut_drawn = cut_drawn / 3;
         }
-        let mut pass = encoder.begin_render_pass(&pass_desc(
+        let mut pass = gpu_util::depth_pass(
+            encoder,
+            label,
             &self.views[1],
             wgpu::LoadOp::Clear(1.0),
             timer.and_then(|t| t.writes(1)),
-        ));
+        );
         pass.set_pipeline(&self.world_pipeline);
         pass.set_vertex_buffer(0, world_vertices.slice(..));
         pass.set_index_buffer(casters.index_buf.slice(..), wgpu::IndexFormat::Uint32);
@@ -1593,8 +1519,8 @@ mod tests {
     #[test]
     fn entity_caster_alpha_tests_its_records_image() {
         use crate::cod4_sunshadow::tests::{
-            CUT_TRI_Z, assert_halves, cut_entity_geometry, cut_pass, cut_target, half_masks,
-            identity_bones, read_cut_depth,
+            CUT_TRI_Z, assert_halves, cut_entity_geometry, cut_target, half_masks, identity_bones,
+            read_cut_depth,
         };
         use crate::renderer::headless::test_device;
         use wgpu::util::DeviceExt;
@@ -1669,7 +1595,9 @@ mod tests {
         };
         let mut enc = device.create_command_encoder(&Default::default());
         {
-            let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
+            let view = target.create_view(&Default::default());
+            let clear = wgpu::LoadOp::Clear(1.0);
+            let mut rp = gpu_util::depth_pass(&mut enc, None, &view, clear, None);
             rp.set_bind_group(0, &slots, &[0]);
             rp.set_bind_group(1, cf.tables, &[]);
             rp.set_bind_group(2, &bones, &[]);

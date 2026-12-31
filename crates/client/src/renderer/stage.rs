@@ -780,45 +780,6 @@ impl LazyStages {
     }
 }
 
-/// Group 1 of the world and stage pipelines: the colour image, the
-/// lightmap page, a sampler and the page's block runs.
-pub(super) fn material_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("material layout"),
-        entries: &[
-            gpu_util::texture_2d(0),
-            gpu_util::texture_2d(1),
-            // images sample through the camera group's samplers
-            gpu_util::filtering_sampler(3),
-            // the lightmap page's block runs (lightmap_blocks), read by
-            // vc_bicubic's taps
-            gpu_util::texture(
-                4,
-                wgpu::TextureSampleType::Uint,
-                wgpu::TextureViewDimension::D2,
-                false,
-            ),
-        ],
-    })
-}
-
-pub(super) fn stage_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    // Group 2 of the stage pipelines: the per-stage params slot plus
-    // bundle 1's image (white is bound when bundle 1 has none).
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("stage params layout"),
-        entries: &[
-            gpu_util::uniform_sized(
-                0,
-                wgpu::ShaderStages::VERTEX_FRAGMENT,
-                true,
-                STAGE_PARAMS_SIZE,
-            ),
-            gpu_util::texture_2d(1),
-        ],
-    })
-}
-
 /// `f(0..n)` on scoped threads, in index order: a driver that compiles on the
 /// calling thread (lavapipe) takes seconds a pipeline for `shader.wgsl`.
 pub(crate) fn par_build<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
@@ -978,35 +939,84 @@ pub(crate) fn stage_animated(sh: &Material, idx: usize) -> bool {
         || matches!(st.alpha_gen, AlphaGen::Wave(_))
 }
 
-/// Group 1 and 2 bind groups for one authored stage. `lm` is the batch's
-/// lightmap page, which a bundle-0 `$lightmap` samples; the images load under
-/// `rule`.
-#[expect(clippy::too_many_arguments)]
-pub(super) fn stage_bind_groups(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    fs: &Pk3Fs,
-    material_layout: &wgpu::BindGroupLayout,
-    stage_layout: &wgpu::BindGroupLayout,
-    params_buf: &wgpu::Buffer,
-    params_size: u64,
-    white_view: &wgpu::TextureView,
-    lm: &LightmapPage,
-    lightmap_sampler: &wgpu::Sampler,
-    bundle_views: &mut BundleViews,
-    rule: ImageRule,
-    st: &Stage,
-) -> (AnimFrames, AnimFrames) {
-    let b0 = &st.bundles[0];
-    let b1 = second_image(st);
-    let mat_group = |b0_view: &wgpu::TextureView| {
+/// What the bind groups of every stage share.
+pub(super) struct StageKit {
+    /// Group 1 of the world and stage pipelines: the colour image, the
+    /// lightmap page, a sampler and the page's block runs.
+    pub(super) material_layout: wgpu::BindGroupLayout,
+    /// Group 2 of the stage pipelines: the per-stage params slot plus
+    /// bundle 1's image (white is bound when bundle 1 has none).
+    pub(super) stage_layout: wgpu::BindGroupLayout,
+    pub(super) lightmap_sampler: wgpu::Sampler,
+    pub(super) white_view: wgpu::TextureView,
+    /// Bound for a vertex-lit surface: `white_view` in one block.
+    pub(super) white_lightmap: LightmapPage,
+}
+
+impl StageKit {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> StageKit {
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("material layout"),
+            entries: &[
+                gpu_util::texture_2d(0),
+                gpu_util::texture_2d(1),
+                // images sample through the camera group's samplers
+                gpu_util::filtering_sampler(3),
+                // the lightmap page's block runs (lightmap_blocks), read by
+                // vc_bicubic's taps
+                gpu_util::texture(
+                    4,
+                    wgpu::TextureSampleType::Uint,
+                    wgpu::TextureViewDimension::D2,
+                    false,
+                ),
+            ],
+        });
+        let stage_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("stage params layout"),
+            entries: &[
+                gpu_util::uniform_sized(
+                    0,
+                    wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    true,
+                    STAGE_PARAMS_SIZE,
+                ),
+                gpu_util::texture_2d(1),
+            ],
+        });
+        let white_view = upload_rgba(device, queue, "white lightmap", 1, 1, &[255; 4]);
+        StageKit {
+            material_layout,
+            stage_layout,
+            lightmap_sampler: gpu_util::linear_clamp_sampler(device, Some("lightmap sampler")),
+            white_lightmap: LightmapPage {
+                view: white_view.clone(),
+                edges: lightmap_blocks::upload_edges(
+                    device,
+                    queue,
+                    "white lightmap blocks",
+                    1,
+                    &[[0; 4]],
+                ),
+            },
+            white_view,
+        }
+    }
+
+    /// Group 1: `view` under the lightmap page `lm`.
+    pub(super) fn material_group(
+        &self,
+        device: &wgpu::Device,
+        view: &wgpu::TextureView,
+        lm: &LightmapPage,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("stage material bind group"),
-            layout: material_layout,
+            label: Some("material bind group"),
+            layout: &self.material_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(b0_view),
+                    resource: wgpu::BindingResource::TextureView(view),
                 },
                 // bundle-0 lightmaps sample here via the flag
                 wgpu::BindGroupEntry {
@@ -1015,7 +1025,7 @@ pub(super) fn stage_bind_groups(
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: wgpu::BindingResource::Sampler(lightmap_sampler),
+                    resource: wgpu::BindingResource::Sampler(&self.lightmap_sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -1023,48 +1033,74 @@ pub(super) fn stage_bind_groups(
                 },
             ],
         })
-    };
-    let stage_group = |b1_view: &wgpu::TextureView| {
+    }
+
+    /// Group 2: a slot of `params`, picked by the dynamic offset, and `view` as bundle 1.
+    pub(super) fn stage_group(
+        &self,
+        device: &wgpu::Device,
+        params: &wgpu::Buffer,
+        view: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stage draw bind group"),
-            layout: stage_layout,
+            layout: &self.stage_layout,
             entries: &gpu_util::entries([
                 wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: params_buf,
+                    buffer: params,
                     offset: 0,
-                    size: wgpu::BufferSize::new(params_size),
+                    size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
                 }),
-                wgpu::BindingResource::TextureView(b1_view),
+                wgpu::BindingResource::TextureView(view),
             ]),
         })
-    };
-    let mut resolve = |p: &str| upload_bundle_view(device, queue, fs, bundle_views, p, rule);
-    let mat = match (&b0.anim, &b0.image) {
-        (Some(anim), _) => AnimFrames {
-            fps: anim.fps,
-            groups: anim.paths.iter().map(|p| mat_group(&resolve(p))).collect(),
-        },
-        (None, ImageRef::Path(p)) => AnimFrames::static_(mat_group(&resolve(p))),
-        // $whiteimage draws white; $lightmap samples t_lightmap
-        // through the flag, so bundle 0's own slot stays neutral
-        (None, _) => AnimFrames::static_(mat_group(white_view)),
-    };
-    let stage = match b1.map(|b| (&b.anim, &b.image)) {
-        Some((Some(anim), _)) => AnimFrames {
-            fps: anim.fps,
-            groups: anim
-                .paths
-                .iter()
-                .map(|p| stage_group(&resolve(p)))
-                .collect(),
-        },
-        Some((None, ImageRef::Path(p))) => AnimFrames::static_(stage_group(&resolve(p))),
-        _ => AnimFrames::static_(stage_group(white_view)),
-    };
-    (mat, stage)
+    }
+
+    /// Group 1 and 2 bind groups for one authored stage. `lm` is the batch's
+    /// lightmap page, which a bundle-0 `$lightmap` samples; the images load under
+    /// `rule`.
+    pub(super) fn stage_groups(
+        &self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        fs: &Pk3Fs,
+        params: &wgpu::Buffer,
+        lm: &LightmapPage,
+        bundle_views: &mut BundleViews,
+        rule: ImageRule,
+        st: &Stage,
+    ) -> (AnimFrames, AnimFrames) {
+        let b0 = &st.bundles[0];
+        let b1 = second_image(st);
+        let mat_group = |view: &wgpu::TextureView| self.material_group(device, view, lm);
+        let stage_group = |view: &wgpu::TextureView| self.stage_group(device, params, view);
+        let mut resolve = |p: &str| upload_bundle_view(device, queue, fs, bundle_views, p, rule);
+        let mat = match (&b0.anim, &b0.image) {
+            (Some(anim), _) => AnimFrames {
+                fps: anim.fps,
+                groups: anim.paths.iter().map(|p| mat_group(&resolve(p))).collect(),
+            },
+            (None, ImageRef::Path(p)) => AnimFrames::static_(mat_group(&resolve(p))),
+            // $whiteimage draws white; $lightmap samples t_lightmap
+            // through the flag, so bundle 0's own slot stays neutral
+            (None, _) => AnimFrames::static_(mat_group(&self.white_view)),
+        };
+        let stage = match b1.map(|b| (&b.anim, &b.image)) {
+            Some((Some(anim), _)) => AnimFrames {
+                fps: anim.fps,
+                groups: anim
+                    .paths
+                    .iter()
+                    .map(|p| stage_group(&resolve(p)))
+                    .collect(),
+            },
+            Some((None, ImageRef::Path(p))) => AnimFrames::static_(stage_group(&resolve(p))),
+            _ => AnimFrames::static_(stage_group(&self.white_view)),
+        };
+        (mat, stage)
+    }
 }
 
-/// [`stage_bind_groups`]' images claimed under `rule` without loading
+/// [`StageKit::stage_groups`]' images claimed under `rule` without loading
 /// them, for a stage whose groups nothing binds: a later load of one keeps
 /// the rule its first use asked for.
 pub(super) fn claim_stage_images(

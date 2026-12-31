@@ -31,6 +31,7 @@ fn a_fast_restart_stops_the_rounds_sounds() {
         pitch: (1.0, 1.0),
         dist: (100.0, 1000.0),
         channel: Channel::Local,
+        volume_row: Channel::Local as usize,
         streamed: false,
         looping: false,
         probability: 1,

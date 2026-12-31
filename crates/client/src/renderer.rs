@@ -412,16 +412,10 @@ pub struct Renderer {
     moved_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// The camera group's `vc_shadows` receiver inputs while it is off.
     shadow_off: shadows::ReceiveOff,
-    /// Device-stage state `load_world` builds map bind groups from.
-    material_layout: wgpu::BindGroupLayout,
-    stage_layout: wgpu::BindGroupLayout,
+    kit: StageKit,
     /// `r_textureMode`'s samplers, bound in the camera and viewmodel
     /// groups; `set_texture_filter` swaps them.
     tex_samplers: TexSamplers,
-    lightmap_sampler: wgpu::Sampler,
-    white_view: wgpu::TextureView,
-    /// Bound for a vertex-lit surface: `white_view` in one block.
-    white_lightmap: LightmapPage,
     /// `vc_bicubic`: lightmaps filter B-spline bicubic; rides `time_pad.z`.
     pub(crate) bicubic: bool,
     /// The debug text's size (`console::scale`).
@@ -770,16 +764,10 @@ impl Renderer {
                 m2,
             ],
         });
-        let material_layout = material_layout(&device);
-        let stage_layout = stage_layout(&device);
+        let kit = StageKit::new(&device, &queue);
 
-        let camera_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("camera uniform"),
-            // Camera in cod2_world.wgsl; the other modules read a prefix
-            size: CAMERA_BYTES,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        // Camera in cod2_world.wgsl; the other modules read a prefix
+        let camera_buf = gpu_util::uniform_buffer(&device, "camera uniform", CAMERA_BYTES);
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, &textures.filter);
         tables.set_samplers(&tex_samplers);
@@ -797,44 +785,13 @@ impl Renderer {
             )
         });
 
-        let lightmap_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("lightmap sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
-            ..Default::default()
-        });
-
-        let white_view = upload_rgba(
-            &device,
-            &queue,
-            "white lightmap",
-            1,
-            1,
-            &[255, 255, 255, 255],
-        );
-
-        let white_lightmap = LightmapPage {
-            view: white_view.clone(),
-            edges: lightmap_blocks::upload_edges(
-                &device,
-                &queue,
-                "white lightmap blocks",
-                1,
-                &[[0; 4]],
-            ),
-        };
-
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shader.wgsl"),
             source: wgpu::ShaderSource::Wgsl(WORLD_WGSL.into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("pipeline layout"),
-            bind_group_layouts: &[Some(&camera_layout), Some(&material_layout)],
+            bind_group_layouts: &[Some(&camera_layout), Some(&kit.material_layout)],
             immediate_size: 0,
         });
         let stage_pipeline_layout =
@@ -842,8 +799,8 @@ impl Renderer {
                 label: Some("stage pipeline layout"),
                 bind_group_layouts: &[
                     Some(&camera_layout),
-                    Some(&material_layout),
-                    Some(&stage_layout),
+                    Some(&kit.material_layout),
+                    Some(&kit.stage_layout),
                 ],
                 immediate_size: 0,
             });
@@ -963,8 +920,8 @@ impl Renderer {
                     &device,
                     &queue,
                     &shader,
-                    [&camera_layout, &material_layout, &stage_layout],
-                    &lightmap_sampler,
+                    [&camera_layout, &kit.material_layout, &kit.stage_layout],
+                    &kit.lightmap_sampler,
                     bias,
                     (world_format, samples),
                 )
@@ -1050,8 +1007,8 @@ impl Renderer {
                 label: Some("water pipeline layout"),
                 bind_group_layouts: &[
                     Some(&camera_layout),
-                    Some(&material_layout),
-                    Some(&stage_layout),
+                    Some(&kit.material_layout),
+                    Some(&kit.stage_layout),
                     Some(&water_layout),
                 ],
                 immediate_size: 0,
@@ -1094,12 +1051,8 @@ impl Renderer {
             cloud_bg,
             moved_cams: Vec::new(),
             shadow_off,
-            material_layout,
-            stage_layout,
+            kit,
             tex_samplers,
-            lightmap_sampler,
-            white_view,
-            white_lightmap,
             bicubic: false,
             text_scale: 1.0,
             world: None,
