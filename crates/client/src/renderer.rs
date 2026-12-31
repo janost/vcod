@@ -374,6 +374,9 @@ struct LevelState {
 }
 
 pub struct Renderer {
+    /// What [`Self::begin_frame`] got, `Some(None)` when the surface gave no texture. Ahead of
+    /// `target`: it goes before its surface.
+    begun: Option<Option<wgpu::SurfaceTexture>>,
     target: Target,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -1066,6 +1069,7 @@ impl Renderer {
         });
         let frame_draws = FrameDraws::new(&device, 1024);
         Renderer {
+            begun: None,
             target,
             device,
             queue,

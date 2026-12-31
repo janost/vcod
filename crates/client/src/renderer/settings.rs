@@ -330,7 +330,9 @@ impl Renderer {
     }
 
     /// The surface to the config, at once or for an outdated swapchain.
-    pub(super) fn reconfigure(&self) {
+    pub(super) fn reconfigure(&mut self) {
+        // a surface with a texture out cannot be configured
+        self.begun = None;
         if let Target::Surface(s) = &self.target {
             s.configure(&self.device, &self.config);
         }

@@ -3940,7 +3940,8 @@ impl App {
         }
     }
 
-    /// `Com_Frame`'s wait (CoDMP.exe 0x437f40).
+    /// `Com_Frame`'s wait (CoDMP.exe 0x437f40), then the screen's: the next frame reads its input
+    /// behind both.
     fn pace_frame(&mut self) {
         let _pace = frame_prof::span(frame_prof::Stage::Pace);
         let hidden = self.renderer.as_ref().is_some_and(|r| r.hidden);
@@ -3949,10 +3950,13 @@ impl App {
             let now_ms = (Instant::now() - self.start).as_millis() as u64;
             if now_ms >= self.frame_ms + min {
                 self.frame_ms = now_ms;
-                return;
+                break;
             }
             let due = self.start + std::time::Duration::from_millis(self.frame_ms + min);
             std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        }
+        if let Some(r) = &mut self.renderer {
+            r.begin_frame();
         }
     }
 
