@@ -1005,11 +1005,28 @@ VERIFIED (the instructions), `game.mp.uo.i386.so`; no stock script calls one.
 - `setWind(angles, strength)` (0x6ca27): configstring 12, `%.2f %.2f %.2f
   %.2f`. "USAGE: SetWind <vector angles> <strength>" for none or more than
   two arguments.
-- The client: `uo_cgame_mp_x86.dll`'s configstring handler scans index 12 and
-  calls syscall 0xf1 (0x3003f2d0). `CoDUOMP.exe` 0x4a04f0 keeps
-  `forward(pitch, yaw) * strength` at 0x38b5094, and the particle spawn adds
-  it to the velocity of an emitter with the flag 0x10000 (0x4a7edb). vcod's
-  client does not read it.
+- The client: `uo_cgame_mp_x86.dll`'s configstring handler scans index 12 with
+  `%f %f %f %f` (0x30039313) and calls syscall 0xf1 (0x3003f2d0) with the
+  angles and the strength. `CoDUOMP.exe` 0x4a04f0 keeps
+  `forward(pitch, yaw) * strength` at 0x38b5094..9c, units a second; the roll
+  is not read. The element spawner is its only reader (0x4a7edb..0x4a7f0b):
+  no weather, grass or rope moves by it. What it adds to which element:
+  `efx-grammar.md` R6.
+- That handler (0x30038e70) has one caller, the server command that changes a
+  configstring (0x3003ad5a), and `CG_Init` reads no index 12. So a wind that
+  stands in the gamestate does nothing: a client that joins after the call, or
+  a `setWind` in a map's `main()`, gets none until a call with other values.
+- The effect system's start zeroes it (`CoDUOMP.exe` 0x4af890, syscall 0xeb).
+  The cgame makes that call from its registration (0x3002ba50, run by the
+  cgame's start only, 0x3002e28d) and from the console command `fxRestart`
+  (0x3003f400). So a new map and a `vid_restart` end the wind, and a
+  `map_restart` keeps it: `CG_MapRestart` (0x30039500) makes no such call.
+- An empty text leaves `sscanf`'s four floats as the stack held them; no
+  server sends one.
+- 1.1's and 1.5's cgames have no such handler, and their spawners print
+  `FX_PORT wind TBD.` for the flag (1.1 `CoDMP.exe` 0x494991, 1.5 0x499eec).
+- vcod: `FxSystem::set_wind`, off the command only, as retail; a text without
+  four numbers changes nothing. No `fxRestart`.
 
 ## 14. Asset formats
 
