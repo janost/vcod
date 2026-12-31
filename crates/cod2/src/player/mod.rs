@@ -414,7 +414,7 @@ pub struct PlayerBody {
     window_ms: i32,
     angles: BodyAngles,
     /// The `eFlags` teleport bit [`Self::enter`] last saw.
-    teleport: Option<i32>,
+    pub teleport: Option<i32>,
     controls: Controllers,
     /// The turret group a gunner's placement last weighted and its rows, which stay with the clips
     /// they blend: a release fades out on them (cod4-player-anims.md 6.2).

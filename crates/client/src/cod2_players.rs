@@ -10,6 +10,7 @@ use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer}
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::rc::Rc;
+use vcod_cod2::net::flags::EF_TELEPORT_BIT;
 use vcod_cod2::player::{
     BodyFrame, Character, GunFrame, PlayerAnimSet, PlayerBody, PlayerRig, PosedPlayer, RigParts,
     gunner_placement, posed,
@@ -131,16 +132,25 @@ impl Cod2Players {
         let Some(set) = anims else {
             return Vec::new();
         };
-        // A fresh corpse new this frame takes over its client's live body,
-        // the clips mid-play, before the body is forgotten.
+        // A fresh corpse takes over its client's live body, the clips mid-play, before the body is
+        // forgotten: one new to the snapshot or whose number the server gave to another death.
         for p in players {
-            if p.frame.eflags & FRESH_CORPSE == 0 || self.bodies.contains_key(&p.number) {
+            let bit = p.frame.eflags & EF_TELEPORT_BIT;
+            let old = self.bodies.get(&p.number);
+            if p.frame.eflags & FRESH_CORPSE == 0
+                || old.is_some_and(|b| b.body.teleport == Some(bit))
+            {
                 continue;
             }
+            // A number's first corpse has no DObj to step yet (cod11-movers.md 15.8.5).
+            let still_ms = match self.placed.contains_key(&p.number) {
+                true => 0,
+                false => frametime_ms,
+            };
             let live = u32::try_from(p.frame.client_num)
                 .ok()
                 .and_then(|n| self.bodies.get(&n))
-                .map(|b| (b.character.clone(), b.body.clone(), b.seen_ms));
+                .map(|b| (b.character.clone(), b.body.clone(), b.seen_ms - still_ms));
             if let Some((character, body, seen_ms)) = live {
                 self.bodies.insert(
                     p.number,
@@ -437,6 +447,7 @@ pub(crate) fn rig_tags(skeleton: &vcod_common::skeleton::Skeleton) -> [Option<us
 mod tests {
     use super::*;
     use crate::play::cod2_weapons::tests::cs_weapons;
+    use vcod_common::playerpose::LeafTree;
 
     /// The retail turret capture (cod2-turrets.md 10): the gunner's origin off the gun's barrel and
     /// the body's height a snapshot before.
@@ -762,6 +773,46 @@ mod tests {
         let mut cold = Cod2Players::new();
         let alone = cold.posed(&none, &fs, &[view(71, 153, fresh, 5)], 1200, 50, 1200);
         assert_eq!(bones(&alone, 0), bones(&posed, 1));
+
+        // Retail: cod11-movers.md 15.8.5. The second death takes the number while the first still
+        // lies there.
+        let mut scene = Cod2Players::new();
+        let mut now = 1000;
+        let man = view(2, 127, 0, 2);
+        for (lying, bit, still, case) in [
+            (None, 0, true, "the first"),
+            (
+                Some(view(70, 153, fresh, 2)),
+                EF_TELEPORT_BIT,
+                false,
+                "the next",
+            ),
+        ] {
+            let corpse = view(70, 127, fresh | bit, 2);
+            let mut at = Vec::new();
+            for dies in [false, false, true] {
+                now += 10;
+                let mut views: Vec<_> = lying.iter().cloned().collect();
+                views.push(man.clone());
+                if dies {
+                    views = vec![corpse.clone()];
+                }
+                scene.posed(&none, &fs, &views, now, 10, now);
+                let v = views.last().unwrap();
+                let set = scene.anims.as_ref().unwrap().as_ref().unwrap();
+                let body = &scene.bodies[&v.number].body;
+                let legs = &body.leaves(set, &fs, &v.frame, now, false).unwrap()[0].1;
+                let mut leaves = legs.iter().flat_map(LeafTree::leaves);
+                let clip = set.anims.name(127).unwrap();
+                at.push(leaves.find(|l| l.clip == clip).unwrap().time);
+            }
+            assert!(at[1] > at[0], "he plays no clip: {at:?}");
+            assert_eq!(at[2] == at[1], still, "{case}: {at:?}");
+            assert!(
+                at[2] - at[1] < 1.5 * (at[1] - at[0]) && at[2] >= at[1],
+                "{case}: {at:?}"
+            );
+        }
 
         // The entity's yaw turns the model alone (`CG_DObjCalcPose`, Mac 0x16403c).
         let fallen = |yaw: f32| {

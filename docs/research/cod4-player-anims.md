@@ -574,10 +574,14 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   client, and keeps its own tree. Nothing else writes the slot, so a
   corpse keeps the models it was copied with. INFERRED
   (`CG_ResetEntity`, `CG_CopyCorpseInfo`).
-- The cloned clips stand still on the corpse's first picture: a run's node
-  time reads 0.4298 on the last picture alive and on the first dead, then
-  0.4834, and a fade already under way keeps its weight as long. VERIFIED
-  (gdb, two deaths of a watched man and one in a gunner's fade).
+- The cloned clips stand still on the first picture of a number's first
+  corpse, which has no DObj yet: a run's node time reads 0.4298 on the last
+  picture alive and on the first dead, then 0.4834, and a fade already under
+  way keeps its weight as long. VERIFIED (gdb, two deaths of a watched man and
+  one in a gunner's fade). Each later corpse of the number steps at once: 29
+  deaths of a bot match had a DObj (0x14a9f30, a word a number) at the clone
+  (0x44d435) and a clip that plays, and each clip went on by the frame. VERIFIED
+  (gdb). The pass behind it: `cod11-movers.md` 15.8.5.
 - `play::cod4_players` copies a corpse's models at its reset and keeps
   them, and takes the live body over only for a fresh one; the server
   clears the fresh bit at `deathAnimDuration` (cod4-combat.md 5).
