@@ -884,6 +884,11 @@ client's 0x94.
   `g_clonePlayerMaxVelocity` (80, 0x80ad058..0x80ad082); corpse slot
   falling (+0x4d8 = 1, 0x80ad0b9); `clipmask` 0x10001, contents 0x4004000
   (0x80ad1ce, 0x80ad1d8). VERIFIED (the stores).
+- Its `eFlags`, `legsAnim` and `torsoAnim` are the live playerstate's
+  (gclient +0xb0, +0x8c, +0x94: 0x80acfcc, 0x80ad1b6, 0x80ad1c2), so a
+  script that clones a living player gets what his last cmd left, not the
+  last end frame's. VERIFIED (the instructions; live, a clone in the frames
+  after a mantle on mp_crash).
 - `G_RunCorpseMove` (0x80b97e0), in the entity pass: root motion since the
   last frame (`XAnimCalcDelta`, 0x80b98a1); falling, the gravity point at
   `level.time`; resting, only when the motion's `Vec3LengthSq` > 1
