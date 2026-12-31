@@ -306,6 +306,12 @@ thread_local! {
         const { std::cell::RefCell::new((Vec::new(), Vec::new(), 0)) };
 }
 
+/// Whether node `n` makes no post: the follower ends beside a perch ([`NavGraph::goal_node`]), or a
+/// body on it closes a way ([`closes_way`]).
+fn no_post(g: &NavGraph, n: u32) -> bool {
+    g.perches.contains(&n) || closes_way(g, g.nodes[n as usize])
+}
+
 /// Graph hops the way round a body at a post may take before the post
 /// reads as closing a way ([`closes_way`]).
 const DETOUR_HOPS: u32 = 12;
@@ -418,7 +424,7 @@ pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> S
     survey_by(g, clear, &plain(g), a)
 }
 
-/// [`survey`], `closes` [`closes_way`] at a node.
+/// [`survey`], `closes` [`no_post`] at a node.
 fn survey_by(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -812,10 +818,10 @@ pub fn cover_outer(
     outposts(g, clear, &plain(g), &lanes_of(g, a, band), true)
 }
 
-/// [`closes_way`] at a node.
+/// [`no_post`] at a node.
 #[cfg(any(test, feature = "testing"))]
 fn plain(g: &NavGraph) -> impl Fn(u32) -> bool + '_ {
-    |n| closes_way(g, g.nodes[n as usize])
+    |n| no_post(g, n)
 }
 
 /// What [`outposts`] reads off the graph before it tests a candidate, the same for the plain and
@@ -923,8 +929,8 @@ fn lanes_of(g: &NavGraph, a: &Anchor, band: &Band) -> Lanes {
 }
 
 /// [`outer`]'s outposts off `lanes` ([`lanes_of`]), thinned across every lane, as the cover deal's
-/// with `cover`; `closes` is [`closes_way`] at a node. A candidate meets the cheap tests first: the
-/// trace to its lane point, a corner's ([`corner`]), then [`closes_way`].
+/// with `cover`; `closes` is [`no_post`] at a node. A candidate meets the cheap tests first: the
+/// trace to its lane point, a corner's ([`corner`]), then [`no_post`].
 fn outposts(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -2064,7 +2070,7 @@ impl Posts {
         c
     }
 
-    /// `make` run with `clear` and [`closes_way`] read through [`Self::memo`]: the cover deal's
+    /// `make` run with `clear` and [`no_post`] read through [`Self::memo`]: the cover deal's
     /// outposts, made in the tick the plain ones of the anchor are, find most of their traces and
     /// ways there.
     fn with_memo<T>(
@@ -2089,7 +2095,7 @@ impl Posts {
         let closes = |n: u32| {
             let hit = memo.borrow().closes.get(&n).copied();
             hit.unwrap_or_else(|| {
-                let v = closes_way(g, g.nodes[n as usize]);
+                let v = no_post(g, n);
                 memo.borrow_mut().closes.insert(n, v);
                 v
             })
@@ -2101,7 +2107,7 @@ impl Posts {
 }
 
 /// The sight trace's verdicts by their segment's bits, this tick's only (the trace meets movers,
-/// world copies and vehicles), and on one graph [`closes_way`]'s by node and the outposts'
+/// world copies and vehicles), and on one graph [`no_post`]'s by node and the outposts'
 /// [`Lanes`]. What is read here equals what would be made again.
 #[derive(Default)]
 struct Memo {
@@ -2402,8 +2408,8 @@ mod tests {
     }
 
     #[test]
-    fn no_post_stands_in_a_door() {
-        let rooms = grid(8, |i, j| {
+    fn no_post_stands_in_a_door_or_on_a_perch() {
+        let mut rooms = grid(8, |i, j| {
             (i.abs() >= 2 && j.abs() <= 3) || i.abs() <= 1 && j == 0
         });
         let a = Anchor::Ring {
@@ -2415,6 +2421,13 @@ mod tests {
         assert!(!s.posts.is_empty());
         for p in &s.posts {
             assert!(p.at.x.abs() > 40.0, "a post in the door: {p:?}");
+        }
+        let perch = rooms.nearest(s.posts[0].at.into()).unwrap();
+        rooms.perches.insert(perch);
+        let beside = survey(&rooms, &|_, _| true, &a);
+        assert!(!beside.posts.is_empty());
+        for p in &beside.posts {
+            assert_ne!(p.at, s.posts[0].at, "a post on a perch");
         }
     }
 

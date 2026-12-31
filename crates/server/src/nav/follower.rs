@@ -4700,6 +4700,12 @@ mod tests {
         };
         assert_eq!(f.arrival(&g, None, [64.0, 0.0, 0.0]), [32.0, 0.0, 0.0]);
         assert_eq!(f.arrival(&g, None, [0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+        // A ledge 225 over the ground: the fall hurts and does not kill.
+        if let Some((_, _, g)) = crate::bots::cod4::tests::graph("mp_crossfire") {
+            let ledge = [4410.0, -3039.0, 108.0];
+            let n = g.goal_node(ledge).unwrap();
+            assert_ne!(Some(n), g.nearest(ledge), "mp_crossfire's ledge");
+        }
         let Some(world) = map_world("mp_ship") else {
             return;
         };
