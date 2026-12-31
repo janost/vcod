@@ -471,6 +471,7 @@ impl Cod4Session {
                     &cmds,
                     frame.as_ref(),
                     &world,
+                    &world.placed(),
                     &movers,
                     mirror.rules,
                     &weapon,

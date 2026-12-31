@@ -443,7 +443,11 @@ fn draw(
         return;
     };
     let x = x + label_w;
-    out.push(v.quad_fill(x, y, w, h, color, material));
+    let mut quad = v.quad_fill(x, y, w, h, color, material);
+    if ty == 3 {
+        quad.uvs = shader_uvs(e);
+    }
+    out.push(quad);
     if ty >= 8 {
         let ms = timer_ms(ty, e.get(f::TIME), now) as f32;
         let turn = match e.get(f::DURATION) {
@@ -456,6 +460,19 @@ fn draw(
         let needle = clock_needle(material);
         out.push(v.rotated((x + hw, y + hh), corners, deg, color, &needle));
     }
+}
+
+/// The part of its picture UO's `setShader` element shows (uo_cgame 0x3002a1d0): from 0 to
+/// `SCOORD` and `TCOORD`, a negative s mirrored. 1.1 and 1.5 send neither: the whole.
+fn shader_uvs(e: &HudElem) -> [[f32; 2]; 4] {
+    if e.get(f::SCOORD) == 0 && e.get(f::TCOORD) == 0 {
+        return HudQuad::UNIT_UVS;
+    }
+    // off the wire; past the limit no quad's texels can be told apart
+    let coord = |n| fguard::clamp(fguard::finite(e.get_f32(n)), -4096.0, 4096.0);
+    let (s, t) = (coord(f::SCOORD), coord(f::TCOORD));
+    let (left, right) = if s < 0.0 { (-s, 0.0) } else { (0.0, s) };
+    [[left, 0.0], [right, 0.0], [right, t], [left, t]]
 }
 
 /// The hand a clock element turns over its `material`.
@@ -860,6 +877,25 @@ pub(crate) mod tests {
                 [200.0, 164.0]
             ]
         );
+        // left, right and lower coordinate; 1.1 and 1.5 send none
+        let limit = 4096.0;
+        for (ty, s, t, want) in [
+            (3, 0.0, 0.0, [0.0, 1.0, 1.0]),
+            (3, 1.0, 1.0, [0.0, 1.0, 1.0]),
+            (3, 1.0, 0.25, [0.0, 1.0, 0.25]),
+            (3, -0.5, 1.0, [0.5, 0.0, 1.0]),
+            (3, f32::MAX, f32::NEG_INFINITY, [0.0, limit, 0.0]),
+            (3, f32::NAN, f32::MIN, [0.0, 0.0, -limit]),
+            (8, 1.0, 0.25, [0.0, 1.0, 1.0]),
+        ] {
+            let mut e = e;
+            e.set(f::TYPE, ty);
+            e.set_f32(f::SCOORD, s);
+            e.set_f32(f::TCOORD, t);
+            let uvs = run(&[e], &cs, 0, (1280.0, 960.0))[0].uvs;
+            let [l, r, b] = want;
+            assert_eq!(uvs, [[l, 0.0], [r, 0.0], [r, b], [l, b]], "{ty} {s} {t}");
+        }
     }
 
     #[test]

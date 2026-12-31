@@ -7,6 +7,7 @@
 //! is carried over. Item pickups are not predicted.
 
 use crate::play::predict::{Correction, OldVelocity};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use vcod_common::fguard;
@@ -502,6 +503,59 @@ impl Solids<'_> {
     }
 }
 
+/// A solid a player's move can meet, as the replay's cache compares it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub number: u32,
+    /// A temp box's; 0 for a brush model.
+    pub contents: u32,
+    /// The inline brush model; 0 for a temp box.
+    pub model: usize,
+    pub origin: Vec3,
+    /// Zero for a temp box, whose trace does not turn.
+    pub angles: Vec3,
+    /// Its box in the world.
+    pub mins: Vec3,
+    pub maxs: Vec3,
+}
+
+impl Solids<'_> {
+    /// Every solid but the script models, which no player meets.
+    pub fn placed(&self) -> Vec<Placed> {
+        let place = |s: &Solid| {
+            let (contents, model, angles, mins, maxs) = match s.kind {
+                SolidKind::Model { .. } => return None,
+                SolidKind::Box {
+                    mins,
+                    maxs,
+                    contents,
+                } => (contents, 0, Vec3::ZERO, mins, maxs),
+                SolidKind::Brush(model) => {
+                    let m = self.clip.submodels.get(model)?;
+                    let (lo, hi) = match s.angles == Vec3::ZERO {
+                        true => (m.mins, m.maxs),
+                        false => {
+                            let r = Vec3::splat(m.mins.abs().max(m.maxs.abs()).length());
+                            (-r, r)
+                        }
+                    };
+                    (0, model, s.angles, lo, hi)
+                }
+            };
+            Some(Placed {
+                number: s.number,
+                contents,
+                model,
+                origin: s.origin,
+                angles,
+                mins: s.origin + mins,
+                maxs: s.origin + maxs,
+            })
+        };
+        self.solids.iter().filter_map(place).collect()
+    }
+}
+
 impl PmWorld for Solids<'_> {
     fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, pass: u32, mask: u32) -> Tr {
         let t = pmove::world_tr(&self.clip.trace(start, end, mins, maxs, mask));
@@ -569,6 +623,80 @@ pub struct PredictStats {
     pub max_correction: f32,
 }
 
+/// The box around every trace of the replayed cmds: a solid outside it changed none of them.
+#[derive(Clone, Copy)]
+struct Reach {
+    mins: Vec3,
+    maxs: Vec3,
+}
+
+/// A turned brush meets the player's box turned with it, which reaches up to the half diagonal of
+/// the standing one (41) past the upright one.
+const REACH_PAD: Vec3 = Vec3::splat(48.0);
+
+impl Reach {
+    const NONE: Reach = Reach {
+        mins: Vec3::INFINITY,
+        maxs: Vec3::NEG_INFINITY,
+    };
+
+    /// Those of `solids` a trace in here can have met.
+    fn near(self, solids: &[Placed]) -> impl Iterator<Item = &Placed> {
+        solids.iter().filter(move |s| {
+            s.maxs.cmpge(self.mins - REACH_PAD).all() && s.mins.cmple(self.maxs + REACH_PAD).all()
+        })
+    }
+}
+
+/// `world` with its traces' [`Reach`] noted.
+struct Reached<'a> {
+    world: &'a dyn PmWorld,
+    reach: Cell<Reach>,
+}
+
+impl PmWorld for Reached<'_> {
+    fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, pass: u32, mask: u32) -> Tr {
+        let r = self.reach.get();
+        self.reach.set(Reach {
+            mins: r.mins.min(start.min(end) + mins),
+            maxs: r.maxs.max(start.max(end) + maxs),
+        });
+        self.world.trace(start, end, mins, maxs, pass, mask)
+    }
+}
+
+/// The state after the newest kept cmd: a frame goes on from it while what the older cmds ran under
+/// stands. vcod's own shortcut: retail replays every cmd every frame.
+struct Replay {
+    snap: delta::PlayerState,
+    rules: Rules,
+    reach: Reach,
+    /// The solids in `reach`.
+    near: Vec<Placed>,
+    ps: PlayerState,
+    old: Cmd,
+    ran: bool,
+    raised: Raised,
+}
+
+/// [`Predicted::event_times`] and [`Predicted::event_aims`].
+#[derive(Clone, Copy)]
+struct Raised {
+    times: [i32; 4],
+    aims: [Option<ShotAim>; 4],
+}
+
+impl Raised {
+    /// The events `ps` raised from sequence `from` on, at the cmd stamped `t`.
+    fn note(&mut self, ps: &PlayerState, from: i32, t: i32, gun: [f32; 2]) {
+        for q in from..ps.event_sequence {
+            self.times[(q & 3) as usize] = t;
+            let eye = vcod_cod4::pmove::aim::view_origin(ps, t);
+            self.aims[(q & 3) as usize] = Some(ShotAim { eye, gun });
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Cod4Predictor {
     pub stats: PredictStats,
@@ -604,6 +732,8 @@ pub struct Cod4Predictor {
     damage_event: Option<u32>,
     level_time: Option<i32>,
     frame_ms: i32,
+    /// `None` after a frame on a mover, which carries and turns the state by the frame's own time.
+    replay: Option<Replay>,
 }
 
 impl Cod4Predictor {
@@ -686,8 +816,8 @@ impl Cod4Predictor {
     }
 
     /// `cmds` are the kept ones, oldest first, `frame` the frame's own. A change of `cut` starts
-    /// over and drops any correction in flight (`CG_TransitionPlayerState`). `defs` runs the weapon
-    /// half, not for a spectator.
+    /// over and drops any correction in flight (`CG_TransitionPlayerState`). `placed` are the solids
+    /// `world` clips. `defs` runs the weapon half, not for a spectator.
     pub fn predict(
         &mut self,
         snap: &delta::PlayerState,
@@ -695,6 +825,7 @@ impl Cod4Predictor {
         cmds: &[Cmd],
         frame: Option<&Cmd>,
         world: &dyn PmWorld,
+        placed: &[Placed],
         movers: &Movers,
         rules: Rules,
         weapon: &dyn Fn(u32) -> WeaponMove,
@@ -730,12 +861,36 @@ impl Cod4Predictor {
         // The drawn yaw over the replay's: the mover's at `cg.time`. Retail draws the replay's,
         // which steps once a snapshot (cod4-client-view.md 5.5).
         let mut yaw = turned.y;
+        // The kept state takes the snapshot's place only after the snapshot's own ride.
+        let mut ran = false;
+        let mut raised = Raised {
+            times: [ct; 4],
+            aims: [None; 4],
+        };
+        let mut reach = Reach::NONE;
+        let on_mover = |ps: &PlayerState| {
+            let ground = ps.ground_entity_num;
+            movers.paths.iter().any(|m| m.0 as i32 == ground)
+        };
+        let mut rode = on_mover(&ps);
+        let replay = self.replay.take().filter(|r| {
+            !rode && r.snap == *snap && r.rules == rules && r.reach.near(placed).eq(&r.near)
+        });
+        let snap = match replay {
+            Some(r) => {
+                (ps, old, ran) = (r.ps, r.old, r.ran);
+                (raised, reach) = (r.raised, r.reach);
+                r.snap
+            }
+            None => snap.clone(),
+        };
         let last = self.last;
         // `commandTime == oldPlayerState.commandTime`: the origin compared goes back to last
         // frame's time, the yaw step stays (0x4474fb).
         let mut at_last = None;
         let mut cross = |ps: &mut PlayerState| {
             if let Some((_, _, old_time)) = last.filter(|l| l.0 == ps.command_time) {
+                rode |= on_mover(ps);
                 let (back, turn) = movers.ride(ps, movers.time, old_time);
                 at_last = Some(ps.origin + back);
                 ps.delta_angles[1] += turn.y;
@@ -747,19 +902,13 @@ impl Cod4Predictor {
         // `pmove_t.viewChange`: the kept cmds' steps, each cmd's once
         // (`viewChangeTime`).
         let mut view_change = 0.0;
-        let mut ran = false;
-        let mut event_times = [ct; 4];
-        let mut event_aims = [None; 4];
-        let mut raised = |ps: &PlayerState, from: i32, t: i32, gun: [f32; 2]| {
-            for q in from..ps.event_sequence {
-                event_times[(q & 3) as usize] = t;
-                let eye = vcod_cod4::pmove::aim::view_origin(ps, t);
-                event_aims[(q & 3) as usize] = Some(ShotAim { eye, gun });
-            }
-        };
         // The newest cmd sent: the server runs a packet's cmds at the
         // frame its newest falls in.
         let sent = cmds.last().map_or(ct, |c| c.server_time);
+        let reached = Reached {
+            world,
+            reach: Cell::new(reach),
+        };
         for cmd in cmds {
             // The server thinks the first of equal stamps only (`SV_UserMove`
             // `jle` at 0x817281f, cod4-netfields.md 14.3.3).
@@ -769,7 +918,7 @@ impl Cod4Predictor {
             let w = weapon(ps.weapon);
             let seq = ps.event_sequence;
             let (gun, _) = self.shot_aim(&ps, cmd, defs, true, sent);
-            let steps = step(&mut ps, cmd, &mut old, world, rules, w, defs);
+            let steps = step(&mut ps, cmd, &mut old, &reached, rules, w, defs);
             let t = cmd.server_time;
             if !self.views.iter().any(|(at, _)| *at == t) {
                 self.views.push_back((t, ps.view_angles));
@@ -777,7 +926,7 @@ impl Cod4Predictor {
                     self.views.pop_front();
                 }
             }
-            raised(&ps, seq, cmd.server_time, gun);
+            raised.note(&ps, seq, cmd.server_time, gun);
             for (t, dz) in steps {
                 if self.view_change_time < t {
                     view_change += dz;
@@ -803,6 +952,17 @@ impl Cod4Predictor {
             }
         }
         self.last = Some((ps.command_time, ps.origin, movers.time));
+        let reach = reached.reach.get();
+        self.replay = (!rode).then(|| Replay {
+            snap,
+            rules,
+            reach,
+            near: reach.near(placed).copied().collect(),
+            ps: ps.clone(),
+            old,
+            ran,
+            raised,
+        });
         let mut provisional = 0.0;
         let mut drawn_aim = self.aim;
         match frame.filter(|f| f.server_time > ps.command_time) {
@@ -812,7 +972,7 @@ impl Cod4Predictor {
                 let (gun, state) = self.shot_aim(&ps, f, defs, false, f.server_time);
                 drawn_aim = state;
                 let steps = step(&mut ps, f, &mut old, world, rules, w, defs);
-                raised(&ps, seq, f.server_time, gun);
+                raised.note(&ps, seq, f.server_time, gun);
                 provisional = steps.iter().map(|s| s.1).sum();
             }
             // No cmd past the snapshot: the view stays last frame's.
@@ -844,8 +1004,8 @@ impl Cod4Predictor {
             ps,
             origin,
             armed: defs.is_some(),
-            event_times,
-            event_aims,
+            event_times: raised.times,
+            event_aims: raised.aims,
             aim: drawn_aim,
         }
     }
@@ -881,6 +1041,7 @@ impl Cod4Predictor {
         self.correction.error = Vec3::ZERO;
         self.old_velocity.clear();
         self.view = None;
+        self.replay = None;
         self.step_change = 0.0;
         self.provisional = 0.0;
         self.aim = Default::default();
@@ -890,6 +1051,12 @@ impl Cod4Predictor {
         self.damage_event = None;
         self.level_time = None;
         self.frame_ms = 0;
+    }
+
+    /// The next frame replays every cmd, as retail's does.
+    #[cfg(test)]
+    pub fn drop_replay(&mut self) {
+        self.replay = None;
     }
 
     #[cfg(test)]
@@ -1079,6 +1246,7 @@ mod tests {
             cmds,
             None,
             &FLOOR,
+            &[],
             &STILL,
             rules,
             &w,
@@ -1163,12 +1331,32 @@ mod tests {
         let cut = (0, 0, 0);
         let rules = Rules::default();
         let a = p.predict(
-            &wire, cut, &cmds, None, &FLOOR, &STILL, rules, &w, None, 0.0,
+            &wire,
+            cut,
+            &cmds,
+            None,
+            &FLOOR,
+            &[],
+            &STILL,
+            rules,
+            &w,
+            None,
+            0.0,
         );
         assert!(a.ps.origin.x > 1.0, "ran {:?}", a.ps.origin);
         // The same snapshot again: no correction.
         p.predict(
-            &wire, cut, &cmds, None, &FLOOR, &STILL, rules, &w, None, 16.0,
+            &wire,
+            cut,
+            &cmds,
+            None,
+            &FLOOR,
+            &[],
+            &STILL,
+            rules,
+            &w,
+            None,
+            16.0,
         );
         assert_eq!(p.stats.missed, 0);
         // A snapshot that puts the body 5 units aside at the same cmds.
@@ -1176,7 +1364,17 @@ mod tests {
         moved.origin.y += 5.0;
         let wire2 = moved.to_wire(&base);
         let b = p.predict(
-            &wire2, cut, &cmds, None, &FLOOR, &STILL, rules, &w, None, 32.0,
+            &wire2,
+            cut,
+            &cmds,
+            None,
+            &FLOOR,
+            &[],
+            &STILL,
+            rules,
+            &w,
+            None,
+            32.0,
         );
         assert_eq!(p.stats.missed, 1);
         assert!((b.origin.y - b.ps.origin.y + 5.0 * (1.0 - 16.0 / 100.0)).abs() < 1e-3);
@@ -1188,6 +1386,7 @@ mod tests {
             &cmds,
             None,
             &FLOOR,
+            &[],
             &STILL,
             rules,
             &w,
@@ -1195,6 +1394,175 @@ mod tests {
             48.0,
         );
         assert_eq!(p.drawn_error(48.0), 0.0);
+    }
+
+    /// [`FLOOR`], mover 177 past `y` 35 with `wheel`, and what stands on it.
+    struct Ground<'a> {
+        solids: Solids<'a>,
+        wheel: bool,
+    }
+
+    impl PmWorld for Ground<'_> {
+        fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, p: u32, m: u32) -> Tr {
+            let mut t = FLOOR.trace(start, end, mins, maxs, p, m);
+            if self.wheel && start.y > 35.0 && t.entity_num == pmove::ENTITYNUM_WORLD as u32 {
+                t.entity_num = 177;
+            }
+            self.solids.fold(t, start, end, mins, maxs, p, m)
+        }
+    }
+
+    /// A run in circles over a snapshot each 50 ms, one of them 5 units off, beside a predictor
+    /// that replays every cmd each frame.
+    #[test]
+    fn a_frame_runs_only_the_new_cmds_and_draws_a_full_replays_view() {
+        let bounds = |r: f32| vcod_cod4::collision::Submodel {
+            mins: Vec3::splat(-r),
+            maxs: Vec3::splat(r),
+            radius: r * 3f32.sqrt(),
+            leaf: vcod_common::clipmap::CLeaf {
+                first_aabb: 0,
+                aabb_count: 0,
+                brush_contents: 0,
+                terrain_contents: 0,
+                mins: Vec3::ZERO,
+                maxs: Vec3::ZERO,
+                brush_node: 0,
+            },
+        };
+        let clip = open_clip(vec![bounds(0.0), bounds(300.0)]);
+        let man = 15 | (1 << 8) | ((70 + 32) << 16);
+        let wide = 255 | (1 << 8) | ((70 + 32) << 16);
+        let body = |solid, at: Vec3, turn: f32| {
+            Solid::of(9, true, solid, 0, 1, at, Vec3::Y * turn).unwrap()
+        };
+        type Stand<'a> = &'a dyn Fn(f32) -> Solid;
+        // Whether the kept state outlives a frame: `None` on and off the wheel.
+        let cases: [(&str, Option<bool>, Stand); 6] = [
+            ("a turning wheel stepped on", None, &|k| {
+                body(man, Vec3::new(1000.0 + k, 0.0, 0.0), 0.0)
+            }),
+            ("a runner far off", Some(true), &|k| {
+                body(man, Vec3::new(1000.0 + k, 0.0, 0.0), 0.0)
+            }),
+            ("a man who turns beside", Some(true), &|k| {
+                body(man, Vec3::new(0.0, 60.0, 0.0), k)
+            }),
+            ("a runner in the way", Some(false), &|k| {
+                body(man, Vec3::new(60.0 - 0.03 * k, 40.0, 0.0), 0.0)
+            }),
+            ("a wide box whose middle is far", Some(false), &|k| {
+                body(wide, Vec3::new(0.0, 300.0 - 0.01 * k, 0.0), 0.0)
+            }),
+            ("a turning brush whose middle is far", Some(false), &|k| {
+                body(SOLID_BMODEL, Vec3::new(0.0, 400.0, 0.0), 45.0 + k)
+            }),
+        ];
+        let w = |_| WeaponMove {
+            move_speed_scale: 1.0,
+            ads_move_speed_scale: 0.5,
+            sprint_duration_scale: 1.0,
+        };
+        let rules = Rules::default();
+        for (name, keeps, stand) in cases {
+            let (mut p, mut full) = (Cod4Predictor::default(), Cod4Predictor::default());
+            let mut server = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
+            server.ground_entity_num = pmove::ENTITYNUM_WORLD;
+            let mut snap = wire_of(&server);
+            let (mut cmds, mut acked, mut old) = (Vec::<Cmd>::new(), 0, Cmd::default());
+            for t in (1004..2000).step_by(4) {
+                let solids = [stand((t - 1000) as f32)];
+                let solids = Solids {
+                    clip: &clip,
+                    solids: &solids,
+                };
+                let placed = solids.placed();
+                let world = Ground {
+                    solids,
+                    wheel: keeps.is_none(),
+                };
+                let own = Cmd {
+                    server_time: t,
+                    angles: [0, ((t - 1000) * 60) as u16, 0],
+                    forward_move: 127,
+                    buttons: if t % 400 < 100 {
+                        pmove::button::JUMP
+                    } else {
+                        0
+                    },
+                    ..Cmd::default()
+                };
+                let new_cmd = t % 8 == 0;
+                if new_cmd {
+                    cmds.push(own);
+                }
+                let new_snap = t % 50 == 0;
+                if new_snap {
+                    while cmds.get(acked).is_some_and(|c| c.server_time <= t - 60) {
+                        step(
+                            &mut server,
+                            &cmds[acked],
+                            &mut old,
+                            &world,
+                            rules,
+                            w(0),
+                            None,
+                        );
+                        acked += 1;
+                    }
+                    if t == 1500 {
+                        server.origin.x -= 5.0;
+                    }
+                    snap = wire_of(&server);
+                }
+                let spin = Trajectory2 {
+                    tr_type: vcod_cod2::trajectory::TR_LINEAR,
+                    tr_time: 1000,
+                    tr_duration: 0,
+                    base: Vec3::ZERO,
+                    delta: Vec3::Y * 90.0,
+                };
+                let still = Trajectory2 {
+                    delta: Vec3::ZERO,
+                    ..spin
+                };
+                let movers = Movers {
+                    paths: vec![(177, still, spin)],
+                    snap: t / 50 * 50,
+                    time: t,
+                };
+                full.drop_replay();
+                let ran = [&mut p, &mut full].map(|p| {
+                    let before = p.stats.cmds_run;
+                    let v = p.predict(
+                        &snap,
+                        (0, 0, 0),
+                        &cmds,
+                        Some(&own),
+                        &world,
+                        &placed,
+                        &movers,
+                        rules,
+                        &w,
+                        None,
+                        f64::from(t),
+                    );
+                    let st = PredictStats {
+                        cmds_run: 0,
+                        ..p.stats
+                    };
+                    (p.stats.cmds_run - before, format!("{v:?} {st:?}"))
+                });
+                assert_eq!(ran[0].1, ran[1].1, "{name} at {t}");
+                let want = match keeps {
+                    Some(true) if !new_snap => u64::from(new_cmd),
+                    Some(_) => ran[1].0,
+                    None => continue,
+                };
+                assert_eq!(ran[0].0, want, "{name} at {t}");
+            }
+            assert!(p.stats.missed > 0, "{name}: the snapshot off by 5");
+        }
     }
 
     /// The slab as entity 177, its top at this height.
@@ -1257,7 +1625,17 @@ mod tests {
                 let (rules, now) = (Rules::default(), f64::from(t));
                 let cut = (0, 0, 0);
                 let v = p.predict(
-                    &wire, cut, &cmds, None, &world, &movers, rules, &w, None, now,
+                    &wire,
+                    cut,
+                    &cmds,
+                    None,
+                    &world,
+                    &[],
+                    &movers,
+                    rules,
+                    &w,
+                    None,
+                    now,
                 );
                 assert_eq!(v.ps.ground_entity_num, 177, "off the slab at {t}, {speed}");
                 let off = v.origin - (speed * at(t) + Vec3::Z * 0.125);
@@ -1286,9 +1664,8 @@ mod tests {
         );
     }
 
-    /// A placed gunner's point trace (`CG_Trace`).
-    #[test]
-    fn the_client_trace_meets_a_body_but_the_passed_one() {
+    /// A world with nothing to meet but its `submodels`.
+    fn open_clip(submodels: Vec<vcod_cod4::collision::Submodel>) -> ClipMap {
         use vcod_common::clipmap::{self, BrushNode, CLeaf, CNode, CPlane};
         let world = clipmap::ClipMap {
             planes: vec![CPlane {
@@ -1327,7 +1704,13 @@ mod tests {
             indexed: None,
             reach: Default::default(),
         };
-        let clip = ClipMap::new("empty".into(), 0, world, Vec::new(), Vec::new());
+        ClipMap::new("empty".into(), 0, world, submodels, Vec::new())
+    }
+
+    /// A placed gunner's point trace (`CG_Trace`).
+    #[test]
+    fn the_client_trace_meets_a_body_but_the_passed_one() {
+        let clip = open_clip(Vec::new());
         let solid = 15 | (1 << 8) | ((70 + 32) << 16);
         let body = Solid::of(3, true, solid, 0, 0, Vec3::new(64.0, 0.0, 0.0), Vec3::ZERO).unwrap();
         let world = Solids {

@@ -180,8 +180,6 @@ no listen server, no PunkBuster, the UI DLL ignored, no authorize server,
 rcon's subset, `sv_fps` fixed at 20.
 
 - Audio has had little checking by ear, tank engines included.
-- A deployed LMG's view stays at the eye; UO's pulls it 19 units back
-  ([coduo-movement.md](../research/coduo-movement.md) 7.1).
 - Script functions UO adds that vcod lacks: `giveclipammo`, `playfxonplayer`,
   `setwind` ([coduo-diff.md](../research/coduo-diff.md) 13).
 
