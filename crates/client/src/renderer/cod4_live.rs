@@ -142,10 +142,6 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         fullbright: true,
         ..on
     };
-    let unlit_no_film = Cod4Options {
-        film: false,
-        ..unlit
-    };
     let flat = Cod4Options {
         normal_maps: false,
         ..on
@@ -163,12 +159,20 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         ("shade", SHADE, on),
         ("no_specular", SUNNY, dull),
         ("fullbright", SUNNY, unlit),
-        ("fullbright_shade", SHADE, unlit_no_film),
+        ("fullbright_shade", SHADE, unlit),
         ("no_sun", SUNNY, no_sun),
         ("flat", SUNNY, flat),
         ("white_specular", SUNNY, white),
     ] {
         l.r.cod4_options = options;
+        // a film under one of the two unlit frames, which must not show
+        let mut shell = crate::console::shell::Shell::cod4();
+        let film = if name == "fullbright" { "1" } else { "0" };
+        shell.server_set("r_filmUseTweaks", film);
+        shell.server_set("r_filmTweakEnable", film);
+        let tweaks = crate::cod4_look::Tweaks::read(&shell);
+        let look = l.map.level.look.at(1000, false, tweaks);
+        l.r.set_level_look(Some(look));
         l.r.set_dynamic_models(&[place(o)]);
         let vm = view_weapon(&mut l, o);
         frames.push(shot(
