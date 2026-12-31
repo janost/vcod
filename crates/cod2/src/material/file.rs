@@ -1,10 +1,10 @@
 //! The binary `materials/<name>` file: the in-memory `MaterialObj` with file
 //! offsets where pointers go (docs/research/cod2-materials.md 2).
 
-use anyhow::{Result, bail, ensure};
-use vcod_common::bytes::{f32_at, u16_at, u32_at};
+use anyhow::{Context, Result};
+use vcod_common::bytes::{Reader, f32_at, u16_at, u32_at};
 
-/// `MaterialObj`'s size; the texture table always starts here.
+/// `MaterialObj`'s size; stock's texture table starts here.
 pub const HEADER_LEN: usize = 0x44;
 const TEXTURE_LEN: usize = 12;
 const CONSTANT_LEN: usize = 20;
@@ -120,74 +120,40 @@ impl SamplerState {
     }
 }
 
-/// Byte ownership over the file: every byte must be owned exactly once.
-struct Cover<'a> {
-    data: &'a [u8],
-    owned: Vec<bool>,
-    strings: Vec<u32>,
+fn bytes<'a>(data: &'a [u8], at: usize, len: usize, what: &str) -> Result<&'a [u8]> {
+    data.get(at..)
+        .and_then(|rest| rest.get(..len))
+        .with_context(|| {
+            format!(
+                "{what} at {at:#x}+{len:#x} runs past the end ({:#x})",
+                data.len()
+            )
+        })
 }
 
-impl<'a> Cover<'a> {
-    fn own(&mut self, at: usize, len: usize, what: &str) -> Result<&'a [u8]> {
-        let Some(bytes) = at.checked_add(len).and_then(|end| self.data.get(at..end)) else {
-            bail!(
-                "{what} at {at:#x}+{len:#x} runs past the end ({:#x})",
-                self.data.len()
-            );
-        };
-        for (i, o) in self.owned[at..at + len].iter_mut().enumerate() {
-            ensure!(!*o, "{what} overlaps another field at {:#x}", at + i);
-            *o = true;
-        }
-        Ok(bytes)
-    }
-
-    /// A NUL-terminated string at a file offset, owned once however many
-    /// fields share it.
-    fn string(&mut self, at: u32, what: &str) -> Result<String> {
-        let start = at as usize;
-        let Some(rest) = self.data.get(start..) else {
-            bail!("{what} offset {at:#x} is past the end");
-        };
-        let Some(len) = rest.iter().position(|&b| b == 0) else {
-            bail!("{what} at {at:#x} has no terminator");
-        };
-        if !self.strings.contains(&at) {
-            self.own(start, len + 1, what)?;
-            self.strings.push(at);
-        }
-        Ok(vcod_common::text::latin1(&rest[..len]))
-    }
+/// A NUL-terminated string at a file offset.
+fn string(data: &[u8], at: u32, what: &str) -> Result<String> {
+    let rest = data
+        .get(at as usize..)
+        .with_context(|| format!("{what} offset {at:#x} is past the end"))?;
+    let s = Reader::new(rest)
+        .cstr()
+        .with_context(|| format!("{what} at {at:#x} has no terminator"))?;
+    Ok(vcod_common::text::latin1(s))
 }
 
 impl MaterialFile {
-    /// Parses a whole material file; fails unless the header, tables and
-    /// strings own every byte exactly once.
+    /// Parses a material file. The game only turns its offsets into pointers,
+    /// so this fails on nothing but a read past the end.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        ensure!(
-            data.len() >= HEADER_LEN,
-            "material file is {} bytes, shorter than its header",
-            data.len()
-        );
-        let mut c = Cover {
-            data,
-            owned: vec![false; data.len()],
-            strings: Vec::new(),
-        };
-        let h = c.own(0, HEADER_LEN, "header")?;
+        let h = bytes(data, 0, HEADER_LEN, "header")?;
         let texture_count = u16_at(h, 0x34) as usize;
         let constant_count = u16_at(h, 0x36) as usize;
         let textures_at = u32_at(h, 0x3c) as usize;
         let constants_at = u32_at(h, 0x40) as usize;
-        if texture_count > 0 {
-            ensure!(
-                textures_at == HEADER_LEN,
-                "texture table at {textures_at:#x}, not {HEADER_LEN:#x}"
-            );
-        }
         let mut m = Self {
-            name: c.string(u32_at(h, 0x00), "name")?,
-            ref_image_name: c.string(u32_at(h, 0x04), "refImageName")?,
+            name: string(data, u32_at(h, 0x00), "name")?,
+            ref_image_name: string(data, u32_at(h, 0x04), "refImageName")?,
             hash_index: u16_at(h, 0x08),
             sorted_index: u16_at(h, 0x0a),
             game_flags: h[0x0c],
@@ -204,17 +170,17 @@ impl MaterialFile {
             surface_flags: u32_at(h, 0x24),
             contents: u32_at(h, 0x28),
             state_bits: [u32_at(h, 0x2c), u32_at(h, 0x30)],
-            technique_set: c.string(u32_at(h, 0x38), "techniqueSet")?,
+            technique_set: string(data, u32_at(h, 0x38), "techniqueSet")?,
             textures: Vec::with_capacity(texture_count),
             constants: Vec::with_capacity(constant_count),
         };
         for i in 0..texture_count {
-            let r = c.own(textures_at + TEXTURE_LEN * i, TEXTURE_LEN, "texture")?;
+            let r = bytes(data, textures_at + TEXTURE_LEN * i, TEXTURE_LEN, "texture")?;
             let semantic = r[5];
             let (sampler, unused, name_at, u) =
                 (SamplerState(r[4]), [r[6], r[7]], u32_at(r, 0), u32_at(r, 8));
             let image = if semantic == semantic::WATER {
-                let w = c.own(u as usize, WATER_LEN, "water def")?;
+                let w = bytes(data, u as usize, WATER_LEN, "water def")?;
                 let map_at = u32_at(w, 28);
                 TextureImage::Water(WaterDef {
                     texture_width: u32_at(w, 0) as i32,
@@ -225,14 +191,14 @@ impl MaterialFile {
                     wind_direction: [f32_at(w, 20), f32_at(w, 24)],
                     map: match map_at {
                         0 => None,
-                        at => Some(c.string(at, "water map")?),
+                        at => Some(string(data, at, "water map")?),
                     },
                 })
             } else {
-                TextureImage::Image(c.string(u, "image name")?)
+                TextureImage::Image(string(data, u, "image name")?)
             };
             m.textures.push(TextureDef {
-                name: c.string(name_at, "texture name")?,
+                name: string(data, name_at, "texture name")?,
                 sampler,
                 semantic,
                 unused,
@@ -240,15 +206,17 @@ impl MaterialFile {
             });
         }
         for i in 0..constant_count {
-            let r = c.own(constants_at + CONSTANT_LEN * i, CONSTANT_LEN, "constant")?;
+            let r = bytes(
+                data,
+                constants_at + CONSTANT_LEN * i,
+                CONSTANT_LEN,
+                "constant",
+            )?;
             let literal = [f32_at(r, 4), f32_at(r, 8), f32_at(r, 12), f32_at(r, 16)];
             m.constants.push(ConstantDef {
-                name: c.string(u32_at(r, 0), "constant name")?,
+                name: string(data, u32_at(r, 0), "constant name")?,
                 literal,
             });
-        }
-        if let Some(at) = c.owned.iter().position(|o| !o) {
-            bail!("byte {at:#x} of {:#x} belongs to no field", data.len());
         }
         Ok(m)
     }
@@ -352,7 +320,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn parses_every_field_to_exact_consumption() {
+    fn parses_every_field() {
         let m = MaterialFile::parse(&sample()).unwrap();
         assert_eq!(m.name, "wc/test");
         assert_eq!(m.ref_image_name, "colorMap");
@@ -377,15 +345,25 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rejects_stray_overlapping_and_short_files() {
+    fn takes_loose_layouts_and_rejects_reads_past_the_end() {
+        let whole = MaterialFile::parse(&sample()).unwrap();
+
         let mut stray = sample();
         stray.push(0);
-        assert!(MaterialFile::parse(&stray).is_err());
+        assert_eq!(MaterialFile::parse(&stray).unwrap(), whole, "stray byte");
 
-        // The constant table pointed back over the texture table.
-        let mut overlap = sample();
-        overlap[0x40..0x44].copy_from_slice(&0x44u32.to_le_bytes());
-        assert!(MaterialFile::parse(&overlap).is_err());
+        // `phong_replace` read from its seventh byte.
+        let mut tail = sample();
+        let at = u32_at(&tail, 0x38) + 6;
+        tail[0x38..0x3c].copy_from_slice(&at.to_le_bytes());
+        let m = MaterialFile::parse(&tail).unwrap();
+        assert_eq!(m.technique_set, "replace", "string inside another");
+
+        let mut moved = sample();
+        let at = moved.len() as u32;
+        moved.extend_from_within(HEADER_LEN..HEADER_LEN + 2 * TEXTURE_LEN);
+        moved[0x3c..0x40].copy_from_slice(&at.to_le_bytes());
+        assert_eq!(MaterialFile::parse(&moved).unwrap(), whole, "moved table");
 
         let short = sample();
         assert!(MaterialFile::parse(&short[..0x30]).is_err());
