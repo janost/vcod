@@ -692,7 +692,7 @@ fn make_dvar_server_info(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value])
             "makeDvarServerInfo takes a default value",
         ))?,
     };
-    host.cvars.make_server_info(&name, &default);
+    host.cvars.script_server_info(&name, &default);
     Ok(Value::Undefined)
 }
 
