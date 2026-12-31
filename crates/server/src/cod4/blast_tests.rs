@@ -914,7 +914,7 @@ fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     let mut gone = Vec::new();
     let ran = run(RUN_MS, &mut |level, svs| {
         let ps = level.pm_state(1).unwrap();
-        let eye = crate::game::cod4::combat::view_origin(&ps, svs);
+        let eye = crate::game::cod4::combat::view_origin(&ps, &level.rules.bob, svs);
         let [forward, _, _] = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
         let spot = eye + forward * 40.0 - Vec3::Z;
         // The swinger's own C4, then the target's in the same place.

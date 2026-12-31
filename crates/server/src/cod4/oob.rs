@@ -243,12 +243,6 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("net_port", 0x20),
     ("loc_language", 0x21),
     ("loc_forceEnglish", 0x21),
-    // The registrations with two floats (0x81a24ba, called from 0x8054142 on);
-    // the game's other dvars are `game::cod4::dvars`.
-    ("bg_bobAmplitudeSprinting", 0x180),
-    ("bg_bobAmplitudeStanding", 0x180),
-    ("bg_bobAmplitudeDucked", 0x180),
-    ("bg_bobAmplitudeProne", 0x180),
     ("com_timescale", 0xc8),
     ("timescale", 0x88),
 ];

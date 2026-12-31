@@ -147,7 +147,7 @@ pub(super) fn aim_cmd(
     lag_ms: i32,
 ) -> Option<UserCmd> {
     let ps = level.pm_state(slot)?;
-    let eye = crate::game::cod4::combat::view_origin(&ps, ps.command_time);
+    let eye = crate::game::cod4::combat::view_origin(&ps, &level.rules.bob, ps.command_time);
     let view = match at {
         Some(at) => {
             let d = at - eye;

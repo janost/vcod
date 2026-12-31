@@ -4,13 +4,13 @@
 
 use vcod_common::net::protocol::CsLayout;
 
-/// Calls `f` with each mirrored dvar's lower-case name and its value. An empty slot, a name past 64
-/// bytes (longer than any dvar the readers know) and a value that is no finite float are passed
-/// over. Allocates nothing.
+/// Calls `f` with each mirrored dvar's lower-case name and its value, one float (the second then 0)
+/// or two. An empty slot, a name past 64 bytes (longer than any dvar the readers know) and any other
+/// value, one not finite too, are passed over. Allocates nothing.
 pub fn each_float<'a>(
     layout: &CsLayout,
     cs: impl Fn(usize) -> &'a [u8],
-    mut f: impl FnMut(&str, f32),
+    mut f: impl FnMut(&str, [f32; 2]),
 ) {
     let (first, last) = layout.cvar_names;
     let mut buf = [0u8; 64];
@@ -24,10 +24,14 @@ pub fn each_float<'a>(
         let Ok(name) = std::str::from_utf8(dst) else {
             continue;
         };
-        let value = std::str::from_utf8(cs(i + layout.cvar_values - first)).ok();
-        let value = value.and_then(|v| v.trim().parse::<f32>().ok());
-        if let Some(v) = value.filter(|v| v.is_finite()) {
-            f(name, v);
+        let value = std::str::from_utf8(cs(i + layout.cvar_values - first)).unwrap_or("");
+        let mut floats = value.split_whitespace().map(|v| v.parse::<f32>().ok());
+        let (a, b, rest) = (floats.next(), floats.next(), floats.next());
+        if let (Some(Some(a)), Some(b), None) = (a, b.unwrap_or(Some(0.0)), rest)
+            && a.is_finite()
+            && b.is_finite()
+        {
+            f(name, [a, b]);
         }
     }
 }

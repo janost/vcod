@@ -30,7 +30,7 @@ fn toggle_ends(dvars: &Cvars, name: &str) -> Option<[String; 2]> {
             Some([lo, hi].map(vcod_gsc::format_g))
         }
         Some(Domain::Int(..) | Domain::Float(..)) => Some(bit),
-        Some(Domain::Color) => None,
+        Some(Domain::Color | Domain::Vec2(..)) => None,
         None => {
             let (_, value, default) = dvars.lookup(name)?;
             let reads = [value, default].iter().all(|v| matches!(*v, "0" | "1"));

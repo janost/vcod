@@ -231,7 +231,8 @@ pub(crate) fn body_share(
     pass: [Option<u32>; 2],
 ) -> f32 {
     let feet = ps.origin;
-    let eye = super::combat::view_origin(ps, now);
+    let bob = super::dvars::rules(&host.cvars).bob;
+    let eye = super::combat::view_origin(ps, &bob, now);
     let toward = (blast.origin - feet).with_z(0.0).normalize_or_zero();
     let side = Vec3::new(-toward.y, toward.x, 0.0) * BODY_SIDE;
     let lift = Vec3::Z * ((eye.z - feet.z) * 0.5);

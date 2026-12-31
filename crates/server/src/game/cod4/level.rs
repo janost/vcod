@@ -445,19 +445,11 @@ impl Cod4Level {
     /// The movement dvars as the scripts and the console left them, which
     /// the clients read off the mirror.
     fn sync_rules(&mut self) {
-        let cvars = &self.rt.host.cvars;
-        let mut rules = Rules {
+        self.rules = Rules {
             mantle_anims: self.rules.mantle_anims,
             shock_slows: self.rules.shock_slows,
-            ..Rules::default()
+            ..super::dvars::rules(&self.rt.host.cvars)
         };
-        for name in Rules::names() {
-            let v = cvars.get(name);
-            if !v.is_empty() {
-                rules.set(name, crate::game::builtins::cvar::atof(v));
-            }
-        }
-        self.rules = rules;
     }
 
     pub fn level_time(&self) -> i32 {
@@ -768,7 +760,7 @@ impl Cod4Level {
             return;
         }
         let ps = pmove::PlayerState::from_wire(&p.ps);
-        let eye = super::combat::view_origin(&ps, self.level_time);
+        let eye = super::combat::view_origin(&ps, &self.rules.bob, self.level_time);
         let view = ps.view_angles;
         let end = stop_follow_end(eye, view);
         // The sweep's point, rounded once (0x80af37b..0x80af3ab).
@@ -949,7 +941,14 @@ impl Cod4Level {
             };
             let (view_keys, held_keys) = (keys(pmove::aim::view_weapon(&ps)), keys(ps.weapon));
             let life = &mut self.combat.bodies[slot].life;
-            life.gun_angles = (life.aim).fire_angles(&ps, &view_keys, &held_keys, level_time, msec);
+            life.gun_angles = (life.aim).fire_angles(
+                &ps,
+                &self.rules.bob,
+                &view_keys,
+                &held_keys,
+                level_time,
+                msec,
+            );
             // `BG_AnimUpdatePlayerStateConditions`: the viewmodel weapon's
             // anim type and class (the offhand while it is in hand).
             let vm = if ps.weap_flags & pmove::weapon::wf::USING_OFFHAND != 0 {
