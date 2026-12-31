@@ -475,6 +475,14 @@ impl Cod4Session {
         gs.set_configstring(i, text.as_bytes().to_vec());
     }
 
+    #[cfg(test)]
+    pub(crate) fn objective_for_test(&mut self, i: usize, o: vcod_cod4::net::delta::Objective) {
+        let Source::Capture { session, .. } = &mut self.source else {
+            panic!("not a capture");
+        };
+        session.client.snapshots.last_mut().unwrap().ps.objectives[i] = o;
+    }
+
     /// The level is loaded, or about to be, for this gamestate.
     fn set_loaded(&mut self) {
         self.loaded = self.map_name().map(|m| (m, self.entity_assets()));

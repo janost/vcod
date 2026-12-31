@@ -81,17 +81,33 @@ fn a_set_gametype_before_the_load_runs_that_gametype() {
     ));
 }
 
-/// `objective_state(id, "active")`, a state 1.7 reads (0x80c210a).
+/// `objective_state(id, "active")`, a state 1.7 reads (0x80c210a), and the copy into each client's
+/// playerstate, its own team's alone (0x80b67a7).
 #[test]
-fn dom_flags_set_their_objectives_active() {
-    let Some((mut sv, _)) = level("mp_crash", "dom", 1000) else {
+fn dom_flags_show_as_objectives_to_their_team() {
+    let Some((mut sv, mut now)) = level("mp_crash", "dom", 1000) else {
         return;
     };
-    let rt = &mut sv.game.level.as_mut().unwrap().rt;
-    assert!(
-        rt.host.objectives.iter().any(|o| o.state == 1),
-        "no objective active"
-    );
+    let slots = sv.add_peaceful_bots(2);
+    run(&mut sv, &mut now, 8000);
+    let level = sv.game.level.as_mut().unwrap();
+    for slot in slots {
+        let team = level.rt.client_team(slot).wire();
+        let table = level.rt.host.objectives;
+        let own: Vec<_> = (0..table.len())
+            .filter(|&i| table[i].state == 1 && table[i].team_num == team)
+            .collect();
+        assert_eq!(own.len(), 3, "a record for each flag of mp_crash");
+        let sent = level.playerstate(slot).unwrap().objectives;
+        for (i, (s, o)) in sent.iter().zip(&table).enumerate() {
+            assert_eq!(s.state, own.contains(&i) as u32, "record {i}, team {team}");
+            if s.state == 1 {
+                assert_eq!(*s, crate::game::cod4::wire::objective(o));
+                assert_ne!(o.origin, [0; 3]);
+            }
+        }
+    }
+    let rt = &mut level.rt;
     let aborts = rt.aborts();
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }

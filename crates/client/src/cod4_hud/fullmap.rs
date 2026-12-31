@@ -374,7 +374,7 @@ fn border_pieces(r: [f32; 4]) -> Vec<([f32; 4], [f32; 4])> {
 }
 
 /// `AngleDelta(a, b)`: `a - b` in -180..180.
-fn angle_delta(a: f32, b: f32) -> f32 {
+pub(super) fn angle_delta(a: f32, b: f32) -> f32 {
     let d = (a - b) % 360.0;
     if d > 180.0 {
         d - 360.0

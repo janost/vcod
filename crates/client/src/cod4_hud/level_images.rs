@@ -24,7 +24,7 @@ const MENUS: [&str; 8] = [
 ];
 
 /// What the HUD draws under names of its own.
-const MATERIALS: [&str; 25] = [
+const MATERIALS: [&str; 28] = [
     "white",
     "compass_radarline",
     "compassping_friendly_mp",
@@ -38,6 +38,9 @@ const MATERIALS: [&str; 25] = [
     "compass_objpoint_airstrike_friendly",
     "objective_friendly_chat",
     "hint_mantle",
+    "stance_stand",
+    "stance_crouch",
+    "stance_prone",
     "decode_characters",
     "net_disconnect",
     "hudcolorbar",

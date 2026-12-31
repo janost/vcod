@@ -1177,6 +1177,7 @@ impl Cod4Level {
         c4.trace_brushes = self.brushes.clone();
         _p = crate::tick_profile::phase("frame/mantle and hud");
         self.mantle_blocks.run(&mut self.rt, self.level_time);
+        self.update_objectives();
         self.update_huds();
         _p = crate::tick_profile::phase("frame/end frames");
         for slot in 0..self.players.len() {
@@ -1305,6 +1306,20 @@ impl Cod4Level {
             let edges = &mut self.rt.host.cod4_mut().clients[slot].edges;
             for name in edge_notifies(&p.ps, edges).into_iter().flatten() {
                 self.rt.notify_client(slot, name, &[]);
+            }
+        }
+    }
+
+    /// `G_RunFrame`'s objective pass (0x80b67a7), ahead of the end frames: a follower's
+    /// `ClientEndFrame` copies the followed one's records.
+    fn update_objectives(&mut self) {
+        for slot in 0..self.players.len() {
+            if let Some(team) = self.hud_team(slot) {
+                let own = self.rt.host.objectives_for(slot, team);
+                let ps = &mut self.players[slot].as_mut().unwrap().ps;
+                for (to, o) in ps.objectives.iter_mut().zip(&own) {
+                    *to = super::wire::objective(o);
+                }
             }
         }
     }
