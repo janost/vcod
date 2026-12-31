@@ -1885,8 +1885,8 @@ fallback; only the visible ones log a warning (9.13). The rest:
   alpha at byte 0). That the low byte is so the alpha is INFERRED.
 - vcod: `cod2_glow::blur_plan` and `Cod2Glow::encode`, the radius from
   `frontend::Ui::blur_world` (cod2-fonts-menus.md 2). The chain runs on
-  the scene before the glow, the composite after it. `r_blur` is not
-  registered and the cgame display context's radius is taken as 0.
+  the scene before the glow, the composite after it. A server's
+  `r_blur` joins it; the cgame display context's radius is taken as 0.
   Measured on lavapipe against a CPU evaluation of the HLSL
   (`cod2_glow::tests::blur_matches_the_hlsl`): a 10.7-pixel blur within
   2 of 255, a ramped blur over the glow within 3.

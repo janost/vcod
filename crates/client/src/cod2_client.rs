@@ -191,7 +191,8 @@ impl Cod2Client {
             self.hud.scoreboard.mark_requested(cx.time);
         }
         // `CL_GetMenuBlurRadius`: none on a demo
-        cx.r.set_world_blur(if s.is_demo() { 0.0 } else { cx.ui.blur_world() });
+        let menus = if s.is_demo() { 0.0 } else { cx.ui.blur_world() };
+        cx.r.set_world_blur(crate::renderer::world_blur(menus, cx.shell));
         true
     }
 

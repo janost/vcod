@@ -537,6 +537,9 @@ runs of `tools/retail_shot_diff.sh cod4`).
 - `cl_freezeDemo 1` holds the first frame: two runs give the same picture to
   the pixel once the effects are off. The effects are not: they start from
   random numbers. VERIFIED (window grabs).
+- The server's `v` commands set their dvars in a demo as in play: 1.7 blurs a
+  DeathRun demo as its script's `r_blur` says. VERIFIED (a retail client's
+  pictures).
 - A demo turns no cheats on. `CL_SystemInfoChanged` (0x473ab0) keeps
   `sv_serverid` and returns when 0x934e74 (`demoplaying`) is set (0x473b07 to
   0x473b22), before it reads `sv_cheats`. So `fx_draw` and `cg_draw2D` stay

@@ -1049,7 +1049,8 @@ impl Cod4Client {
     /// Configstring 9's fog faded to when it changes, 824's vision set blended, 825's while `night`
     /// (cod4-world.md 11).
     fn look_frame(&mut self, cx: &mut ClientFrame, night: bool) {
-        cx.r.set_world_blur(self.session.menus.blur_world());
+        let menus = self.session.menus.blur_world();
+        cx.r.set_world_blur(crate::renderer::world_blur(menus, cx.shell));
         if self.session.gamestate().is_some() {
             let cs = |n: u16| self.session.configstring(n);
             if let Some(fog) = self.look.configstrings(cs, self.render_time) {
@@ -1187,6 +1188,7 @@ impl Cod4Client {
             .gamestate()
             .map(weapon_list)
             .unwrap_or_default();
+        self.view_weapon.fov = crate::cod4_viewmodel::FovDvars::read(cx.shell);
         let out = self.view_weapon.frame(
             &scene.view,
             &list,
@@ -2250,7 +2252,11 @@ impl Cod4Client {
         let list = weapon_list_of(&self.session)?;
         let def = crate::play::cod4::weapon_name(&list, scene.view.view_weapon())
             .and_then(|w| self.weapons.get(w)?.view.as_ref());
-        let fov = crate::cod4_viewmodel::widest_view_fov(&scene.view, def.map(|d| &d.numbers));
+        let fov = crate::cod4_viewmodel::widest_view_fov(
+            &scene.view,
+            def.map(|d| &d.numbers),
+            crate::cod4_viewmodel::FovDvars::read(cx.shell),
+        );
         // Hor+ (`camera::view_fov_x`) at any aspect `r_aspectRatio` or the
         // window gives: 4:3's vertical fov, wider to the sides.
         let (w, h) = cx.r.screen_size();

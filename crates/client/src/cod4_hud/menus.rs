@@ -255,7 +255,7 @@ impl Cod4Hud {
         match it.owner_draw {
             OD_HOLD_BREATH => {
                 // `CG_DrawHoldBreathHint` (0x443900).
-                if u(ps_word!("weapFlags")) & 4 != 0 {
+                if !shell.cvar_bool("cg_drawBreathHint") || u(ps_word!("weapFlags")) & 4 != 0 {
                     return None;
                 }
                 let held = if u(ps_word!("weapFlags")) & 2 != 0 {
