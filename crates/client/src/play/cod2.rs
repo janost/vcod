@@ -1013,7 +1013,7 @@ impl Cod2Session {
     fn render_time(&self) -> Option<i32> {
         let snap = self.view.snap.as_ref()?;
         if let Some(d) = &self.demo {
-            return d.clock.time();
+            return d.play.clock.time();
         }
         if self.level.clock.started() {
             return Some(
@@ -1039,7 +1039,7 @@ impl Cod2Session {
         if self.level.clock.started() {
             return self.level.clock.cmd_time(snap);
         }
-        snap + since(self.snap_at).as_millis() as i32
+        snap.wrapping_add(since(self.snap_at).as_millis() as i32)
     }
 
     /// Local ms since the session started, on the client's frame clock
@@ -3215,6 +3215,11 @@ pub(crate) mod tests {
         });
         s.snap_at = clock_now();
         assert!(s.cmd_time() >= 40_000);
+        s.view.snap.as_mut().unwrap().server_time = Msec::MAX;
+        s.snap_at = clock_now()
+            .checked_sub(Duration::from_millis(700))
+            .expect("an instant 700 ms back");
+        assert!(s.cmd_time() < 0, "it wraps as retail's");
     }
 
     #[test]

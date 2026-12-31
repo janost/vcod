@@ -3,7 +3,8 @@
 //! other. Without the install it passes vacuously.
 
 use std::collections::{HashMap, HashSet};
-use vcod_cod2::material::{MaterialFile, StateMap, Technique, TechniqueSet};
+use vcod_cod2::material::{HEADER_LEN, MaterialFile, StateMap, Technique, TechniqueSet, semantic};
+use vcod_common::bytes::{u16_at, u32_at};
 use vcod_common::pk3::Pk3Fs;
 
 struct Stock {
@@ -11,6 +12,42 @@ struct Stock {
     techsets: HashMap<String, TechniqueSet>,
     techniques: HashMap<String, Technique>,
     statemaps: HashMap<String, StateMap>,
+}
+
+/// A stock file's header, tables and strings own every byte once (2).
+fn assert_exact_cover(path: &str, data: &[u8]) {
+    let mut owners = vec![0u32; data.len()];
+    let mut own = |at: usize, len: usize| owners[at..at + len].iter_mut().for_each(|n| *n += 1);
+    own(0, HEADER_LEN);
+    // A set: fields may share a whole string.
+    let mut strings = HashSet::from([0x00, 0x04, 0x38].map(|at| u32_at(data, at)));
+    let textures = u16_at(data, 0x34) as usize;
+    let textures_at = u32_at(data, 0x3c) as usize;
+    assert!(textures == 0 || textures_at == HEADER_LEN, "{path}");
+    for i in 0..textures {
+        let at = textures_at + 12 * i;
+        own(at, 12);
+        strings.insert(u32_at(data, at));
+        let u = u32_at(data, at + 8);
+        if data[at + 5] == semantic::WATER {
+            own(u as usize, 32);
+            strings.extend(Some(u32_at(data, u as usize + 28)).filter(|&map| map != 0));
+        } else {
+            strings.insert(u);
+        }
+    }
+    for i in 0..u16_at(data, 0x36) as usize {
+        let at = u32_at(data, 0x40) as usize + 20 * i;
+        own(at, 20);
+        strings.insert(u32_at(data, at));
+    }
+    for at in strings {
+        let at = at as usize;
+        let len = data[at..].iter().position(|&b| b == 0).unwrap();
+        own(at, len + 1);
+    }
+    let stray = owners.iter().position(|&n| n != 1);
+    assert_eq!(stray, None, "{path}: a byte with no owner or two");
 }
 
 /// The files directly in `dir/` with `ext`, parsed, keyed by base name.
@@ -43,6 +80,7 @@ fn load(fs: &Pk3Fs) -> Stock {
         let bytes = fs.read(&path).unwrap();
         let m = MaterialFile::parse(&bytes).unwrap_or_else(|e| panic!("{path}: {e:#}"));
         assert_eq!(m.name.to_lowercase(), rel, "{path}: name field");
+        assert_exact_cover(&path, &bytes);
         materials.push(m);
     }
     Stock {

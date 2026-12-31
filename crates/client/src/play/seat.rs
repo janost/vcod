@@ -120,7 +120,7 @@ impl GunnerSway {
         view: [f32; 3],
         time_ms: i32,
     ) -> [f32; 3] {
-        let msec = self.last_ms.map_or(0, |t| time_ms - t);
+        let msec = self.last_ms.map_or(0, |t| time_ms.wrapping_sub(t));
         self.last_ms = Some(time_ms);
         vcod_common::pmove::aim::step_turn_sway(frac, thompson, &mut self.st, view, msec, 2.0)
     }
@@ -299,7 +299,7 @@ impl SeatFade {
         }
         self.last_ms = now;
         if let Screen::Black(since) = self.screen
-            && since < now - 50
+            && now.wrapping_sub(since) > 50
         {
             self.screen = Screen::Rising(now);
         }
@@ -307,7 +307,7 @@ impl SeatFade {
             Screen::Clear => 0.0,
             Screen::Black(_) => 1.0,
             Screen::Rising(since) => {
-                let left = 1.0 - (now - since) as f32 / 700.0;
+                let left = 1.0 - now.wrapping_sub(since) as f32 / 700.0;
                 if left <= 0.0 {
                     self.screen = Screen::Clear;
                 }
@@ -718,6 +718,29 @@ mod tests {
         ] {
             assert_eq!(turns(from, to), black, "{what}");
         }
+        for start in [1000i32, i32::MAX - 20] {
+            let mut f = SeatFade::default();
+            let mut at = |ms: i32| f.step(gunner, false, start.wrapping_add(ms));
+            let alphas = [0, 40, 100, 450].map(&mut at);
+            assert_eq!(alphas, [1.0, 1.0, 1.0, 0.5], "from {start}");
+        }
+    }
+
+    #[test]
+    fn the_turn_sway_runs_over_the_clocks_wrap() {
+        let mut gun = crate::play::recoil::tests::carbine();
+        gun.aim.sway_max_angle = [30.0; 2];
+        gun.aim.sway_lerp_speed = [6.0; 2];
+        gun.aim.sway_horiz_scale = [0.1; 2];
+        let sway = |start: i32| {
+            let mut s = GunnerSway::default();
+            (0..10).fold([0.0; 3], |_, i: i32| {
+                let view = [0.0, i as f32 * 5.0, 0.0];
+                s.step(0.0, &gun, view, start.wrapping_add(i * 16))
+            })
+        };
+        assert_eq!(sway(i32::MAX - 70), sway(1000));
+        assert_ne!(sway(1000), [0.0; 3]);
     }
 
     #[test]

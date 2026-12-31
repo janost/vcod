@@ -362,7 +362,7 @@ impl Predictor {
         // The oldest kept cmd runs a gap whole (cgame 0x300295a6..0x300296db).
         // Losing only the cmd at `commandTime` costs its seeded fields.
         let oldest = ring.since(i32::MIN).next().map(|c| c.server_time);
-        if oldest.is_none_or(|t| t > command_time + CMD_MS) {
+        if oldest.is_none_or(|t| t > command_time.wrapping_add(CMD_MS)) {
             self.misses += 1;
         }
         if oldest.is_none() {
@@ -682,6 +682,11 @@ mod tests {
             assert_eq!(misses, 1, "{oldest}");
         }
         assert_eq!(run(CmdRing::default()), (None, 1));
+        let mut pr = Predictor::default();
+        let last = standing(i32::MAX, 0.0);
+        let r = ring((5008..=5400).step_by(8), true);
+        pr.predict(P, &last, &r, &world, &[], &still(), &[], 0.0);
+        assert_eq!(pr.misses, 1, "the clock's last ms");
     }
 
     #[test]

@@ -103,11 +103,11 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     // (vcod-server's 20 a second).
     let mut t = Cod4Session::play_demo(data.clone(), true).unwrap();
     let mut steps = 0;
-    while !t.demo_over() && steps < 10_000 {
+    while !t.finished() && steps < 10_000 {
         t.step(f64::from(steps) * 3.0).unwrap();
         steps += 1;
     }
-    let report = t.timedemo_report().unwrap();
+    let report = t.playback().unwrap().clock.timedemo_report().unwrap();
     let frames: usize = report.split(' ').next().unwrap().parse().unwrap();
     let snaps = t.client().total_snapshots();
     assert!(frames.abs_diff(snaps) <= 2, "{report}: {snaps} snapshots");
@@ -122,13 +122,13 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     assert_eq!(d.map_name().as_deref(), Some("mp_crash"));
     let mut fired = Vec::new();
     let mut now = 0.0;
-    while !d.demo_over() && now < 120_000.0 {
+    while !d.finished() && now < 120_000.0 {
         d.step(now).unwrap();
         d.take_commands();
         fired.extend(d.take_fired());
         now += 16.0;
     }
-    assert!(d.demo_over(), "the demo never ended");
+    assert!(d.finished(), "the demo never ended");
     let (messages, errors) = d.demo_counts().unwrap();
     assert_eq!(errors, 0);
     let demo = &d.client().snapshots;
@@ -278,7 +278,7 @@ fn cod4_live_a_demo_recorded_right_after_the_join_plays_to_its_end() {
     let data = std::fs::read(dir.path().join("early.dm_1")).unwrap();
     let mut d = Cod4Session::play_demo(data, false).unwrap();
     let mut now = 0.0;
-    while !d.demo_over() && now < 60_000.0 {
+    while !d.finished() && now < 60_000.0 {
         d.step(now).unwrap();
         d.take_commands();
         now += 16.0;
@@ -460,13 +460,13 @@ fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
     assert_eq!(d.map_name(), live.map_name());
     let mut fired = Vec::new();
     let mut now = 0.0;
-    while !d.demo_over() && now < 600_000.0 {
+    while !d.finished() && now < 600_000.0 {
         d.step(now).unwrap();
         d.take_commands();
         fired.extend(d.take_fired());
         now += 16.0;
     }
-    assert!(d.demo_over(), "the demo never ended");
+    assert!(d.finished(), "the demo never ended");
     let (messages, errors) = d.demo_counts().unwrap();
     assert_eq!(errors, 0);
     let (demo, cap) = (&d.client().snapshots, &live.client().snapshots);
@@ -518,7 +518,7 @@ fn a_demos_own_rounds_spread_as_retails() {
     s.set_world(world);
     let mut aims = Vec::new();
     let mut now = 0.0;
-    while !s.demo_over() && now < 600_000.0 {
+    while !s.finished() && now < 600_000.0 {
         s.step(now).unwrap();
         s.take_commands();
         let own = (s.take_fired().into_iter())
@@ -574,6 +574,25 @@ fn a_demos_own_rounds_spread_as_retails() {
     assert!(aims.iter().all(from), "{aims:?}");
 }
 
+/// 0x468f90.
+#[test]
+fn a_demo_record_past_the_limit_drops_the_playback_with_its_reason() {
+    // A message record of sequence 2 and 0x20001 bytes.
+    let too_long = vec![0, 2, 0, 0, 0, 1, 0, 2, 0];
+    let (_, opening) = opening("mp_crash");
+    let mut demo = RetailDemo::default();
+    demo.message(1, &opening);
+    demo.0.extend(&too_long);
+    let mut s = Cod4Session::play_demo(demo.0, false).unwrap();
+    for now in [0.0, 16.0] {
+        s.step(now).unwrap();
+    }
+    let why = "CL_ReadDemoMessage: demoMsglen > MAX_MSGLEN";
+    assert_eq!(s.take_dropped().as_deref(), Some(why));
+    let broken = Cod4Session::play_demo(too_long, false).err().unwrap();
+    assert_eq!(broken.to_string(), why, "ahead of the gamestate");
+}
+
 /// `iw3mp.exe` 0x46907c; `reliableSequence` stays 0 on playback.
 #[test]
 fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
@@ -597,12 +616,13 @@ fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
     demo.stop();
     let mut d = Cod4Session::play_demo(demo.0, false).unwrap();
     let mut now = 0.0;
-    while !d.demo_over() && now < 10_000.0 {
+    while !d.finished() && now < 10_000.0 {
         d.step(now).unwrap();
         now += 16.0;
     }
-    assert!(d.demo_over());
+    assert!(d.finished());
     assert_eq!(d.demo_counts(), Some((3, 1)), "records read, parse errors");
+    assert_eq!(d.take_dropped(), None, "played out");
 }
 
 /// A gamestate that names `map`, and its message.
@@ -663,10 +683,10 @@ fn a_gamestate_inside_a_demo_primes_its_clock_again() {
     let Source::Demo(d) = &mut s.source else {
         unreachable!()
     };
-    assert_eq!(d.frame(0), None, "the first frame reads nothing");
-    assert_eq!(d.frame(16), Some(1000));
-    assert_eq!(d.frame(66), Some(1050), "reads the gamestate");
-    assert_eq!(d.frame(82), Some(5000), "seeded off the next snapshot");
+    assert_eq!(d.demo_frame(0), None, "the first frame reads nothing");
+    assert_eq!(d.demo_frame(16), Some(1000));
+    assert_eq!(d.demo_frame(66), Some(1050), "reads the gamestate");
+    assert_eq!(d.demo_frame(82), Some(5000), "seeded off the next snapshot");
     assert_eq!(d.gamestates, 2);
 }
 
@@ -783,27 +803,24 @@ fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
     let mut plain = Cod4Session::play_demo(demo.0.clone(), false).unwrap();
-    plain.write_timedemo_csv(dir.clone(), 2);
-    let Source::Demo(d) = &plain.source else {
-        unreachable!()
-    };
-    assert!(d.csv.is_none());
+    plain.playback_mut().unwrap().write_csv(dir.clone(), 2);
+    assert!(plain.playback().unwrap().csv.is_none());
     crate::play::demos::tests::on_sim(move |sleep| {
         let mut s = Cod4Session::play_demo(demo.0, true).unwrap();
-        s.write_timedemo_csv(dir.clone(), 2);
+        s.playback_mut().unwrap().write_csv(dir.clone(), 2);
         let Source::Demo(d) = &mut s.source else {
             unreachable!()
         };
         for step in [16, 17, 15, 30, 16, 16, 16, 16, 16, 16, 16] {
-            if d.ended {
+            if d.play.ended {
                 break;
             }
             // The local time stands: `cl_avidemo` and `timedemo` step it, the csv does not see it.
-            d.frame(5);
+            d.demo_frame(5);
             sleep(step);
         }
-        assert!(d.ended, "the demo never ended");
-        let counted = d.clock.timedemo.as_ref().unwrap().frames();
+        assert!(d.play.ended, "the demo never ended");
+        let counted = d.play.clock.timedemo.as_ref().unwrap().frames();
         let text = std::fs::read_to_string(dir.join("timedemo_mp_crash_mode_2.csv")).unwrap();
         // The first frame reads the opening record, the second seeds and
         // counts frame 1 at 16 ms; each later frame writes its row first.
@@ -832,7 +849,7 @@ fn cod4_demo_sheds_old_snapshots_and_plays_on() {
         let mut d = Cod4Session::play_demo(retail.clone(), false).unwrap();
         d.keep_snapshots = keep;
         let (mut fired, mut most, mut now) = (Vec::new(), 0, 0.0);
-        while !d.demo_over() && now < 600_000.0 {
+        while !d.finished() && now < 600_000.0 {
             d.step(now).unwrap();
             d.take_commands();
             fired.extend(
@@ -843,7 +860,7 @@ fn cod4_demo_sheds_old_snapshots_and_plays_on() {
             most = most.max(d.client().snapshots.len());
             now += 16.0;
         }
-        assert!(d.demo_over());
+        assert!(d.finished());
         (
             fired,
             most,
@@ -986,7 +1003,7 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
     let mut d = Cod4Session::play_demo(data, false).unwrap();
     let (mut eyes, mut behind) = (Vec::new(), Vec::new());
     let mut now = 0.0;
-    while !d.demo_over() && now < 60_000.0 {
+    while !d.finished() && now < 60_000.0 {
         d.step(now).unwrap();
         d.take_commands();
         d.take_fired();

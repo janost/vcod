@@ -107,27 +107,28 @@ pub struct AnimScript {
 #[derive(Default)]
 struct Defines {
     sets: HashMap<String, Vec<String>>,
-    /// Values the conditions copied out of `sets` so far.
+    /// Bytes the conditions copied out of `sets` so far.
     copied: std::cell::Cell<usize>,
 }
 
-/// How many values a script's conditions may copy out of its defines: a set
-/// is copied for every use. Stock scripts copy at most 265 (UO's).
-const MAX_DEFINE_VALUES: usize = 1 << 16;
+/// The bytes a script's conditions may copy out of its defines: a set is copied for every use.
+/// Stock scripts copy at most 265 values (UO's).
+const MAX_DEFINE_BYTES: usize = 4 << 20;
 
 impl Defines {
     /// The values `name` stands for. `None` when it is no define, or past
-    /// [`MAX_DEFINE_VALUES`]: the name then stays, which nothing matches.
+    /// [`MAX_DEFINE_BYTES`]: the name then stays, which nothing matches.
     fn expand(&self, name: &str) -> Option<&[String]> {
         let set = self.sets.get(name)?;
         let before = self.copied.get();
-        if before > MAX_DEFINE_VALUES {
+        if before > MAX_DEFINE_BYTES {
             return None;
         }
-        self.copied.set(before.saturating_add(set.len()));
-        if self.copied.get() > MAX_DEFINE_VALUES {
+        let bytes: usize = set.iter().map(|v| size_of::<String>() + v.len()).sum();
+        self.copied.set(before.saturating_add(bytes));
+        if self.copied.get() > MAX_DEFINE_BYTES {
             log::warn!(
-                "mp/playeranim.script: its defines expand past {MAX_DEFINE_VALUES} values; the rest stay names"
+                "mp/playeranim.script: its defines expand past {MAX_DEFINE_BYTES} bytes; the rest stay names"
             );
             return None;
         }
@@ -1030,18 +1031,29 @@ land
 
     #[test]
     fn defines_stop_expanding_at_the_budget() {
-        let set = vec!["a"; 5000].join(" AND ");
         let uses = "weapons big, ".repeat(5000);
-        let text = format!(
-            "DEFINES\nset weapons big = {set}\nEVENTS\npain\n{{\n{uses}weapons big\n{{\nlegs x\n}}\n}}\n"
-        );
-        let s = AnimScript::parse(&text).unwrap();
-        let conditions = &s.event("pain").unwrap().clauses[0].conditions;
-        let values: usize = conditions.iter().map(|c| c.values.len()).sum();
-        assert_eq!(conditions.len(), 5001);
-        assert!(values <= MAX_DEFINE_VALUES + 5001, "{values}");
-        assert_eq!(conditions[0].values.len(), 5000);
-        assert_eq!(conditions[5000].values, ["big"]);
+        for set in [vec!["a"; 5000], vec!["long"; 1], vec![&*"x".repeat(5000)]] {
+            let set = set.join(" AND ");
+            let text = format!(
+                "DEFINES\nset weapons big = {set}\nEVENTS\npain\n{{\n{uses}weapons big\n{{\nlegs x\n}}\n}}\n"
+            );
+            let s = AnimScript::parse(&text).unwrap();
+            let conditions = &s.event("pain").unwrap().clauses[0].conditions;
+            assert_eq!(conditions.len(), 5001);
+            let bytes: usize = conditions
+                .iter()
+                .flat_map(|c| &c.values)
+                .map(String::len)
+                .sum();
+            assert!(
+                bytes <= MAX_DEFINE_BYTES,
+                "{} bytes a set: {bytes}",
+                set.len()
+            );
+            assert_eq!(conditions[0].values.join(" AND "), set);
+            let last = if set == "long" { "long" } else { "big" };
+            assert_eq!(conditions[5000].values, [last]);
+        }
     }
 
     #[test]
