@@ -199,8 +199,9 @@ fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
             .collect();
         if let Some(d) = s.dynents.as_mut() {
             let now = scene.render_time;
-            let done =
-                crate::play::cod4_dynents::on_fired(d, &world, &fired, &weapons, &legs, None, now);
+            let done = crate::play::cod4_dynents::on_fired(
+                d, &world, &fired, &weapons, &legs, None, 64.0, now,
+            );
             struck.extend(done.struck.iter().map(|(i, st)| (legs[*i][0], st.at)));
         }
         for r in rounds.into_iter().flatten() {

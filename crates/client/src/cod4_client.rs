@@ -125,6 +125,7 @@ pub(crate) struct Cod4Client {
     free: bool,
     /// The 2D layer, drawn on [`Self::render_time`].
     pub(crate) hud: Cod4Hud,
+    frame_times: crate::cod4_hud::fps::FrameTimes,
     pub(crate) render_time: i32,
     /// The drawn eye and yaw, for the compass.
     view: Option<(Vec3, f32)>,
@@ -299,6 +300,7 @@ impl Cod4Client {
             keys: FlyKeys::default(),
             free: false,
             hud: Cod4Hud::default(),
+            frame_times: Default::default(),
             render_time: 0,
             view: None,
             aim: None,
@@ -669,6 +671,7 @@ impl Cod4Client {
         self.session.night_vision_off = cx.shell.cvar_bool("nightVisionDisableEffects");
         self.share_body_pool();
         self.session.damage_kick = self.hud.damage_kick();
+        self.session.own_rules = crate::play::cod4_predict::OwnRules::read(cx.shell);
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
@@ -1009,6 +1012,7 @@ impl Cod4Client {
         let at = at.max(self.render_time);
         let size = cx.r.screen_size();
         self.hud.read_cvars(cx.shell);
+        self.frame_times.push(Instant::now());
         self.hud.update(&mut self.session, &fired, at, size);
         // `playLocalSound`'s `s`: the leader dialog, the announcer.
         for (alias, start) in self.hud.take_local_sounds() {
@@ -1191,6 +1195,7 @@ impl Cod4Client {
             .map(weapon_list)
             .unwrap_or_default();
         self.view_weapon.fov = crate::cod4_viewmodel::FovDvars::read(cx.shell);
+        self.view_weapon.own_rules = self.session.own_rules;
         let out = self.view_weapon.frame(
             &scene.view,
             &list,
@@ -1567,6 +1572,7 @@ impl Cod4Client {
                 &weapons,
                 &rounds,
                 own.as_ref(),
+                self.session.own_rules.melee_range,
                 self.render_time,
             );
         }
@@ -2496,6 +2502,7 @@ impl Cod4Client {
             out.extend(self.hud.grenade_indicators(
                 &self.session,
                 ps,
+                &crate::hud::grenades::Marker::read(shell, "cg_hudGrenadeIconMaxRangeFrag"),
                 &ceiling,
                 size,
                 self.render_time,
@@ -2517,6 +2524,8 @@ impl Cod4Client {
             // The team and class menus' minimap (cod4-hud.md 15.8).
             out.extend(self.hud.menu_owner_draws(&self.session, size, self.view));
         }
+        let fps = shell.cvar("cg_drawFPS").unwrap_or_default();
+        out.extend(self.hud.frame_rate(fps, &self.frame_times, size));
         out
     }
 
@@ -3001,6 +3010,16 @@ mod saw_tests {
             run(rig, 1, STILL);
             assert_eq!(!rig.hud.is_empty(), drawn, "cg_draw2D {on}: {:?}", rig.hud);
         }
+        // the frame rate stays without the HUD, a glyph a quad
+        rig.shell.server_set("cg_draw2D", "0");
+        for (entry, long) in [("Simple", false), ("Verbose", true), ("Off", false)] {
+            rig.shell.server_set("cg_drawFPS", entry);
+            run(rig, 1, STILL);
+            let n = rig.hud.iter().filter(|t| t.contains("devfonts")).count();
+            let right = (n > 15) == (entry != "Off") && (n > 80) == long;
+            assert!(right, "cg_drawFPS {entry}: {n}");
+        }
+        rig.shell.server_set("cg_draw2D", "1");
         rig.cod4_mut().session.command("setviewpos -770 68 320 0");
         run(rig, 1500, STILL);
         rig.key(Action::Use, true);

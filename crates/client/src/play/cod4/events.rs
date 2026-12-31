@@ -188,13 +188,19 @@ impl Cod4Session {
     /// follow.
     fn aim_unpredicted(&self, d: &vcod_cod4::pmove::weapon::WeaponDef) -> Option<Aim> {
         let (last, time) = (self.level.last_frame.as_ref()?, self.level.cg_time?);
-        let bob = &self.mirror.as_ref()?.rules.bob;
+        let rules = &self.mirror.as_ref()?.rules;
         Some(Aim {
             from: Some(ShotAim {
-                eye: pm::aim::view_origin(&last.ps, bob, time),
+                eye: pm::aim::view_origin(&last.ps, &rules.bob, time),
                 gun: last.gun,
             }),
-            ..Aim::own(&last.ps, d, last.scale, last.ps.command_time)
+            ..Aim::own(
+                &last.ps,
+                d,
+                last.scale,
+                last.ps.command_time,
+                rules.perk_weap_spread_multiplier,
+            )
         })
     }
 }

@@ -212,10 +212,13 @@ impl Cod4Session {
         // The source alone, so the predictor can be stepped beside it.
         let c = source_client(&self.source);
         let gs = c.gamestate.as_ref()?;
-        let mirror = match self.mirror {
+        let mut mirror = match self.mirror {
             Some(m) if m.version == gs.mirror_version => m,
             _ => MirrorDvars::read(gs, self.world.as_deref()),
         };
+        mirror.rules.perk_weap_spread_multiplier = self.own_rules.spread;
+        mirror.rules.perk_weap_rate_multiplier = self.own_rules.rate;
+        let steady = mirror.rules.perk_weap_spread_multiplier;
         self.mirror = Some(mirror);
         let time = self.level.cg_time?;
         let pair = CgSnaps::at(&c.snapshots, time)?;
@@ -526,7 +529,13 @@ impl Cod4Session {
                             .flatten()
                             .map(|d| crate::cod4_fx::Aim {
                                 from: p.event_aims[k],
-                                ..crate::cod4_fx::Aim::own(&p.ps, d, last_scale, p.event_times[k])
+                                ..crate::cod4_fx::Aim::own(
+                                    &p.ps,
+                                    d,
+                                    last_scale,
+                                    p.event_times[k],
+                                    steady,
+                                )
                             }),
                         ps_eflags: new.ps.word(ps_word!("eFlags")),
                     });

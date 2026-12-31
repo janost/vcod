@@ -356,6 +356,12 @@ pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
         Domain::Float(0.0, 1.0),
         0x80,
     ),
+    (
+        "perk_weapSpreadMultiplier",
+        "0.65",
+        Domain::Float(0.0, 1.0),
+        0x80,
+    ),
     ("perk_extraBreath", "5", Domain::Float(0.0, f32::MAX), 0x80),
     (
         "perk_bulletPenetrationMultiplier",

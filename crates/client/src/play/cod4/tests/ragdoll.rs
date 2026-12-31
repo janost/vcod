@@ -699,6 +699,7 @@ fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
                     &weapons,
                     &[],
                     None,
+                    64.0,
                     scene.render_time,
                 );
             }
