@@ -26,7 +26,7 @@ use super::clip::{Body4, Brush4, Cod4Clip};
 use super::missile::ET_GENERAL;
 use super::{Cod4Zones, SpreadOverride};
 use crate::follow::SessionState;
-use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
+use crate::game::builtins::cod4_combat::{CorpseSource, DeathState, draw_death_anim};
 use crate::game::combat::Attacker;
 use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
@@ -70,6 +70,19 @@ macro_rules! ps {
     };
 }
 pub(super) use ps;
+
+/// The live playerstate's words `PlayerCmd_ClonePlayer` reads (0x80acfb4..0x80ad1c2).
+fn corpse_source(ps: &PlayerState) -> CorpseSource {
+    CorpseSource {
+        origin: [0, 1, 2].map(|k| f32::from_bits(ps.word(ps!(3 "origin")[k]))),
+        velocity: [0, 1, 2].map(|k| f32::from_bits(ps.word(ps!(3 "velocity")[k]))),
+        height: body_height(ps.word(ps!("pm_flags"))),
+        yaw: f32::from_bits(ps.word(ps!("viewangles[1]"))),
+        e_flags: ps.word(ps!("eFlags")),
+        legs_anim: ps.word(ps!("legsAnim")),
+        torso_anim: ps.word(ps!("torsoAnim")),
+    }
+}
 
 /// A playerstate word by a field name known only at run time (tests).
 #[cfg(test)]
@@ -964,6 +977,7 @@ impl Cod4Level {
             touched = pmove::player_step(&mut ps, &cmd, &mut oldcmd, &world, self.rules, weapon);
         }
         ps.write_wire(&mut p.ps);
+        let body = corpse_source(&p.ps);
         p.old_velocity = ps.old_velocity;
         p.anim_conditions = (ps.anim_movetype, ps.anim_strafing);
         if state != SessionState::Spectator {
@@ -972,12 +986,8 @@ impl Cod4Level {
         if let Some((end, duration)) = mantle {
             self.spawn_mantle_block(slot, end, box_before, duration);
         }
-        // `clonePlayer` reads the body as this cmd left it (0x80acfeb).
         if let Some(c) = self.rt.host.cod4_mut().clients[slot].corpse_source.as_mut() {
-            c.origin = ps.origin.to_array();
-            c.yaw = ps.view_angles[1];
-            c.velocity = ps.velocity.to_array();
-            c.height = body_height(ps.pm_flags);
+            *c = body;
         }
         self.relink(slot, &ps);
         // `player_die` draws off the live playerstate: a flinch this cmd started is what the
@@ -1606,15 +1616,7 @@ impl Cod4Level {
         ps.set(ps!("shellshockTime"), shock[1] as u32);
         ps.set(ps!("shellshockDuration"), shock[2] as u32);
         loadout_into(ps, &l);
-        let source = crate::game::builtins::cod4_combat::CorpseSource {
-            origin: [0, 1, 2].map(|k| f32::from_bits(ps.word(ps!(3 "origin")[k]))),
-            velocity: [0, 1, 2].map(|k| f32::from_bits(ps.word(ps!(3 "velocity")[k]))),
-            height: body_height(ps.word(ps!("pm_flags"))),
-            yaw: f32::from_bits(ps.word(ps!("viewangles[1]"))),
-            e_flags: ps.word(ps!("eFlags")),
-            legs_anim: ps.word(ps!("legsAnim")),
-            torso_anim: ps.word(ps!("torsoAnim")),
-        };
+        let source = corpse_source(ps);
         // A dead player's hint pass only clears `cursorHint` (cod4-hud.md 20). His lerp frames take
         // his death anim, so the next spawn's idle starts at 0 (cod4-collision.md 3.4.1.8.2).
         if state == SessionState::Dead {
