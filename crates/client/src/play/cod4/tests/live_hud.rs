@@ -666,7 +666,7 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
             },
         );
         audio.pump_mixer(1.0 / 60.0);
-        audio.step(&HashMap::new(), &HashMap::new(), None);
+        audio.step(&HashMap::new(), &HashMap::new());
         if !f.both || frozen(f.e) || frozen(f.s) {
             return None;
         }

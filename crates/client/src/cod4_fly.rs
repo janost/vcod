@@ -1824,7 +1824,7 @@ mod tests {
                     heard.insert(row.name.clone());
                 }
             }
-            a.step(&Default::default(), &Default::default(), None);
+            a.step(&Default::default(), &Default::default());
             if i % 60 == 0 {
                 parts.push(fx.counts().0);
             }

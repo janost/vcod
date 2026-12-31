@@ -602,6 +602,12 @@ pub struct MapWorld {
 }
 
 impl MapWorld {
+    /// Each model's `mins` and `maxs`.
+    pub fn model_bounds(&self) -> Vec<(Vec3, Vec3)> {
+        let bounds = |m: &Model| (m.mins.into(), m.maxs.into());
+        self.models.iter().map(bounds).collect()
+    }
+
     /// The tree and table a server needs to decide who can see what, without
     /// keeping the whole map: the lightmaps alone are megabytes.
     pub fn visibility(&self) -> Visibility {

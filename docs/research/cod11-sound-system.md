@@ -874,6 +874,19 @@ Announcer timer: the cgame registers `mp_announce_{g,a}_{twominutes,thirtysecond
 and plays them off the round clock, with no server message (trigger times
 unread, open item 8).
 
+### The loop of a brush model
+
+An entity whose `solid` is 0xffffff plays its `loopSound` at its lerp origin
+plus the middle of inline model `index`, not turned with it. VERIFIED (1.1's and
+1.5's decompiled functions, UO's instructions). The table holds 12 bytes a
+model: 1.1's at 0x301d39c0 (read in 0x3001af20), 1.5's at 0x301d7548
+(0x3001c0c0), UO's at 0x304495e8 (0x3001e819..0x3001e850). VERIFIED. All three
+fill it from model 1 on, half way between the bounds, so an `index` of 0 adds
+nothing. VERIFIED (the decompiled loops under ` - inline models`). The voice then
+keeps that offset (section 3). On UO a vehicle with a collmap has this `solid`
+too, so its loops sound at the collmap's middle. INFERRED (coduo-vehicles.md
+10.3). vcod: `audio::loop_sounds`.
+
 ### playSound makes the entity broadcast
 
 VERIFIED, `game.mp.i386.so` 0x5d957..0x5d961: before `G_PlaySoundAlias`
@@ -1363,7 +1376,8 @@ VERIFIED (the decompilation, sections 2-4): the per-frame gain of every voice cl
 `FUN_0044f100` streams): `s_volume * channelVol * scale * v`, `scale` pure
 distance falloff, plus the master/slave cap. VERIFIED (absence in those paths and in the start path `FUN_0044d670`): no ray test, wall factor or
 lowpass. INFERRED: retail
-1.1 MP plays a sound behind a wall at the same gain as one in the open.
+1.1 MP plays a sound behind a wall at the same gain as one in the open. So does
+vcod.
 
 ### 11c. What syscall `0xd0` actually is
 
@@ -1453,12 +1467,6 @@ What vcod knowingly does differently, and why.
   stream lengths are unknown before decode, so streamed voices never win the
   earliest-end tiebreak, and the ambient is unstealable (reserved entity,
   below).
-- **Occlusion.** Retail has none (section 11). vcod (`audio/occlusion.rs`)
-  traces a zero-extent ray per spatial voice every 100 ms (staggered by
-  voice id) and multiplies the distance term by `OCCLUDED_GAIN` 0.25 when the
-  path to the listener is blocked, eased over some 80 ms against zipper
-  noise; off where no collision world exists (fly mode). The factor sits inside the distance scale, so the
-  master/slave cap still bounds ducked voices.
 - **Ambient on a reserved entity.** Retail keeps the ambient in reserved
   stream slots (section 2), outside the (entity, channel) rule. vcod plays it
   as a `local` voice on a reserved entity identity (`AMBIENT_ENTITY`) and
