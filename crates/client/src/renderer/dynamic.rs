@@ -1961,12 +1961,7 @@ pub(super) fn create_vm_pass(
             VM_BONE_BUF_SIZE,
         )],
     });
-    let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("viewmodel uniform"),
-        size: VM_UNIFORM_SIZE,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let uniform_buf = gpu_util::uniform_buffer(device, "viewmodel uniform", VM_UNIFORM_SIZE);
     let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex, sun_shadow);
 
     VmPass {

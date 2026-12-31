@@ -667,11 +667,7 @@ mod tests {
                 answer(&[0; 8]);
             }
             if t - start >= wait * 2 && last.is_none() {
-                // macOS delivers a loopback datagram after its send: a later one that is in shows
-                // that this one is.
-                let (later, to) = silent();
-                server.send_to(&[0], to).unwrap();
-                later.recv(&mut [0]).unwrap();
+                vcod_common::testing::loopback_delivered();
                 clock.stand_still(wait * 3);
                 last = Some(clock.now());
             }
