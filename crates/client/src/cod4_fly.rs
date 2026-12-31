@@ -22,7 +22,6 @@ use vcod_common::pk3::Pk3Fs;
 
 use crate::cod4_audio::Cod4Sounds;
 use crate::cod4_fx::Cod4Effects;
-use crate::play::cod4::Visual;
 
 /// A watched session's sounds and effects.
 pub type Av = (Cod4Sounds, Cod4Effects);
@@ -96,7 +95,11 @@ pub struct WeaponModels {
 
 /// An item draws its camo's `worldModel[]` slot (none on an empty one, where 1.7 drops the
 /// connection), a missile its weapon's `projectileModel`.
-pub fn visual_model(weapons: &HashMap<String, WeaponModels>, visual: &Visual) -> Option<String> {
+pub fn visual_model(
+    weapons: &HashMap<String, WeaponModels>,
+    visual: &crate::play::cod4::Visual,
+) -> Option<String> {
+    use crate::play::cod4::Visual;
     match visual {
         Visual::Model(name) => Some(name.clone()),
         Visual::Item { weapon, slot: 0 } => weapons.get(weapon)?.world.clone(),
