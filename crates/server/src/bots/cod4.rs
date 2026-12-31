@@ -1996,7 +1996,7 @@ mod rig {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::nav::cod4::{cmd_short, mantle_walk, moving};
 
@@ -2019,7 +2019,7 @@ mod tests {
     }
 
     /// [`graph_with`] over the clip map alone. Needs `COD4_DIR`.
-    fn graph(map: &str) -> Option<(Arc<ClipMap>, Rc<World>, Arc<NavGraph>)> {
+    pub(crate) fn graph(map: &str) -> Option<(Arc<ClipMap>, Rc<World>, Arc<NavGraph>)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let zones = crate::game::cod4::Cod4Zones::load(&install, map).unwrap();
         Some(graph_with(map, &zones, Vec::new()))

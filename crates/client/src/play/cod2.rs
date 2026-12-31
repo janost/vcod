@@ -2811,6 +2811,7 @@ pub(crate) mod tests {
         for _ in 0..50 {
             flood.send_to(b"x", me).unwrap();
         }
+        vcod_common::testing::loopback_delivered();
         s.poll_at_most(None, 8);
         let mut buf = [0u8; 16];
         let left = std::iter::from_fn(|| s.sock.as_mut().unwrap().try_recv(&mut buf)).count();

@@ -2006,13 +2006,9 @@ impl ClientSim {
         self.anim.restart_torso_empty(now_ms);
     }
 
-    /// UO's `viewKick` (game.mp.uo 0x6db55): `damage_blood` set to `damage`
-    /// and `damage_from` the body's origin less `from`, which the end
-    /// frame's feedback reads as a hit's.
-    pub fn view_kick(&mut self, damage: i32, from: [f32; 3]) {
-        self.damage.taken = damage;
-        let d = self.ps.origin - Vec3::from(from);
-        self.damage.from = (d.length_squared() > 0.0).then(|| d.normalize());
+    /// UO's `viewKick` (game.mp.uo 0x6db55): `damage_blood` set to 0.
+    pub fn view_kick(&mut self) {
+        self.damage.taken = 0;
     }
 
     /// UO's `Scr_Vehicle_Pain` (game.mp.uo 0x8d1ca) on the vehicle's

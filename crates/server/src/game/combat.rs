@@ -965,8 +965,7 @@ pub struct Bullet<'a> {
 }
 
 /// A UO player's round (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): the world impact carries the
-/// weapon and the round's reflection in `es.scale`, and a round that meets a player or nothing may
-/// draw `EV_BULLET_TRACER`.
+/// weapon, and a round that meets a player or nothing may draw `EV_BULLET_TRACER`.
 #[derive(Clone, Copy, Debug)]
 pub struct UoRound {
     pub weapon: i32,
@@ -1065,7 +1064,8 @@ impl Bullet<'_> {
                 weapon: uo.map_or(0, |u| u.weapon),
                 origin: at.into(),
                 client_num: 0,
-                scale: uo.map_or(0, |_| dir_to_byte(reflected.into())),
+                // 1.1d 0x68ae6, 1.5b 0x6e35e; UO's +0xdc.
+                scale: dir_to_byte(reflected.into()),
                 scope: Scope::Broadcast,
                 quake: None,
                 origin2: None,
@@ -1875,7 +1875,7 @@ pub fn melee_fire(
                         // Retail's normal is the bone's own, which the melee capture reads as the
                         // swing reversed and tilted.
                         parm: dir_to_byte((-forward).into()),
-                        surf_type: SURF_FLESH,
+                        surf_type: 0,
                         other: slot as u32,
                         attacker: 0,
                         weapon,
@@ -1902,13 +1902,13 @@ pub fn melee_fire(
                 struck: Vec::new(),
             };
         }
-        // A miss names what the trace met; a sky face or nothing at all
+        // A miss names what the trace met, not its surface; a sky face or nothing at all
         // spawns no event (0x687a9, 0x687c2; UO 0x8a6ff).
-        let miss = |normal: Vec3, surface_flags: u32, other: u32, at: Vec3| {
+        let miss = |normal: Vec3, other: u32, at: Vec3| {
             Effect::Impact(TempEntity {
                 event: EV_MELEE_MISS,
                 parm: dir_to_byte(normal.into()),
-                surf_type: sound_material(surface_flags),
+                surf_type: 0,
                 other,
                 attacker: 0,
                 weapon,
@@ -1928,11 +1928,11 @@ pub fn melee_fire(
                 id,
                 fraction,
                 normal,
-                surface_flags,
                 takes_damage,
+                ..
             } => {
                 let at = muzzle + (end - muzzle) * fraction;
-                let mut effects = vec![miss(normal, surface_flags, id.0, at)];
+                let mut effects = vec![miss(normal, id.0, at)];
                 if takes_damage {
                     effects.push(Effect::EntityHit(EntityHit {
                         target: id,
@@ -1956,14 +1956,14 @@ pub fn melee_fire(
                 fraction,
                 normal,
             } => ShotResult {
-                effects: vec![miss(normal, 0, id.0, muzzle + (end - muzzle) * fraction)],
+                effects: vec![miss(normal, id.0, muzzle + (end - muzzle) * fraction)],
                 struck: vec![id],
             },
             // A brush entity's face names it, and `G_Damage` runs on one with
             // `takedamage`: a door at rest opens (movers doc 26.6).
             Traced::World(t) if t.surface_flags & SURF_NOIMPACT == 0 => {
                 let other = world.map_or(ENTITYNUM_WORLD, |w| w.entity_num(&t));
-                let mut effects = vec![miss(t.normal, t.surface_flags, other, t.endpos)];
+                let mut effects = vec![miss(t.normal, other, t.endpos)];
                 if let Some(&target) = damageable.iter().find(|id| id.0 == other) {
                     effects.push(Effect::EntityHit(EntityHit {
                         target,
@@ -3500,7 +3500,7 @@ mod tests {
         let miss = only(r.impacts(), "the swing's event");
         assert_eq!(
             (miss.event, miss.other, miss.surf_type),
-            (EV_MELEE_MISS, 70, 4)
+            (EV_MELEE_MISS, 70, 0)
         );
     }
 
@@ -3780,6 +3780,8 @@ mod tests {
             r.impacts()
                 .all(|t| t.surf_type == 9 && (t.origin[0] - 40.0).abs() < 0.2)
         );
+        let along = dir_to_byte([-a.ps.yaw.cos(), a.ps.yaw.sin(), 0.0]);
+        assert!(r.impacts().all(|t| t.scale == along), "glances off");
 
         // mp_harbor's water between the two, then round the shooter's eye.
         a.ps.yaw = 0.0;
@@ -3884,7 +3886,7 @@ mod tests {
         let te = only(r.impacts(), "the hit event");
         assert_eq!(te.event, EV_MELEE_HIT);
         assert_eq!(te.other, 1, "the hit names the victim");
-        assert_eq!(te.surf_type, SURF_FLESH);
+        assert_eq!(te.surf_type, 0);
         assert_eq!(te.weapon, 12, "the swinger's weapon rides the event");
         assert_eq!(te.scope, Scope::Broadcast, "the victim is sent it too");
 
