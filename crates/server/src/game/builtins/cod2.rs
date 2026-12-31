@@ -273,13 +273,12 @@ pub fn register_weapon(host: &mut GameHost, name: &str) -> Option<usize> {
     if keys.get("clipSize").is_some_and(|v| v.trim() == "0") {
         def.clip_size = 0;
     }
-    let offhand = keys.get("offhandClass").map_or(0, |c| {
+    def.offhand_class = keys.get("offhandClass").map_or(0, |c| {
         vcod_cod2::weapon::OFFHAND_CLASSES
             .iter()
             .position(|n| n.eq_ignore_ascii_case(c.trim()))
             .unwrap_or(0) as i32
     });
-    host.cod2_mut().offhands.push(offhand);
     host.cod2_mut().weapons.push(name.to_string());
     // The table keeps every def in index order; a level names a few dozen.
     let mut defs: Vec<_> = host.weapons.defs().iter().skip(1).cloned().collect();
@@ -770,8 +769,8 @@ fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     let Some(index) = host.weapon_index(&name) else {
         return Ok(Value::Undefined);
     };
-    let offhand = host.cod2().offhand_class(index) != 0;
     let weapons = host.weapons.clone();
+    let offhand = weapons.offhand_class(index) != 0;
     let w = &mut host.clients[slot].weapons;
     w.slots = before.slots;
     if !had
@@ -826,7 +825,7 @@ pub(crate) fn give_offhand(host: &mut GameHost, slot: usize, index: usize) {
     } else if weapon_ammo(host, slot, current) > 0 {
         return;
     } else {
-        let class = host.cod2().offhand_class(current);
+        let class = host.weapons.offhand_class(current);
         first_available_offhand(host, slot, class).unwrap_or(index)
     };
     host.cod2_mut().clients[slot].offhand = next as u8;
@@ -846,9 +845,8 @@ fn weapon_ammo(host: &GameHost, slot: usize, weapon: usize) -> i32 {
 
 /// `BG_GetFirstAvailableOffhand` (Mac 0x7b9f4): the lowest held weapon of `class` with rounds.
 fn first_available_offhand(host: &GameHost, slot: usize, class: i32) -> Option<usize> {
-    let offhands = &host.cod2().offhands;
-    (1..=offhands.len()).find(|&i| {
-        offhands[i - 1] == class
+    (1..host.weapons.defs().len()).find(|&i| {
+        host.weapons.offhand_class(i) == class
             && host.clients[slot].weapons.holds(i)
             && weapon_ammo(host, slot, i) != 0
     })

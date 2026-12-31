@@ -509,6 +509,10 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(100, ATTACK, 0, 0),
             idle(1500),
         ],
+        // Eight still seconds, then four taps of the use key a second apart (probe_takes.gsc).
+        "uses" => std::iter::once(idle(8000))
+            .chain((0..4).flat_map(|_| [ph(100, USE, 0, 0), idle(900)]))
+            .collect(),
         // probe_turret.gsc: a look inside the arcs and past them each way, and about once off the
         // gun.
         "turret" => vec![

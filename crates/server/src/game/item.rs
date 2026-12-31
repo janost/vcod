@@ -1253,6 +1253,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
         count,
         clip: state.clip,
     };
+    let index = usize::from(state.index);
     let before = inventory(host, slot);
     let mut inv = before;
     let pools = host.cvars.on("g_weaponAmmoPools");
@@ -1260,7 +1261,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     let out = crate::game::pickup::touch_item(
         &mut inv,
         &ItemView {
-            index: state.index as usize,
+            index,
             owner: state.owner.map(usize::from),
             classname: &classname,
         },
@@ -1271,6 +1272,10 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
         pools,
         &mut || host.rand_int(),
     );
+    // `G_GivePlayerWeapon` picks the offhand before the item's rounds are in.
+    if out.taken && weapons.offhand_class(index) != 0 && !before.weapons.holds(index) {
+        crate::game::builtins::cod2::give_offhand(host, slot, index);
+    }
     write_back(host, slot, &before, &inv);
     let _ = host.set_field(cx, id, count_atom, Value::Int(counts.count));
     if let Some(i) = host.ents.get_mut_quiet(id).and_then(|e| e.item.as_mut()) {
@@ -1298,12 +1303,12 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     if !out.taken {
         return;
     }
-    let kind = crate::game::pickup::item_kind(&host.defs, state.index as usize);
-    if let Some(c2) = host.as_cod2() {
+    let kind = crate::game::pickup::item_kind(&host.defs, index);
+    if host.as_cod2().is_some() {
         // `CG_MenuShowNotify`'s element (cod2-combat.md 6.3.4): the health bar, the offhand
         // icons (0x810592b) or the ammo counter (0x810596e).
         let element = match kind {
-            Some(ItemKind::Weapon(w)) if c2.offhand_class(w as usize) != 0 => 4,
+            Some(ItemKind::Weapon(w)) if weapons.offhand_class(w as usize) != 0 => 4,
             Some(ItemKind::Weapon(_)) => 1,
             _ => 0,
         };

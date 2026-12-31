@@ -1190,9 +1190,30 @@ Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
     `G_SelectWeaponIndex`); held, it gives rounds;
   - the event on the player is 0x90 (`EV_ITEM_PICKUP`) with a weapon
     given, 0x91 (`EV_AMMO_PICKUP`) with only rounds.
-- `BG_CanItemBeGrabbed` (Mac 0x6a3ca) lets a weapon that needs no slot be
-  touched up when not held. VERIFIED, the test. vcod's 1.1 arithmetic does
-  not (open).
+- `BG_CanItemBeGrabbed` (0x80df39e, Mac 0x6a3ca) on a weapon. VERIFIED (the
+  instructions, `toujane-takes.txt`):
+  - held, or one that needs no slot (`BG_DoesWeaponNeedSlot` 0x80ebfb6: the
+    class `item`, or an `offhandClass`): touched or used alike, as long as
+    `BG_GetMaxPickupableAmmo` (0x80ec514) has room (0x80df481..0x80df4c1);
+  - any other: by the use key alone, and with room too (0x80df4cf..0x80df4ee),
+    so a gun whose `ammoName` a held one has full stays.
+  1.1d (0x2c561..0x2c584), 1.5b (0x1b745..0x1b79a) and UO (0x1fd31..0x1fd86) ask
+  for room only of a held weapon and give any other by the use key; 1.7's is
+  another rule (0x8052ecc, cod4-gsc.md 9.1). VERIFIED (the instructions).
+- `Pickup_Weapon` (0x8105072) gives a weapon that needs no slot past the whole swap
+  (0x8105350..0x8105371): no gun goes, no `a`. `G_GivePlayerWeapon` picks the
+  offhand (`C <index>`) before the rounds are in. VERIFIED (the instructions, the
+  capture).
+- The four nations' frags share a cap of 3 (`WEAPON_FRAGGRENADE`), the smokes one
+  of 1: a man full of his own leaves the enemy's. VERIFIED (the files, the
+  capture). The use key takes no grenade at all: the hint walk passes over them
+  (cod2-gsc-diff.md 5.4). VERIFIED (the capture: room for two, `cursorHint` 0).
+- Capture `toujane-takes.txt` (`probe_takes.gsc`, `move_probe --script uses`): a
+  still client with an enfield and a thompson, one item a step. At its feet: a
+  frag it has not (taken), the same again (a round), again (full, stays), a
+  German one (the cap, stays), an mp40 (stays), a thompson (rounds). 60 ahead,
+  the use key tapped: the German frag full and with room (both stay), a gun with
+  the enfield's rounds full (stays) and with room (swapped).
 - A weapon walked over with a slot free (`touched` 1) is given with no
   `a`: only the use key's swap selects the new weapon (`Touch_Item`'s
   `param_3 == 0` arm before `G_SelectWeaponIndex`). VERIFIED, the branch.
@@ -1262,10 +1283,12 @@ vcod:
   (`ItemRules::drop_ring_farthest` and `drop_ring_free_now`). Test
   `a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once`
   (`game::item`), gate `game::cod2_dropring_ab` (6.3.1.2).
-- Open: the no-slot rule above (`BG_CanItemBeGrabbed` 0x80df481..0x80df4aa lets
-  an offhand not held yet be taken by touch; VERIFIED live, a throwaway run: a
-  still client takes a `frag_grenade_american_mp` off its feet, with `C 4` and `I
-  "4"`), the clear of contents 0x200000.
+- `pickup::can_grab` and `pickup::pickup_weapon` are all games' one rule;
+  `WeaponTable::needs_slot` and the room asked for a gun are CoD2's part. Gate
+  `retail_touched_items_replay_on_the_cod2_server` (`game::cod2_pickup_ab`)
+  replays `toujane-takes.txt`: the hands, the rounds, the hint, the events and the
+  commands.
+- Open: the clear of contents 0x200000.
 
 #### 6.3.1 The drop ring
 
@@ -1491,7 +1514,7 @@ clocks: `I "4"` for a weapon with an `offhandClass` (def+0x84), else `I "1"`
 `a` of a weapon selected and the `f` line of rounds added, and a take that added
 no round sends it too. `giveWeapon` sends `I "1"` for a grenade as well
 (0x80f9cf5). VERIFIED (the instructions; live, the swap capture and
-`toujane-takes.txt`: a held grenade and a held thompson taken for their rounds).
+`toujane-takes.txt`).
 The client shows nothing at the stock `hud_fade_ammodisplay` and
 `hud_fade_offhand`, both 0. vcod: `item::touch`.
 
@@ -1710,7 +1733,7 @@ Open:
 - the binoculars' hold mode and `ps+0x128` test (1.8);
 - the weapon slots' alt-weapon bookkeeping (`ps+0x555`, header of
   `pmove/weapon.rs`);
-- the no-slot touch, the contents clear (6.3);
+- the contents clear (6.3);
 - the look-at trace's smoke test (9.2);
 - the aim block's leftovers (9.6).
 

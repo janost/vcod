@@ -313,7 +313,8 @@ retail captures in section 9):
   width, its corner traces, the script's `radiusDamage`, damage and
   look-at triggers, binoculars, the sniper's breath hold.
 - The weapon a death drops or a script's `spawn("weapon_<name>", ...)`
-  makes (6.3.2), picked up by touch or swapped on the use key.
+  makes (6.3.2), its rounds or a grenade picked up by touch, a gun
+  swapped on the use key.
   Past `g_maxDroppedWeapons` drops, the one farthest from the players is
   freed (cod2-combat.md 6.3.1).
 - The killcam replays the killer's view out of the engine's frame
