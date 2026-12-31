@@ -187,6 +187,21 @@ ramps to (`0x8e0844`..`0x8e084c`) and every sample's reverb levels are set
 to dry 1, wet that level (`AIL_set_sample_reverb_levels`,
 `AIL_set_stream_reverb_levels`, `AIL_set_3D_sample_effects_level`).
 
+A script's `setReverb` is not heard. VERIFIED (the instructions), 1.1:
+`CG_ReverbCmd` (`0x3002df30`, exactly four words) sets the room, its target
+and the rate through syscall 0xd9, and runs inside the snapshot step
+(`0x300302c0`, called by the frame `0x30033980`). The same frame's shock step
+(`0x30033d21`) calls 0xd9 again, with no shock as `"generic"`, 0, 0: the target
+is 0 again before the sound frame moves the level (`0x44f430`), which stays
+where it was. Only a frame that ends between the two (a snapshot with
+`SNAPFLAG_NOT_ACTIVE`, the loading screen) leaves the script's. 1.5 does the
+same: command to 0xda, step `0x30030ec0` called at `0x3003556f`, reset
+`0x30030880`, engine `0x452540`. So does UO: command `0x3003aa70` to 0xdd, step
+`0x3003c750` called at `0x30042541`, reset `0x3003c0f0`, engine `0x4546d0`.
+Those two engines take another path while their EAX flag (`0x191dc54`, UO
+`0x491cd84`) is set, on which only `underwater` changes the levels: not
+followed. vcod's client drops the command.
+
 ### 5.2 Mouse (`0x3002f5b0`)
 
 VERIFIED: with `+0x68` clear, scale 1 and syscall 0xf0 (0, 0). Otherwise

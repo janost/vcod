@@ -1340,7 +1340,7 @@ fn run() -> Result<()> {
                 .unwrap_or_default(),
             false => format!("ambient_{map}"),
         };
-        audio.set_ambient(&fs, Some(&ambient));
+        audio.crossfade_ambient(&fs, &ambient, Some(&ambient), 0);
         let spawn = match &cod4_map {
             Some(c) => Some(c.spawn),
             None => bsp::find_spawn(&bsp.entities),
@@ -2364,7 +2364,7 @@ fn load_map(
     laps.lap("bsp");
     // The ambient rides configstring 3 (docs/research/cod11-sound-system.md,
     // section 9); a fresh gamestate may have changed it.
-    audio.set_ambient(fs, net::info_value_for_key(net.configstring(3), "n"));
+    audio.ambient_configstring(fs, net.configstring(3), 0);
     *title = format!("{} — {map}", version_tag());
     fatal::playing(|p| p.title.clone_from(title));
     if let Some(window) = window {
@@ -4543,7 +4543,7 @@ impl App {
         }
         // `CG_Init` replays configstring 3 (sound doc section 9).
         self.audio
-            .set_ambient(&self.fs, net::info_value_for_key(net.configstring(3), "n"));
+            .ambient_configstring(&self.fs, net.configstring(3), 0);
         if let Some(r) = &mut self.renderer {
             r.clear_marks();
             r.set_screen_blend(None);

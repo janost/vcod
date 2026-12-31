@@ -204,9 +204,8 @@ pub(crate) enum AliasSource {
 /// What a new ambient configstring does to the track that plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AmbientRule {
-    /// CoD1: the new one cuts in.
-    Cut,
-    /// CoD2: they crossfade, and `ambientStop` stops nothing (cod2-sound.md 7.3).
+    /// CoD1 and CoD2: they crossfade, and `ambientStop` stops nothing (cod11-sound-system.md 9,
+    /// cod2-sound.md 7.3).
     Crossfade,
     /// CoD4: so do their secondaries, and `ambientStop` fades both (cod4-sound.md 4).
     CrossfadeBoth,
@@ -238,7 +237,7 @@ impl AudioProfile {
         slave_lerp: false,
         chain_secondaries: false,
         environment: false,
-        ambient: AmbientRule::Cut,
+        ambient: AmbientRule::Crossfade,
         uo: false,
     };
 
@@ -254,7 +253,6 @@ impl AudioProfile {
         volume_scale: COD2_VOLUME_SCALE,
         slave_lerp: true,
         environment: true,
-        ambient: AmbientRule::Crossfade,
         ..AudioProfile::COD1
     };
 
@@ -549,12 +547,7 @@ impl AudioSystem {
 
     /// [`Self::restart`] past the master fade.
     fn restart_on(&mut self, fs: &dyn AssetSource, rate: u32, mixer: Option<(Mixer, Room)>) {
-        let ambient = self
-            .ambient
-            .current
-            .as_ref()
-            .map(|(alias, _)| alias.clone());
-        let ambient_id = self.ambient.current.as_ref().map(|(_, id)| *id);
+        let ambient = self.ambient.asked.clone();
         let loops = self.owner_started();
         let music = self.music.track;
         let mut saved: Vec<(VoiceId, Resumable)> = self
@@ -562,10 +555,7 @@ impl AudioSystem {
             .ids()
             .into_iter()
             .filter(|id| {
-                self.in_game()
-                    && Some(*id) != ambient_id
-                    && !self.ambient.ramps.contains_key(id)
-                    && !loops.contains(id)
+                self.in_game() && !self.ambient.ramps.contains_key(id) && !loops.contains(id)
             })
             .filter_map(|id| {
                 let mut r = self.resumable.get(&id)?.clone();
@@ -587,10 +577,8 @@ impl AudioSystem {
             self.reverb = Some(room);
         }
         self.bank = SoundBank::at_rate(rate);
-        // A crossfading one comes back with the next `crossfade_ambient`: `stop_all`
-        // forgot its configstring.
-        if self.profile.ambient == AmbientRule::Cut {
-            self.set_ambient(fs, ambient.as_deref());
+        if let Some((key, alias)) = ambient {
+            self.crossfade_ambient(fs, &key, alias.as_deref(), 0);
         }
         for (old, r) in saved {
             let new = self.start_row(fs, r, 0.0);
@@ -1263,7 +1251,6 @@ impl AudioSystem {
     /// how many it stopped.
     pub fn reap_loops(&mut self) -> usize {
         let mut kept = self.owner_started();
-        kept.extend(self.ambient.current.as_ref().map(|a| a.1));
         kept.extend(self.ambient.ramps.keys());
         kept.extend(self.music.track.as_ref().map(|m| m.id));
         kept.extend(self.shock_end);
@@ -2037,6 +2024,16 @@ mod tests {
         (fs, a)
     }
 
+    fn play_ambient(a: &mut AudioSystem, fs: &Pk3Fs, alias: &str) {
+        a.ambient_configstring(fs, &format!("n\\{alias}\\t\\0"), 0);
+    }
+
+    /// The current ambient's voice.
+    fn ambient_voice(a: &AudioSystem) -> Option<VoiceId> {
+        let track = a.ambient.tracks[a.ambient.pair * 2].as_ref();
+        track.map(|(_, id)| *id)
+    }
+
     /// [`silent`] built as a CoD4 session builds it, before its table.
     fn cod4_silent() -> AudioSystem {
         let mut a = AudioSystem::with_aliases(
@@ -2058,15 +2055,15 @@ mod tests {
     #[test]
     fn snd_restart_resumes_dialog_and_restarts_the_ambient_from_the_top() {
         let (fs, mut a) = system(ROWS, "mp_carentan");
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
-        let ambient = a.ambient.current.as_ref().unwrap().1;
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
+        let ambient = ambient_voice(&a).unwrap();
         let line = a.play_local(&fs, "MP_announcer_allies_win").unwrap();
         // A silent system has no handle to ask; stand in for 1.25 s played.
         a.resumable.get_mut(&line).unwrap().from_s = 1.25;
         a.resumable.get_mut(&ambient).unwrap().from_s = 9.0;
         a.restart(&fs, 11025);
         assert_eq!(a.bank.rate, 11025);
-        let new_ambient = a.ambient.current.as_ref().unwrap().1;
+        let new_ambient = ambient_voice(&a).unwrap();
         assert_ne!(new_ambient, ambient);
         assert_eq!(a.resumable[&new_ambient].from_s, 0.0);
         let resumed: Vec<&Resumable> = a
@@ -2150,7 +2147,7 @@ mod tests {
         let (fs, mut a) = system(ROWS, "mp_carentan");
         let cs = Vec::new();
         a.set_master_volume(0.8);
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
         a.on_server_command(&fs, &cmd(&["o", "MP_announcer_allies_win"]), &cs);
         assert!(a.on_server_command(&fs, &cmd(&["q", "0.000000", "1000"]), &cs));
         a.advance_fades(400.0);
@@ -2159,7 +2156,7 @@ mod tests {
         a.advance_fades(700.0);
         assert_eq!(a.music.fade.level, 0.0);
         assert_eq!(a.table.len(), 0);
-        assert!(a.ambient.current.is_none() && a.music.track.is_none());
+        assert!(ambient_voice(&a).is_none() && a.music.track.is_none());
         a.on_server_command(&fs, &cmd(&["q", "1.000000", "0"]), &cs);
         assert_eq!(a.music.fade.level, 0.0);
         a.advance_fades(16.0);
@@ -2231,22 +2228,34 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// A round restart resends CS 3 with the same alias and a new `t`
-    /// (research doc, section 9).
+    /// CoDMP.exe 0x44dc80 and the cgame's 0x30021b30, 1.5's and UO's alike.
     #[test]
-    fn ambient_restarts_only_on_a_changed_alias() {
-        let (fs, mut a) = system(ROWS, "mp_carentan");
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
-        let id = a.ambient.current.as_ref().unwrap().1;
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
-        assert_eq!(a.ambient.current.as_ref().unwrap().1, id);
-        assert_eq!(a.table.len(), 1);
-        a.set_ambient(&fs, Some("ambient_mp_harbor"));
-        assert_ne!(a.ambient.current.as_ref().unwrap().1, id);
-        assert_eq!(a.table.len(), 1);
-        a.set_ambient(&fs, None);
-        assert!(a.ambient.current.is_none());
-        assert_eq!(a.table.len(), 0);
+    fn a_cod1_ambient_crossfades_and_plays_on_past_ambient_stop() {
+        let rows = "ambient_mp_carentan,,a.wav,1,,1,,,,,,local,streamed,,looping\n\
+                    ambient_mp_harbor,,b.wav,1,,1,,,,,,local,streamed,,looping\n";
+        let (fs, mut a) = system(rows, "mp_carentan");
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\9000", 0);
+        let id = ambient_voice(&a).unwrap();
+        let full = a.table.volume(id).unwrap();
+        assert!(full > 0.0, "a new cgame's starts at once");
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\20000", 10_000);
+        assert_eq!(
+            (ambient_voice(&a), a.table.len()),
+            (Some(id), 1),
+            "a resend"
+        );
+        a.ambient_configstring(&fs, "t\\21000", 20_000);
+        a.advance_fades(2000.0);
+        assert_eq!(a.table.volume(id), Some(full), "ambientStop");
+        a.ambient_configstring(&fs, "n\\ambient_mp_harbor\\t\\24000", 22_000);
+        a.advance_fades(500.0);
+        let next = ambient_voice(&a).unwrap();
+        assert!((a.table.volume(id).unwrap() - full * 0.75).abs() < 1e-5);
+        assert!((a.table.volume(next).unwrap() - full * 0.25).abs() < 1e-5);
+        a.advance_fades(1600.0);
+        assert_eq!(a.table.volume(id), None);
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\0", 25_000);
+        assert_eq!(a.table.len(), 1, "a time gone by cuts over");
     }
 
     #[test]
@@ -2279,8 +2288,8 @@ mod tests {
     fn ambient_keeps_a_reserved_identity_and_restarts_when_lost() {
         let (fs, mut a) = system(ROWS, "mp_carentan");
         a.set_listener(Vec3::ZERO, Vec3::X, -Vec3::Y, Vec3::Z, 5);
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
-        let id = a.ambient.current.as_ref().unwrap().1;
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
+        let id = ambient_voice(&a).unwrap();
 
         // `player_out_of_ammo` has a `local` row; on a shared
         // `(ps_entity, Local)` identity it would replace the ambient.
@@ -2292,8 +2301,8 @@ mod tests {
         // No handles on a silent system, so `step` reaps every voice.
         a.step(&HashMap::new(), &HashMap::new());
         assert!(a.table.looping(id).is_none());
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
-        assert_ne!(a.ambient.current.as_ref().unwrap().1, id);
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 50);
+        assert_ne!(ambient_voice(&a).unwrap(), id);
         assert_eq!(a.table.len(), 1);
     }
 
@@ -2886,7 +2895,7 @@ mod tests {
                    amb,ambient/gone.mp3,0.8,local,streamed,looping\n";
         let frames = |a: &mut AudioSystem, fs: &Pk3Fs| {
             for _ in 0..5 {
-                a.set_ambient(fs, Some("amb"));
+                play_ambient(a, fs, "amb");
                 a.step(&HashMap::new(), &HashMap::new());
             }
         };
@@ -2898,12 +2907,6 @@ mod tests {
         a.restart(&fs, 0);
         frames(&mut a, &fs);
         assert_eq!(a.stats().decode_failures, 1, "the new bank tried again");
-
-        let mut a = cod2_silent(csv);
-        a.set_ambient(&fs, Some("amb"));
-        assert_eq!(a.ambient.asked.as_deref(), Some("amb"));
-        a.stop_all();
-        assert_eq!(a.ambient.asked, None, "the next level names its own");
     }
 
     /// `secs` of 60 fps frames, the mock device playing or `dead`; what the player is told.
@@ -2941,7 +2944,7 @@ mod tests {
     fn snd_restart_opens_the_device_again() {
         let (mut a, fs) = on_a_device();
         a.on_gamestate("mp_crash");
-        a.set_ambient(&fs, Some("amb"));
+        play_ambient(&mut a, &fs, "amb");
         frames(&mut a, &fs, 0.1, false);
         a.pump_mixer(0.1);
         a.restart(&fs, 0);
@@ -2963,7 +2966,7 @@ mod tests {
     fn a_lost_device_comes_back_with_the_ambient() {
         let (mut a, fs) = on_a_device();
         a.on_gamestate("mp_crash");
-        a.set_ambient(&fs, Some("amb"));
+        play_ambient(&mut a, &fs, "amb");
         a.sound_fade(0.5, 1);
         frames(&mut a, &fs, 5.0, false);
         assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));
@@ -3023,14 +3026,14 @@ mod tests {
                    amb_b_quiet,ambient/b.mp3,0.2,local,streamed,looping\n";
         let mut a = cod2_silent(csv);
         a.crossfade_ambient(&fs, "n\\amb_a\\t\\0", Some("amb_a"), 0);
-        let (_, first) = a.ambient.current.clone().unwrap();
+        let first = ambient_voice(&a).unwrap();
         assert_eq!(a.table.volume(first), Some(0.8));
         assert_eq!(a.table.entity(first), Some(cues::AMBIENT_SLOTS[0]));
         // The same text again is not a new `CG_StartAmbient`.
         a.crossfade_ambient(&fs, "n\\amb_a\\t\\0", Some("amb_a"), 0);
         assert_eq!(a.table.len(), 1);
         a.crossfade_ambient(&fs, "n\\amb_b\\t\\2000", Some("amb_b"), 1000);
-        let (_, second) = a.ambient.current.clone().unwrap();
+        let second = ambient_voice(&a).unwrap();
         assert_eq!(a.table.entity(second), Some(cues::AMBIENT_SLOTS[2]));
         assert_eq!(a.table.volume(second), Some(0.0));
         a.advance_fades(500.0);
@@ -3041,7 +3044,7 @@ mod tests {
         assert_eq!(a.table.volume(second), Some(0.6));
         // Same file, loop, pitch and channel: the volume ramps, no restart.
         a.crossfade_ambient(&fs, "n\\amb_b_quiet\\t\\4000", Some("amb_b_quiet"), 400);
-        assert_eq!(a.ambient.current.as_ref().map(|x| x.1), Some(second));
+        assert_eq!(ambient_voice(&a), Some(second));
         a.advance_fades(200.0);
         assert!((a.table.volume(second).unwrap() - 0.4).abs() < 1e-5);
         a.advance_fades(300.0);

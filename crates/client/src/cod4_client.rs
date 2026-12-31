@@ -1448,10 +1448,8 @@ impl Cod4Client {
             if let Some(t) = s.take_table() {
                 cx.audio.set_cod4_aliases(t);
             }
-            let key = gs.text(CS_AMBIENT);
-            let (alias, fade_ms) = crate::play::cod2_sound::ambient(&key, self.render_time);
             cx.audio
-                .crossfade_ambient(cx.fs, &key, alias.as_deref(), fade_ms);
+                .ambient_configstring(cx.fs, &gs.text(CS_AMBIENT), self.render_time);
             let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
             let flash = |e: Option<u32>| match e {
                 None => view_flash.map(|f| f.0),
