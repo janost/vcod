@@ -307,7 +307,8 @@ sounds through each alias's falloff curve and, on 2D rows, its speaker
 map's stereo level: footsteps (Dead Silence's quiet ones), landings,
 shots at the shooter's `tag_flash`, reloads, hits, bounces, explodes, the
 knife, night vision, the map's ambient, entity loop sounds (a brush
-model's at its middle), `playSound` and `playSoundAsMaster`. `EV_STOPSOUNDS` stops an
+model's at its middle), `playSound` and `playSoundAsMaster`, a script's
+`setReverb` (its wet level) and `setChannelVolumes`. `EV_STOPSOUNDS` stops an
 entity's voices. A voice started off its entity turns round it.
 
 **Effects** ([cod4-effects.md](../research/cod4-effects.md)), on the
@@ -632,8 +633,6 @@ Ranked by how much a player notices.
 - The moving texture of the single-player `scroll` sets (tank treads, a
   ship's wake) on a custom map: vcod lights them and the texture stands still
   ([cod4-world.md](../research/cod4-world.md) 4).
-- `setReverb` and `setChannelVolumes` of a mod's script: the client drops both
-  commands ([cod4-gsc.md](../research/cod4-gsc.md) 9.5.3).
 
 Pending human checks: pixel and by-ear comparisons with retail.
 

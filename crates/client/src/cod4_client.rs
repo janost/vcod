@@ -794,6 +794,11 @@ impl Cod4Client {
         }
         prof.next(Stage::Events);
         self.events(cx);
+        // The view weapon's 0x455700, whose own sounds vcod does not play.
+        let gun = !self.free && scene.third_person.is_none() && scene.view.draws_gun();
+        if gun && scene.view.view_weapon() != 0 {
+            cx.audio.breath_volumes(None);
+        }
         prof.next(Stage::Fx);
         self.effects_frame(cx, &scene);
         self.marked.0 = scene.entities;
@@ -988,6 +993,10 @@ impl Cod4Client {
             } else if let Some(id) = self.round.local_voices.remove(&alias) {
                 cx.audio.stop_voice(id);
             }
+        }
+        for m in self.hud.take_mix_commands() {
+            let volumes = |i| crate::play::cod4_shock::script_volumes(&self.session, i);
+            cx.audio.mix_command(m, volumes);
         }
         // The script menus' `play` (cod4-hud.md 20).
         for alias in self.session.menus.take_sounds() {
@@ -1448,10 +1457,8 @@ impl Cod4Client {
             if let Some(t) = s.take_table() {
                 cx.audio.set_cod4_aliases(t);
             }
-            let key = gs.text(CS_AMBIENT);
-            let (alias, fade_ms) = crate::play::cod2_sound::ambient(&key, self.render_time);
             cx.audio
-                .crossfade_ambient(cx.fs, &key, alias.as_deref(), fade_ms);
+                .ambient_configstring(cx.fs, &gs.text(CS_AMBIENT), self.render_time);
             let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
             let flash = |e: Option<u32>| match e {
                 None => view_flash.map(|f| f.0),

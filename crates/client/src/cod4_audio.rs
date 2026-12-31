@@ -1286,8 +1286,7 @@ mod tests {
         assert!(playing.contains("mp_hit_alert"), "{playing:?}");
     }
 
-    /// Under the probe gsc `loop_stop`: one looping entity is deleted, one hidden and moved, one
-    /// stops its loop (cod4-sound.md 4). Needs an adapter.
+    /// Under the probe gsc `loop_stop` (cod4-sound.md 4, cod2-sound.md 7.13). Needs an adapter.
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1506,6 +1505,10 @@ mod tests {
                     radius: 8.0,
                     life_ms: None,
                 };
+                let world = rig.cod4_mut().session.world().unwrap();
+                let flash = world.shock("flashbang").unwrap();
+                let script = (crate::play::cod4_shock::channel_volumes(flash), 0.3);
+                assert_eq!(rig.audio.heard_levels(), script, "the script's mix");
                 rig.r.set_marks(&rig.fs, &[hole], &[], rig.time, true);
                 assert!(rig.r.mark_count() > 0, "no mark at {floor}");
                 let voice = rig.audio.play_local(&rig.fs, "mp_level_up").unwrap();
@@ -1513,6 +1516,8 @@ mod tests {
                 over.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             rig.frame().unwrap();
+            let levels = rig.audio.heard_levels();
+            assert_ne!(levels.0, [0.0; 11], "the gun's breath ends priority 1");
             if let Some((voice, before)) = left {
                 let playing = rig.audio.voice_source(voice).is_some();
                 restarted = rig.cod4_mut().session.restarts != before;
@@ -1522,6 +1527,7 @@ mod tests {
                 }
                 assert!(!playing, "the round's voice");
                 assert_eq!(rig.r.mark_count(), 0, "the round's marks");
+                assert_eq!(levels, ([1.0; 11], 0.0), "the round's mix");
                 return false;
             }
             let looping: Vec<String> = rig

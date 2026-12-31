@@ -791,8 +791,11 @@ the sensitivity toward 1 by it and divides both caps by it. INFERRED (the
 call graph, the string reference and the stores at 0x79e818 and
 0xc84f90/94).
 
-vcod's engine fades are a straight lerp of the mix by the fade's share, and
-the 33 channel volumes land on its eleven channels by name.
+The sound (0x44cbc0) sets both priorities with the record's full levels and the
+fade-in's rest as the fade, then with fade 0 on each frame, and ends both over
+the rest of `soundFadeOutTime` once that much or less is left. VERIFIED (the
+instructions; cod2-sound.md 7.13 has the priorities). The 33 channel volumes
+land on vcod's eleven channels by name.
 
 ### 8.1 `cg_shellshock`
 

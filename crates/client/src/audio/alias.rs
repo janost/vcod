@@ -929,7 +929,7 @@ mod tests {
         let amb = &t.get("ambient_mp_carentan").unwrap()[0];
         assert!(amb.streamed && amb.looping && amb.channel == Channel::Local);
         // pak1 has a `local` row on every install; the Deluxe paks add an
-        // `auto` one (iw_sound2.csv). See `AudioSystem::set_ambient`.
+        // `auto` one (iw_sound2.csv). See `AudioSystem::crossfade_ambient`.
         let ooa = t.get("player_out_of_ammo").unwrap();
         assert!(ooa.iter().any(|r| r.channel == Channel::Local));
         if ooa.len() > 1 {

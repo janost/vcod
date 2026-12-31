@@ -265,7 +265,8 @@ Rendering and sound:
   cheat, off by default) draws the `markShadow` blob under players
   250-1024 units away
   ([cod11-events-and-fx.md](../research/cod11-events-and-fx.md) 9).
-- Plays the map's ambient loop. Audio follows the engine on paper:
+- Plays the map's ambient loop and crossfades to a script's next one
+  (`ambientStop` stops nothing, as on retail). Audio follows the engine on paper:
   falloff, panning, voice pools, stealing, ducking.
 
 Demos:
@@ -466,9 +467,6 @@ Client:
   ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md) 3, 7, 8 and 8.1).
 - Audio has had little checking by ear. If something sounds wrong, it
   probably is: [report it](../../README.md#reporting-bugs).
-- A mod's `setReverb` is not heard, and its `ambientStop` stops the ambient,
-  which retail's client plays on
-  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 23.10).
 
 Server:
 
