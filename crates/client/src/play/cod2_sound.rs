@@ -43,12 +43,6 @@ pub enum SoundCommand {
     /// `s <index>`, `playLocalSound`: configstring 590 + index on the
     /// viewer (`CG_PlayClientSoundAliasByName`, Mac 0x144a64).
     Local(String),
-    /// `o <alias>`, `musicPlay`.
-    Music(String),
-    /// `p <fade ms>`, `musicStop`.
-    MusicStop(i64),
-    /// `q <volume> <ms>`, `soundFade`.
-    Fade(f32, i32),
     Mix(MixCommand),
 }
 
@@ -57,30 +51,16 @@ pub enum SoundCommand {
 pub fn sound_command(text: &str, cs: &ConfigStrings) -> Option<SoundCommand> {
     let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, text);
     let arg = |i: usize| words.get(i).map_or("", String::as_str);
-    let atoi = |w: &str| {
-        let t = w.trim_start();
-        let end = t
-            .char_indices()
-            .find(|&(i, c)| !(c.is_ascii_digit() || (i == 0 && (c == '-' || c == '+'))))
-            .map_or(t.len(), |(i, _)| i);
-        t[..end].parse::<i64>().unwrap_or(0)
-    };
     match words.first()?.bytes().next()? {
         b's' => {
-            let idx = atoi(arg(1));
-            if words.len() != 2 || !(1..=MAX_LOCAL_SOUND as i64).contains(&idx) {
+            let idx = usize::try_from(vcod_common::text::atoi(arg(1))).unwrap_or(0);
+            if words.len() != 2 || !(1..=MAX_LOCAL_SOUND).contains(&idx) {
                 log::debug!("cod2: CG_LocalSound refused {text:?}");
                 return None;
             }
-            let alias = cs.get(CS_SOUND_ALIASES + idx as usize);
+            let alias = cs.get(CS_SOUND_ALIASES + idx);
             (!alias.is_empty()).then(|| SoundCommand::Local(alias.to_string()))
         }
-        b'o' => Some(SoundCommand::Music(arg(1).to_string())),
-        b'p' => Some(SoundCommand::MusicStop(atoi(arg(1)))),
-        b'q' => Some(SoundCommand::Fade(
-            arg(1).trim().parse().unwrap_or(0.0),
-            atoi(arg(2)) as i32,
-        )),
         _ => MixCommand::parse(&words).map(SoundCommand::Mix),
     }
 }
@@ -908,16 +888,19 @@ mod tests {
         assert_eq!(sound_command("s 3 1", &cs), None);
         assert_eq!(
             sound_command("o mus_victory", &cs),
-            Some(SoundCommand::Music("mus_victory".into()))
+            Some(SoundCommand::Mix(MixCommand::Music("mus_victory".into())))
         );
         assert_eq!(
             sound_command("p 2000", &cs),
-            Some(SoundCommand::MusicStop(2000))
+            Some(SoundCommand::Mix(MixCommand::MusicStop(2000)))
         );
-        assert_eq!(sound_command("p", &cs), Some(SoundCommand::MusicStop(0)));
+        assert_eq!(
+            sound_command("p", &cs),
+            Some(SoundCommand::Mix(MixCommand::MusicStop(0)))
+        );
         assert_eq!(
             sound_command("q 0.500000 1500\n", &cs),
-            Some(SoundCommand::Fade(0.5, 1500))
+            Some(SoundCommand::Mix(MixCommand::Fade(0.5, 1500)))
         );
         assert_eq!(sound_command("b 0 0", &cs), None);
     }

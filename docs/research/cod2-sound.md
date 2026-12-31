@@ -465,6 +465,16 @@ VERIFIED. Its sound arms:
 | `r ...` | `setReverb` | `SND_SetEnvironmentEffects`, six words |
 | `D ...`, `E ...`, `F ...` | `deactivateReverb`, `setChannelVolumes`, `deactivateChannelVolumes` | 7.12, 7.13 |
 
+CoD4 reads `o`, `p` and `q` alike: `iw3mp.exe` 0x44c140 (`SND_PlayMusicAlias`
+0x5c47e0), 0x44c17d (the stop 0x5c4770, slot 0) and 0x44c1b1
+(`SND_FadeAllSounds` 0x5c4a90), in ms, with no word count checked. Its server
+sends `o <alias> 1` (`%c %s 1`); the client hands that word, 0 when missing, to
+the stream's start (0x5c44d0). VERIFIED (the instructions, the format). That it
+makes the track follow the time scale is INFERRED. A map restart and a
+`vid_restart` stop the track in both games (0x5c6220 spares it under bit 2
+alone); the level is back at full with a new cgame (cod11-sound-system.md 10).
+VERIFIED (the instructions). vcod: `audio::mix::MixCommand`, both games'.
+
 VERIFIED for the letters, the format strings and the index bound
 (`index - 1 < 0x100`); INFERRED for the music and fade arms' behaviour, which
 match 1.1's (`cod11-sound-system.md` 10). `playSoundOnPlayers`, which the

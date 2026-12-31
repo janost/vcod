@@ -1292,10 +1292,11 @@ impl AudioSystem {
         }
     }
 
-    /// A script's `setReverb` or `setChannelVolumes`; `volumes` reads a shellshock record's, `None`
-    /// for one nothing loaded, whose zeros silence every channel (cod2-sound.md 7.13).
+    /// `volumes` reads a shellshock record's, `None` for one nothing loaded, whose zeros silence
+    /// every channel (cod2-sound.md 7.13).
     pub fn mix_command(
         &mut self,
+        fs: &dyn AssetSource,
         cmd: MixCommand,
         volumes: impl FnOnce(usize) -> Option<[f32; 11]>,
     ) {
@@ -1315,6 +1316,9 @@ impl AudioSystem {
             MixCommand::VolumesOff { prio, fade_ms } => {
                 self.channel_levels.deactivate(prio, fade_ms);
             }
+            MixCommand::Music(alias) => self.music_play(fs, &alias),
+            MixCommand::MusicStop(ms) => self.music_stop(ms),
+            MixCommand::Fade(volume, ms) => self.sound_fade(volume, ms),
         }
     }
 
@@ -2217,6 +2221,28 @@ mod tests {
         a.advance_fades(16.0);
         a.stop_for_vid_restart();
         assert_eq!(a.master(), 0.8, "a vid_restart");
+
+        // CoD4's commands as its server sends them.
+        let (fs, mut a) = system(ROWS, "mp_carentan");
+        a.profile = AudioProfile::COD4;
+        let send = |a: &mut AudioSystem, text: &str| {
+            let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, text);
+            a.mix_command(&fs, MixCommand::parse(&words).unwrap(), |_| None);
+            a.advance_fades(16.0);
+            // `cod4_client` hands the configstring over again on every frame.
+            play_ambient(a, &fs, "ambient_mp_carentan");
+            a.table.len()
+        };
+        play_ambient(&mut a, &fs, "ambient_mp_carentan");
+        assert_eq!(send(&mut a, "o MP_announcer_allies_win 1"), 2, "musicPlay");
+        assert_eq!(send(&mut a, "p 1000"), 2, "musicStop over a second");
+        a.advance_fades(1000.0);
+        assert_eq!(a.table.len(), 1, "the ambient alone");
+        assert_eq!(send(&mut a, "q 0.000000 0"), 0, "soundFade to 0");
+        assert_eq!(send(&mut a, "q 1.000000 0"), 0, "and up again");
+        assert_eq!(a.music.fade, SoundFade::FULL);
+        a.ambient_configstring(&fs, "n\\ambient_mp_carentan\\t\\50", 0);
+        assert_eq!(a.table.len(), 1, "CoD4: a changed configstring");
     }
 
     #[test]
@@ -3135,7 +3161,7 @@ mod tests {
         let send = |a: &mut AudioSystem, text: &str| {
             let words = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, text);
             if let Some(c) = MixCommand::parse(&words) {
-                a.mix_command(c, |i| (i == 1).then_some(record));
+                a.mix_command(&fs, c, |i| (i == 1).then_some(record));
             }
         };
         // The gains of `gun` and `tune` and the room, `ms` on.
