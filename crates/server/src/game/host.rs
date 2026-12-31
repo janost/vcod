@@ -3220,7 +3220,14 @@ impl Host for GameHost {
                 ));
             }
         }
-        self.set_field(cx, ent, field, value)
+        self.set_field(cx, ent, field, value)?;
+        if ent.0 < FIRST_HUD_ELEM
+            && cx.resolve_folded(field) == "health"
+            && let Some(e) = self.ents.get_mut_quiet(ent)
+        {
+            e.max_health = cx.as_int(value).unwrap_or(0);
+        }
+        Ok(())
     }
 
     /// Builtins whose handlers in every game render their arguments to a `String` and keep no atom

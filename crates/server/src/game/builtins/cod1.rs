@@ -3,18 +3,28 @@
 //! some of the names with rules of their own.
 
 use vcod_common::weapon::WeaponDef;
-use vcod_gsc::{Cx, ErrorKind, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
-use super::args::{int, string};
+use super::args::{float, int, string};
 use super::client::{add_ammo, client_receiver};
+use super::entity::entity_receiver;
 use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
+use crate::game::mover::door;
+use crate::game::slot::ClientSlot;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getweaponmodel", get_weapon_model),
     ("getweaponclassname", get_weapon_class_name),
     ("getfractionstartammo", get_fraction_start_ammo),
     ("getfractionmaxammo", get_fraction_max_ammo),
+    ("getnormalhealth", get_normal_health),
+    ("setnormalhealth", set_normal_health),
+    ("lockdoor", lock_door),
+    ("unlockdoor", unlock_door),
+    ("isdoorlocked", is_door_locked),
+    ("getbrushmodelcenter", get_brush_model_center),
+    ("enablegrenadebounce", enable_grenade_bounce),
     // UO's.
     ("giveclipammo", give_clip_ammo),
 ];
@@ -92,6 +102,81 @@ fn get_fraction_start_ammo(host: &mut GameHost, cx: &mut Cx, r: Recv, a: &[Value
 
 fn get_fraction_max_ammo(host: &mut GameHost, cx: &mut Cx, r: Recv, a: &[Value]) -> Ret {
     fraction(host, cx, r, a, |d| d.max_ammo)
+}
+
+/// A player's health over his maximum; anything else answers its health as it is.
+fn get_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let health = host.float_field(cx, id, "health");
+    let max = ClientSlot::of_entity(&host.ents, id)
+        .map(|s| host.clients[s.index()].vitals.max_health as f32)
+        .filter(|_| health != 0.0);
+    Ok(Value::Float(max.map_or(health, |max| health / max)))
+}
+
+/// The share of a player's maximum, or of what a script last gave the entity as `health`; without
+/// either the share itself. Truncated, and one under 1 changes nothing.
+fn set_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let share = f64::from(float(cx, args.first(), "setNormalHealth takes a number")?.min(1.0));
+    let max = match ClientSlot::of_entity(&host.ents, id) {
+        Some(s) => host.clients[s.index()].vitals.max_health,
+        None => match host.ents.get(id).map_or(0, |e| e.max_health) {
+            0 => 1,
+            max => max,
+        },
+    };
+    let health = (f64::from(max) * share) as i32;
+    if health < 1 {
+        log::warn!("ERROR: Cannot setnormalhealth to 0 or below.");
+        return Ok(Value::Undefined);
+    }
+    let field = cx.intern_folded("health");
+    host.set_field(cx, id, field, Value::Int(health))?;
+    Ok(Value::Undefined)
+}
+
+fn entity(v: Option<&Value>) -> Result<EntId, ErrorKind> {
+    match v {
+        Some(Value::Entity(id)) => Ok(*id),
+        Some(v) => Err(ErrorKind::Custom(format!(
+            "cannot cast {} to entity",
+            v.object_name()
+        ))),
+        None => Err(ErrorKind::BadType("that builtin takes an entity")),
+    }
+}
+
+fn lock_door(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    door::set_locked(host, entity_receiver(recv)?, true);
+    Ok(Value::Undefined)
+}
+
+fn unlock_door(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    door::set_locked(host, entity_receiver(recv)?, false);
+    Ok(Value::Undefined)
+}
+
+fn is_door_locked(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let state = door::binary_state(host, entity_receiver(recv)?);
+    let locked = state.is_some_and(|(.., locked)| locked);
+    Ok(Value::Int(i32::from(locked)))
+}
+
+/// The middle of the entity's last link, `r.absmin` and `r.absmax`.
+fn get_brush_model_center(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let id = entity(args.first())?;
+    let center = match host.area.last_link(id.0) {
+        Some(l) => std::array::from_fn(|i| (l.absmin[i] + l.absmax[i]) * 0.5),
+        None => host.vec_field(cx, id, "origin").to_array(),
+    };
+    Ok(Value::Vector(center))
+}
+
+fn enable_grenade_bounce(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let e = host.ents.get_mut(entity_receiver(recv)?);
+    e.ok_or(ErrorKind::BadType("no such entity"))?.grenades_pass = false;
+    Ok(Value::Undefined)
 }
 
 /// `giveClipAmmo(weapon, clips)`: tops a held weapon's reserve up to that many clips, then fills
