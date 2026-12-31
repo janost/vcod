@@ -333,6 +333,8 @@ Each tick a bot does the first of these that applies:
   way (a stair, a plain drop, a ladder) is over 200 units longer, or less
   where its teammates' routes already use that way. It comes to rest before
   such a jump, and bots leaving one floor would queue for it.
+- No way ends on a rail, a wall top or a lip whose middle hangs over a fall
+  that hurts: the bot stops beside it, and takes no post and no cover there.
 - On CoD1, 1.5, UO and CoD4 a hurt bot plans round a drop that kills it at
   its health, and takes one only where nothing else leads on. CoD2 bots
   plan round a drop that kills a whole bot. On CoD1, 1.5 and UO a hurt bot

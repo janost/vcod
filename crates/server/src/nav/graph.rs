@@ -65,8 +65,8 @@ pub struct NavGraph {
     /// order the build linked them (A*'s tie-break). A drop off a ledge has
     /// no edge back.
     pub edges: Vec<Vec<Edge>>,
-    /// Nodes whose middle stands over a fall that kills, on a rail or a
-    /// spar's edge: a roam never ends on one ([`NavGraph::mark_perches`]).
+    /// Nodes whose middle stands over a fall that hurts, on a rail, a wall
+    /// or a ledge's lip: a roam never ends on one ([`NavGraph::mark_perches`]).
     pub perches: HashSet<u32>,
     /// The nodes the flood started from at the spawn points. A ladder's ends seed a flood of their
     /// own, which may never meet the spawns' floors.

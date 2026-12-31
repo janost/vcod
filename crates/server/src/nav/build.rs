@@ -244,7 +244,6 @@ impl NavGraph {
     /// Marks [`Edge::risky`]: a way down that falls from [`RISK_ASIDE`] off its node, a drop onto a
     /// beam or caught only by the rungs, a walk that falls from [`GAP_ASIDE`] off its line or
     /// crosses a ladder's shaft, a climb whose own fall hurts, which no walk's does ([`max_drop`]).
-    /// Runs after [`Self::mark_perches`].
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
@@ -263,8 +262,9 @@ impl NavGraph {
                         )
                     });
             }
-            // Off a perch onto a beam over a fall that kills: bodies slide or jump off it.
-            if self.perches.contains(&a) && !self.perches.contains(&b) && on_a_beam(world, q) {
+            // Off a rail onto a beam, both over a fall that kills: bodies slide or jump off it.
+            let deadly = deadly_fall();
+            if hangs(world, p, deadly) && !hangs(world, q, deadly) && on_a_beam(world, q) {
                 return true;
             }
             // A drop that kills but for a grab of the rungs on the way down, from a node not over
@@ -437,17 +437,11 @@ impl NavGraph {
         }
     }
 
-    /// Marks [`Self::perches`]: nodes with no floor under their middle within a fall that kills
-    /// ([`deadly_fall`]). A bot whose way ends on one at a run goes on over the edge.
+    /// Marks [`Self::perches`]: nodes with no floor under their middle within a fall that hurts
+    /// ([`falls`]). A bot whose way ends on one at a run goes on over the edge.
     fn mark_perches(&mut self, world: &CollisionWorld) {
-        let deadly = deadly_fall();
-        let over = par_map(&self.nodes, |&p| {
-            let down = p - Vec3::Z * deadly;
-            world
-                .point_trace(p + Vec3::Z, down, MASK_PLAYERSOLID, false)
-                .fraction
-                >= 1.0
-        });
+        let hurts = falls().min;
+        let over = par_map(&self.nodes, |&p| hangs(world, p, hurts));
         self.perches = (0..self.nodes.len() as u32)
             .zip(over)
             .filter_map(|(n, o)| o.then_some(n))
@@ -1437,6 +1431,14 @@ const FOOT_TRIES: usize = 6;
 
 /// How far a climb walks on past the top of a ladder before it stops.
 const LADDER_STEP_IN: f32 = 24.0;
+
+/// Whether a body at `p` has no floor under its middle within `deep`.
+fn hangs(world: &CollisionWorld, p: Vec3, deep: f32) -> bool {
+    world
+        .point_trace(p + Vec3::Z, p - Vec3::Z * deep, MASK_PLAYERSOLID, false)
+        .fraction
+        >= 1.0
+}
 
 /// Whether `q` stands on a beam over a fall that kills ([`deadly_fall`]):
 /// a floor point 32 units off it on both sides of one of four axes has
