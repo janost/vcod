@@ -1647,12 +1647,12 @@ fn set_cod2_mode_lists(
 
 /// Windowed at its size, borderless over `monitor` (`None` is the one it is on), or that monitor
 /// switched to its mode closest to the size. Wayland has no exclusive fullscreen, so there it is
-/// borderless.
+/// borderless. Returns the windowed size for the caller to ask for.
 fn apply_video_mode(
     window: &Window,
     mode: video::VideoMode,
     monitor: Option<winit::monitor::MonitorHandle>,
-) {
+) -> Option<winit::dpi::PhysicalSize<u32>> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::Fullscreen;
     let monitor = monitor
@@ -1686,10 +1686,12 @@ fn apply_video_mode(
     };
     match mode.fullscreen {
         video::Fullscreen::Windowed => {
-            window.set_fullscreen(None);
-            if let Some((w, h)) = mode.size {
-                let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(w, h));
+            // Wayland answers even a no-op with a configure of the old size, which would undo
+            // the new one.
+            if window.fullscreen().is_some() {
+                window.set_fullscreen(None);
             }
+            return mode.size.map(Into::into);
         }
         video::Fullscreen::Exclusive if !wayland => {
             let full = exclusive().unwrap_or(Fullscreen::Borderless(monitor));
@@ -1699,6 +1701,7 @@ fn apply_video_mode(
             window.set_fullscreen(Some(Fullscreen::Borderless(monitor)));
         }
     }
+    None
 }
 
 /// `None` while the field stays open, `Some(None)` when it closes without a line,
@@ -2471,6 +2474,8 @@ struct App {
     /// A CoD4 join in flight: its session and map take over once loaded.
     cod4_loading: Option<cod4_loading::Loader>,
     window_size: Option<(u32, u32)>,
+    /// Wayland ignores a size in full screen: asked again at the `Resized` that ends it.
+    owed_size: Option<winit::dpi::PhysicalSize<u32>>,
     /// `--exec`'s lines, run at the end of `resumed`.
     exec: Vec<String>,
     /// `--exec-in-game`'s, run after the first frame that draws a game.
@@ -2616,6 +2621,7 @@ impl App {
             cod4_fly: None,
             cod4_loading: None,
             window_size: args.window,
+            owed_size: None,
             exec: args.exec.clone(),
             exec_in_game: args.exec_in_game.clone(),
             exec_after: exec_after_queue(&args.exec_after),
@@ -3641,7 +3647,10 @@ impl App {
             self.rebuild_renderer(event_loop);
         }
         if let Some(w) = self.window.clone() {
-            apply_video_mode(&w, video_mode_or(self.window_size, &self.shell), None);
+            let mode = video_mode_or(self.window_size, &self.shell);
+            if let Some(size) = apply_video_mode(&w, mode, None) {
+                self.request_size(&w, size);
+            }
             self.refresh_mode_lists(&w);
         }
         self.restart_cgame();
@@ -5104,9 +5113,11 @@ impl App {
                 }
             }
             WindowEvent::Resized(size) => {
-                self.window_moved = Some(Instant::now());
-                if let Some(r) = &mut self.renderer {
-                    r.resize(size.width, size.height);
+                self.resized(size);
+                if let Some(window) = self.window.clone().filter(|w| w.fullscreen().is_none())
+                    && let Some(want) = self.owed_size.take()
+                {
+                    self.request_size(&window, want);
                 }
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
@@ -5127,6 +5138,22 @@ impl App {
             WindowEvent::MouseWheel { delta, .. } => self.on_wheel(event_loop, delta),
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
+        }
+    }
+
+    fn request_size(&mut self, window: &Window, size: winit::dpi::PhysicalSize<u32>) {
+        // Wayland sets the size at once, returns it and sends no `Resized`.
+        let Some(now) = window.request_inner_size(size) else {
+            return;
+        };
+        self.owed_size = window.fullscreen().is_some().then_some(size);
+        self.resized(now);
+    }
+
+    fn resized(&mut self, size: winit::dpi::PhysicalSize<u32>) {
+        self.window_moved = Some(Instant::now());
+        if let Some(r) = &mut self.renderer {
+            r.resize(size.width, size.height);
         }
     }
 
