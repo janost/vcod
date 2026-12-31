@@ -1649,7 +1649,7 @@ additions (VERIFIED (the instructions), 0x3001b550..0x3001b71f):
   (VERIFIED (the instructions), 1.1 `cgame_mp_x86.dll`
   0x30017f00..0x30018060).
 
-vcod: `play::quake::Quakes::shake_uo` adds the offset on a UO connection
+vcod: `play::quake::Quakes::shake` adds the offset on a UO connection
 (`live_frame.rs` moves the camera by it), drawing from the phase's
 `MsvcRand`; `a_uo_shake_jitters_the_eye_within_its_strength` pins the
 draws. The floor is left out, being 0.
