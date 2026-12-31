@@ -48,6 +48,8 @@ pub struct GEntity {
     pub hidden_from: u64,
     /// CoD1's `disableGrenadeBounce` (`flags` 0x10000).
     pub grenades_pass: bool,
+    /// What a script last stored in the `health` of an entity that is no client (`+0x234`).
+    pub max_health: i32,
     /// `(model, tag)` pairs from `attach`, in call order; `getAttachSize`
     /// and friends index into this.
     pub attachments: Vec<(Atom, Atom)>,
@@ -141,6 +143,7 @@ impl GEntity {
             solid: true,
             hidden_from: 0,
             grenades_pass: false,
+            max_health: 0,
             attachments: Vec::new(),
             attach_ignore_collision: 0,
             hud: None,

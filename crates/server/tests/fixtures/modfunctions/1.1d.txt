@@ -1,0 +1,95 @@
+# 1.1d: tools/run_probe.sh client-probes/probe_mod_functions mp_carentan
+PROBE weapon m1garand_mp [xmodel/weapon_M1Garand] [mpweapon_m1garand]
+PROBE weapon M1GARAND_MP [xmodel/weapon_M1Garand] [mpweapon_m1garand]
+PROBE weapon thompson_mp [xmodel/weapon_thompson] [mpweapon_thompson]
+PROBE weapon thompson_semi_mp [xmodel/weapon_thompson] [mpweapon_thompson]
+PROBE weapon bar_slow_mp [xmodel/weapon_bar] [mpweapon_bar]
+PROBE weapon fraggrenade_mp [xmodel/weapon_MK2FragGrenade] [mpweapon_fraggrenade]
+PROBE weapon mg42_bipod_stand_mp [] [undefined]
+PROBE weapon none [] [undefined]
+PROBE weapon  [] [undefined]
+PROBE weapon nosuch_mp [] [undefined]
+PROBE parts 80 tag_origin back_low bip01 r finger42
+PROBE doors 000 110 000
+PROBE health origin 0 0 1 1
+PROBE health max200 200 100 200 200
+PROBE health zero 0
+PROBE center origin 0 0 0 | 0 0 0
+PROBE center moved 10.3 20.7 30.1 | 0 0 0
+PROBE center brush 0 -146.31 2446.08 30.5 | -183.105 0 0
+PROBE center brush 1 1782 2045.78 13.5 | 0 732.422 0
+PROBE center brush moved -136.01 2466.78 60.6 | -183.105 244.141 3.8147
+PROBE center trigger 0 1152 2464 -168 | 0 0 0
+PROBE pb_prone_crawl_left length 0.8 | 0
+PROBE pb_prone_crawl_left move 6.04375 34.419 2.45555 | 751.972 38.147 552.654
+PROBE pb_prone_crawl_left move 0.5 2.71935 15.4866 1.10486 | 347.853 627.518 860.333
+PROBE pb_prone_crawl_left move 0.13 0.77 5.30768 26.8207 1.92118 | 682.831 730.515 182.509
+PROBE pb_prone_crawl_left move 0.9 0.2 1.75185 7.2527 0.524287 | 851.989 699.997 287.473
+PROBE pb_prone_crawl_left turn 0 | 0
+PROBE pb_prone_crawl_left turn 0.5 -3.53714 | -137.568
+PROBE pb_prone_crawl_left turn 0.13 0.77 -1.51986 | -858.545
+PROBE pb_prone_crawl_left turn 0.9 0.2 3.28234 | 342.131
+PROBE pb_prone_crawl_left notes 100
+PROBE pb_crouchrun_death_drop length 1.16667 | 666.618
+PROBE pb_crouchrun_death_drop move 115.754 35.3538 0 | 198.364 820.16 0
+PROBE pb_crouchrun_death_drop move 0.5 26.4285 14.1148 0 | 528.336 807.762 0
+PROBE pb_crouchrun_death_drop move 0.13 0.77 67.1234 7.47265 0 | 366.211 654.697 0
+PROBE pb_crouchrun_death_drop move 0.9 0.2 -59.3329 -0.985629 0 | -930.786 -629.127 0
+PROBE pb_crouchrun_death_drop turn -9.65652 | -520.706
+PROBE pb_crouchrun_death_drop turn 0.5 -14.2398 | -845.909
+PROBE pb_crouchrun_death_drop turn 0.13 0.77 -4.75867 | -669.479
+PROBE pb_crouchrun_death_drop turn 0.9 0.2 9.35136 | 360.489
+PROBE pb_crouchrun_death_drop notes 100
+PROBE pb_stand_death_lowertorso length 3.16667 | 666.857
+PROBE pb_stand_death_lowertorso move 49.6064 18.9608 -4.74927e-05 | 438.69 801.086 -47.4927
+PROBE pb_stand_death_lowertorso move 0.5 41.7763 22.7421 -4.49907e-05 | 328.064 114.441 -44.9907
+PROBE pb_stand_death_lowertorso move 0.13 0.77 6.24014 8.90439 -9.85462e-06 | 142.574 386.238 -9.85462
+PROBE pb_stand_death_lowertorso move 0.9 0.2 23.5461 -41.3285 4.49907e-05 | 66.7572 -537.872 44.9907
+PROBE pb_stand_death_lowertorso turn 132.499 | 350.952
+PROBE pb_stand_death_lowertorso turn 0.5 41.0008 | 759.125
+PROBE pb_stand_death_lowertorso turn 0.13 0.77 73.0577 | 701.904
+PROBE pb_stand_death_lowertorso turn 0.9 0.2 -91.1085 | -518.799
+PROBE pb_stand_death_lowertorso notes 100
+PROBE pb_standjump_takeoff length 0.566667 | 666.678
+PROBE pb_standjump_takeoff move 0 0 0 | 0 0 0
+PROBE pb_standjump_takeoff move 0.5 -0.215885 -0.00377393 -37.8208 | -885.487 -773.928 -827.789
+PROBE pb_standjump_takeoff move 0.13 0.77 -0.0905096 -0.00158266 2.27878 | -509.62 -582.659 775.099
+PROBE pb_standjump_takeoff move 0.9 0.2 0.207534 0.00362765 17.4532 | 533.819 627.646 160.217
+PROBE pb_standjump_takeoff turn 0 | 0
+PROBE pb_standjump_takeoff turn 0.5 0 | 0
+PROBE pb_standjump_takeoff turn 0.13 0.77 0 | 0
+PROBE pb_standjump_takeoff turn 0.9 0.2 0 | 0
+PROBE pb_standjump_takeoff notes 100
+PROBE pb_prone_aim_grenade length 3.33333 | 333.309
+PROBE pb_prone_aim_grenade move 0 0 0 | 0 0 0
+PROBE pb_prone_aim_grenade move 0.5 0 0 0 | 0 0 0
+PROBE pb_prone_aim_grenade move 0.13 0.77 0 0 0 | 0 0 0
+PROBE pb_prone_aim_grenade move 0.9 0.2 0 0 0 | 0 0 0
+PROBE pb_prone_aim_grenade turn 0 | 0
+PROBE pb_prone_aim_grenade turn 0.5 -0.168501 | -501.141
+PROBE pb_prone_aim_grenade turn 0.13 0.77 0.822192 | 192.225
+PROBE pb_prone_aim_grenade turn 0.9 0.2 -1.39489 | -888.228
+PROBE pb_prone_aim_grenade notes 100
+PROBE pb_proneMG42gunner_fire_40left_level length 0.166667 | 666.678
+PROBE pb_proneMG42gunner_fire_40left_level move 0 0 0 | 0 0 0
+PROBE pb_proneMG42gunner_fire_40left_level move 0.5 0 0 0 | 0 0 0
+PROBE pb_proneMG42gunner_fire_40left_level move 0.13 0.77 0 0 0 | 0 0 0
+PROBE pb_proneMG42gunner_fire_40left_level move 0.9 0.2 -1.44081 18.8945 -10.6181 | -811.577 524.521 -120.163
+PROBE pb_proneMG42gunner_fire_40left_level turn 0 | 0
+PROBE pb_proneMG42gunner_fire_40left_level turn 0.5 0 | 0
+PROBE pb_proneMG42gunner_fire_40left_level turn 0.13 0.77 0 | 0
+PROBE pb_proneMG42gunner_fire_40left_level turn 0.9 0.2 0 | 0
+PROBE pb_proneMG42gunner_fire_40left_level notes 100
+PROBE pt_reload_stand_rifle length 2.1 | 0
+PROBE pt_reload_stand_rifle move 0 0 0 | 0 0 0
+PROBE pt_reload_stand_rifle move 0.5 0 0 0 | 0 0 0
+PROBE pt_reload_stand_rifle move 0.13 0.77 0 0 0 | 0 0 0
+PROBE pt_reload_stand_rifle move 0.9 0.2 0 0 0 | 0 0 0
+PROBE pt_reload_stand_rifle turn 0 | 0
+PROBE pt_reload_stand_rifle turn 0.5 0 | 0
+PROBE pt_reload_stand_rifle turn 0.13 0.77 0 | 0
+PROBE pt_reload_stand_rifle turn 0.9 0.2 0 | 0
+PROBE pt_reload_stand_rifle notes 100
+PROBE legs move 0 0 0 | 0 0 0
+PROBE legs turn 0 | 0
+PROBE done

@@ -30,6 +30,7 @@ more; the whole takes are in git at 3d5a0e8a4.
 | `leanhit` | 1.1d, 1.5b and UO, `client-probes/probe_leanhit` with a `--probe-uo-weapon direct` client | `leanhit_ab` |
 | `leanpvs` | 1.1d, `client-probes/probe_leanpvs` | `leanpvs_ab` |
 | `missiles` | 1.1d, 1.5b and UO, `client-probes/probe_skyshot`, `probe_satchelshot` and kin | `missile_edge_ab`, `uo_weapons_ab` |
+| `modfunctions` | 1.1d, 1.5b and UO, `client-probes/probe_mod_functions`, no client | `modfunctions_ab` |
 | `movers` | 1.1d, 1.5b and UO mover and ride probes (`--probe-ride`, `probe_legs`) | `movers_ab`, `push_ab`, `push_order_ab`, `push_candidate_ab`, `ride_ab`, `linkto_ab`, `legs_ab`, `sine_ab`, `spawnclip_ab`, `worldcopy_ab`, `predict_ab` |
 | `netchan` | 1.1d across a map end and an S&D round restart (`--save-roundrestart`) | `mapchange_ab`, `roundrestart_ab`, `two_clients` |
 | `noclass` | 1.1d, 1.5b and UO, `client-probes/probe_noclass` | `noclass_ab` |

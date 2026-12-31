@@ -63,6 +63,7 @@ mod miscmodel_ab;
 mod missile_ab;
 mod missile_edge_ab;
 mod model_bounds_ab;
+mod modfunctions_ab;
 mod mount_uo_ab;
 mod movers_ab;
 mod moves_ab;

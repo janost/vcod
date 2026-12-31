@@ -2423,13 +2423,13 @@ impl GameHost {
         Ok(())
     }
 
-    /// A weapon's 1-based wire index: [`crate::defs::Defs::weapon_index`]'s
+    /// A weapon's 1-based wire index: [`crate::defs::Defs::weapon_named`]'s
     /// fixed list on CoD1; on CoD2 `G_GetWeaponIndexForName`, which loads
     /// and appends a weapon not yet named (`builtins::cod2::register_weapon`).
     pub fn weapon_index(&mut self, name: &str) -> Option<usize> {
         match self.profile.weapons {
             WeaponNumbering::Registered => builtins::cod2::register_weapon(self, name),
-            WeaponNumbering::Fixed => self.defs.weapon_index(name),
+            WeaponNumbering::Fixed => self.defs.weapon_named(name),
         }
     }
 
@@ -3220,7 +3220,14 @@ impl Host for GameHost {
                 ));
             }
         }
-        self.set_field(cx, ent, field, value)
+        self.set_field(cx, ent, field, value)?;
+        if ent.0 < FIRST_HUD_ELEM
+            && cx.resolve_folded(field) == "health"
+            && let Some(e) = self.ents.get_mut_quiet(ent)
+        {
+            e.max_health = cx.as_int(value).unwrap_or(0);
+        }
+        Ok(())
     }
 
     /// Builtins whose handlers in every game render their arguments to a `String` and keep no atom

@@ -51,6 +51,7 @@ pub mod pmove;
 pub mod pmshared;
 pub mod props;
 pub mod rng;
+pub mod rootdelta;
 pub mod shader;
 pub mod skeleton;
 pub mod static_light;

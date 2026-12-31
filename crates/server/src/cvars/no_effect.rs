@@ -256,8 +256,9 @@ mod tests {
         out
     }
 
-    /// Every quoted word of the server's production source, lower case, and
-    /// the games whose server runs the code around it.
+    /// Every quoted word of the server's production source but the cvars it
+    /// only sets, lower case, and the games whose server runs the code
+    /// around it.
     fn named_in_source() -> BTreeMap<String, Vec<Game>> {
         fn walk(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {
@@ -293,8 +294,12 @@ mod tests {
                     continue;
                 }
                 let text = production(&std::fs::read_to_string(&file).unwrap());
+                let mut before = "";
                 for word in text.split('"') {
-                    if !word.is_empty()
+                    let written = before.ends_with("cvars.set(");
+                    before = word;
+                    if !written
+                        && !word.is_empty()
                         && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                     {
                         let of = named.entry(word.to_ascii_lowercase()).or_default();
