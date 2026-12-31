@@ -464,10 +464,10 @@ VERIFIED (the md5s).
   not -6, and the master fade and a shellshock's channel volumes go through
   it too.
 
-The three games' recordings on one demo each, all sounds replaced with noise of a
-known level, fit these within 0.6 dB: 1.1, 1.5 and United Offensive, a ring of
-eight directions at 250 units, four distances to 1400, a 2D stream and an
-ambient. VERIFIED (the recordings). vcod: `audio::spatial::Miles::sides`, row
+Recordings of the retail 1.1, 1.5 and United Offensive clients on one demo each,
+with noise of a known level in place of every sound, fit these within 1 dB: a
+ring of eight directions at 250 units, four distances to 1400, a 2D stream and
+an ambient. VERIFIED (the recordings). vcod: `audio::spatial::Miles::sides`, row
 `Cod1`; gate `each_game_plays_a_voice_at_its_miles_gains`.
 
 **Entity tracking.** VERIFIED (the decompilation): when a 3D-channel sound starts with an entity number
