@@ -6,7 +6,7 @@ use vcod_common::fguard;
 
 use vcod_cod2::net::{EntityView, Frame, PlayerView};
 use vcod_cod2::pmove::weapon::spread_for_weapon;
-use vcod_cod2::{cs, ps};
+use vcod_cod2::ps;
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
 use vcod_common::net::snapshot::ViewOwner;
@@ -24,7 +24,7 @@ use crate::play::cod2_weapons::{LevelWeapon, LevelWeapons};
 use vcod_cod2::net::events::ET_MISSILE;
 use vcod_cod2::net::flags::{
     EF_CROUCHING, EF_DEAD, EF_FRIEND_PING, EF_PING, EF_PRONE, EF_TURRET_STANCE as EF_TURRET,
-    PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
+    PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT, TEAM_SPECTATOR,
 };
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, SPECTATOR as PM_SPECTATOR};
 use vcod_common::pmove::aim::angle_subtract;
@@ -1012,13 +1012,13 @@ impl PlayerHud {
             if n == own || !(0..64).contains(&n) {
                 continue;
             }
-            let Some(team) = team_of(frame, n) else {
+            let Some(team) = frame.snap.client(n).map(|c| c.team()) else {
                 continue;
             };
-            if team == 3 {
+            if team == TEAM_SPECTATOR {
                 continue;
             }
-            let ours = team_of(frame, own).unwrap_or(0);
+            let ours = frame.snap.client(own).map_or(0, |c| c.team());
             if self.pings.len() < 64 {
                 self.pings.resize(64, Ping::default());
             }
@@ -1844,10 +1844,10 @@ impl PlayerHud {
         out: &mut Vec<HudQuad>,
     ) {
         let ps = &frame.snap.ps;
-        let Some(team) = team_of(frame, ps.client_num) else {
+        let Some(team) = frame.snap.client(ps.client_num).map(|c| c.team()) else {
             return;
         };
-        if team == 3 {
+        if team == TEAM_SPECTATOR {
             return;
         }
         let [x, y, w, h] = item.rect;
@@ -2122,14 +2122,15 @@ fn radius_frac(dist: f32) -> f32 {
 /// `iCompassFriendInfo` names. None for a player on no side.
 fn sightings(frame: &Frame, eye: glam::Vec3) -> Vec<Sighting> {
     let ps = &frame.snap.ps;
-    let Some(team) = team_of(frame, ps.client_num).filter(|&t| t != 0 && t != 3) else {
+    let own_team = frame.snap.client(ps.client_num).map(|c| c.team());
+    let Some(team) = own_team.filter(|&t| t != 0 && t != TEAM_SPECTATOR) else {
         return Vec::new();
     };
     let mate = |e: &&EntityView| {
         e.etype == 1
             && e.eflags & EF_DEAD == 0
             && e.number < 64
-            && team_of(frame, e.number as i32) == Some(team)
+            && frame.snap.client(e.number as i32).map(|c| c.team()) == Some(team)
     };
     let mates = frame.snap.entities.iter().filter(mate).map(|e| {
         let (at, angles) = frame.entity_place(e);
@@ -2145,16 +2146,6 @@ fn sightings(frame: &Frame, eye: glam::Vec3) -> Vec<Sighting> {
     mates
         .chain(decode_friend_info(info, eye.to_array(), pinged))
         .collect()
-}
-
-/// A client's `team` (0 free, 1 axis, 2 allies, 3 spectator).
-fn team_of(frame: &Frame, client: i32) -> Option<i32> {
-    let c = frame
-        .snap
-        .clients
-        .iter()
-        .find(|c| c.number as i32 == client)?;
-    Some(c.f[cs!("team")] as i32)
 }
 
 /// `weaponslots` byte `slot` (1 primary, 2 primaryb).

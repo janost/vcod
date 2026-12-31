@@ -38,7 +38,7 @@ use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
 use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
-use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
+use crate::play::cod2_predict::{Cod2Predictor, PredictStats, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
 use crate::play::cod2_sound::{self, ShotCues, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
@@ -235,7 +235,7 @@ pub struct Cod2Session {
     /// The map's world and its name: a gamestate for the same map keeps it.
     world: Option<(String, LevelWorld)>,
     /// The prediction counters since the last [`Self::take_predict_stats`].
-    predict_log: PredictLog,
+    predict_log: PredictStats,
     /// Runs on over the levels, as retail's one `rand()` does.
     jitter_rng: crate::fx::sim::Rng,
 }
@@ -324,17 +324,6 @@ impl Life {
     }
 }
 
-/// What `--net-probe` prints of the prediction each second.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct PredictLog {
-    pub frames: u64,
-    pub misses: u64,
-    /// Snapshots that moved the prediction at all, and past 0.1.
-    pub corrected: u64,
-    pub missed: u64,
-    pub max_correction: f32,
-}
-
 impl Cod2Session {
     fn new(sock: Option<UdpSocket>, client: Client) -> Self {
         let now = clock_now();
@@ -387,7 +376,7 @@ impl Cod2Session {
             rules_for: 0,
             predict_bodies: true,
             world: None,
-            predict_log: PredictLog::default(),
+            predict_log: PredictStats::default(),
             jitter_rng: crate::fx::sim::Rng::new(0x6a69_7474),
         }
     }
@@ -1297,25 +1286,11 @@ impl Cod2Session {
         [crandom() * v, crandom() * h]
     }
 
-    /// The counters [`PredictLog`] keeps, since the last call.
-    pub fn take_predict_stats(&mut self) -> PredictLog {
-        let s = self.level.predictor.stats;
-        let max = self.level.predictor.take_max();
-        let log = PredictLog {
-            frames: s.frames,
-            misses: s.misses,
-            corrected: s.corrected,
-            missed: s.missed,
-            max_correction: max,
-        };
-        let last = std::mem::replace(&mut self.predict_log, log);
-        PredictLog {
-            frames: log.frames - last.frames,
-            misses: log.misses - last.misses,
-            corrected: log.corrected - last.corrected,
-            missed: log.missed - last.missed,
-            max_correction: max,
-        }
+    /// The prediction counters since the last call.
+    pub fn take_predict_stats(&mut self) -> PredictStats {
+        let mut now = self.level.predictor.stats;
+        now.max_correction = self.level.predictor.take_max();
+        now.since(std::mem::replace(&mut self.predict_log, now))
     }
 
     /// `CG_DrawDisconnect` (Mac 0x1cd848, cod2-protocol.md 18.2): the server has not run the oldest
@@ -1407,14 +1382,6 @@ impl Cod2Session {
                 self.level.world_failed = Some(map.to_string());
             }
         }
-    }
-
-    /// 0 when the weapon's file is missing.
-    fn move_scale(&self, weapon: i32) -> f32 {
-        self.level
-            .weapons
-            .get(weapon)
-            .map_or(0.0, |w| w.def.float("moveSpeedScale"))
     }
 
     /// The view kick is added to `view` as `CL_CreateCmd` (Mac 0x189f0e) adds the cgame's aim
@@ -1668,10 +1635,9 @@ impl Cod2Session {
     fn predict(&mut self, fs: &Pk3Fs, draw_cmd: Option<UserCmd2>) {
         self.level.predicted = None;
         self.ensure_world(fs);
-        let Some(weapon) = self.view.snap.as_ref().map(|s| s.ps.weapon) else {
+        if self.view.snap.is_none() {
             return;
-        };
-        let scale = self.move_scale(weapon);
+        }
         let now = self.real_ms();
         self.place_brush_models();
         // `cg.nextSnap`'s solid entities where this frame draws them
@@ -1699,8 +1665,7 @@ impl Cod2Session {
             world,
             &bodies,
             frame.as_ref().map(|f| (f, snap.server_time.raw())),
-            Some(self.level.weapons.params()),
-            scale,
+            self.level.weapons.params(),
             now,
         ) else {
             return;

@@ -93,21 +93,20 @@ pub struct WeaponModels {
     pub gun_parts: Option<[Arc<vcod_cod4::xanimcalc::Parts>; 2]>,
 }
 
-/// `weapon:<name>` names its `worldModel[0]`, `weapon:<name>#<slot>` an item's camo slot (none on
-/// an empty one, where 1.7 drops the connection), `projectile:<name>` its `projectileModel`, any
-/// other key itself.
-pub fn visual_model(weapons: &HashMap<String, WeaponModels>, key: &str) -> Option<String> {
-    Some(match key.split_once(':') {
-        Some(("weapon", w)) => match w.split_once('#') {
-            Some((w, slot)) => {
-                let slot: usize = slot.parse().ok()?;
-                weapons.get(w)?.worlds.get(slot)?.clone()?
-            }
-            None => weapons.get(w)?.world.clone()?,
-        },
-        Some(("projectile", w)) => weapons.get(w)?.projectile.clone()?,
-        _ => key.to_string(),
-    })
+/// An item draws its camo's `worldModel[]` slot (none on an empty one, where 1.7 drops the
+/// connection), a missile its weapon's `projectileModel`.
+pub fn visual_model(
+    weapons: &HashMap<String, WeaponModels>,
+    visual: &crate::play::cod4::Visual,
+) -> Option<String> {
+    use crate::play::cod4::Visual;
+    match visual {
+        Visual::Model(name) => Some(name.clone()),
+        Visual::Item { weapon, slot: 0 } => weapons.get(weapon)?.world.clone(),
+        Visual::Item { weapon, slot } => weapons.get(weapon)?.worlds.get(*slot as usize)?.clone(),
+        Visual::Missile { weapon } => weapons.get(weapon)?.projectile.clone(),
+        Visual::Submodel(_) | Visual::Hidden => None,
+    }
 }
 
 use vcod_cod4::net::flags::WEAPCLASS_TURRET;

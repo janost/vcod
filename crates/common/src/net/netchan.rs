@@ -172,11 +172,7 @@ impl Netchan {
     /// `Netchan_Process`, then `CL_Netchan_Decode` keyed on [`Self::reliable`]: the payload past
     /// the sequence. `None` for a stale, duplicate or unfinished packet, `Err` for one too short.
     /// The codec is unused (CoD1's acknowledge is plain).
-    pub fn process_in(
-        &mut self,
-        packet: &[u8],
-        _huff: &Huffman,
-    ) -> anyhow::Result<Option<Vec<u8>>> {
+    pub fn process_in(&mut self, packet: &[u8]) -> anyhow::Result<Option<Vec<u8>>> {
         let ring = |nc: &Self, ack: i32| {
             latin1_bytes(&nc.reliable[ack as usize & (nc.reliable.len() - 1)])
         };
@@ -521,36 +517,18 @@ mod tests {
 
     #[test]
     fn in_order_sequences_pass_stale_dropped() {
-        let h = Huffman::new();
         let mut nc = Netchan::new(1234, 0);
         // 2-byte payloads sit entirely inside the unscrambled prefix.
-        assert!(
-            nc.process_in(&server_packet(1, b"aa"), &h)
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            nc.process_in(&server_packet(1, b"bb"), &h)
-                .unwrap()
-                .is_none()
-        ); // dup
-        assert!(
-            nc.process_in(&server_packet(3, b"cc"), &h)
-                .unwrap()
-                .is_some()
-        ); // gap ok
+        assert!(nc.process_in(&server_packet(1, b"aa")).unwrap().is_some());
+        assert!(nc.process_in(&server_packet(1, b"bb")).unwrap().is_none()); // dup
+        assert!(nc.process_in(&server_packet(3, b"cc")).unwrap().is_some()); // gap ok
         assert_eq!(nc.total_dropped, 1);
-        assert!(
-            nc.process_in(&server_packet(2, b"dd"), &h)
-                .unwrap()
-                .is_none()
-        ); // stale
+        assert!(nc.process_in(&server_packet(2, b"dd")).unwrap().is_none()); // stale
         assert_eq!(nc.incoming_sequence, 3);
     }
 
     #[test]
     fn fragments_reassemble() {
-        let h = Huffman::new();
         let mut nc = Netchan::new(1234, 0);
         let big = vec![7u8; FRAGMENT_SIZE + 100];
         let mut wire = big.clone();
@@ -565,19 +543,15 @@ mod tests {
         p2.extend_from_slice(&(FRAGMENT_SIZE as u16).to_le_bytes());
         p2.extend_from_slice(&100u16.to_le_bytes());
         p2.extend_from_slice(&wire[FRAGMENT_SIZE..]);
-        assert!(nc.process_in(&p1, &h).unwrap().is_none());
-        let out = nc.process_in(&p2, &h).unwrap().unwrap();
+        assert!(nc.process_in(&p1).unwrap().is_none());
+        let out = nc.process_in(&p2).unwrap().unwrap();
         assert_eq!(out, big);
         assert_eq!(nc.incoming_sequence, 10);
         assert_eq!(nc.total_dropped, 9, "the gap counts once, not once a piece");
         // 12's last piece never comes: 11 and 12 are lost.
         p1[..4].copy_from_slice(&(12u32 | FRAGMENT_BIT).to_le_bytes());
-        assert!(nc.process_in(&p1, &h).unwrap().is_none());
-        assert!(
-            nc.process_in(&server_packet(13, b"aa"), &h)
-                .unwrap()
-                .is_some()
-        );
+        assert!(nc.process_in(&p1).unwrap().is_none());
+        assert!(nc.process_in(&server_packet(13, b"aa")).unwrap().is_some());
         assert_eq!(nc.total_dropped, 11);
     }
 
@@ -616,7 +590,6 @@ mod tests {
 
     #[test]
     fn zero_length_terminal_fragment() {
-        let h = Huffman::new();
         let mut nc = Netchan::new(1234, 0);
         let big = vec![0u8; FRAGMENT_SIZE];
         let mut wire = big.clone();
@@ -628,37 +601,35 @@ mod tests {
         let mut p2 = (4u32 | FRAGMENT_BIT).to_le_bytes().to_vec();
         p2.extend_from_slice(&(FRAGMENT_SIZE as u16).to_le_bytes());
         p2.extend_from_slice(&0u16.to_le_bytes());
-        assert!(nc.process_in(&p1, &h).unwrap().is_none());
-        assert_eq!(nc.process_in(&p2, &h).unwrap().unwrap(), big);
+        assert!(nc.process_in(&p1).unwrap().is_none());
+        assert_eq!(nc.process_in(&p2).unwrap().unwrap(), big);
     }
 
     #[test]
     fn out_of_order_fragment_dropped() {
-        let h = Huffman::new();
         let mut nc = Netchan::new(1234, 0);
         let mut p = (10u32 | FRAGMENT_BIT).to_le_bytes().to_vec();
         p.extend_from_slice(&(FRAGMENT_SIZE as u16).to_le_bytes()); // start != 0
         p.extend_from_slice(&10u16.to_le_bytes());
         p.extend_from_slice(&[1u8; 10]);
-        assert!(nc.process_in(&p, &h).unwrap().is_none());
+        assert!(nc.process_in(&p).unwrap().is_none());
     }
 
     #[test]
     fn truncated_packets_rejected() {
-        let h = Huffman::new();
         let mut nc = Netchan::new(1234, 0);
         for n in 0..4 {
-            assert!(nc.process_in(&vec![0u8; n], &h).is_err(), "len {n}");
+            assert!(nc.process_in(&vec![0u8; n]).is_err(), "len {n}");
         }
         // Fragment header claims more bytes than the packet carries.
         let mut p = (1u32 | FRAGMENT_BIT).to_le_bytes().to_vec();
         p.extend_from_slice(&0u16.to_le_bytes());
         p.extend_from_slice(&500u16.to_le_bytes());
         p.extend_from_slice(&[0u8; 4]);
-        assert!(nc.process_in(&p, &h).unwrap().is_none());
+        assert!(nc.process_in(&p).unwrap().is_none());
         // Fragment bit set but no fragment header.
         let p = (2u32 | FRAGMENT_BIT).to_le_bytes().to_vec();
-        assert!(nc.process_in(&p, &h).unwrap().is_none());
+        assert!(nc.process_in(&p).unwrap().is_none());
     }
 
     /// Retail's `SV_Netchan_Transmit` scramble (cod_lnxded 0x808dc74)
@@ -695,7 +666,6 @@ mod tests {
 
     #[test]
     fn decode_matches_hand_rolled_encode() {
-        let h = Huffman::new();
         // A chat line with a `%` once desynced every later message.
         for key_string in [
             "vstr nextmap",
@@ -714,7 +684,7 @@ mod tests {
             let seq = 42u32;
             let copy = server_read(&latin1_bytes(key_string));
             let pkt = reference_encode(nc.challenge, seq, &copy, &payload);
-            let out = nc.process_in(&pkt, &h).unwrap().unwrap();
+            let out = nc.process_in(&pkt).unwrap().unwrap();
             assert_eq!(out, payload, "key string {key_string:?}");
         }
     }
@@ -924,7 +894,7 @@ mod tests {
         assert_eq!(sv.outgoing_sequence, 2);
         let mut got = None;
         for p in &pkts {
-            if let Some(m) = cl.process_in(p, &h).unwrap() {
+            if let Some(m) = cl.process_in(p).unwrap() {
                 got = Some(m);
             }
         }
@@ -956,7 +926,7 @@ mod tests {
         );
         let m = pkts
             .iter()
-            .filter_map(|p| cl.process_in(p, &h).unwrap())
+            .filter_map(|p| cl.process_in(p).unwrap())
             .next()
             .expect("message");
         let plain = h.decompress_block(&m[4..]);
@@ -1037,7 +1007,7 @@ mod tests {
         let mut cl = Netchan::new(1, 0);
         let mut got = None;
         for p in &pkts {
-            if let Some(m) = cl.process_in(p, &h).unwrap() {
+            if let Some(m) = cl.process_in(p).unwrap() {
                 got = Some(m);
             }
         }

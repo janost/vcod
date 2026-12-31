@@ -917,7 +917,7 @@ mod tests {
             let mut out = Vec::new();
             let huff = Huffman::new();
             for (_, pkt) in sv.take_outgoing() {
-                let msg = nc.process_in(&pkt, &huff).unwrap().unwrap();
+                let msg = nc.process_in(&pkt).unwrap().unwrap();
                 let num = nc.incoming_sequence;
                 let mut r = MsgReader::new(&msg[4..], &huff);
                 let (mut cmds, mut flags) = (Vec::new(), None);
@@ -1084,7 +1084,7 @@ mod tests {
         sv.tick(now);
         let huff = Huffman::new();
         for (_, pkt) in sv.take_outgoing() {
-            let _ = nc.process_in(&pkt, &huff);
+            let _ = nc.process_in(&pkt);
         }
         pipelined(&mut sv, &mut nc, &["score"], now);
         assert!(sv.take_outgoing().is_empty());

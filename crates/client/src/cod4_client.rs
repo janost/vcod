@@ -1101,15 +1101,12 @@ impl Cod4Client {
             .trails_made
             .retain(|n| scene.entities.iter().any(|d| d.number == *n));
         for d in &scene.entities {
-            let Visual::Model(name) = &d.visual else {
-                continue;
-            };
-            let Some(("projectile", w)) = name.split_once(':') else {
+            let Visual::Missile { weapon } = &d.visual else {
                 continue;
             };
             let Some(trail) = e
                 .weapons
-                .get(w)
+                .get(weapon)
                 .and_then(|a| a.effects.get("projTrailEffect"))
             else {
                 continue;
@@ -1270,12 +1267,14 @@ impl Cod4Client {
         const MASK: u32 = 0x0080_6c31;
         let (fwd, _, _) = crate::camera::basis(cam.yaw, cam.pitch);
         let end = cam.pos + fwd * 8192.0;
-        let trace = self.session.world().map_or(8192.0, |w| {
-            8192.0
-                * w.clip
-                    .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
-                    .fraction
-        });
+        let trace = || {
+            self.session.world().map_or(8192.0, |w| {
+                8192.0
+                    * w.clip
+                        .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
+                        .fraction
+            })
+        };
         let dof = self.level.dof.frame(
             &scene.view,
             &scene.dof,
@@ -2304,10 +2303,7 @@ impl Cod4Client {
 
     /// The xmodel `d` draws, by name.
     fn model_of(&self, d: &Drawn) -> Option<String> {
-        let Visual::Model(name) = &d.visual else {
-            return None;
-        };
-        crate::cod4_fly::visual_model(&self.weapons, name)
+        crate::cod4_fly::visual_model(&self.weapons, &d.visual)
     }
 
     /// Hidden parts skip surfaces of the whole model's upload (`R_SkinXModel`, cod4-client-view.md

@@ -314,7 +314,7 @@ pub fn probe(
     let mut fx_last = start;
     let (mut cues_sec, mut fx_sec, mut events_sec) = (0usize, 0usize, 0usize);
     let (mut cues_all, mut fx_all, mut events_all) = (0usize, 0usize, 0usize);
-    let mut predict_all = PredictLog::default();
+    let mut predict_all = PredictStats::default();
     // The obituaries as the HUD resolves them.
     let hud = crate::cod2_hud::Cod2Hud::default();
     let loc = vcod_common::localize::Localized::load(fs, "english");

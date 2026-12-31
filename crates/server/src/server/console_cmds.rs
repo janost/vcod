@@ -1291,7 +1291,7 @@ mod tests {
         sv.tick(t);
         let huff = Huffman::new();
         for (_, pkt) in sv.take_outgoing() {
-            let _ = nc.process_in(&pkt, &huff);
+            let _ = nc.process_in(&pkt);
         }
         let step = Duration::from_millis(500);
         let mut at = t;
@@ -1556,9 +1556,8 @@ mod tests {
         let mut sv = Server::new(cfg(), t);
         let mut nc = begun(&mut sv, t);
         sv.tick(t);
-        let huff = Huffman::new();
         for (_, pkt) in sv.take_outgoing() {
-            let _ = nc.process_in(&pkt, &huff);
+            let _ = nc.process_in(&pkt);
         }
         for i in 0..8 {
             sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
@@ -1566,7 +1565,7 @@ mod tests {
         sv.push_console("quit");
         sv.tick(t);
         let whole = (sv.take_outgoing().into_iter())
-            .filter_map(|(_, pkt)| nc.process_in(&pkt, &huff).unwrap())
+            .filter_map(|(_, pkt)| nc.process_in(&pkt).unwrap())
             .count();
         assert_eq!(whole, 2, "both of `SV_FinalMessage`'s passes");
     }
@@ -1596,7 +1595,7 @@ mod tests {
         sv.tick(t);
         let huff = Huffman::new();
         for (_, pkt) in sv.take_outgoing() {
-            let _ = nc.process_in(&pkt, &huff);
+            let _ = nc.process_in(&pkt);
         }
         sv.handle_packet(addr(9), &oob("rcon pw quit"), t);
         assert!(sv.quit_requested());
@@ -1648,7 +1647,7 @@ mod tests {
         let out = sv.take_outgoing();
         assert_eq!(out.len(), 2);
         for (_, pkt) in out {
-            let msgbytes = nc.process_in(&pkt, &huff).unwrap().unwrap();
+            let msgbytes = nc.process_in(&pkt).unwrap().unwrap();
             let mut r = MsgReader::new(&msgbytes[4..], &huff);
             loop {
                 match r.read_byte() {
@@ -1895,7 +1894,7 @@ mod tests {
         sv.tick(t);
         let huff = Huffman::new();
         for (_, pkt) in sv.take_outgoing() {
-            let _ = nc.process_in(&pkt, &huff);
+            let _ = nc.process_in(&pkt);
         }
         sv.handle_packet(addr(9), &oob("rcon pw killserver"), t);
         assert!(!sv.quit_requested());

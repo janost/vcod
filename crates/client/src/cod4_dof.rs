@@ -180,7 +180,7 @@ impl ViewDof {
         ps: &ViewPs,
         dof: &PsDof,
         ads: Option<[f32; 2]>,
-        trace: f32,
+        trace: impl FnOnce() -> f32,
         now: i32,
     ) -> Dof {
         // `cg.frametime`: the whole clock on a level's first frame, 0 in a frozen demo.
@@ -208,7 +208,7 @@ impl ViewDof {
 
 /// `CG_UpdateAdsDof` without an aim assist target (cod4-client-view.md 12): last frame's six `now`
 /// moved toward the sight's targets.
-fn sight_dof(now: [f32; 6], ps: &ViewPs, trace: f32, dt: f32) -> [f32; 6] {
+fn sight_dof(now: [f32; 6], ps: &ViewPs, trace: impl FnOnce() -> f32, dt: f32) -> [f32; 6] {
     let up = ps.pos_frac;
     let dead = ps.pm_type >= PM_DEAD;
     if up == 0.0 && !dead {
@@ -216,6 +216,7 @@ fn sight_dof(now: [f32; 6], ps: &ViewPs, trace: f32, dt: f32) -> [f32; 6] {
     }
     // blur near things up to 30 short of what the view meets, at most
     // 256 out; push the far blur out past it, from 2500
+    let trace = trace();
     let sharp_from = if trace < 256.0 { trace - 30.0 } else { 256.0 }.max(1.0);
     let far_from = if trace > 2500.0 { trace } else { 2500.0 };
     let target = [1.0, sharp_from, far_from, far_from * 4.0, 6.0, 0.0];
@@ -533,21 +534,31 @@ mod tests {
         let pd = PsDof::default();
         // a demo that opens with the sight up: the gun's blur is whole at once, the first step
         // half way; held there it stays
-        let opened = v.frame(&ps(1.0), &pd, None, 200.0, 5000);
+        let opened = v.frame(&ps(1.0), &pd, None, || 200.0, 5000);
         assert_eq!((opened.near_blur, opened.near_end), (6.0, 85.0));
-        assert_eq!(v.frame(&ps(1.0), &pd, None, 200.0, 5000), opened, "frozen");
-        let hip = v.frame(&ps(0.0), &pd, Some([2.0, 8.0]), 200.0, 5016);
+        assert_eq!(
+            v.frame(&ps(1.0), &pd, None, || 200.0, 5000),
+            opened,
+            "frozen"
+        );
+        let hip = v.frame(
+            &ps(0.0),
+            &pd,
+            Some([2.0, 8.0]),
+            || panic!("traced at the hip"),
+            5016,
+        );
         assert!(!hip.used(), "{hip:?}");
         // halfway up: the hip and sighted values lerped
-        let d = v.frame(&ps(0.5), &pd, Some([2.0, 8.0]), 200.0, 5032);
+        let d = v.frame(&ps(0.5), &pd, Some([2.0, 8.0]), || 200.0, 5032);
         assert_eq!((d.near_start, d.near_end), (0.5, 85.0));
         assert_eq!((d.viewmodel_start, d.viewmodel_end), (1.0, 4.0));
         assert!(d.used());
         // up: eased to the targets
         for k in 0..200 {
-            v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), 200.0, 5048 + k * 16);
+            v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), || 200.0, 5048 + k * 16);
         }
-        let d = v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), 200.0, 8248);
+        let d = v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), || 200.0, 8248);
         assert_eq!((d.near_start, d.near_end), (1.0, 170.0));
         assert_eq!((d.far_start, d.far_end), (2500.0, 10000.0));
         assert_eq!((d.near_blur, d.far_blur), (6.0, 0.0));
@@ -555,13 +566,13 @@ mod tests {
             scripted: [0.0, 100.0, 500.0, 2000.0, 6.0, 1.8],
             ..pd
         };
-        let d = v.frame(&ps(1.0), &script, None, 200.0, 8264);
+        let d = v.frame(&ps(1.0), &script, None, || 200.0, 8264);
         assert_eq!(d.scene(), script.scripted, "a script's win");
         let dead = ViewPs {
             pm_type: PM_DEAD,
             ..ps(0.0)
         };
-        let d = v.frame(&dead, &pd, None, 200.0, 8280);
+        let d = v.frame(&dead, &pd, None, || 200.0, 8280);
         assert_eq!((d.near_end, d.far_start), (116.0, 628.0), "the dead ease");
     }
 

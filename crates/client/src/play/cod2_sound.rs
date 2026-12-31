@@ -16,7 +16,6 @@ use crate::audio::{LoopSounds, MixCommand};
 use crate::play::cod2_events::{Event2, surface_name};
 use crate::play::cod2_weapons::LevelWeapons;
 
-pub(crate) use vcod_cod2::net::flags::PMF_FIRST_PERSON;
 /// The configstring `EV_SOUND_ALIAS`'s parm indexes from (Mac 0x1e4650:
 /// `CL_GetConfigString(parm + 0x24e)`).
 const CS_SOUND_ALIASES: usize = 0x24e;
@@ -82,7 +81,7 @@ pub fn whizby(muzzle: Vec3, hit: Vec3, view: Vec3) -> Option<Vec3> {
 /// to the stance's height (retail's fallback without a `tag_flash`). `None` for a shooter not in
 /// the snapshot.
 pub(crate) fn muzzle_point(snap: &SnapshotView, shooter: i32, view: Vec3) -> Option<Vec3> {
-    if snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && shooter == snap.ps.client_num {
+    if snap.ps.is_first_person_body(shooter) {
         return Some(view);
     }
     let e = snap.entity(u32::try_from(shooter).ok()?)?;
@@ -125,7 +124,7 @@ pub fn cues(
     let on_ent = |alias: String| Cue::on(alias, e.entity, e.pos);
     let at_point = |alias: String| Cue::new(alias, Source::Point(e.pos));
     // The `_plr` aliases: the playerstate's own body seen first person.
-    let plr = snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && e.entity == snap.ps.client_num as u32;
+    let plr = snap.ps.is_first_person_body(e.entity as i32);
     let p = if plr { "_plr" } else { "" };
     let block = |base: i32| {
         (base..base + ev::SURFACE_EVENTS)
@@ -267,8 +266,7 @@ pub fn cues(
             out.push(at_point(format!("{base}_{surf}")));
             // The shooter's drawn `tag_flash`, else `CG_CalcMuzzlePoint`'s
             // view or stance point.
-            let first =
-                snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && e.other_entity == snap.ps.client_num;
+            let first = snap.ps.is_first_person_body(e.other_entity);
             let muzzle = u32::try_from(e.other_entity)
                 .ok()
                 .filter(|_| !first)
@@ -410,6 +408,7 @@ mod tests {
     use crate::play::cod2_events::EventTracker;
     use vcod_cod2::net::capture::{Capture, Dir};
     use vcod_cod2::net::delta::EntityState2;
+    use vcod_cod2::net::flags::PMF_FIRST_PERSON;
     use vcod_cod2::net::oob::{self, Reply};
     use vcod_cod2::net::{Client, NetView};
     use vcod_common::pk3::Pk3Fs;

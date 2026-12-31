@@ -8,7 +8,7 @@ use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::delta::ClientState2;
 use vcod_cod2::net::protocol::{CS_GAME_TYPE, CS_LAYOUT_118, CS_MAP_NAME};
 use vcod_cod2::net::{ConfigStrings, Frame};
-use vcod_cod2::{cs, es, ps};
+use vcod_cod2::{es, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::net::protocol::CsRange;
@@ -494,8 +494,7 @@ fn localized(frame: &Frame, loc: &Localized, keys: &KeyText, index: i32) -> Opti
 /// leaves out.
 pub fn board_client(clients: &[ClientState2], n: u32) -> Option<(String, i32)> {
     let c = clients.iter().find(|c| c.number == n)?;
-    let team = c.f[cs!("team")] as i32;
-    Some((c.name(), team))
+    Some((c.name(), c.team()))
 }
 
 /// A hudelem's text before its label merges in: a value prints as `%g`

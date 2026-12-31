@@ -1,7 +1,7 @@
 //! CoD4 1.7 client-side prediction (`CG_PredictPlayerState`, docs/research/cod4-client-view.md 5).
 //!
-//! The frame's own cmd goes on last and is not kept: a capture's client, and vcod live, send cmds
-//! less often than a frame, so the next frame builds its own off the same cmds.
+//! The frame's own cmd goes on last and is not kept, so the next frame builds its own off the same
+//! cmds.
 //!
 //! `oldVelocity` is not on the wire: what the last replay reached at the snapshot's `commandTime`
 //! is carried over. Item pickups are not predicted.

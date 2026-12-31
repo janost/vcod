@@ -53,6 +53,10 @@ impl Cod4Session {
 pub enum Visual {
     /// An xmodel by name.
     Model(String),
+    /// An item's weapon by name, in its `worldModel[]` slot.
+    Item { weapon: String, slot: u32 },
+    /// A missile's weapon by name.
+    Missile { weapon: String },
     /// Inline brush model `*N`.
     Submodel(usize),
     /// Nothing, under `EF_NODRAW`: it still moves, blocks and sounds (cod4-client-view.md 15.1).
@@ -969,17 +973,13 @@ pub(super) fn visual(
         ET_HELICOPTER => Visual::Model(model_cs(gs, e.0[es_word!(ET_GENERAL, "un2")])?),
         // An item's `index` is its weapon plus 128 times its camo (cod4-netfields.md 10), whose
         // `worldModel[]` slot it draws (`iw3mp.exe` 0x4328bf..0x4328e7).
-        ET_ITEM => {
-            let name = weapon(index & 0x7f)?;
-            Visual::Model(match index >> 7 {
-                0 => format!("weapon:{name}"),
-                slot => format!("weapon:{name}#{slot}"),
-            })
-        }
-        ET_MISSILE => Visual::Model(format!(
-            "projectile:{}",
-            weapon(e.0[es_word!(ET_GENERAL, "weapon")])?
-        )),
+        ET_ITEM => Visual::Item {
+            weapon: weapon(index & 0x7f)?,
+            slot: index >> 7,
+        },
+        ET_MISSILE => Visual::Missile {
+            weapon: weapon(e.0[es_word!(ET_GENERAL, "weapon")])?,
+        },
         _ => return None,
     })
 }

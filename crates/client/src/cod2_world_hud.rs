@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3, Vec4};
+use vcod_cod2::es;
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::material::MaterialFile;
 use vcod_cod2::net::{ConfigStrings, Frame};
-use vcod_cod2::{cs, es};
 use vcod_common::asset_source::AssetSource;
 
 use crate::fx::sim::FxQuad;
@@ -294,14 +294,7 @@ impl Signs {
 /// cgame sets its timer (cod2-hud.md 19.2).
 fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, put: &mut dyn FnMut(Vec3, Size, &str)) {
     let ps = &frame.snap.ps;
-    let team_of = |client: i32| {
-        frame
-            .snap
-            .clients
-            .iter()
-            .find(|c| c.number as i32 == client)
-            .map(|c| c.f[cs!("team")] as i32)
-    };
+    let team_of = |client: i32| frame.snap.client(client).map(|c| c.team());
     let Some(viewer) = team_of(ps.client_num) else {
         return;
     };
