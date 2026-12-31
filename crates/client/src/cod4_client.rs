@@ -1267,12 +1267,14 @@ impl Cod4Client {
         const MASK: u32 = 0x0080_6c31;
         let (fwd, _, _) = crate::camera::basis(cam.yaw, cam.pitch);
         let end = cam.pos + fwd * 8192.0;
-        let trace = self.session.world().map_or(8192.0, |w| {
-            8192.0
-                * w.clip
-                    .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
-                    .fraction
-        });
+        let trace = || {
+            self.session.world().map_or(8192.0, |w| {
+                8192.0
+                    * w.clip
+                        .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
+                        .fraction
+            })
+        };
         let dof = self.level.dof.frame(
             &scene.view,
             &scene.dof,

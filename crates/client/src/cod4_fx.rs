@@ -2331,7 +2331,7 @@ impl Cod4Effects {
         hit: &BulletHit,
     ) -> Vec<Play> {
         let w = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| self.weapons.get(w));
-        let Some(w) = w.filter(|_| hit.hit).cloned() else {
+        let Some(impact_type) = w.filter(|_| hit.hit).map(|w| w.impact_type) else {
             return Vec::new();
         };
         // The first contact, then the penetration's exits (impact flag 4)
@@ -2348,7 +2348,7 @@ impl Cod4Effects {
         );
         let mut out = Vec::new();
         for (at, normal, surf, flags, struck) in contacts {
-            let Some(name) = impact_effect(&self.impacts, w.impact_type, surf, flags) else {
+            let Some(name) = impact_effect(&self.impacts, impact_type, surf, flags) else {
                 continue;
             };
             match self.resolve(&name) {

@@ -115,17 +115,15 @@ pub fn client_name(c: &ClientState) -> String {
     vcod_common::text::latin1(&bytes)
 }
 
-/// Unlike common's `info_value_for_key` the key matches case-blind and the bytes read lossy.
+/// Unlike common's `info_value_for_key` the key matches case-blind and the value reads as latin1.
 pub fn info_value(info: &[u8], key: &str) -> Option<String> {
-    let s = vcod_common::text::latin1(info);
-    let parts: Vec<&str> = s.split('\\').collect();
-    parts
-        .iter()
-        .skip(1)
-        .step_by(2)
-        .zip(parts.iter().skip(2).step_by(2))
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.to_string())
+    let mut parts = info.split(|&b| b == b'\\').skip(1);
+    while let (Some(k), Some(v)) = (parts.next(), parts.next()) {
+        if k.eq_ignore_ascii_case(key.as_bytes()) {
+            return Some(vcod_common::text::latin1(v));
+        }
+    }
+    None
 }
 
 /// The snapshots kept from before a step, shed at twice that: the 32 a delta reaches, and the
