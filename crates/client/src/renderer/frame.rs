@@ -1238,6 +1238,7 @@ impl Renderer {
         }
         if let Some(t) = surface_tex {
             self.queue.present(t);
+            crate::frame_prof::presented();
         }
         if let Some(t) = self.ssao.timer_mut() {
             t.collect(&self.device);

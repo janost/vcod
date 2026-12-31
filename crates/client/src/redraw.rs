@@ -52,6 +52,7 @@ impl App {
         if let Err(e) = self.gpu_fault(|app| app.rebuild_renderer(event_loop)) {
             return self.fail(event_loop, e);
         }
+        frame_prof::input_read();
         self.mouse_frame();
         // Ahead of the script menus, which load off the map's own search
         // path. A drop or a failed load ends the game with its reason.

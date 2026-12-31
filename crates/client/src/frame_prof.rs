@@ -100,9 +100,11 @@ pub enum Count {
     /// Draws skipped because the frame's indirect args or entity records
     /// were past their reserve.
     SkippedDraws,
+    /// Microseconds from the mouse's read to the present's return, 0 when nothing was presented.
+    InputUs,
 }
 
-const COUNTS: usize = 17;
+const COUNTS: usize = 18;
 const COUNT_NAMES: [&str; COUNTS] = [
     "draws",
     "models",
@@ -121,6 +123,7 @@ const COUNT_NAMES: [&str; COUNTS] = [
     "huddraws",
     "entcalls",
     "skippeddraws",
+    "inputus",
 ];
 
 /// The GPU pass groups the renderer stamps, in file order: the main pass up to the split, the
@@ -146,6 +149,7 @@ struct State {
     begun: Instant,
     ms: [f64; STAGES],
     counts: [u64; COUNTS],
+    input_read: Instant,
     /// The open spans, innermost last, and the one being charged.
     open: Vec<usize>,
     running: Option<(usize, Instant)>,
@@ -176,6 +180,7 @@ pub fn init() {
                 begun: Instant::now(),
                 ms: [0.0; STAGES],
                 counts: [0; COUNTS],
+                input_read: Instant::now(),
                 open: Vec::new(),
                 running: None,
             });
@@ -252,6 +257,20 @@ pub fn count(c: Count, n: usize) {
     }
     if let Some(s) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         s.counts[c as usize] += n as u64;
+    }
+}
+
+/// The frame takes the mouse now: [`Count::InputUs`] starts.
+pub fn input_read() {
+    if on() {
+        with(|s| s.input_read = Instant::now());
+    }
+}
+
+/// The frame's picture went to the screen's queue: [`Count::InputUs`] ends.
+pub fn presented() {
+    if on() {
+        with(|s| s.counts[Count::InputUs as usize] = s.input_read.elapsed().as_micros() as u64);
     }
 }
 
