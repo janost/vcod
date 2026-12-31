@@ -364,8 +364,9 @@ units on the origin.
 - `crate::screen_blend` runs render commands 10 and 9 on the gamma scene
   after the world's post effects (`vc_hdr`, `vc_grade`, bloom) and before
   the HUD.
-- `AudioSystem::set_shellshock`: per-channel volumes in `VoiceTable`, the
-  loop and the end cue on entity 1023.
+- `AudioSystem::set_shellshock`: the channel volumes and the room through
+  CoD2's priorities (cod2-sound.md 7.13), the loop and the end cue on entity
+  1023.
 - `ShellShock::register` loads the gamestate's names at the cgame's start
   (`cgame_init` in `lib.rs`, a map load or `vid_restart`); a file that
   fails drops the game with retail's text. A name a later configstring

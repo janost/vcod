@@ -327,15 +327,25 @@ impl TurnCap {
     }
 }
 
+/// What a frame of shellshock does with the channels' volumes and the room.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ShockMix {
+    Hold {
+        /// By `audio::alias::Channel` index (syscall 0xd8).
+        volumes: [f32; 11],
+        /// The room type and its wet level (syscall 0xd9).
+        room: String,
+        wet: f32,
+        fade_ms: i32,
+    },
+    /// Both go back to what the shock covers.
+    Release { fade_ms: i32 },
+}
+
 /// The sound half's per-frame state (`0x3002f2d0`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShockSound {
-    /// By `audio::alias::Channel` index, multiplied into every voice
-    /// (syscall 0xd8).
-    pub volumes: [f32; 11],
-    /// The room type and its wet level (syscall 0xd9).
-    pub room: String,
-    pub wet: f32,
+    pub mix: ShockMix,
     /// `shellshock_loop` blended toward `shellshock_loop_silent` by this
     /// (syscall 0xc3), refreshed while `Some`.
     pub loop_blend: Option<f32>,
@@ -346,9 +356,7 @@ pub struct ShockSound {
 impl ShockSound {
     fn idle(cue: Option<(&'static str, i32)>) -> ShockSound {
         ShockSound {
-            volumes: [1.0; 11],
-            room: "generic".into(),
-            wet: 0.0,
+            mix: ShockMix::Release { fade_ms: 0 },
             loop_blend: None,
             cue,
         }
@@ -442,6 +450,15 @@ impl ShellShock {
             self.loaded.insert(name.to_string(), p);
         }
         self.loaded.get(name).and_then(Option::as_ref)
+    }
+
+    /// The channel volumes of record `index`, 0 the console's.
+    pub fn volumes(&mut self, fs: &Pk3Fs, index: usize, name: &str) -> Option<[f32; 11]> {
+        match index {
+            0 => self.local.as_ref().map(|(p, ..)| p.volumes),
+            _ if name.is_empty() => None,
+            _ => self.params(fs, name).map(|p| p.volumes),
+        }
     }
 
     /// The gamestate's registration (cgame 0x30021a3a..0x30021a77, 1.5 0x30022d00, UO 0x3002c7c0).
@@ -592,11 +609,15 @@ impl ShellShock {
         } else {
             1.0
         };
-        let volumes = p.volumes.map(|v| (v - 1.0) * f + 1.0);
-        let (room, wet) = if f == 0.0 {
-            ("generic".to_string(), 0.0)
+        let mix = if f == 0.0 {
+            ShockMix::Release { fade_ms: 0 }
         } else {
-            (p.room.clone(), f * p.wet)
+            ShockMix::Hold {
+                volumes: p.volumes.map(|v| (v - 1.0) * f + 1.0),
+                room: p.room.clone(),
+                wet: f * p.wet,
+                fade_ms: 0,
+            }
         };
         let until_loop_off = p
             .loop_end_delay_ms
@@ -617,9 +638,7 @@ impl ShellShock {
             None
         };
         ShockSound {
-            volumes,
-            room,
-            wet,
+            mix,
             loop_blend,
             cue,
         }
@@ -859,18 +878,20 @@ mod tests {
         let (start, dur) = (10_000, 5000);
         let at = |s: &mut ShellShock, t: i32| s.sound(&p, start, dur, start + t);
         let first = at(&mut s, 125);
-        assert!(
-            (first.volumes[0] - 0.55).abs() < 1e-6,
-            "{:?}",
-            first.volumes
-        );
-        assert_eq!(first.room, "underwater");
-        assert_eq!(first.wet, 0.25);
+        let held = |s: &ShockSound| match &s.mix {
+            ShockMix::Hold {
+                volumes, room, wet, ..
+            } => (*volumes, room.clone(), *wet),
+            m => panic!("{m:?}"),
+        };
+        let (volumes, room, wet) = held(&first);
+        assert!((volumes[0] - 0.55).abs() < 1e-6, "{volumes:?}");
+        assert_eq!((room.as_str(), wet), ("underwater", 0.25));
         assert_eq!(first.loop_blend, Some(0.0));
         assert_eq!(first.cue, None);
         let full = at(&mut s, 2000);
-        for (a, b) in full.volumes.iter().zip(p.volumes) {
-            assert!((a - b).abs() < 1e-6, "{:?}", full.volumes);
+        for (a, b) in held(&full).0.iter().zip(p.volumes) {
+            assert!((a - b).abs() < 1e-6, "{full:?}");
         }
         // The end cue at 3500, a frame late plays 16 ms in.
         let end = at(&mut s, 3516);
@@ -878,12 +899,9 @@ mod tests {
         assert_eq!(at(&mut s, 3532).cue, None);
         // Mod fade: off 2.5 s after 4250.
         let fading = at(&mut s, 4250 + 1250);
-        assert!((fading.volumes[0] - 0.55).abs() < 1e-6);
+        assert!((held(&fading).0[0] - 0.55).abs() < 1e-6);
         let off = at(&mut s, 4250 + 2500);
-        assert_eq!(
-            (off.room.as_str(), off.wet, off.volumes),
-            ("generic", 0.0, [1.0; 11])
-        );
+        assert_eq!(off.mix, ShockMix::Release { fade_ms: 0 });
         // Loop: half faded a second past 3500, gone at 5500.
         assert_eq!(at(&mut s, 4500).loop_blend, Some(0.5));
         assert_eq!(at(&mut s, 5500).loop_blend, None);

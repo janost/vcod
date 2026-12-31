@@ -46,6 +46,7 @@ use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::scriptmenu::ITEM_TYPE_GAME_MESSAGE_WINDOW;
 use vcod_common::material::TexFilter;
 
+use crate::audio::MixCommand;
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
 use crate::console::shell::{Shell, dvar_vec2};
@@ -227,6 +228,8 @@ pub(crate) struct Cod4Hud {
     pub(crate) chat_field: Option<crate::hud::ChatField>,
     /// The `s` (true) and `k` (false) commands, each as the alias its slot named when it came.
     local_sounds: Vec<(String, bool)>,
+    /// A script's reverbs and channel volumes since the last frame.
+    mix_commands: Vec<MixCommand>,
     /// The compass's enemy pings (cod4-hud.md 15).
     radar: crate::cod4_radar::Radar,
     /// The helicopters and planes the compass draws.
@@ -266,6 +269,10 @@ impl Cod4Hud {
     /// Since the last call, in order; true starts an alias, false stops it.
     pub(crate) fn take_local_sounds(&mut self) -> Vec<(String, bool)> {
         std::mem::take(&mut self.local_sounds)
+    }
+
+    pub(crate) fn take_mix_commands(&mut self) -> Vec<MixCommand> {
+        std::mem::take(&mut self.mix_commands)
     }
 
     /// `CL_ParseGamestate` restarts the cgame: what the last level left on the HUD goes.
@@ -334,6 +341,14 @@ impl Cod4Hud {
             if let (true, Some(x)) = (text.starts_with(b"a "), &mut self.selected) {
                 x.weapon = vcod_common::text::atoi(&vcod_common::text::latin1(&text[2..])) as u8;
                 x.at = x.at.max(now);
+            }
+            let words = vcod_common::text::cmd_tokenize(
+                vcod_common::game::Game::Cod4,
+                &vcod_common::text::latin1(&text),
+            );
+            if let Some(m) = MixCommand::parse(&words) {
+                self.mix_commands.push(m);
+                continue;
             }
             let Some(cmd) = Command::parse(&text) else {
                 continue;

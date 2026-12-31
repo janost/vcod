@@ -794,6 +794,11 @@ impl Cod4Client {
         }
         prof.next(Stage::Events);
         self.events(cx);
+        // The view weapon's 0x455700, whose own sounds vcod does not play.
+        let gun = !self.free && scene.third_person.is_none() && scene.view.draws_gun();
+        if gun && scene.view.view_weapon() != 0 {
+            cx.audio.breath_volumes(None);
+        }
         prof.next(Stage::Fx);
         self.effects_frame(cx, &scene);
         self.marked.0 = scene.entities;
@@ -988,6 +993,10 @@ impl Cod4Client {
             } else if let Some(id) = self.round.local_voices.remove(&alias) {
                 cx.audio.stop_voice(id);
             }
+        }
+        for m in self.hud.take_mix_commands() {
+            let volumes = |i| crate::play::cod4_shock::script_volumes(&self.session, i);
+            cx.audio.mix_command(m, volumes);
         }
         // The script menus' `play` (cod4-hud.md 20).
         for alias in self.session.menus.take_sounds() {

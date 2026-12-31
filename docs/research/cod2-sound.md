@@ -456,6 +456,7 @@ VERIFIED. Its sound arms:
 | `p <ms>` | `Scr_MusicStop` (0x19c458), the fade rounded to ms | `SND_StopMusic` (0x4ca2c): 0 stops at once, else a fade that a second `p` leaves alone |
 | `q <volume> <ms>` | `Scr_SoundFade` (0x19923c), `%c %f %i` | `SND_FadeAllSounds` (0x4cef2): 0 ms to 0 stops every sound |
 | `r ...` | `setReverb` | `SND_SetEnvironmentEffects`, six words |
+| `D ...`, `E ...`, `F ...` | `deactivateReverb`, `setChannelVolumes`, `deactivateChannelVolumes` | 7.12, 7.13 |
 
 VERIFIED for the letters, the format strings and the index bound
 (`index - 1 < 0x100`); INFERRED for the music and fade arms' behaviour, which
@@ -578,7 +579,49 @@ flag. VERIFIED. The dry level fades and is read by no reverb or volume call;
 `fulldrylevel` (flag 8) is read only by the blend validation. INFERRED (no
 reader in the channel functions). `lfe percentage` is stored at alias +0x38
 and read by no sound function. INFERRED (no read of alias +0x38 in the
-export's `SND_` channel functions). vcod's `audio::cod2::EnvEffects`.
+export's `SND_` channel functions). vcod's `audio::mix::Priorities`.
+
+### 7.13 Channel volumes
+
+`CG_ServerCommand` (Mac 0x1e2ea4) turns four words of `E <priority> <shock>
+<fade s>` into `SND_SetChannelVolumes(prio, volumes, ms)`
+(`CG_SetChannelVolCmd`, 0x1e29aa), `volumes` the eleven of shellshock record
+`shock`, and three of `F <priority> <fade s>` into
+`SND_DeactivateChannelVolumes(prio, ms)` (`CG_DeactivateChannelVolCmd`,
+0x1e2900); other counts print an error. No bound is on the priority or the
+record. VERIFIED (the decompile).
+
+- Four priorities of 0x88 bytes (`DAT_010d67b4`), each channel's level as
+  current, target and rate, and an active byte. `SND_SetChannelVolumes`
+  (0x4a2de) and `SND_DeactivateChannelVolumes` (0x4a3b0) are 7.12's two over
+  eleven levels: a set starts from the levels in force and takes over unless a
+  higher priority is active; the end of the one in force hands its levels to
+  the next lower active one, which fades to its own target. VERIFIED (the
+  decompile).
+- Priority 1 (`snd_channelvolprio_holdbreath`) is the breath's (cod2-hud.md
+  16.2), 3 (`_shellshock`) the shock's (`CG_UpdateShellShock`, 0x1d7528); no
+  client code sets 2 (`_pain`). With no breath held, `CG_AddPlayerWeapon`
+  deactivates 1 on each frame that has a view weapon, so a script's priority 1
+  is heard only without one. VERIFIED (the callers, the branch).
+- The server sends record 0 for a shock that was not precached. That is
+  `cg_shellshock`'s, and `CG_Init`'s `memset` of `cgs` leaves its volumes at 0
+  until the first such command: every channel goes silent. VERIFIED (the
+  decompile).
+- `SND_StopSounds` ends priorities 1 to 3 unless its argument has bit 0x10, and
+  the reverb's two unless it has bit 1. A level's start, a map restart and a
+  `soundFade` to 0 pass 0, a `vid_restart` 1. `SND_Save` (0x4d36a) writes the
+  slots of both, `SND_Restore` (0x4da8c) reads them back. VERIFIED (the
+  decompile).
+
+CoD4's client does the same over its 64 channels, VERIFIED (the instructions,
+`iw3mp.exe`): the commands `r` 0x44b8a0, `D` 0x44b9f0, `E` 0x44bab0, `F`
+0x44bbb0; the reverb's set 0x5c5270 and end 0x5c5360, the volumes' 0x5c4ae0 and
+0x5c4ba0; the stop 0x5c6220 with the same bits. The view weapon (0x456d00) runs
+the breath (0x455700, its mix 0x455620), which ends priority 1 when none is
+held. That record 0 (0x7323f0) starts as zeros there is INFERRED.
+
+vcod: `audio::mix::MixCommand` for both games, whose `Priorities` every game's
+shellshock goes through.
 
 ## 8. Speaker maps
 

@@ -3700,7 +3700,7 @@ impl App {
     /// no retail counterpart and keeps its ambient.
     fn vid_restart_stop_sounds(&mut self) {
         if !self.mode.keeps_sounds_on_vid_restart() {
-            self.audio.stop_all();
+            self.audio.stop_all_but_room();
         }
     }
 

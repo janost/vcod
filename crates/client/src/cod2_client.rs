@@ -401,7 +401,9 @@ impl Cod2Client {
         audio.crossfade_ambient(cx.fs, &cs3, ambient.as_deref(), fade);
         let blends = s.sound_blends();
         audio.set_sound_blends(cx.fs, &blends);
-        for c in s.take_sound_commands() {
+        let commands = s.take_sound_commands();
+        let cs = s.configstrings();
+        for c in commands {
             use play::cod2_sound::SoundCommand as Sc;
             match c {
                 Sc::Local(a) => {
@@ -410,8 +412,7 @@ impl Cod2Client {
                 Sc::Music(a) => audio.music_play(cx.fs, &a),
                 Sc::MusicStop(ms) => audio.music_stop(ms),
                 Sc::Fade(v, ms) => audio.sound_fade(v, ms),
-                Sc::Reverb { prio, wet, fade_ms } => audio.set_environment(prio, wet, fade_ms),
-                Sc::ReverbOff { prio, fade_ms } => audio.deactivate_environment(prio, fade_ms),
+                Sc::Mix(m) => audio.mix_command(m, |i| self.view_fx.shock_volumes(cs, cx.fs, i)),
             }
         }
         let (loops, missiles) = s.loop_sounds();
@@ -535,14 +536,18 @@ impl Cod2Client {
             dt * 1000.0,
             [out.shock.mouse.max_pitch, out.shock.mouse.max_yaw],
         );
-        for alias in &out.breath.cues {
+        let breath = out.breath.as_ref();
+        if let Some(b) = breath {
+            audio.breath_volumes(b.volumes);
+        }
+        for alias in breath.iter().flat_map(|b| &b.cues) {
             let v = audio.play_local(cx.fs, alias);
             if *alias == "weap_sniper_breathin" {
                 let ms = v.and_then(|v| audio.voice_ms(v));
                 self.view_fx.breath_in_ms(ms.unwrap_or(0));
             }
         }
-        if out.breath.heartbeat {
+        if breath.is_some_and(|b| b.heartbeat) {
             let pos = cam.pos;
             audio.hold(
                 cx.fs,

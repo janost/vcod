@@ -125,10 +125,15 @@ impl AudioSystem {
     }
 
     /// Before any voice's volume is set, as `S_Update` does (0x44e890 the
-    /// master, 0x44e7a0 the music slot). The master landing on 0 stops every
+    /// master, 0x44e7a0 the music slot, 0x44f430 the room). The master landing on 0 stops every
     /// sound; the music at 0 closes it.
     pub(super) fn advance_fades(&mut self, ms: f32) {
         self.advance_ambient_ramps(ms);
+        self.channel_levels.advance(ms);
+        self.table.set_channel_volumes(self.channel_levels.levels());
+        self.room_levels.advance(ms);
+        let [wet] = self.room_levels.levels();
+        self.set_room_wet(wet);
         let f = &mut self.music.fade;
         if f.rate != 0.0 {
             f.level += f.rate * ms;
