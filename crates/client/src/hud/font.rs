@@ -443,8 +443,12 @@ pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
 /// `UI_TextWidth` on the 640 grid before its truncation, for CoD2 and CoD4: the row's texels, an
 /// int, times `R_NormalizedTextScale` in one product (cod2-fonts-menus.md 1.3).
 pub fn text_units(font: &Font, text: &str, scale: f32) -> f32 {
+    on_grid(font, widest_row(font, text, 1.0), scale)
+}
+
+fn on_grid(font: &Font, texels: f32, scale: f32) -> f32 {
     let pixel_height = (48.0 / font.glyph_scale).round();
-    widest_row(font, text, 1.0) * (48.0 * scale / pixel_height)
+    texels * (48.0 * scale / pixel_height)
 }
 
 /// `s` units to a texel.
@@ -476,21 +480,49 @@ pub(crate) fn line_end(font: &Font, c: char, scale: f32, left: f32, pen: &mut [f
 /// Every prefix of `text` by its end in bytes, with the [`measure`] of it.
 pub fn prefix_widths(font: &Font, text: &str, scale: f32) -> impl Iterator<Item = (usize, f32)> {
     let s = font.glyph_scale * font.unit_scale() * scale;
-    let advance = move |c: char| font.glyphs[glyph_index(c)].advance * s;
+    prefix_sums(text, move |c| font.glyphs[glyph_index(c)].advance * s)
+}
+
+/// [`prefix_widths`] in [`trap_width`]s, or `exact` in whole [`text_units`].
+pub fn prefix_units(
+    font: &Font,
+    text: &str,
+    scale: f32,
+    exact: bool,
+) -> impl Iterator<Item = (usize, f32)> {
+    let advance = move |c| match exact {
+        false => trap_advance(font, c),
+        true => font.glyphs[glyph_index(c)].advance,
+    };
+    prefix_sums(text, advance).map(move |(end, texels)| {
+        let width = match exact {
+            false => trap_units(font, texels, scale),
+            true => on_grid(font, texels, scale).trunc(),
+        };
+        (end, width)
+    })
+}
+
+/// Every prefix of `text` by its end in bytes, with its widest row's sum of `advance`.
+fn prefix_sums(text: &str, advance: impl Fn(char) -> f32) -> impl Iterator<Item = (usize, f32)> {
     // A `^` at the end is literal until the next character makes it a code or a pair.
-    let (mut width, mut caret) = (0.0f32, false);
+    let (mut widest, mut row, mut caret) = (0.0f32, 0.0, false);
     text.char_indices().map(move |(at, c)| {
         let code = caret && is_colour_code(c);
         let pair = caret && c == '^';
         if caret && !code {
-            width += advance('^');
+            row += advance('^');
+            widest = widest.max(row);
         }
         caret = c == '^' && !pair;
-        if !(caret || code || pair) {
-            width += advance(c);
-        }
-        let end = at + c.len_utf8();
-        (end, if caret { width + advance('^') } else { width })
+        row = match c {
+            '\n' | '\r' => 0.0,
+            _ if caret || code || pair => row,
+            _ => row + advance(c),
+        };
+        widest = widest.max(row);
+        let open = if caret { row + advance('^') } else { row };
+        (at + c.len_utf8(), widest.max(open))
     })
 }
 
@@ -498,7 +530,6 @@ pub fn prefix_widths(font: &Font, text: &str, scale: f32) -> impl Iterator<Item 
 /// truncated to an int. A glyph with no advance measures as `.` (0x4dec50).
 /// `scale` is the trap's (cod11-hud-protocol.md 6).
 pub fn trap_width(font: &Font, text: &str, scale: f32) -> f32 {
-    let dot = font.glyphs[b'.' as usize].advance;
     let (mut widest, mut x) = (0.0f32, 0.0);
     for c in visible(text) {
         if c == '\n' {
@@ -506,12 +537,20 @@ pub fn trap_width(font: &Font, text: &str, scale: f32) -> f32 {
             x = 0.0;
             continue;
         }
-        let a = font.glyphs[glyph_index(c)].advance;
-        x += if a == 0.0 { dot } else { a };
+        x += trap_advance(font, c);
     }
-    let widest = widest.max(x);
-    let use_scale = scale * font.glyph_scale;
-    (f64::from(widest) * f64::from(use_scale)).trunc() as f32
+    trap_units(font, widest.max(x), scale)
+}
+
+fn trap_advance(font: &Font, c: char) -> f32 {
+    match font.glyphs[glyph_index(c)].advance {
+        0.0 => font.glyphs[b'.' as usize].advance,
+        a => a,
+    }
+}
+
+fn trap_units(font: &Font, texels: f32, scale: f32) -> f32 {
+    (f64::from(texels) * f64::from(scale * font.glyph_scale)).trunc() as f32
 }
 
 /// `R_TextHeight` (CoDMP.exe 0x4df540), what the UI's syscall 0x44
@@ -930,11 +969,25 @@ pub(super) mod tests {
     #[test]
     fn each_prefix_measures_as_it_does_alone() {
         let f = test_font();
-        for text in ["", "ab c", "a^1b^^c^", "^^1^x^", "^1^2^3", "^^^4d^8é"] {
+        for text in [
+            "",
+            "ab c",
+            "a^1b^^c^",
+            "^^1^x^",
+            "^1^2^3",
+            "^^^4d^8é",
+            "abc\nd^\nef",
+        ] {
             let ends: Vec<_> = prefix_widths(&f, text, 0.7).collect();
             assert_eq!(ends.len(), text.chars().count());
             for (end, width) in ends {
                 assert_eq!(width, measure(&f, &text[..end], 0.7), "{:?}", &text[..end]);
+            }
+            for (end, width) in prefix_units(&f, text, 0.7, false) {
+                assert_eq!(width, trap_width(&f, &text[..end], 0.7));
+            }
+            for (end, width) in prefix_units(&f, text, 0.7, true) {
+                assert_eq!(width, text_units(&f, &text[..end], 0.7).trunc());
             }
         }
     }

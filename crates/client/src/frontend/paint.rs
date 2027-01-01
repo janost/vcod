@@ -843,6 +843,12 @@ impl Painter<'_> {
         // Byte offsets: the line's start, where it can end and where the next one then starts.
         let (mut start, mut p, mut line_end, mut next) = (0, 0, 0, 0);
         let (mut measured, mut line_w) = (total, 0.0);
+        // The widths past `start`, and the one up to `p`.
+        let widths = |start: usize| {
+            let text = &shown[start..];
+            (self.font(scale)).map(|f| font::prefix_units(f, text, scale.scale, self.exact))
+        };
+        let (mut ahead, mut width) = (widths(0), 0.0);
         loop {
             let c = text[p..].chars().next().unwrap_or('\0');
             if matches!(c, ' ' | '\t' | '\n' | '\0') {
@@ -850,12 +856,13 @@ impl Painter<'_> {
                 next = p + 1;
                 line_w = measured;
             }
-            measured = self.width(&shown[start..p], scale);
+            measured = width;
             let breaks = (line_end != start && measured > rect_w)
                 || matches!(c, '\n' | '\0')
                 || (c == ' ' && measured > aim);
             if !breaks {
                 p += c.len_utf8();
+                width = ahead.as_mut().and_then(Iterator::next).map_or(0.0, |w| w.1);
                 continue;
             }
             if p != start {
@@ -872,6 +879,7 @@ impl Painter<'_> {
             line_w = 0.0;
             y += step;
             (start, p, line_end) = (next, next, next);
+            (ahead, width) = (widths(start), 0.0);
         }
     }
 
@@ -1433,6 +1441,8 @@ mod tests {
         let item = item.clone();
         let lines = p.wrap_lines(&text, &item);
         assert_eq!(lines.len(), 2, "{lines:?}");
+        // Its width is summed once, not for each character.
+        assert_eq!(p.wrap_lines(&"a".repeat(200_000), &item).len(), 1);
         // Packing to the rect's width would put more words on the first.
         let mut greedy = 0;
         while p.width(&vec!["word"; greedy + 1].join(" "), scale) < item.rect[2] {

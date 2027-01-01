@@ -194,11 +194,15 @@ const ITEM_AUTOWRAPPED: u32 = 0x80_0000;
 
 /// A break goes where [`line_break`] allows; a line loses its newline and the next starts past any
 /// whitespace.
-fn break_lines<'s>(s: &'s str, width: f32, measure: &impl Fn(&str) -> f32) -> Vec<&'s str> {
+fn break_lines<'s, W: Iterator<Item = (usize, f32)>>(
+    s: &'s str,
+    width: f32,
+    widths: &impl Fn(&'s str) -> W,
+) -> Vec<&'s str> {
     let mut lines = Vec::new();
     let mut rest = s;
     while !rest.is_empty() {
-        let (line, tail) = rest.split_at(line_break(rest, width, measure));
+        let (line, tail) = rest.split_at(line_break(rest, width, widths(rest)));
         lines.push(line.trim_end_matches('\n'));
         rest = tail.trim_start_matches(|c: char| c.is_ascii_whitespace());
     }
@@ -207,8 +211,14 @@ fn break_lines<'s>(s: &'s str, width: f32, measure: &impl Fn(&str) -> f32) -> Ve
 
 /// The lines of `s` in a rect `width` wide. A centred text that overflows keeps the fewest lines at
 /// the narrowest width that still gives that many, tried in steps of 8 (cod4-hud.md 12.4).
-fn wrap_lines(s: &str, width: f32, centred: bool, measure: impl Fn(&str) -> f32) -> Vec<&str> {
-    let full = measure(s);
+/// `widths` is [`line_break`]'s.
+fn wrap_lines<'s, W: Iterator<Item = (usize, f32)>>(
+    s: &'s str,
+    width: f32,
+    centred: bool,
+    widths: impl Fn(&'s str) -> W,
+) -> Vec<&'s str> {
+    let full = widths(s).last().map_or(0.0, |w| w.1);
     let rect = width as i32;
     let balanced = (centred && width != 0.0 && full > width)
         .then(|| {
@@ -216,10 +226,12 @@ fn wrap_lines(s: &str, width: f32, centred: bool, measure: impl Fn(&str) -> f32)
             let even = (full / lines as f32).ceil() as i32;
             (even..rect)
                 .step_by(8)
-                .find(|&w| break_lines(s, w as f32, &measure).len() as i32 == lines)
+                // enough for any rect up to 2048 wide
+                .take(128)
+                .find(|&w| break_lines(s, w as f32, &widths).len() as i32 == lines)
         })
         .flatten();
-    break_lines(s, balanced.unwrap_or(rect) as f32, &measure)
+    break_lines(s, balanced.unwrap_or(rect) as f32, &widths)
 }
 
 struct Paint<'a> {
@@ -298,7 +310,9 @@ impl Paint<'_> {
         };
         let mut baseline = top;
         let mut drawn = Vec::new();
-        for line in wrap_lines(s, self.rect[2], align == 1, |t| self.width(t)) {
+        let (f, scale, _) = self.font();
+        let widths = |t| font::prefix_widths(f, t, scale).map(|(end, w)| (end, w.trunc()));
+        for line in wrap_lines(s, self.rect[2], align == 1, widths) {
             if !line.is_empty() {
                 let lx = x - anchor * self.width(line);
                 drawn.push(self.text_at(line, [lx, baseline], out));
@@ -829,7 +843,12 @@ mod tests {
     /// A unit a character.
     #[test]
     fn wrapped_text_breaks_at_spaces_and_balances_centred_lines() {
-        let m = |t: &str| t.len() as f32;
+        let m = |t: &str| {
+            (1..=t.len())
+                .map(|n| (n, n as f32))
+                .collect::<Vec<_>>()
+                .into_iter()
+        };
         assert_eq!(wrap_lines("aaa bbb ccc", 7.0, false, m), ["aaa bbb", "ccc"]);
         assert_eq!(
             wrap_lines("aaaaaaaaa bb", 4.0, false, m),
@@ -844,6 +863,12 @@ mod tests {
             ["a b c d e f g h i j", "k l"]
         );
         assert_eq!(wrap_lines(s, 20.0, true, m), ["a b c d e f", "g h i j k l"]);
+        // no width up to the rect's gives the two lines its full width asks for
+        let wide = |t| m(t).map(|(n, w)| (n, w * 4.7e8));
+        let start = std::time::Instant::now();
+        let lines = wrap_lines("aa aa aa", 4.5 * 4.7e8, true, wide);
+        assert_eq!(lines, ["aa", "aa", "aa"]);
+        assert!(start.elapsed().as_secs() < 5);
     }
 
     fn gamestate() -> Gamestate {

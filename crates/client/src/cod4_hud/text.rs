@@ -124,10 +124,10 @@ const GLOW_OFFSETS: [(f32, f32); 4] = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (
 
 /// `R_TextLineWrapPosition` (`iw3mp.exe` 0x5f1f80, cod4-hud.md 4): how much of `s` its first line
 /// takes; a word wider than the line runs on to the next break.
-pub(crate) fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) -> usize {
+/// `widths` gives every prefix's end and width.
+pub(crate) fn line_break(s: &str, width: f32, widths: impl Iterator<Item = (usize, f32)>) -> usize {
     let mut last_gap = None;
-    for (at, ch) in s.char_indices() {
-        let through = at + ch.len_utf8();
+    for ((at, ch), (through, wide)) in s.char_indices().zip(widths) {
         if ch == '\n' {
             return through;
         }
@@ -137,7 +137,7 @@ pub(crate) fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) ->
         // A colour code has no width, its caret alone would.
         let code = ch == '^' && s[through..].starts_with(|c: char| c.is_ascii_digit());
         match last_gap {
-            Some(gap) if !code && measure(&s[..through]) > width => return gap,
+            Some(gap) if !code && wide > width => return gap,
             _ => {}
         }
     }
@@ -150,13 +150,15 @@ pub(super) const MESSAGE_SCALE: f32 = 0.25;
 /// `iw3mp.exe` 0x45eba0, cod4-hud.md 4. Only a line broken for its width drops the next one's
 /// leading spaces and carries the colour over.
 pub(super) fn wrap_message(f: &Font, text: &str, width: f32) -> Vec<String> {
-    let measure = |t: &str| font::measure(f, t, MESSAGE_SCALE / f.unit_scale());
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut colour = '7';
     let mut rest = text;
     while !rest.is_empty() {
-        let (head, tail) = rest.split_at(line_break(rest, width, &measure));
+        let (head, tail) = rest.split_at({
+            let widths = font::prefix_widths(f, rest, MESSAGE_SCALE / f.unit_scale());
+            line_break(rest, width, widths)
+        });
         rest = tail;
         colour = last_colour(head).unwrap_or(colour);
         let ended = head.strip_suffix('\n');
