@@ -618,7 +618,10 @@ pub fn probe(
                         let map = net::info_value_for_key(&gs.configstrings[0], "mapname")
                             .unwrap_or_default()
                             .to_string();
-                        watch.aliases = all.for_map(&map);
+                        watch.aliases = match client.protocol().is_uo() {
+                            true => all.for_uo_map(&map),
+                            false => all.for_map(&map),
+                        };
                         println!(
                             "sound aliases: {} of {} apply on {map:?}",
                             watch.aliases.len(),

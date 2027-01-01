@@ -666,7 +666,11 @@ impl Renderer {
                 } else {
                     texture_settings::Mips::chain(name, &load_level)
                 };
-                if sh.is_none() && !mesh::is_overlay(mat) && world_type_draws_opaque(fs, name) {
+                if cod1
+                    && sh.is_none()
+                    && !mesh::is_overlay(mat)
+                    && scriptless_draws_opaque(fs, name)
+                {
                     assets::force_opaque(&mut img);
                 }
                 let cut = assets::has_cutout_alpha(&img);
@@ -2053,16 +2057,15 @@ pub(super) fn uploads_cutout(img: &Image, levels: &[Vec<u8>]) -> bool {
             .any(|l| l.iter().skip(3).step_by(4).any(|&a| a < 128))
 }
 
-/// Whether a script-less `<type>@<image>` world material draws opaque: no stage of its
-/// `.stype` alpha-tests and the first does not blend, so nothing reads its image's alpha
-/// (docs/research/cod11-shader-scripts.md, "World shader types").
-pub(super) fn world_type_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool {
-    crate::entity_material::skin_type(name)
-        .and_then(|kind| {
-            fs.load::<RawFile>(&format!("shadertypes/world/{kind}.stype"))
-                .ok()
-        })
-        .is_some_and(|file| stype_draws_opaque(&file.text()))
+/// Whether a CoD1 world material without a script draws opaque, so nothing reads its image's
+/// alpha: one with no `<type>@` always (0x4fc440), else when no stage of its `.stype` alpha-tests
+/// and the first does not blend (docs/research/cod11-shader-scripts.md, "World shader types").
+pub(super) fn scriptless_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool {
+    let Some(kind) = crate::entity_material::skin_type(name) else {
+        return true;
+    };
+    fs.load::<RawFile>(&format!("shadertypes/world/{kind}.stype"))
+        .is_ok_and(|file| stype_draws_opaque(&file.text()))
 }
 
 /// A `<type>@<image>` material's `.stype`, `$texturename` bound to the image, as retail
@@ -2081,8 +2084,8 @@ pub(super) fn image_type(fs: &dyn AssetSource, dir: &str, name: &str) -> Option<
 }
 
 /// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
-/// [`image_type`]: those that blend, alpha-test or are overlays. With more samples than one the
-/// alpha-tested ones keep the world pass's cut and coverage.
+/// [`image_type`]: those that blend, alpha-test, are overlays or have a stage past the lightmap.
+/// With more samples than one the alpha-tested ones keep the world pass's cut and coverage.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -2099,7 +2102,7 @@ pub(super) fn templated_world_types(
             let st = &sh.stages[0];
             let own = match st.alpha_func {
                 Some(_) => samples == 1,
-                None => st.blend.is_some() || mesh::is_overlay(m),
+                None => st.blend.is_some() || mesh::is_overlay(m) || sh.stages.len() > 1,
             };
             own.then(|| Material::from_shader(&sh))
         })
