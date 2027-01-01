@@ -1077,7 +1077,11 @@ mod tests {
         sim::install(Some(clock.clone()));
         crate::frame_clock::wall_ms();
         clock.stand_still(std::time::Duration::from_secs(60));
-        m.open_by_name("popup_summary", &gs);
+        // nothing to unlock: the match's end popup gives way to the summary
+        m.open_by_name("popup_unlock", &gs);
+        let drawn = |m: &ScriptMenus| m.drawn().iter().map(|o| o.name.clone()).collect::<Vec<_>>();
+        let summary = ["popup_summary", "popup_summary_body"];
+        assert_eq!(drawn(&m), summary);
         // ms on, the body's way left, the XP to the next of rank 1's 30
         for (on, below, xp) in [
             (0, 400.0, "30"),
@@ -1095,6 +1099,13 @@ mod tests {
             assert_eq!(y(xp), y("XP Required:"), "{on} ms on, no {xp}: {texts:?}");
         }
         sim::install(None);
+        // a page of unlocks stays until the player closes it
+        m.escape(&gs);
+        m.command(b"v player_unlock_page \"1\"", &gs);
+        m.open_by_name("popup_unlock", &gs);
+        assert_eq!(drawn(&m), ["popup_unlock", "popup_unlock_page1"]);
+        m.escape(&gs);
+        assert_eq!(drawn(&m), summary, "after the page");
     }
 
     /// cod4-hud.md 12.5: retail's server leaves `g_scriptMainMenu` at `class_marines` after the
