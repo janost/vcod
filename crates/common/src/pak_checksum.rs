@@ -24,10 +24,11 @@ pub fn entry_count(path: &Path) -> Result<usize> {
 }
 
 /// The file's tail holding the end of central directory (22 bytes plus a
-/// comment of at most 64 KiB), the record's offset in it, the file's length.
+/// comment of at most 64 KiB), the record's offset in it, the file's length. `Err` on a zip64,
+/// which the engines do not read and whose count of entries has no limit.
 fn end_record(f: &mut (impl Read + Seek)) -> Result<(Vec<u8>, usize, u64)> {
     let len = f.seek(SeekFrom::End(0))?;
-    let tail = len.min(22 + 0xffff);
+    let tail = len.min(2 << 16);
     f.seek(SeekFrom::Start(len - tail))?;
     let mut buf = vec![0u8; tail as usize];
     f.read_exact(&mut buf)?;
@@ -35,8 +36,19 @@ fn end_record(f: &mut (impl Read + Seek)) -> Result<(Vec<u8>, usize, u64)> {
         .rev()
         .find(|&i| buf[i..i + 4] == *b"PK\x05\x06")
         .context("no end of central directory record")?;
+    let ends = (20..=eocd).filter(|&i| buf[i..i + 4] == *b"PK\x05\x06");
+    if ends
+        .into_iter()
+        .any(|i| buf[i - 20..i - 16] == *b"PK\x06\x07")
+    {
+        bail!("a zip64 archive");
+    }
     Ok((buf, eocd, len))
 }
+
+/// The most bytes of a central directory: a reader holds it all, and its names again. CoD2's
+/// `iw_13.iwd`, the largest, has 1.5 MB.
+const MAX_DIRECTORY: usize = 16 << 20;
 
 /// The central directory's CRC-32 of every entry whose uncompressed size is
 /// not 0, in directory order: what `FS_LoadZipFile` feeds the checksum.
@@ -47,6 +59,9 @@ pub fn entry_crcs(mut f: impl Read + Seek) -> Result<Vec<u32>> {
     let count = u16_at(&buf, eocd + 10);
     let cd_size = u32_at(&buf, eocd + 12) as usize;
     let cd_off = u32_at(&buf, eocd + 16) as u64;
+    if cd_size > MAX_DIRECTORY {
+        bail!("its directory has {cd_size} bytes, over {MAX_DIRECTORY}");
+    }
     if cd_off + cd_size as u64 > len {
         bail!("central directory past the end of the file");
     }
