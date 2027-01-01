@@ -48,7 +48,7 @@ struct Ease {
 
 impl Ease {
     fn at(&self, now: i32) -> f32 {
-        let t = (now - self.start).max(0);
+        let t = now.wrapping_sub(self.start).max(0);
         if self.ms <= 0 || t >= self.ms {
             return self.to;
         }
@@ -56,7 +56,7 @@ impl Ease {
     }
 
     fn running(&self, now: i32) -> bool {
-        self.start + self.ms > now
+        self.start.wrapping_add(self.ms).wrapping_sub(now) > 0
     }
 
     /// The next ease, on from where this one aimed.
@@ -127,7 +127,7 @@ impl Throb {
         // A beat's last leg moves on once the regen pause, less three
         // beats, has run since the hurt.
         let beat_ms: i32 = LEGS.iter().map(|l| l.1).sum();
-        if self.leg == 0 && now >= self.hurt_at - 3 * beat_ms + REGEN_PAUSE_MS {
+        if self.leg == 0 && now.wrapping_sub(self.hurt_at) >= REGEN_PAUSE_MS - 3 * beat_ms {
             self.beat += 1;
         }
     }
@@ -221,7 +221,7 @@ impl Cod4Damage {
             time,
             &self.view_kick,
         );
-        self.flash_end = now + FLASH_MS;
+        self.flash_end = now.wrapping_add(FLASH_MS);
         if (yaw, pitch) != NO_DIRECTION {
             self.mark(time, yaw);
         }
@@ -259,7 +259,7 @@ impl Cod4Damage {
     /// The red over the whole screen (`iw3mp.exe` 0x42c600): the hit's pitch kick, 5 at most, fading
     /// over its half second.
     pub(crate) fn flash(&self, now: i32) -> [f32; 4] {
-        let left = (self.flash_end - now).max(0) as f32 / FLASH_MS as f32;
+        let left = self.flash_end.wrapping_sub(now).max(0) as f32 / FLASH_MS as f32;
         [
             0.2,
             0.0,
@@ -310,7 +310,7 @@ impl Cod4Damage {
             [half_w, near],
         ];
         let live = self.icons.iter().filter_map(|icon| {
-            let age = now - icon.start;
+            let age = now.wrapping_sub(icon.start);
             (age > 0 && age < icon.ms).then_some((icon, age))
         });
         live.map(|(icon, age)| {
@@ -378,6 +378,14 @@ pub(crate) mod tests {
         assert_eq!((q.ease.to, q.ease.ms, q.beating), (0.0, 700, false));
         q.step(0.9, 3000);
         assert_eq!(q.ease.at(3000), 0.0);
+        let at = |ms: i32| (i32::MAX - 100).wrapping_add(ms);
+        let mut p = Throb::default();
+        p.reset();
+        p.step(0.5, at(0));
+        assert_eq!(p.ease.at(at(75)), 0.5, "across the wrap");
+        p.step(0.5, at(150));
+        p.step(0.5, at(470));
+        assert!((p.ease.to - 0.6).abs() < 1e-6 && p.beat == 0);
     }
 
     fn snap(time: i32, words: &[(&str, u32)], hp: i32, spawn: i32) -> Snapshot {
@@ -487,5 +495,14 @@ pub(crate) mod tests {
         assert_eq!(drawn(1500, 0.0, false), Some([0.0, 160.0, 0.5]), "fading");
         assert_eq!(drawn(2000, 0.0, false), None, "its time is over");
         assert_eq!(drawn(500, 0.0, true), None, "hidden");
+        let at = |ms: i32| (i32::MAX - 100).wrapping_add(ms);
+        let mut d = Cod4Damage::default();
+        d.view_kick.max = 20.0;
+        d.update(&[snap(at(0), &[], 100, 1)], at(0), Vec3::ZERO);
+        let words = [("damageEvent", 1), ("damageCount", 100)];
+        d.update(&[snap(at(50), &words, 100, 1)], at(50), Vec3::ZERO);
+        assert!(d.flash(at(300))[3] > 0.0, "the flash across the wrap");
+        let quads = d.icon_quads(&sp, at(500), 0.0, false, "hit");
+        assert_eq!(quads.len(), 1, "the icon across the wrap");
     }
 }

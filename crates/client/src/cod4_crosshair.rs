@@ -67,7 +67,7 @@ impl CrosshairTarget {
         if visibility < crate::cod4_names::MIN_VISIBILITY {
             return bit;
         }
-        if self.client != h.client || now - self.last > fade_out {
+        if self.client != h.client || now.wrapping_sub(self.last) > fade_out {
             self.client = h.client;
             self.start = now;
         }
@@ -77,7 +77,7 @@ impl CrosshairTarget {
 
     /// How long the crosshair had been on its client at its last sighting.
     pub fn seen(&self) -> i32 {
-        self.last - self.start
+        self.last.wrapping_sub(self.start)
     }
 
     /// The client, when the crosshair came onto him and when it last saw him.
@@ -522,6 +522,11 @@ mod tests {
             0
         );
         assert_eq!(t.seen(), 1500);
+        let mut t = CrosshairTarget::default();
+        let edge = i32::MAX - 100;
+        t.scan(Some(&enemy), 1000.0, 1.0, edge, &fades);
+        t.scan(Some(&enemy), 1000.0, 1.0, edge.wrapping_add(200), &fades);
+        assert_eq!(t.seen(), 200, "across the wrap");
     }
 
     /// `cg_enemyNameFadeIn` is 250, a teammate's fade-in 0.

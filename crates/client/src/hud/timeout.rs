@@ -41,7 +41,7 @@ impl MatchTimeout {
             return;
         }
         let ms = vcod_common::text::atoi_msvc(&time);
-        self.end_ms = (ms != 0).then(|| now_ms.saturating_add(ms));
+        self.end_ms = (ms != 0).then(|| now_ms.wrapping_add(ms));
         self.from_gamestate = fresh && ms != 0;
         self.seen = Some((time, text));
     }
@@ -53,7 +53,7 @@ impl MatchTimeout {
         Some(if self.from_gamestate {
             format!("{paused}\n{message}")
         } else {
-            let secs = ((end - now_ms) / 1000).max(0);
+            let secs = (end.wrapping_sub(now_ms) / 1000).max(0);
             format!("{paused}: {secs} \n{message}")
         })
     }
@@ -126,6 +126,10 @@ mod tests {
             15_000,
         );
         assert_eq!(t.text(&loc, 15_000), None);
+        let edge = i32::MAX - 100;
+        t.update(&called, Some(CS_MATCH_TIMEOUT_V6), edge);
+        let text = t.text(&loc, edge.wrapping_add(3500)).unwrap();
+        assert!(text.starts_with("CGAME_PAUSED: 11 "), "the wrap: {text}");
     }
 
     #[test]

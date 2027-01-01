@@ -439,17 +439,17 @@ impl StanceFlash {
     /// The first stance seen counts as a change. Assumes
     /// `cg_hudStanceHintPrints` 1, which pak0's `configure_mp.cfg` sets.
     pub fn step(&mut self, bits: (bool, bool), now: i32) -> Option<f32> {
-        if now < self.changed || self.last.replace(bits) != Some(bits) {
+        if now.wrapping_sub(self.changed) < 0 || self.last.replace(bits) != Some(bits) {
             self.changed = now;
         }
-        let left = self.changed + 1000 - now;
+        let left = self.changed.wrapping_add(1000).wrapping_sub(now);
         (left > 0).then_some(left as f32 * 0.001 * 0.8)
     }
 
     /// The key hints' alpha after [`StanceFlash::step`]: 1 for 2 s from the
     /// change, then fading out over the third.
     pub fn hint_alpha(&self, now: i32) -> Option<f32> {
-        let left = self.changed + 3000 - now;
+        let left = self.changed.wrapping_add(3000).wrapping_sub(now);
         (left > 0).then(|| (left as f32 * 0.001).min(1.0))
     }
 }
@@ -573,13 +573,13 @@ impl ProneBlocked {
     /// `dead`: UO's draw drops a running notice while the predicted body is
     /// dead (coduo-diff.md 19.4.3); 1.1's has no such test.
     pub(crate) fn step(&mut self, blocked: bool, dead: bool, now: i32) -> Option<f32> {
-        if blocked && self.until < now {
-            self.until = now + 1500;
+        if blocked && now.wrapping_sub(self.until) > 0 {
+            self.until = now.wrapping_add(1500);
         }
-        if dead && self.until > now {
+        if dead && self.until.wrapping_sub(now) > 0 {
             self.until = -1;
         }
-        let left = self.until - now;
+        let left = self.until.wrapping_sub(now);
         // 0.36 degrees a ms: |sin| peaks three times in 1.5 s.
         (left > 0).then(|| (left as f32 * 0.36f32.to_radians()).sin().abs())
     }
@@ -608,7 +608,7 @@ impl WeaponNameFade {
     pub fn cycle_allowed(&self, delay_ms: i32) -> bool {
         let now = self.now;
         let stamp = if self.selected { Some(now) } else { self.stamp };
-        stamp.is_none_or(|s| now - s >= delay_ms)
+        stamp.is_none_or(|s| now.wrapping_sub(s) >= delay_ms)
     }
 
     /// The name's alpha this frame.
@@ -624,8 +624,9 @@ impl WeaponNameFade {
 /// `0x30019a30`: full for `total` ms from `start`, the last 100 fading out.
 fn fade_color_alpha(start: Option<i32>, total: i32, now: i32) -> Option<f32> {
     let start = start.filter(|&s| s != 0)?;
-    let left = total - (now - start);
-    (now - start < total).then_some(if left < 100 { left as f32 * 0.01 } else { 1.0 })
+    let since = now.wrapping_sub(start);
+    let left = total.wrapping_sub(since);
+    (since < total).then_some(if left < 100 { left as f32 * 0.01 } else { 1.0 })
 }
 
 /// The compass face's spring (0x30019bd0): the drawn yaw chases the view's
@@ -643,8 +644,8 @@ impl CompassSpring {
     /// The face's yaw for a view yaw less `northyaw` of `target`.
     pub fn step(&mut self, target: f32, now: i32) -> f32 {
         let target = angle_normalize360_short(target);
-        let elapsed = now - self.last;
-        if self.last > now || elapsed > 500 {
+        let elapsed = now.wrapping_sub(self.last);
+        if !(0..=500).contains(&elapsed) {
             self.last = now;
             self.yaw = target;
             self.speed = 0.0;
@@ -738,7 +739,9 @@ fn health(frac: f32, lag: f32, (item, art): (&UiItem, &str), v: &Virtual, out: &
 impl HealthLag {
     /// The tail holds a frame, then drains at 1.2 bars a second.
     fn step(&mut self, client: i32, frac: f32, now: i32) -> f32 {
-        let dt = self.last_now.map_or(0, |last| (now - last).max(0));
+        let dt = self
+            .last_now
+            .map_or(0, |last| now.wrapping_sub(last).max(0));
         self.last_now = Some(now);
         if self.client != Some(client) || self.shown <= frac {
             self.client = Some(client);
@@ -1276,7 +1279,7 @@ impl DamageIndicators {
         // `0x300287f0` ends with `cg.time + 500` at `0x3020c9e0`, after
         // either arm wrote the kick along the view at `0x3020c9e4`.
         self.kick = scope::damage_kick(fb, view, kick_ms);
-        self.flash = Some((now + FLASH_MS, self.kick.pitch));
+        self.flash = Some((now.wrapping_add(FLASH_MS), self.kick.pitch));
         if fb.yaw == 255 && fb.pitch == 255 {
             return true;
         }
@@ -1309,7 +1312,7 @@ impl DamageIndicators {
     pub fn kick_on(&self, shift: i32) -> DamageKick {
         let mut k = self.kick;
         if k.time_ms != 0 {
-            k.time_ms += shift;
+            k.time_ms = k.time_ms.wrapping_add(shift);
         }
         k
     }
@@ -1324,7 +1327,8 @@ impl DamageIndicators {
     /// * 0.2 * 0.7` until the flash's end.
     pub fn flash_alpha(&self, now: i32) -> Option<f32> {
         let (end, kick) = self.flash?;
-        (now < end).then(|| ((end - now) as f32 * 0.002 * kick).abs().min(5.0) * 0.2 * 0.7)
+        let left = end.wrapping_sub(now);
+        (left > 0).then(|| (left as f32 * 0.002 * kick).abs().min(5.0) * 0.2 * 0.7)
     }
 
     fn build_flash(&self, now: i32, v: &Virtual, out: &mut Vec<HudQuad>) {
@@ -1342,7 +1346,7 @@ impl DamageIndicators {
         self.slots
             .iter()
             .flatten()
-            .map(move |&(start, yaw)| (now - start, yaw))
+            .map(move |&(start, yaw)| (now.wrapping_sub(start), yaw))
             .filter(|&(age, _)| (0..DAMAGE_ICON_MS).contains(&age))
     }
 
@@ -1957,6 +1961,10 @@ pub(crate) mod tests {
         assert!(close_to(f.step((true, true), 20_500), 0.6));
         // A clock that ran backward restarts it too.
         assert!(close_to(f.step((true, true), 5_000), 0.8));
+        let edge = i32::MAX - 100;
+        assert!(close_to(f.step((false, false), edge), 0.8));
+        let later = edge.wrapping_add(500);
+        assert!(close_to(f.step((false, false), later), 0.4), "the wrap");
     }
 
     #[test]
@@ -1967,6 +1975,10 @@ pub(crate) mod tests {
         assert_eq!(f.hint_alpha(11_999), Some(1.0));
         assert!(f.hint_alpha(12_500).is_some_and(|a| close(a, 0.5)));
         assert_eq!(f.hint_alpha(13_000), None);
+        let edge = i32::MAX - 100;
+        f.step((false, true), edge);
+        let later = f.hint_alpha(edge.wrapping_add(2500));
+        assert!(later.is_some_and(|a| close(a, 0.5)), "across the wrap");
     }
 
     #[test]
@@ -2059,6 +2071,12 @@ pub(crate) mod tests {
             b.step(true, false, 3_600).is_some(),
             "re-armed once it ran out"
         );
+        let at = |ms: i32| (i32::MAX - 100).wrapping_add(ms);
+        let mut b = ProneBlocked::default();
+        assert!(b.step(true, false, at(0)).is_some());
+        let peak = b.step(true, false, at(250));
+        assert!(peak.is_some_and(|a| close(a, 1.0)), "across the wrap");
+        assert_eq!(b.step(false, false, at(1500)), None);
     }
 
     /// 0x3002f09e.
@@ -2072,6 +2090,11 @@ pub(crate) mod tests {
         let alpha = b.step(true, false, 2_500).expect("armed again");
         assert!(close(alpha, 0.0));
         assert_eq!(b.until, 4_000);
+        let edge = i32::MAX - 1000;
+        let mut b = ProneBlocked::default();
+        assert!(b.step(true, false, edge).is_some());
+        let dead = b.step(false, true, edge.wrapping_add(300));
+        assert_eq!(dead, None, "across the wrap");
     }
 
     #[test]
@@ -2087,6 +2110,9 @@ pub(crate) mod tests {
         w.select();
         assert_eq!(w.step(13_000), Some(1.0));
         assert_eq!(w.step(15_000), None);
+        let edge = i32::MAX - 100;
+        let late = fade_color_alpha(Some(edge), 1800, edge.wrapping_add(1750));
+        assert!(late.is_some_and(|a| close(a, 0.5)), "across the wrap");
     }
 
     /// On the HUD's own clock: gated on another one than the stamp's, the binds
@@ -2106,6 +2132,13 @@ pub(crate) mod tests {
         w.select();
         assert!(!w.cycle_allowed(500), "stamped by the pending select");
         assert!(w.cycle_allowed(0));
+        let edge = i32::MAX - 100;
+        w.select();
+        w.step(edge);
+        w.step(edge.wrapping_add(499));
+        assert!(!w.cycle_allowed(500), "across the wrap");
+        w.step(edge.wrapping_add(500));
+        assert!(w.cycle_allowed(500));
     }
 
     #[test]
@@ -2226,6 +2259,11 @@ pub(crate) mod tests {
             b.step(45.0, 15);
             b.step(45.0, 30)
         });
+        let edge = i32::MAX - 8;
+        let mut s = CompassSpring::default();
+        s.step(0.0, edge);
+        let first = s.step(90.0, edge.wrapping_add(16));
+        assert!(angle_subtract(first, 0.0) < 1.0, "across the wrap: {first}");
     }
 
     #[test]
@@ -2381,6 +2419,11 @@ pub(crate) mod tests {
             .expect("health bar");
         assert!(close(bar.verts[1][0] - bar.verts[0][0], 64.0));
         assert!(close(bar.uvs[1][0], 0.5), "cropped, not squeezed");
+        // The tail holds a frame, then drains, across the wrap.
+        let mut lag = HealthLag::default();
+        lag.step(1, 1.0, i32::MAX - 10);
+        lag.step(1, 0.5, i32::MAX - 5);
+        assert!(lag.step(1, 0.5, i32::MIN + 100) < 1.0);
     }
 
     #[test]
@@ -2535,6 +2578,12 @@ pub(crate) mod tests {
             3_000,
         );
         assert!(d.flash_alpha(3_100).unwrap() < 0.05);
+        let edge = i32::MAX - 100;
+        d.clear();
+        d.hit(ahead(4), [0.0; 3], edge);
+        d.hit(ahead(5), [0.0; 3], edge);
+        let red = d.flash_alpha(edge.wrapping_add(300));
+        assert!(red.is_some_and(|a| close(a, 0.7)), "across the wrap");
     }
 
     #[test]
@@ -2594,6 +2643,21 @@ pub(crate) mod tests {
         let my = out[0].verts.iter().map(|v| v[1]).sum::<f32>() / 4.0;
         // Up to 10 degrees of jitter either way.
         assert!(mx < 320.0 - 50.0 && (my - 240.0).abs() < 12.0, "{mx} {my}");
+        let edge = i32::MAX - 100;
+        d.hit(
+            DamageFeedback {
+                event: 2,
+                yaw: 191,
+                pitch: 0,
+                count: 30,
+            },
+            [0.0; 3],
+            edge,
+        );
+        out.clear();
+        let v = Virtual::new((640.0, 480.0));
+        d.build(0.0, edge.wrapping_add(200), &v, &mut out);
+        assert_eq!(out.len(), 1, "across the wrap");
     }
 
     #[test]

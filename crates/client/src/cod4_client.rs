@@ -4,6 +4,7 @@
 use glam::{Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
+use vcod_cod4::net::events::Event;
 use vcod_common::fguard::clamp;
 use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
@@ -302,7 +303,7 @@ fn no_dynents() -> bool {
 /// The client of a shot whose fire sound `CG_CompassAddWeaponPingInfo` takes the length of.
 fn shot_client(f: &Fired) -> Option<usize> {
     let e = f.state.as_ref()?;
-    (matches!(f.name, "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT")
+    (matches!(f.event, Event::FireWeapon | Event::FireWeaponLastshot)
         && e.etype() == crate::play::cod4::ET_PLAYER)
         .then(|| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_PLAYER, "clientNum")] as usize)
 }
@@ -1103,8 +1104,8 @@ impl Cod4Client {
         // raises two a cmd (cod4-pmove.md 8).
         for f in &fired {
             match f.entity {
-                Some(n) => log::debug!("cod4 event {} (entity {n})", f.name),
-                None => log::debug!("cod4 event {}", f.name),
+                Some(n) => log::debug!("cod4 event {} (entity {n})", f.event.name()),
+                None => log::debug!("cod4 event {}", f.event.name()),
             }
         }
         self.sound_and_fx(cx, &fired);
@@ -1459,7 +1460,7 @@ impl Cod4Client {
                 .map(|e| e.0[vcod_cod4::es_word!(crate::play::cod4::ET_EVENTS, "otherEntityNum")]);
             [f.entity, other].into_iter().flatten()
         }));
-        if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
+        if (fired.iter()).any(|f| f.entity.is_none() && f.event == Event::PlayFxOnTag) {
             self.place_own_body();
         }
         if let Some(weapons) = weapon_list_of(&self.session) {
@@ -1746,7 +1747,7 @@ impl Cod4Client {
                 entity: Some(c),
                 ..f.clone()
             };
-            let own_shot = f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON");
+            let own_shot = f.entity.is_none() && f.event.is_shot();
             let shot = self.own_body().filter(|_| own_shot).map(on_body);
             let f = shot.as_ref().unwrap_or(f);
             let Some(e) = &mut self.effects else {
@@ -1755,7 +1756,7 @@ impl Cod4Client {
             let cs = |n: u16| self.session.configstring(n);
             let plays = e.plays(f, weapons, &cs, &self.weapon_tags, self.view_tags.as_ref());
             play_effects(e, cx, plays);
-            if f.name == "EV_PLAY_FX_ON_TAG" {
+            if f.event == Event::PlayFxOnTag {
                 self.effect_on_tag(cx, f);
             }
         }
@@ -1838,7 +1839,7 @@ impl Cod4Client {
                 self.level.quakes.start(q, self.render_time);
             }
             // `CG_StartShakeCamera(0.05, 100, origin, 100)` near the gun (cod4-client-view.md 13).
-            if f.name == "EV_FIRE_WEAPON_MG42" {
+            if f.event == Event::FireWeaponMg42 {
                 let q = crate::play::quake::Quake {
                     start_ms: 0,
                     scale: 0.05,
@@ -2163,7 +2164,7 @@ impl Cod4Client {
         let gun_weapons = self.gun_weapons();
         let frame_ms = self
             .gun_trees_ms
-            .map_or(0, |t| (scene.render_time - t).max(0));
+            .map_or(0, |t| scene.render_time.wrapping_sub(t).max(0));
         self.gun_trees_ms = Some(scene.render_time);
         let guns = scene.entities.iter().filter(|d| d.turret.is_some());
         self.gun_trees
