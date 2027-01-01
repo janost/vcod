@@ -544,6 +544,25 @@ vcod works these through `frontend/listbox.rs` (`ListRule::Cod4`). Its own: the 
 - A menu that opens takes the pointer's item at once (0x550ada..0x550ae7), before its `onOpen`. VERIFIED (the instructions).
 - The next and previous item keys (0x550980, 0x5508a0) do not move the pointer, so on 1.7 a focus they step ends in the next frame too. INFERRED (the poll above). vcod keeps it until the mouse moves: `ScriptMenus::keyed`.
 
+### 12.10 Borders
+
+`Window_Paint` (`iw3mp.exe` 0x54b620) paints an item's window and, called from `Menu_Paint` (0x554926) before the items, the menu's own. With a `border` other than 0 the fill is `borderSize` in from the left and the top, and its width and height lose `borderSize` + 1 (0x54b6c9..0x54b6f6). Then the border (0x54b88f), in `borderColor`. VERIFIED (the instructions).
+
+| `border` | Draws |
+|---|---|
+| 1 | top and bottom over the whole width, the sides between them (0x542c50), so no corner blends twice |
+| 2 | top and bottom (0x542ba0) |
+| 3 | the sides, whole (0x542af0) |
+| 4 | nothing, but the fill still shrinks |
+| 5 | raised: four mitred edges (0x542cf0), top and left in the colour, bottom and right in the dark one |
+| 6 | sunken: the same with the two swapped |
+
+- The dark colour is the colour's red, green and blue times `ui_borderLowLightScale` (registered at 0x5425e4; 0.35), its alpha kept. VERIFIED (the instructions; 1.7's console log and pictures: 89 beside 31).
+- The stock menus use 1, 5 and 6 only: 5 and 6 in the summary, unlock and challenge popups, 1 in the lists, the quick messages and the create-a-class popups, and as the frame of 34 popups' own windows. The team, class and options pages have none. VERIFIED (the walk).
+- VERIFIED beside 1.7: 12 front-end menus, and in a game the menus of a demo off `cod4_lnxded`, whose script opens them in turn (1.7 opens a script's menus in a demo).
+- The map lists brighten their border while the pointer is on them (`mouseEnter`'s `setitemcolor maplist bordercolor`, 0.15 to 0.55). vcod does not run `setitemcolor`.
+- vcod: `cod4_menu::frame`. It draws a menu's own border and not its fill, which has alpha 0 in every stock menu but `connect`.
+
 ## 13. The prematch
 
 `play-1.7-prematch.txt`: a probe joining retail's `war` on mp_crash 3 s after the map command, at level time 6600, inside the prematch (recipe in its header). VERIFIED live.
