@@ -536,7 +536,7 @@ vcod refuses a zone past these bounds before it allocates anything: a
 - So vcod limits no name. A record that points at an asset is charged the
   asset's name, and an index into the script strings that string, since the
   structs built off the walk copy them: with what offset tokens name again at
-  most 1 GiB a zone (`MAX_COPIED`). common_mp has the most, 52 MB; the most in a
+  most 320 MB a zone (`MAX_COPIED`). common_mp has the most, 52 MB; the most in a
   mod is 7 MB. VERIFIED (the census). The slots of the script string list have
   the same limit of their own.
 - A map with more than 65536 materials is refused: a soup names its material in
@@ -551,6 +551,27 @@ vcod refuses a zone past these bounds before it allocates anything: a
   refuses one zone past them. The stock zones and the five mods' stay under each:
   116 weapons in common_mp, 728 xmodels in armada, 290 menus in ui_mp are nearest.
   VERIFIED (a walk of each).
+
+### 11.2 How much a zone's records may list
+
+A record of some bytes becomes a struct of hundreds, and each reader copies it
+again, so vcod holds the counts below beside 1.7's pools. In the client's 72
+zones, four mods' and a user map the largest are (VERIFIED, a walk of each):
+
+| What | Most | Where | vcod takes |
+|---|---|---|---|
+| string table cells | 2244 | `mp/statstable.csv` | 65536 |
+| elements of an effect | 32 | `misc/hunted_vl_od_sml` | 256 |
+| items of a menu | 221 | `menu_cac_assault` | 2048 |
+| static models | 22916 | blackout | 262144 |
+| primary lights | 140 | cargoship | 255, a byte names one |
+| lightmaps | 4 | jeepride | 31, each image named once |
+| reflection probes | 99 | launchfacility_b | 256, each image named once |
+| vertices of all models, each LOD | 1.4 million | common_mp | 10 million for the static models |
+| sound aliases | 12954 | jeepride | 320 MB with all that is named again |
+| a rawfile | 3 MB | a mod's `.wav` | what a pak's file of that name may hold |
+
+What 1.7 does past them is not known but for the pools (11.1).
 
 ## 12. Not walked or not decoded yet
 

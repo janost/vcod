@@ -6,7 +6,7 @@ use super::material::{Image, Material, image, material};
 use super::misc::{PhysPreset, light_def, phys_preset};
 use super::model::{XModel, brush_sides, xmodel};
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, Keep, S, W, product, u16s};
+use crate::walk::{Follow, Handle, Keep, S, W, limit, product, u16s};
 use crate::zone::{Block, Pointer};
 use anyhow::{Context, Result, ensure};
 use glam::Vec3;
@@ -408,7 +408,8 @@ pub fn com_world<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Opti
         let name = w.xstring(s.ptr(0))?.unwrap_or_default();
         let mut primary_lights = Vec::new();
         if w.inline_only(s.ptr(12), 4)? {
-            let n = s.u32(8) as usize;
+            // A surface names its light in a byte.
+            let n = limit("primary lights", s.u32(8) as usize, 255)?;
             let a = w.load(0x44 * n)?;
             for i in 0..n {
                 let e = a.elem(i, 0x44);
@@ -826,7 +827,7 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
     }
     // GfxWorldDpvsStatic at 580.
     let d = s.sub(580, 0x68);
-    let smodels = d.u32(0) as usize;
+    let smodels = limit("static models", d.u32(0) as usize, 1 << 18)?;
     let static_surfs = d.u32(4) as usize;
     for k in 0..3 {
         runtime(w, &d, 44 + 4 * k, 1, smodels)?;

@@ -6,7 +6,7 @@
 use crate::anim::script_string;
 use crate::assets::{AssetRef, Assets};
 use crate::install::Install;
-use crate::zone::{BLOCK_COUNT, Block, MAX_BLOCK_SIZE, MAX_ZONE_SIZE, Pointer, Zone, ZoneStream};
+use crate::zone::{BLOCK_COUNT, Block, MAX_BLOCK_SIZE, Pointer, Zone, ZoneStream};
 use anyhow::{Context, Result, bail, ensure};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
@@ -52,7 +52,7 @@ pub struct WalkStats {
 /// What a zone's offset tokens, its references to assets and its script string indices may name
 /// again: the blocks bound what is read, not how often a slot of 2 or 4 bytes copies it. The stock
 /// zone with the most, common_mp, reaches 52 MB.
-pub(crate) const MAX_COPIED: u64 = MAX_ZONE_SIZE as u64;
+pub(crate) const MAX_COPIED: u64 = 320 << 20;
 
 /// A walked zone: its assets, listed and inline, and the block positions.
 #[derive(Clone, Default)]
@@ -151,6 +151,13 @@ pub fn product(parts: &[usize]) -> Result<usize> {
         .iter()
         .try_fold(1usize, |a, &b| a.checked_mul(b))
         .with_context(|| format!("array size {parts:?} overflows"))
+}
+
+/// Refuses `n` records of a kind past `max`, which every stock zone stays well under
+/// (cod4-fastfile.md 11.2).
+pub(crate) fn limit(what: &str, n: usize, max: usize) -> Result<usize> {
+    ensure!(n <= max, "{n} {what}, past {max}");
+    Ok(n)
 }
 
 pub fn u16s(b: &[u8]) -> Vec<u16> {
@@ -963,15 +970,31 @@ mod tests {
             z.add(4, &vec![0; 0x5C * 100_000]);
             fastfile(&[0x1000, 0, 0, 0, 1 << 26, 0, 0, 0, 0], &z.bytes)
         };
+        let shared = |lists: usize| {
+            let mut z = Bodies::default();
+            z.bytes.extend(le(&[0, 0, lists as u32, u32::MAX]));
+            z.add(4, &le(&[7, u32::MAX].repeat(lists)));
+            z.bytes.extend(le(&[0, u32::MAX, 730]));
+            let array = z.add(4, &vec![0; 0x5C * 730]);
+            for _ in 1..lists {
+                z.bytes.extend(le(&[0, array, 730]));
+            }
+            fastfile(&[0x1000, 0, 0, 0, 1 << 20, 0, 0, 0, 0], &z.bytes)
+        };
+        assert_eq!(
+            walked(&shared(3)).unwrap().assets.sounds[2].aliases.len(),
+            730
+        );
         walked(&script_names(2, 2, b"tag_origin")).unwrap();
         let w = walked(&map(3, b"crate")).unwrap();
         assert_eq!(w.assets.gfx_worlds[0].static_models.len(), 3);
         for (what, zone) in [
-            ("cells", table(100_000, 65_000)),
+            ("cells", table(60_000, 65_000)),
             ("static models", map(100_000, &long)),
             ("script string slots", script_names(17_000, 0, &long)),
             ("bone names", script_names(0, 100, &long)),
             ("aliases without a name", unnamed),
+            ("aliases many lists share", shared(2000)),
         ] {
             let e = walk_err(&zone);
             assert!(e.contains("again and again"), "{what}: {e}");
@@ -1040,6 +1063,26 @@ mod tests {
         assert_eq!(w.assets.string_tables.len(), 50);
         let e = walk_err(&zone(51));
         assert!(e.contains("more than 50 StringTables"), "{e}");
+    }
+
+    #[test]
+    fn a_record_past_what_a_zone_may_hold_is_refused() {
+        let blocks = [0x1000, 1 << 26, 0, 0, 1 << 26, 0, 0, 0x1000, 0x1000];
+        for (what, zone) in [
+            ("string table cells", table((1 << 16) + 1, 1)),
+            (
+                "static models",
+                fastfile(&blocks, &map_bodies((1 << 18) + 1, b"m")),
+            ),
+        ] {
+            let e = walk_err(&zone);
+            assert!(e.contains(&format!("{what}, past")), "{e}");
+        }
+        let len = (8 << 20) + 1;
+        let large = raw_file(1, len, &vec![b'x'; len as usize + 1]);
+        let large = fastfile(&[64, 0, 0, 0, 1 << 24, 0, 0, 0, 0], &large);
+        let w = walk(Zone::open(&large[..]).unwrap(), Keep::None).unwrap();
+        assert!(w.assets.raw_files[0].data.is_empty(), "the zone stays");
     }
 
     /// A map zone's bodies as the walk reads them.
