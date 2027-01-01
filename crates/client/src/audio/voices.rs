@@ -21,6 +21,8 @@ pub use vcod_common::net::protocol::ENTITYNUM_WORLD;
 pub const SPATIAL_POOL: usize = 32;
 pub const FLAT_POOL: usize = 32;
 pub const STREAM_POOL: usize = 8;
+/// CoD4's 2D samples; its other two pools are 1.1's (iw3mp.exe 0x5735d1, cod4-sound.md 3.1).
+pub const COD4_FLAT_POOL: usize = 8;
 
 /// Which retail pool a voice occupies: the type decides, then the channel
 /// (research doc, sections 2 and 10).
@@ -106,6 +108,8 @@ pub struct VoiceTable {
     /// CoD2's slave duck, `SND_GetLerpedSlavePercentage`'s 0..1 lerp
     /// (`g_snd` +0x274, Mac 0x49c02); `None` is CoD 1's cap.
     slave_lerp: Option<f32>,
+    /// CoD4's pools, and its choice of the voice a full one gives up.
+    cod4_pools: bool,
 }
 
 /// Entity identity for the replacement rule; a fixed point is
@@ -131,49 +135,49 @@ impl VoiceTable {
         voices.filter(same).map(|x| x.id).collect()
     }
 
-    /// Ends what [`Self::ended_by`] names, then steals from a full pool (0x44c350; research
-    /// doc, section 2). `is_finished` reports voices that stopped but are not reaped yet.
-    pub fn add(&mut self, v: NewVoice, is_finished: impl Fn(VoiceId) -> bool) -> Option<Admitted> {
+    pub fn use_cod4_pools(&mut self) {
+        self.cod4_pools = true;
+    }
+
+    /// Whether the voice takes one of a pool's places. CoD4 keeps music and ambients on streams
+    /// of their own, and no voice for a loop past its `dist_max` (0x5c38d5; the next frame's
+    /// reaper ends it).
+    fn holds_place(&self, x: &NewVoice, listener: &Listener) -> bool {
+        let gone =
+            || x.looping && x.channel.spatial && x.source.pos().distance(listener.pos) > x.dist.1;
+        !self.cod4_pools || !(x.protected || gone())
+    }
+
+    /// Ends what [`Self::ended_by`] names. At its row's limit `v` is refused, then a full pool
+    /// gives up a voice or refuses `v` too. `is_finished` reports voices that stopped but are
+    /// not reaped yet.
+    pub fn add(
+        &mut self,
+        v: NewVoice,
+        listener: &Listener,
+        is_finished: impl Fn(VoiceId) -> bool,
+    ) -> Option<Admitted> {
         let replaced = self.ended_by(&v.source, v.channel);
         self.voices.retain(|x| !replaced.contains(&x.id));
+        let held = self.voices.iter().map(|x| &x.new);
+        let held: Vec<&NewVoice> = held.filter(|x| self.holds_place(x, listener)).collect();
+        let on_row = held.iter().filter(|x| x.channel.index == v.channel.index);
+        if on_row.count() >= usize::from(v.channel.max_voices) {
+            return None;
+        }
         let pool = pool_of(&v);
         let cap = match pool {
             Pool::Spatial => SPATIAL_POOL,
+            Pool::Flat if self.cod4_pools => COD4_FLAT_POOL,
             Pool::Flat => FLAT_POOL,
             Pool::Stream => STREAM_POOL,
         };
-        let in_pool = |x: &Voice| pool_of(&x.new) == pool;
-        let count = self.voices.iter().filter(|x| in_pool(x)).count();
-        let stolen = if count >= cap {
-            let priority = v.channel.priority;
-            let ent = entity_of(&v.source);
-            let eligible = |x: &Voice| !x.new.protected && x.new.channel.priority <= priority;
-            let rank = |x: &Voice| {
-                (
-                    entity_of(&x.new.source) != ent,
-                    x.new.channel.priority,
-                    x.ends_at.is_none(),
-                    x.ends_at,
-                )
-            };
-            let finished: Vec<&Voice> = self
-                .voices
-                .iter()
-                .filter(|x| in_pool(x) && eligible(x) && is_finished(x.id))
-                .collect();
-            // Retail takes a finished voice before running the preference
-            // scan at all (research doc, section 2).
-            let scan: Vec<&Voice> = if finished.is_empty() {
-                self.voices
-                    .iter()
-                    .filter(|x| in_pool(x) && eligible(x))
-                    .collect()
-            } else {
-                finished
-            };
-            Some(scan.iter().min_by_key(|x| rank(x))?.id)
-        } else {
-            None
+        let taken = held.iter().filter(|x| pool_of(x) == pool).count();
+        let full = self.holds_place(&v, listener) && taken >= cap;
+        let stolen = match (full, self.cod4_pools) {
+            (false, _) => None,
+            (true, false) => Some(self.earliest_to_end(&v, is_finished)?),
+            (true, true) => Some(self.farthest(&v, listener, is_finished)?),
         };
         if let Some(id) = stolen {
             self.remove(id);
@@ -195,6 +199,62 @@ impl VoiceTable {
             replaced,
             stolen,
         })
+    }
+
+    /// 1.1's choice from a full pool (0x44c350; research doc, section 2).
+    fn earliest_to_end(
+        &self,
+        v: &NewVoice,
+        is_finished: impl Fn(VoiceId) -> bool,
+    ) -> Option<VoiceId> {
+        let ent = entity_of(&v.source);
+        let eligible = |x: &&Voice| {
+            pool_of(&x.new) == pool_of(v)
+                && !x.new.protected
+                && x.new.channel.priority <= v.channel.priority
+        };
+        let rank = |x: &&Voice| {
+            (
+                // Retail takes a finished voice before running the preference
+                // scan at all (research doc, section 2).
+                !is_finished(x.id),
+                entity_of(&x.new.source) != ent,
+                x.new.channel.priority,
+                x.ends_at.is_none(),
+                x.ends_at,
+            )
+        };
+        let scan = self.voices.iter().filter(eligible);
+        scan.min_by_key(rank).map(|x| x.id)
+    }
+
+    /// CoD4's (0x5c2b90; cod4-sound.md 3.1): a finished voice, else one on `v`'s entity, else the
+    /// lowest priority, and among equals the farthest, for a 2D `v` the quietest. One of `v`'s own
+    /// priority has to be farther or quieter than `v`.
+    fn farthest(
+        &self,
+        v: &NewVoice,
+        listener: &Listener,
+        is_finished: impl Fn(VoiceId) -> bool,
+    ) -> Option<VoiceId> {
+        let in_pool =
+            |x: &&Voice| pool_of(&x.new) == pool_of(v) && self.holds_place(&x.new, listener);
+        let pool = || self.voices.iter().filter(in_pool);
+        if let Some(x) = pool().find(|x| is_finished(x.id)) {
+            return Some(x.id);
+        }
+        let ent = entity_of(&v.source);
+        let worth = |x: &NewVoice| match v.channel.spatial {
+            true => -x.source.pos().distance(listener.pos),
+            false => x.volume,
+        };
+        let rank = |x: &Voice| (entity_of(&x.new.source) != ent, x.new.channel.priority);
+        let (x, (other, priority)) = pool()
+            .filter(|x| x.new.channel.priority <= v.channel.priority)
+            .map(|x| (x, rank(x)))
+            .min_by(|(a, ra), (b, rb)| ra.cmp(rb).then(worth(&a.new).total_cmp(&worth(&b.new))))?;
+        let goes = !other || priority < v.channel.priority || worth(&x.new) < worth(v);
+        goes.then_some(x.id)
     }
 
     fn voice(&self, id: VoiceId) -> Option<&Voice> {
@@ -458,7 +518,7 @@ mod tests {
     }
 
     fn put(t: &mut VoiceTable, v: NewVoice) -> VoiceId {
-        let a = t.add(v, |_| false).unwrap();
+        let a = t.add(v, &Listener::default(), |_| false).unwrap();
         assert!(a.replaced.is_empty() && a.stolen.is_none());
         a.id
     }
@@ -471,7 +531,9 @@ mod tests {
             pos: Vec3::ZERO,
         };
         let a = put(&mut t, nv(ent, Channel::Weapon));
-        let again = t.add(nv(ent, Channel::Weapon), |_| false).unwrap();
+        let again = t
+            .add(nv(ent, Channel::Weapon), &Listener::default(), |_| false)
+            .unwrap();
         assert_eq!((again.replaced, again.stolen), (vec![a], None));
         put(&mut t, nv(ent, Channel::Body));
         put(&mut t, nv(ent, Channel::Auto));
@@ -489,7 +551,7 @@ mod tests {
         let mut t = VoiceTable::new();
         let a = put(&mut t, nv(Source::Point(Vec3::ZERO), Channel::Voice));
         let far = nv(Source::Point(Vec3::new(10.0, 0.0, 0.0)), Channel::Voice);
-        let again = t.add(far, |_| false).unwrap();
+        let again = t.add(far, &Listener::default(), |_| false).unwrap();
         assert_eq!((again.replaced, again.stolen), (vec![a], None));
         assert_eq!(t.len(), 1);
 
@@ -753,7 +815,9 @@ mod tests {
             num: 10,
             pos: Vec3::ZERO,
         };
-        let a = t.add(nv(newcomer, Channel::Auto), |_| false).unwrap();
+        let a = t
+            .add(nv(newcomer, Channel::Auto), &Listener::default(), |_| false)
+            .unwrap();
         assert!(a.replaced.is_empty(), "auto never replaces");
         assert_eq!(a.stolen, Some(first));
         assert!(t.ids().contains(&a.id));
@@ -790,7 +854,9 @@ mod tests {
             num: 7,
             pos: Vec3::ZERO,
         };
-        let a = t.add(nv(newcomer, Channel::Body), |_| false).unwrap();
+        let a = t
+            .add(nv(newcomer, Channel::Body), &Listener::default(), |_| false)
+            .unwrap();
         assert_eq!(a.stolen, Some(same_ent_low_channel));
     }
 
@@ -800,7 +866,11 @@ mod tests {
         let ids = fill_auto(&mut t, SPATIAL_POOL);
         let finished = ids[SPATIAL_POOL - 1];
         let victim = |id: VoiceId| id == finished;
-        let a = t.add(nv(Source::Point(Vec3::ZERO), Channel::Auto), victim);
+        let a = t.add(
+            nv(Source::Point(Vec3::ZERO), Channel::Auto),
+            &Listener::default(),
+            victim,
+        );
         assert_eq!(a.unwrap().stolen, Some(finished));
     }
 
@@ -831,8 +901,12 @@ mod tests {
         }
         // An auto sound may not touch them.
         assert!(
-            t2.add(nv(Source::Point(Vec3::ZERO), Channel::Auto), |_| false)
-                .is_none()
+            t2.add(
+                nv(Source::Point(Vec3::ZERO), Channel::Auto),
+                &Listener::default(),
+                |_| false
+            )
+            .is_none()
         );
         assert_eq!(t2.len(), SPATIAL_POOL);
         let _ = v;
@@ -866,7 +940,12 @@ mod tests {
         let mut s = nv(Source::Point(Vec3::ZERO), Channel::Voice);
         s.streamed = true;
         s.duration_ms = None;
-        assert!(t.add(s, |_| false).unwrap().stolen.is_some());
+        assert!(
+            t.add(s, &Listener::default(), |_| false)
+                .unwrap()
+                .stolen
+                .is_some()
+        );
         assert!(t.ids().contains(&amb_id));
         // A loaded 2D voice goes to the flat pool; its own channel keeps the
         // replacement rule off the world-space streams.

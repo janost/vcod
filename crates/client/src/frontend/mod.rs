@@ -234,6 +234,7 @@ struct ItemState {
 
 pub struct Ui {
     menus: Vec<UiMenu>,
+    limits: ui_menu::Limits,
     state: Vec<Vec<ItemState>>,
     /// Open menus, drawn in order (`menuStack`'s visible ones).
     open: Vec<usize>,

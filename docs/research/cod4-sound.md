@@ -206,12 +206,26 @@ The start itself:
   voice, for a 2D newcomer the quietest. With equal priorities it has to be
   farther or quieter than the newcomer, else the newcomer does not start.
   VERIFIED (the instructions).
+- One stream more is refused: an alias whose own voice would be the one to go,
+  when that one is no farther off (0x5c2f60..0x5c303a). VERIFIED (the
+  instructions). vcod does not: it takes a second one of an alias on one
+  entity, on an unrestricted row, in a full pool.
+- No stock MP alias of mp_crash's zones has a subtitle. VERIFIED (the zones).
+  vcod does not read that rule.
 
-vcod: `VoiceTable::ended_by` and `add`, `AudioProfile::silent_row_ends`,
-`AudioSystem::play_pair`; gate
-`a_sound_ends_its_own_row_on_its_entity_alone`. It takes the priority off the
-row, and keeps 1.1's pool sizes and its choice among equals, the earliest to
-end. The limits of a row are not modelled.
+Recorded on the 1.7 client, each burst in one server frame, twice: of 16
+impacts 10 play, the first ten; of 12 2D sounds on one player 8 play, the
+later ones on `menu` in place of the quietest on `auto2d`; of 40
+3D sounds 32 play, the last eight in place of the two on `physics` and then
+of the farthest six on `auto` and `auto2`. VERIFIED (the recording). vcod
+plays the same sounds of each burst.
+
+vcod: `VoiceTable::ended_by`, `add` and `farthest`, `AudioProfile`'s
+`silent_row_ends` and `cod4_pools`, `AudioSystem::play_pair`; gates
+`a_sound_ends_its_own_row_on_its_entity_alone` and
+`a_full_row_refuses_and_a_full_pool_gives_up_the_farthest`. A loop past its
+`distMax` has no voice in retail; vcod keeps its silent one and leaves it, the
+music and the ambients out of every count.
 
 ### 3.2 `musicPlay`'s second word
 

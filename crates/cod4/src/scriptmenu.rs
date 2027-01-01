@@ -8,6 +8,7 @@ use crate::assets::Assets;
 use crate::assets::ui::{ItemExps, Menu, Statement, TypeData};
 use crate::map::stub_name;
 use crate::menuexp::{self, Env, Value};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// A menu's responses and redirects, and its layout.
@@ -453,10 +454,10 @@ impl ScriptMenu {
             servers,
             ..Layout::of(m, a)
         };
-        let mut responses = Vec::new();
+        let (mut responses, mut seen) = (Vec::new(), HashSet::new());
         for c in layout.items.iter().flat_map(|it| Cmd::parse(&it.action)) {
             if let Cmd::Response(r) = c
-                && !responses.contains(&r)
+                && seen.insert(r.clone())
             {
                 responses.push(r);
             }
@@ -821,6 +822,26 @@ mod tests {
                 Cmd::Close("self".into()),
             ]
         );
+    }
+
+    #[test]
+    fn many_different_responses_do_not_hang_the_load() {
+        let item = |i: u32| {
+            let answers = (0..150).map(|n| format!("scriptmenuresponse {} ", 150 * i + n));
+            Some(crate::assets::ui::Item {
+                action: Some(answers.collect::<String>() + "scriptmenuresponse 0"),
+                ..Default::default()
+            })
+        };
+        let menu = Menu {
+            items: (0..1000).map(item).collect(),
+            ..Default::default()
+        };
+        vcod_common::testing::fuzz("menu of many responses", b"x", 1, |_| {
+            let m = ScriptMenu::of(&menu, &Assets::default(), true);
+            assert_eq!(m.responses.len(), 150_000);
+            assert_eq!(m.responses[149_999], "149999");
+        });
     }
 
     #[test]

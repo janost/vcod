@@ -206,6 +206,15 @@ scales in the stock HUD and menus, whole hundredths also change the font of
 
 ## 2. Menus
 
+### How many
+
+`UI_LoadMenus` (Mac 0x1ad780) and `UI_AddMenuList` (0x1662ee) end the game with an
+error at the 129th menu (`0x7f <` the count at +0x22c: `UI_AddMenu: Maximum number
+of menus %d exceeded.`), and `MenuParse_itemDef` (0x1a94a2) skips every item past 256
+without a message. VERIFIED (decompile). The stock lists bring 59 menus off 51 files,
+the most items are 89 (`weapon_british`), 102 in a demon mod's `officer_russian`.
+VERIFIED (a count of the iwds). vcod drops the menus past 128 and plays on.
+
 ### Keywords
 
 `Item_Parse` (0x1a92d4) and `Menu_Parse` refuse a keyword missing from
