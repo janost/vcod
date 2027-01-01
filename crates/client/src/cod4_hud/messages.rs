@@ -667,6 +667,15 @@ mod tests {
             let talking = hud.draw_signs(s, &signs, &view).len();
             let mates = signs.iter().filter(|p| p.team == p.viewer).count();
             assert_eq!(talking, mates, "a talk balloon over an enemy");
+            // `talkingicon` is a `2d` material, which 1.7 draws nowhere in the scene.
+            for (slot, name, drawn) in [(1, "headicon_american", true), (3, "talkingicon", false)] {
+                assert_eq!(s.configstring(vcod_cod4::hud::CS_HEAD_ICONS + slot), name);
+                for p in &mut signs {
+                    (p.eflags, p.icon, p.icon_team) = (0, i32::from(slot), 0);
+                }
+                let q = hud.draw_signs(s, &signs, &view).len();
+                assert_eq!(q, if drawn { signs.len() } else { 0 }, "{name}");
+            }
             assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()

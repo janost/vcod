@@ -25,6 +25,7 @@ use vcod_common::pmove::cmd::EventRing;
 use super::archive::ArchivedPs;
 use super::clip::{Body4, Brush4, Cod4Clip};
 use super::missile::ET_GENERAL;
+use super::turret::ET_PLAYER;
 use super::{Cod4Zones, SpreadOverride};
 use crate::follow::SessionState;
 use crate::game::builtins::cod4_combat::{CorpseSource, DeathState, draw_death_anim};
@@ -2086,6 +2087,10 @@ impl Cod4Level {
                     .turret_entity
                     .unwrap_or_else(|| player_entity(slot, &p.ps));
                 p.body_events.write(&mut e);
+                // The setters write the entity's own words (0x808b43e).
+                let (icon, team) = self.rt.host.head_icon(slot);
+                e.0[es_word!(ET_PLAYER, "iHeadIcon")] = icon as u32;
+                e.0[es_word!(ET_PLAYER, "iHeadIconTeam")] = team as u32;
                 out.insert(slot as u32, e);
             }
         }
