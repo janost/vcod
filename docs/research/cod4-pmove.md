@@ -456,12 +456,15 @@ surface, as on CoD2. INFERRED.
   50-high box fits (else event 8, parm 2); no key rises to 70, else 50,
   else event 8 parm 1 from prone, and to 70 else event 7 parm 1 from the
   crouch. Every refusal event is skipped while the cmd holds 0x1000.
-  INFERRED (control flow). Four things the model leaves out: `pm_flags`
+  INFERRED (control flow). Three things the model leaves out: `pm_flags`
   0x100000 (0x805893e) stands the body like the sprint arm but keeps
-  `eFlags`; a weapon whose def has +0x54c set (0x80609de) refuses prone;
-  `weaponState` 5 with the def's +0x5b8 set skips the keys (0x805907e);
+  `eFlags`; `weaponState` 5 with the def's +0x5b8 set skips the keys (0x805907e);
   and each change calls 0x8050194 with 0xc..0x10, the anim script's
   stance events. INFERRED.
+- A held weapon (`ps+0xe8`) whose def has `blocksProne` (+0x54c, 0x80609de)
+  fails the prone test before all else (0x8058f35, 0x8056a9b): a body that
+  is prone already is refused too, so event 7 crouches it. VERIFIED (the
+  instructions). No stock weapon has the field.
 - The prone test is inlined at 0x8058f20 and also built alone at
   0x8056a7e: a prone body passes, one off the ground fails, else
   `BG_CheckProneValid` with the box's half width, height 30, the view's

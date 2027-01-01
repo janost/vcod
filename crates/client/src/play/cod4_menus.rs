@@ -1192,6 +1192,10 @@ impl ScriptMenus {
                         .dvars
                         .insert(name.to_ascii_lowercase(), v.to_string());
                 }
+                // 0x501eb0: the clock `milliseconds()` reads.
+                [cmd, name, ..] if cmd.eq_ignore_ascii_case("setdvartotime") => {
+                    self.set_dvar(name, &crate::frame_clock::wall_ms().to_string());
+                }
                 [cmd] if cmd.eq_ignore_ascii_case("quit") && self.by_server() => {
                     log::debug!("cod4 menu: a server's quit, not run");
                     self.refused_quit |= self.script.as_ref().is_some_and(|s| s.picked);

@@ -12,6 +12,7 @@ use super::assets::{Loaded, MenuAssets};
 use super::env::HudEnv;
 use super::text::line;
 use super::{Cod4Hud, image_of, quad, text_height, text_width};
+use crate::cod2_player_hud::{self, FADE_MS};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::{ScreenPlacement, placed};
@@ -79,23 +80,21 @@ fn invalid_cmd_key(kind: u8) -> Option<&'static str> {
     })
 }
 
-/// `CG_DrawPlayerStance`'s icon (0x442120, 0x441b30; cod4-hud.md 23). `None` unless
-/// `hud_fade_stance` is 0: above it 1.7 shows the icon that long after a stance key only.
-fn stance_icon(snap: &Snapshot, shell: &Shell) -> Option<&'static str> {
-    let flags = snap.ps.word(ps_word!("pm_flags"));
-    (shell.cvar_f32("hud_fade_stance") == 0.0).then_some(match flags {
+/// `CG_DrawPlayerStance`'s icon (0x441b30).
+fn stance_icon(pm_flags: u32) -> &'static str {
+    match pm_flags {
         f if f & pmf::PRONE != 0 => "stance_prone",
         f if f & pmf::DUCKED != 0 => "stance_crouch",
         _ => "stance_stand",
-    })
+    }
 }
 
 /// `CG_DrawPlayerStance`'s clocks (cod4-hud.md 23).
 #[derive(Default)]
 pub(super) struct StanceClock {
     /// The last frame with a stance button in its two newest cmds (0x42e490), or on a gun manned
-    /// prone or crouched (0x42e9d0).
-    key_at: Option<i32>,
+    /// prone or crouched (0x42e9d0). 0 before the first.
+    key_at: i32,
     blocked: ProneBlocked,
     /// The prone-blocked line's alpha while it runs.
     blocked_alpha: Option<f32>,
@@ -114,16 +113,18 @@ impl StanceClock {
             .any(|gun| v.eflags & gun == *gun);
         let mut newest = s.level.sent_cmds.iter().rev().take(2);
         if manned || newest.any(|c| c.buttons & STANCE != 0) {
-            self.key_at = Some(now);
+            self.key_at = now;
         }
         let blocked = v.pm_flags & pmf::PRONE_REFUSED != 0;
         self.blocked_alpha = self.blocked.step(blocked, false, now);
     }
 
-    /// Whether the owner draw's fade (0x440f30) is above 0 under a `hud_fade_stance` of `secs`.
-    fn shows(&self, secs: f32, now: i32) -> bool {
-        let ms = (secs * 1000.0).round() as i32;
-        secs == 0.0 || self.key_at.is_some_and(|at| now - at < ms)
+    /// The owner draw's fade (0x440f30) under a `hud_fade_stance` of `secs`; `None` draws nothing.
+    fn fade(&self, secs: f32, now: i32) -> Option<f32> {
+        if secs == 0.0 {
+            return Some(1.0);
+        }
+        cod2_player_hud::fade(self.key_at, now, (secs * 1000.0).round() as i32, FADE_MS)
     }
 }
 
@@ -200,8 +201,11 @@ impl Cod4Hud {
             }
             if it.kind == ITEM_TYPE_OWNERDRAW {
                 if it.owner_draw == OD_STANCE
-                    && let Some(tex) = stance_icon(snap, shell).and_then(|m| image_of(l, m))
+                    && let Some(v) = &s.level.drawn_view
+                    && let Some(fade) = self.stance.fade(shell.cvar_f32("hud_fade_stance"), now)
+                    && let Some(tex) = image_of(l, stance_icon(v.pm_flags))
                 {
+                    fore[3] *= fade;
                     let [x, y, w, h] = placed(sp, (r, it.align));
                     out.push(quad(x, y, w, h, fore, tex, false));
                 }
@@ -315,12 +319,10 @@ impl Cod4Hud {
             OD_STANCE => {
                 // `CG_DrawPlayerStance`'s line, off the item's rect (0x442211).
                 let alpha = self.stance.blocked_alpha?;
-                if !self.stance.shows(shell.cvar_f32("hud_fade_stance"), now) {
-                    return None;
-                }
+                self.stance.fade(shell.cvar_f32("hud_fade_stance"), now)?;
                 let [red, green, blue, _] = it.fore_color;
                 let held = l.weapon(&self.weapons, s.level.drawn_view?.weapon);
-                let t = tr(match held.is_some_and(|d| d.blocks_prone) {
+                let t = tr(match held.is_some_and(|d| d.def.blocks_prone) {
                     true => "CGAME_PRONE_BLOCKED_WEAPON",
                     false => "CGAME_PRONE_BLOCKED",
                 });
@@ -484,8 +486,15 @@ mod tests {
         let line = |hud: &Cod4Hud, shell: &Shell, now| hud.hint_at(&s, STANCE_MENU, shell, now);
         assert!(line(&hud, &faded, at + 699).is_some(), "1699 ms after it");
         assert_eq!(line(&hud, &faded, at + 700), None, "1700 ms after it");
+        let icon = |now| {
+            let q = hud.build(&s, (1280.0, 960.0), now, None, &faded);
+            let of = hud.texture_of("stance_stand");
+            (q.iter().find(|q| Some(&*q.texture) == of.as_deref())).map(|q| q.rgba[3])
+        };
+        let alphas = [at, at + 350, at + 700].map(icon);
+        assert_eq!(alphas, [Some(0.65), Some(0.325), None], "the icon's fade");
         for w in hud.loaded.as_mut().unwrap().weapon_hud.values_mut() {
-            w.blocks_prone = true;
+            w.def.blocks_prone = true;
         }
         kept.server_set("cg_hudProneY", "-100");
         let line = line(&hud, &kept, at).unwrap();
