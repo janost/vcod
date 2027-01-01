@@ -3924,7 +3924,7 @@ ours handed the struck player the blast point 4 units off the face.
   (`mg42_bipod_*`, `mg42_turret_mp`, `PTRS41_Antitank_Rifle_mp`, the tank
   guns) carries 35, 8000, 10000, so only a round past 8000 units loses
   damage. vcod: `TurretDef::falloff`, handed to the round on UO only.
-- **Aim.** The manned aim (0x6b950) clamps the view off the gun into the
+- **Aim.** The manned aim (0x5b950) clamps the view off the gun into the
   arcs with no 15-degree step and no `SetClientViewAngle`, and no UO turret
   path writes `viewlocked` (VERIFIED (the instructions); live in
   `fixtures/turret/mp_carentan-dm-turret-uo.txt`, `cod11-turrets.md` 14.3).
@@ -3979,9 +3979,9 @@ ours handed the struck player the blast point 4 units off the face.
 
 #### 21.3.2 A manned gun's notifies
 
-- `turret_use` (0x6c919) ends in `Scr_Notify(gun, activated, 1)` with its
+- `turret_use` (0x5c919) ends in `Scr_Notify(gun, activated, 1)` with its
   third argument, the activator, as the one argument, and
-  `G_ClientStopUsingTurret` (0x6bcc8) in `Scr_Notify(gun, deactivated, 0)`
+  `G_ClientStopUsingTurret` (0x5bcc8) in `Scr_Notify(gun, deactivated, 0)`
   (INFERRED (decompile)). A vehicle's `activated` has the seat ahead of the
   player (`coduo-vehicles.md` 11.1). `_turret_gmi.gsc` waits for both on
   every gun, `_flak_gmi.gsc` only on its `script_vehicle`.

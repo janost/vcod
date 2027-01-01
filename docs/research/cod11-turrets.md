@@ -1900,7 +1900,7 @@ frequency 6, looping; the aim leaves one frame, frequency 0. So the fire
 group's time runs at 6 a second, a float step off where the stored sums round
 (leaves at 0.9995 and 0.0005 give 5.9999995).
 
-VERIFIED, game.mp.uo 0x6ac06 (the placement): its first
+VERIFIED, game.mp.uo 0x5ac06 (the placement): its first
 `trap_XAnimClearTreeGoalWeightsStrict` takes the legs anim's node, then it
 sets the goal weights of that node's rows and leaves at rate 1.0. INFERRED: a
 group the legs leave (aim to fire as the trigger goes down, fire to aim as it
@@ -1933,11 +1933,11 @@ is retail's to well under a step.
 
 #### 13.9.2 The mount: the idle the blend fades out
 
-VERIFIED, game.mp.uo 0x6b0e6..0x6b70c (the placement's second pass, Ghidra
-addresses, 0x10000 over the file's): each row and leaf goal goes to
+VERIFIED, game.mp.uo 0x5b0e6..0x5b70c (the placement's second pass): each row
+and leaf goal goes to
 `trap_XAnimSetGoalWeight` with a blend time of `1 / (1000 / level.frametime *
-|weight - goal|)` (1.0 at 0xb1578, 1000.0 at 0xb157c, `level+0x1f4`), or 0
-when that rate is 0 (0.0 at 0xb1574), rate 1.0. VERIFIED, 1.1d `cod_lnxded`
+|weight - goal|)` (1.0 at 0xa1578, 1000.0 at 0xa157c, `level+0x1f4`), or 0
+when that rate is 0 (0.0 at 0xa1574), rate 1.0. VERIFIED, 1.1d `cod_lnxded`
 0x080bd674 (1.5b 0x80cb20e, UO 0x80c05a2): the setter keeps `|goal - weight|
 * time` as the node's remaining time, sets the weight to the goal under
 0.001, and raises a weight of 0 to `0.001 * goal`. INFERRED: the remaining
@@ -1963,7 +1963,7 @@ row's weight before the rows blend, which a flat sum of leaves at their
 products of weights does not do once two rows' column pairs sum to different
 lengths.
 
-VERIFIED, game.mp.uo 0x6ac06 (1.5b game.mp 0x61389, the same calls): the
+VERIFIED, game.mp.uo 0x5ac06 (1.5b game.mp 0x61389, the same calls): the
 search's first pass sets, for every row it walks, the row's goal weight to
 1.0 and its column pair's to `1 - f` and `f` (the `f` leaf only when `f` is
 not 0), each at goal time 1.0 (`trap_XAnimSetGoalWeight`, UO syscall 100,
@@ -1990,10 +1990,10 @@ finger22` as retail's does.
 
 #### 13.9.4 The weights across frames
 
-VERIFIED, game.mp.uo (symbols): `G_RunFrame` (0x69c21) runs
-`Scr_RunCurrentThreads`, then `G_XAnimUpdate` (0x69983), then the entity pass
+VERIFIED, game.mp.uo (symbols): `G_RunFrame` (0x59c21) runs
+`Scr_RunCurrentThreads`, then `G_XAnimUpdate` (0x59983), then the entity pass
 and each client's `ClientEndFrame`, whose `turret_think_client` reaches the
-placement (0x6bb49 into 0x6ac06). `G_XAnimUpdate` calls
+placement (0x5bb49 into 0x5ac06). `G_XAnimUpdate` calls
 `trap_DObjInitServerTime` (syscall 0x71) on every entity with a DObj, then
 `G_DObjUpdateServerTime` (0x70), each with `0.001 * level.frametime`.
 
@@ -2041,7 +2041,7 @@ itself.
 #### 13.9.5 1.1d's placement
 
 VERIFIED, 1.1d `game.mp.i386.so` 0x515a8 (relocations resolved): the same
-calls in the same order as UO's 0x6ac06. `trap_XAnimClearTreeGoalWeightsStrict`
+calls in the same order as UO's 0x5ac06. `trap_XAnimClearTreeGoalWeightsStrict`
 (0x5172f), the first pass's `trap_XAnimSetGoalWeight` calls (0x51812,
 0x5195b, 0x519b6), `trap_XAnimCalcAbsDelta` (0x519d4), the second strict
 clear (0x51a33), then each row and leaf through `trap_XAnimGetWeight` and
@@ -2492,8 +2492,8 @@ each and never `viewlocked` (0x3020b288). So a mounted frame with `viewlocked`
 the gun's.
 
 UO's manned aim is the same clamp. VERIFIED decompile, `game.mp.uo.i386.so`
-0x6b950 (called first from the fire tick 0x6bb49, which
-`turret_think_client` 0x6be63 runs each frame the gunner holds the gun):
+0x5b950 (called first from the fire tick 0x5bb49, which
+`turret_think_client` 0x5be63 runs each frame the gunner holds the gun):
 it stores the gun's number in `ps+0x5bc` (`viewlocked_entNum`),
 `AnglesSubtract`s the gun's angles from `ps.viewangles` (`ps+0xe8`),
 clamps pitch to `rec+0xc..+0x14` and yaw to `rec+0x10..+0x18` into
@@ -2501,9 +2501,9 @@ clamps pitch to `rec+0xc..+0x14` and yaw to `rec+0x10..+0x18` into
 and `origin2` as 1.5 does, and flips `eFlags` 8 on a fresh mount (`rec+4`
 0x800); no 15-degree step and no `SetClientViewAngle`. VERIFIED
 decompile: nothing in the UO module writes `ps+0x5b8` (`viewlocked`)
-other than 0 (`G_ClientStopUsingTurret` 0x6bcc8 and `StopFollowing`
-0x5b2bf): `turret_use` (0x6c919) sets only `viewlocked_entNum`, and the fire
-tick and its round (0x6bad3) never store a 2. 1.5's `turret_use` (0x62fcc) and
+other than 0 (`G_ClientStopUsingTurret` 0x5bcc8 and `StopFollowing`
+0x4b2bf): `turret_use` (0x5c919) sets only `viewlocked_entNum`, and the fire
+tick and its round (0x5bad3) never store a 2. 1.5's `turret_use` (0x62fcc) and
 UO's both clamp the view into the arcs and `SetClientViewAngle` it on
 the mount, as 1.1's does (VERIFIED decompile).
 
