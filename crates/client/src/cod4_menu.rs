@@ -958,6 +958,47 @@ mod tests {
         }
     }
 
+    /// cod4-hud.md 12.2: `onOpen` marks the time both read.
+    #[test]
+    fn cod4_the_match_summary_slides_in_and_counts_its_xp() {
+        use crate::harness::sim;
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let mut hud = Cod4Hud::default();
+        hud.load(install.home(), "mp_crash");
+        let (defs, tables) = hud.script_menus().unwrap();
+        let a = hud.menu_assets().unwrap();
+        let gs = gamestate();
+        let mut m = ScriptMenus::new(Join::default());
+        m.set_defs(defs.clone(), tables.clone());
+        let mut earned = vcod_cod4::net::stats::Stats::fresh();
+        earned.set(2301, 20);
+        m.set_stats(earned);
+        let clock = sim::Clock::new();
+        sim::install(Some(clock.clone()));
+        crate::frame_clock::wall_ms();
+        clock.stand_still(std::time::Duration::from_secs(60));
+        m.open_by_name("popup_summary", &gs);
+        // ms on, the body's way left, the XP to the next of rank 1's 30
+        for (on, below, xp) in [
+            (0, 400.0, "30"),
+            (100, 173.798, "28"),
+            (100, 41.614, "26"),
+            (200, 0.0, "22"),
+            (600, 0.0, "10"),
+            (1000, 0.0, "10"),
+        ] {
+            clock.stand_still(std::time::Duration::from_millis(on));
+            let (_, texts) = paint(&m, &a, (640.0, 480.0), 0, true);
+            let y = |t: &str| texts.iter().find(|(s, _)| s == t).map(|(_, at)| at[1]);
+            let off = y("XP Required:").unwrap() - 174.0 - below;
+            assert!(off.abs() < 0.01, "{on} ms on, {off} off: {texts:?}");
+            assert_eq!(y(xp), y("XP Required:"), "{on} ms on, no {xp}: {texts:?}");
+        }
+        sim::install(None);
+    }
+
     /// cod4-hud.md 12.5: retail's server leaves `g_scriptMainMenu` at `class_marines` after the
     /// team pick, whose `onOpen` opens `class`.
     #[test]

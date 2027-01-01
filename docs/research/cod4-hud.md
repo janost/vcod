@@ -252,8 +252,8 @@ Shots: one demo each of script text, a message window and the team menu, retail 
   `scorebars`, both `rectYExp` `0 - (dvarBool(onlinegame) &&
   !dvarBool(xblive_privatematch)) * 10`, so -10 for their file's 0 and 2;
   `dpad`, `(0 - 42)` less the same 10; and `popup_summary_body`,
-  `popup_unlock_page1` and `popup_unlock_page2`, which slide in from above over
-  400 ms (`milliseconds() - ui_time_marker`). So an online game's lower corners
+  `popup_unlock_page1` and `popup_unlock_page2`, which rise from below over
+  400 ms (12.2). So an online game's lower corners
   stand 10 units clear of the XP bar. The scores and the ammo sit where
   retail's do at 800x600, 1280x720 and 1920x1080. VERIFIED (pictures of both
   clients). vcod: `Layout::item_rect`, `Layout::moved`.
@@ -386,6 +386,7 @@ The offsets are INFERRED from the struct order; the walk loads 1.7's zones at th
   - `team( score )` is `cg.teamScores[team]`; `scoreAtRank( n )` the n-th row's score for an int n from 1.
   - `timeLeft()` is `(cgs.gameEndTime - nextSnap.serverTime) / 1000`; `secondsAsCountdown( s )` `%2i:%02i`, `""` below 0; `secondsAsTime( s )` `%id %ih %im` of the rounded minutes.
   - `milliseconds()` (op 0x1b, arm 0x53e993, helper 0x53caf0) is `Sys_Milliseconds`: `timeGetTime` (0x69136c) less its first read (0xcc18c84), an int. VERIFIED (the instructions). So it is the process's wall clock, not `cg.time`: `cl_avidemo` and a demo's pause do not touch it, and two runs of one demo show other tenths on the bomb clock (`scorebars`, under 30 s with `ui_bomb_timer`). vcod: `frame_clock::wall_ms`, for the HUD and for the menus, whose main menu's fog layers scroll on it (`animbg_fogscroll` a turn in 60 s, `animbg_fogscrollthin` in 100). A server's bots read the level's clock.
+  - `setdvartotime <dvar>` (0x501eb0) stores that clock in the dvar as `%i`. With no name it prints `USAGE: set <variable>`. VERIFIED (the instructions). The popups' `onOpen` runs it on `ui_time_marker`, and with `t` the ms since, the body stands `400 - 400 * sin( sin( min( t, 400 ) / 400 * 1.5707 ) * 1.5707 )` under its place, and the XP to the next rank counts down over the first second. VERIFIED (the expressions; pictures of `popup_summary` on a listen server of retail 1.7). Retail's `exec` waits in the command buffer (12.3), so its first frame shows the popup in place with the count done. vcod runs the command at once and leaves that frame out.
   - `statRangeAnyBitsSet( lo, hi, mask )` is 1 when any stat lo..hi has a mask bit.
   - `keyBinding( cmd )` is the first bound key's name (`KEY_UNBOUND` with none).
   - `actionSlotUsable( n )` is the cgame's test on slots 1..4.
