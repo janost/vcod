@@ -2371,8 +2371,8 @@ candidates come off an area walk under contents 0x200000, and its visibility
 test is a `trap_Trace` under mask 0x11 with the player as pass entity.
 INFERRED: neither meets a body's contents (0x2000000), and `trap_Trace` clips
 entities by link box, so the pick poses no DObj; vcod's `item::activate_ent`
-and UO's `vehicle::seat::aimed_vehicle` (the vehicle's bounds) trace no bones
-either.
+and UO's `vehicle::seat::aimed_at` (the same trap under 0x2810011, which meets
+a player as his box) trace no bones either.
 
 ## 16. `enableLinkTo`, turrets, model changes and unlinked items
 
