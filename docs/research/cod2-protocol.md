@@ -5002,8 +5002,8 @@ the last frame's is `Com_Error` off loopback and a re-peg on it. VERIFIED (the
 
 `CL_ParseSnapshot` (Mac 0x1d5cb2) copies the old `cl.snap.serverTime` to +0x2700
 before it stores the new snapshot, and sets `newSnapshots`. VERIFIED.
-`CL_AdjustTimeDelta` (Mac 0x17b544) is not 1.1's. VERIFIED (the arithmetic
-below, read off the stores):
+`CL_AdjustTimeDelta` (Mac 0x17b544, `CoD2MP_s.exe` 0x402d70) is not 1.1's.
+VERIFIED (the arithmetic below, read off the stores of both):
 
 - The target is `newDelta = prevSnapTime - realtime - 5`: the time drawn as a
   snapshot comes in aims 5 ms short of the one before it, a full interval
@@ -5029,7 +5029,8 @@ draws at is the cgame's (18.5), not the clock's alone.
 
 `CG_DrawDisconnect` (Mac 0x1cd848) reads the cmd
 `CL_GetCurrentCmdNumber() - 0x7f`, the oldest of the 128 kept, and draws when
-`cg.snap->ps.commandTime < cmd.serverTime <= cg.time`:
+`cg.nextSnap->ps.commandTime < cmd.serverTime <= cg.time` (`cg` +0x24;
+`CoD2MP_s.exe` 0x14ee0a4, 0x4c7b26..0x4c7b3f):
 `CGAME_CONNECTIONINTERUPTED` (sic; the English is `Connection Interrupted`)
 through `UI_DrawText` in font 0 at scale 0.5, x `(640 - width) / 2`, y 100,
 style 3, and unless `cg.time & 0x200`, the `net_disconnect` material at (296,
