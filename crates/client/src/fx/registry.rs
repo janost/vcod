@@ -130,9 +130,15 @@ impl ImpactKind {
     }
 }
 
-/// An impact table line's columns without their quotes (cgame 0x3003d9b0).
+/// The longest path of an effect, `MAX_QPATH`. The longest one in a table has 45.
+const MAX_PATH: usize = 64;
+
+/// An impact table line's columns without their quotes (cgame 0x3003d9b0), blank where one is no
+/// path.
 pub(crate) fn csv_cells(line: &str) -> impl Iterator<Item = &str> {
-    line.split(',').map(|c| c.trim().trim_matches('"'))
+    line.split(',')
+        .map(|c| c.trim().trim_matches('"'))
+        .map(|c| if c.len() > MAX_PATH { "" } else { c })
 }
 
 /// `(impact type, surfType)` to `.efx` path. Absent means no effect.
@@ -1364,7 +1370,9 @@ mod tests {
             "\n",
             "bullet_small_normal,brick,fx/impacts/small_brick.efx\n",
         );
-        let table = parse_impacts_csv(text);
+        let long = format!("bullet_large_normal,brick,fx/{}.efx\n", "x".repeat(100));
+        let table = parse_impacts_csv(&(text.to_string() + &long));
+        assert_eq!(table.get(ImpactKind::BulletLargeNormal, 2), None, "no path");
         assert_eq!(
             table.get(ImpactKind::BulletSmallNormal, 2),
             Some("fx/impacts/small_brick.efx")
