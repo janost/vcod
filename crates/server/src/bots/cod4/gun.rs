@@ -15,8 +15,8 @@ use super::{Cod4Bots, eye};
 use crate::bots::BotView;
 use crate::bots::body::BotCmd;
 use crate::bots::gun::{
-    self, GUN_STEP, GunCmd, MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, look_at,
-    mount_spot, straight_walk,
+    self, GUN_STEP, GunCmd, aim_barrel, arc_enemy, covers, floor_spot, in_arc, look_at, mount_spot,
+    straight_walk,
 };
 use crate::game::cod2_turret::GunInfo;
 use crate::game::cod4::level::Cod4Level;
@@ -123,12 +123,6 @@ impl GunState {
         self.throws.remove(&slot);
         self.released.remove(&slot);
     }
-}
-
-/// Whether `at` lies down a lane the gun covers: in its arc and past
-/// [`MIN_RANGE`] from it.
-fn covers(gun: &GunInfo, at: Vec3) -> bool {
-    in_arc(gun, at) && gun.origin.distance(at) > MIN_RANGE
 }
 
 impl Cod4Bots {

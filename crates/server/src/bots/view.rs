@@ -248,6 +248,9 @@ pub struct BotView {
     /// On a mounted gun (CoD2, CoD4): the gun step owns the keys and the
     /// view, and a near miss draws no reaction.
     pub mounted: bool,
+    /// The waypoint is the spot behind a mounted gun that covers the enemy in view: the fight
+    /// leaves the keys to the walk.
+    pub gun_walk: bool,
     /// `ps.ladder_normal`: a climb faces into it (`nav::climb_yaw`).
     pub ladder_normal: [f32; 3],
     /// The game's ladder takes no flat move into the face (CoD2's `PM_LadderMove`): the rungs let
