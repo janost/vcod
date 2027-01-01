@@ -2740,8 +2740,7 @@ flags are demo playback, `PMF_FOLLOW`, `cg_nopredict` and
 is the predicted playerstate and the one before it; both sites are
 `CG_TransitionPlayerState` inlined. So every frame's prediction, or a
 followed snapshot's transition, feeds a hit, mounted, dead or with the 2D
-pass off, and a follow switch onto a player whose `damageEvent` differs
-feeds that player's last hit. VERIFIED, `0x300287f0`: the kick's dots read
+pass off. VERIFIED, `0x300287f0`: the kick's dots read
 `0x302095a0`..`0x302095b4`, the refdef's `viewaxis[0]` and `[1]`
 (`0x30209594` is `refdef.vieworg`, turrets doc 14.3). INFERRED: the
 transition runs before `CG_CalcViewValues` rebuilds the axis, so a hit
@@ -2750,13 +2749,23 @@ included. vcod feeds it from `Hud::feed_damage` every frame before the
 snapshot's events, along the last drawn view (`Hud::drawn_view`; the
 playerstate's view before the first frame): on the newest snapshot's
 playerstate when it predicts, a followed player's on each `cg.snap` the frame
-goes through; the first
-playerstate seen is the only baseline. VERIFIED, `CG_ProcessSnapshots`'s
-loop (0x300303d8..0x300303e6) calls the transition 0x3002fc80, whose
-respawn reset is at 0x300300cd, before 0x3002faa0, whose tail feeds a
-followed hit; the prediction's feed runs later in the frame. So the reset
-runs ahead of either feed, as vcod's `track_spawn` does ahead of
-`feed_damage`, and a hit on the respawn snapshot keeps its kick.
+goes through.
+
+**A follow switch and a respawn.** VERIFIED (the instructions): on another
+`clientNum` or `stats[5]`, or after a map restart, `CG_SetNextSnap` copies
+the new playerstate whole over `cg.snap`'s and runs the respawn reset (1.1
+`0x300300c0`..`0x300300cd`, 1.5 `0x300317e0`..`0x300317ed`, UO
+`0x3003d0c0`..`0x3003d0cd`), which copies it over the predicted one too.
+`CG_ProcessSnapshots` calls it ahead of `CG_TransitionSnapshot` (1.1's loop,
+`0x300303d8`..`0x300303e6`), and the prediction's compare comes later in the
+frame. So each compare of `damageEvent` (1.5 `0x30031337`, UO `0x3003cbc7`)
+and of the event ring, pain and pickups in it, meets two equal playerstates:
+neither the new player's last hit nor one on the respawn snapshot shows. The
+reset also ends the former player's hit: it zeroes the icons and the kick,
+and the red flash, whose end it leaves, scales by that kick (1.1
+`0x30017250`, 1.5 `0x3001830f`, UO `0x3001a90d`). vcod: `Hud::track_spawn`,
+after which the first playerstate is the baseline; `feed_damage` takes none
+of an earlier spawn.
 
 INFERRED, off `0x300172f0`: each slot younger than `cg_hudDamageIconTime`
 draws `hudHitDirection` over `(-64, 32)` to `(64, 96)` about the screen

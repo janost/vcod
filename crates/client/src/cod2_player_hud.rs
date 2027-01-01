@@ -1112,13 +1112,16 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
+    /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes, after `cg.snap` took
+    /// the new playerstate: its `damageEvent` is the baseline.
     fn reset_for_spawn(&mut self, spawn: ViewOwner, now: i32) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
         self.spawned_at = now;
         self.damage = Default::default();
+        self.last_damage_event = None;
+        self.prone_blocked_until = 0;
         self.kick = DamageKick {
             flash_until: self.kick.flash_until,
             ..DamageKick::default()
@@ -2176,7 +2179,7 @@ fn slot_weapon(ps: &PlayerView, slot: usize) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::play::cod2_weapons::tests::level;
     use vcod_cod2::net::ConfigStrings;
@@ -2244,11 +2247,13 @@ mod tests {
             ms: DAMAGE_ICON_MS,
             yaw: 90.0,
         };
+        hud.prone_blocked_until = 2800;
         hud.spawn = Some(ViewOwner::life(0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
         hud.reset_for_spawn(ViewOwner::life(0, 3), 1500);
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
+        assert!(hud.prone_blocked_until < 1500, "the prone notice ends");
         hud.pulse.step(1.0, 1510);
         assert_eq!(hud.pulse.alpha(1600), 0.0, "full health stays clear");
     }
@@ -2946,6 +2951,30 @@ mod tests {
             shown(3100, 2, 600, true),
             at("objective_friendly_chat", 18.0)
         );
+    }
+
+    /// A followed `(clientNum, damageEvent)` in `cg.snap` and in the newest snapshot, a frame on
+    /// them: the icons, the flash and the kick on screen.
+    pub(crate) fn follow(hud: &mut PlayerHud, pair: [(u32, u32); 2], now: i32) -> [bool; 3] {
+        let cs = configstrings(&[]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let of = |(client, event): (u32, u32), time| {
+            let mut ps = PlayerState2::default();
+            set_ps(&mut ps, "clientNum", client);
+            set_ps(&mut ps, "damageEvent", event);
+            set_ps(&mut ps, "damageCount", 100);
+            snap(&ps, time, &[2])
+        };
+        let [older, newest] = [of(pair[0], now - 50), of(pair[1], now)];
+        hud.pass([&older, &newest].into_iter(), [0.0; 3], now);
+        let f = Frame {
+            prev: Some(&older),
+            ..frame(&newest, &cs)
+        };
+        hud.track(&f, now, &input(&none, None, &voice));
+        let flash = hud.kick.flash(now).is_some_and(|c| c[3] > 0.0);
+        let icon = hud.damage.iter().any(|d| d.ms > 0);
+        [icon, flash, hud.kick.time != 0]
     }
 
     /// `CG_DamageFeedback`, timed from `cg.snap`, the older of the two drawn between.
