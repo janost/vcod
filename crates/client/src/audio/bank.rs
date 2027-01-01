@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::task::Poll;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -38,8 +38,19 @@ pub struct SoundBank {
 struct Held {
     /// The decoded frames, those nobody asked for again too.
     frames: AtomicU64,
-    /// A decode holds one of these, as each may need 200 MB while it runs.
-    turns: [Mutex<()>; 4],
+    /// The long files that read or decode now, up to [`MAX_LONG`].
+    long: Mutex<usize>,
+    ended: Condvar,
+}
+
+/// One of [`Held::long`], until the drop.
+struct Turn<'a>(&'a Held);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.long.lock().unwrap() -= 1;
+        self.0.ended.notify_one();
+    }
 }
 
 /// A loaded (not streamed) file from its first ask on; one with neither job nor data is missing
@@ -82,6 +93,13 @@ const MAX_STATIC_FRAMES: u64 = 1 << 24;
 /// play. The longest file of the installs, CoD4's `emt_distant_war3.wav`, has 8.9M.
 const MAX_HELD_FRAMES: u64 = 8 * MAX_STATIC_FRAMES;
 
+/// The long files at once, as each may need 200 MB. The others need 5 MB and wait for nothing, as
+/// every weapon's shot does: a file is long past [`SHORT_BYTES`] as stored or [`SHORT_FRAMES`]
+/// decoded, 10 s at 48 kHz.
+const MAX_LONG: usize = 4;
+const SHORT_BYTES: usize = 1 << 20;
+const SHORT_FRAMES: usize = 480_000;
+
 /// The bytes that hold a sound's header: every stock WAV's lies in its first 1024.
 const HEAD_LEN: usize = 4096;
 
@@ -94,10 +112,10 @@ fn head_length(head: Vec<u8>, rate: u32) -> Option<Duration> {
     ))
 }
 
-/// The whole file, taken down to `rate` (0 keeps it); `Err` past `max` frames of the file's own.
-/// Retail mixes at the output rate, so a file above it loses what that rate cannot carry; kira
-/// mixes at the device's. One linear pass stands in: Miles' interpolation is not in CoDMP.exe.
-fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<Decoded, String> {
+/// The whole file, taken down to `rate` (0 keeps it) in one linear pass, as Miles' interpolation is
+/// not in CoDMP.exe; kira mixes at the device's rate. `Err` past `max` frames of the file's own.
+/// `long` runs once it passes [`SHORT_FRAMES`].
+fn decode(bytes: Vec<u8>, rate: u32, max: u64, mut long: impl FnMut()) -> Result<Decoded, String> {
     let failed = |e| format!("decode failed: {e}");
     let mut d = stream::open(bytes, 0).map_err(failed)?;
     let mut frames = Vec::new();
@@ -106,7 +124,11 @@ fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<Decoded, String> {
         if chunk.is_empty() {
             break;
         }
+        let was = frames.len();
         frames.extend(chunk);
+        if was <= SHORT_FRAMES && frames.len() > SHORT_FRAMES {
+            long();
+        }
         if frames.len() as u64 > max {
             return Err(format!("longer than {max} frames, not loaded"));
         }
@@ -132,6 +154,14 @@ fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<Decoded, String> {
 }
 
 impl Held {
+    /// Waits for one of the long files' places.
+    fn turn(&self) -> Turn<'_> {
+        let long = self.long.lock().unwrap();
+        let mut long = (self.ended).wait_while(long, |n| *n >= MAX_LONG).unwrap();
+        *long += 1;
+        Turn(self)
+    }
+
     /// Counts `d`; `Err` when the bank is full.
     fn take(&self, d: Decoded) -> Result<Decoded, String> {
         let n = d.data.frames.len() as u64;
@@ -183,7 +213,7 @@ impl SoundBank {
             let path = sound_path(file);
             let rate = self.rate;
             self.make_room();
-            let (held, turn) = (self.held.clone(), self.cache.len() % self.held.turns.len());
+            let held = self.held.clone();
             let mut found = fs.found(&path);
             if found.is_none() {
                 log::warn!("sound {path}: not found in pk3s");
@@ -193,12 +223,21 @@ impl SoundBank {
                 let head = found.as_mut()?.head(HEAD_LEN)?;
                 head_length(head, rate)
             });
-            let job = found.map(|f| {
+            let job = found.map(|mut f| {
                 std::thread::spawn(move || {
-                    let _turn = held.turns[turn].lock();
-                    let bytes = f.read().ok_or_else(|| "does not read".to_string());
-                    bytes
-                        .and_then(|b| decode(b, rate, MAX_STATIC_FRAMES))
+                    let mut turn = None;
+                    let bytes = match f.head(SHORT_BYTES + 1) {
+                        Some(all) if all.len() <= SHORT_BYTES => Some(all),
+                        _ => {
+                            turn = Some(held.turn());
+                            f.read()
+                        }
+                    };
+                    let long = || {
+                        turn.get_or_insert_with(|| held.turn());
+                    };
+                    (bytes.ok_or_else(|| "does not read".to_string()))
+                        .and_then(|b| decode(b, rate, MAX_STATIC_FRAMES, long))
                         .and_then(|d| held.take(d))
                         .inspect_err(|e| log::warn!("sound {path}: {e}"))
                         .ok()
@@ -374,14 +413,17 @@ pub(crate) mod tests {
 
     /// [`wav`], decoded.
     pub(crate) fn silence(frames: u32) -> Decoded {
-        decode(wav(frames), 0, frames.into()).unwrap()
+        decode(wav(frames), 0, frames.into(), || {}).unwrap()
     }
 
     #[test]
     fn a_sound_past_the_frame_budget_is_refused() {
-        assert_eq!(decode(wav(5000), 0, 5000).unwrap().data.frames.len(), 5000);
-        assert!(decode(wav(5001), 0, 5000).is_err());
-        assert!(decode(b"not a sound".to_vec(), 0, 5000).is_err());
+        assert_eq!(
+            decode(wav(5000), 0, 5000, || {}).unwrap().data.frames.len(),
+            5000
+        );
+        assert!(decode(wav(5001), 0, 5000, || {}).is_err());
+        assert!(decode(b"not a sound".to_vec(), 0, 5000, || {}).is_err());
     }
 
     #[test]
@@ -406,22 +448,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_short_sound_waits_for_no_long_one() {
+        let mut fs = Pk3Fs::empty();
+        fs.overlay("sound/short", wav(100));
+        fs.overlay("sound/long", wav(SHORT_FRAMES as u32 + 1));
+        let mut bank = SoundBank::default();
+        let held = bank.held.clone();
+        let turns: Vec<_> = (0..MAX_LONG).map(|_| held.turn()).collect();
+        assert!(bank.get(&fs, "short").is_some());
+        bank.load(&fs, "long");
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(bank.decoded("long").is_pending());
+        drop(turns);
+        assert!(bank.get(&fs, "long").is_some());
+    }
+
+    #[test]
     fn files_above_the_mixer_rate_come_down_to_it() {
-        let d = decode(pcm8(22050, &[0x80, 0xff, 0x80, 0, 0x80]), 11025, 8)
+        let d = decode(pcm8(22050, &[0x80, 0xff, 0x80, 0, 0x80]), 11025, 8, || {})
             .unwrap()
             .data;
         assert_eq!(d.sample_rate, 11025);
         let left: Vec<f32> = d.frames.iter().map(|f| f.left).collect();
         assert_eq!(left, vec![0.0, 0.0, 0.0]);
         // 2.5 source frames a step: frame 1 lerps halfway between 2 and 3
-        let d = decode(pcm8(27563, &[0x80, 0x80, 0xff, 0x80, 0x80]), 11025, 8)
-            .unwrap()
-            .data;
+        let d = decode(
+            pcm8(27563, &[0x80, 0x80, 0xff, 0x80, 0x80]),
+            11025,
+            8,
+            || {},
+        )
+        .unwrap()
+        .data;
         assert_eq!(d.frames.len(), 2);
         assert!((d.frames[1].left - 0.5).abs() < 0.01);
         // at or below the rate, untouched
         for rate in [22050, 0] {
-            let same = decode(pcm8(11025, &[0xc0; 4]), rate, 8).unwrap().data;
+            let same = decode(pcm8(11025, &[0xc0; 4]), rate, 8, || {})
+                .unwrap()
+                .data;
             assert_eq!((same.sample_rate, same.frames.len()), (11025, 4));
         }
     }
