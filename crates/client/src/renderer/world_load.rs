@@ -2098,9 +2098,9 @@ pub(super) fn image_type(fs: &dyn AssetSource, dir: &str, name: &str) -> Option<
     Some(crate::entity_material::bind_texture_name(sh, name))
 }
 
-/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
-/// [`image_type`]: those that blend, alpha-test, are overlays or have a stage past the lightmap.
-/// With more samples than one the alpha-tested ones keep the world pass's cut and coverage.
+/// The script-less materials of a CoD1 map that are not the world pass's texture times light: an
+/// [`image_type`] that blends, alpha-tests (at one sample), is an overlay or has a stage past the
+/// lightmap, and retail's unlit `<default>` (0x4fc5c0) for a name with no image file.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -2113,6 +2113,13 @@ pub(super) fn templated_world_types(
         .filter(|m| seen.insert(m.name.to_ascii_lowercase()))
         .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
+            if assets::resolve_bundle_image(fs, &m.name).is_none() {
+                let draws = mesh::implicit_kind(&m.name) == MaterialKind::Draw;
+                return draws.then(|| Material {
+                    name: m.name.clone(),
+                    ..vcod_common::shader::default_material()
+                });
+            }
             let sh = image_type(fs, "world", &m.name)?;
             let st = &sh.stages[0];
             let own = match st.alpha_func {
