@@ -361,6 +361,15 @@ no packet, as CoD2's does (`cod2-protocol.md` 16.1).
   0x3020948c and its time 0x30209488, the eye 0x30209594, `cg.snap` and
   `cg.nextSnap` 0x301e2160 and 0x301e2164, `cg_entities` 0x3020db80 (0x228
   apart, `lerpOrigin` +0x1f8).
+- A key that a menu must see goes into the event ring: 256 entries of 24 bytes at
+  0x16bdda0 (time, type 1 for a key, key, down, 0, 0), written before the head at
+  0x16bdd9c goes up by one.
+- The server commands it got are 64 strings of 1024 bytes at 0x15de9a8, the count
+  at 0x15de9a0; the configstrings are 2048 offsets at 0x1434a7c into the text at
+  0x1436a7c.
+- To compare two servers, drive both clients on the server's clock
+  (0x1434a70 + 0x155f3e0) and set each act's time from the round's start. Two
+  runs on one server tell chance from a difference.
 - `snaps` and `rate` are archived: a run that sets them leaves them to the next.
 - On a loaded machine the server can end the level with `potential infinite loop
   in script`, in a probe that waits in nested loops. Every client then shows
