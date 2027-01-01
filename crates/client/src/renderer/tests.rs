@@ -2306,7 +2306,14 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
         "textures/scripted/cloth_blend@curtain",
         "textures/industrial/metal_fence@fencing1",
         "textures/battleship/metal_objective@ship_panel_side",
+        "textures/plain",
+        "textures/notexture",
+        "textures/ukraine/windows/glass_blend_in@gone",
+        "textures/common/clip_gone",
     ];
+    for name in &names[..9] {
+        fs.overlay(&format!("{name}.dds"), Vec::new());
+    }
     let bsp = MapWorld {
         materials: names
             .iter()
@@ -2327,12 +2334,19 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
     );
     let got = templated_world_types(&fs, &bsp, &lib, 4);
     let got: Vec<&str> = got.iter().map(|m| m.name.as_str()).collect();
-    let want = [names[0], names[2], names[4], names[7]];
+    let want = [names[0], names[2], names[4], names[7], names[9], names[10]];
     assert_eq!(got, want, "a decal blends too, an objective glows");
     let single = templated_world_types(&fs, &bsp, &lib, 1);
     let got: Vec<&str> = single.iter().map(|m| m.name.as_str()).collect();
-    let want = [names[0], names[2], names[4], names[6], names[7]];
+    let want = [0, 2, 4, 6, 7, 9, 10].map(|i| names[i]);
     assert_eq!(got, want, "one sample");
+    for gone in &single[5..] {
+        let [st] = &gone.stages[..] else {
+            panic!("{}: one stage, no lightmap", gone.name)
+        };
+        assert!(matches!(&st.bundles[..], [b] if b.image == ImageRef::Path("*default".into())));
+        assert!(st.blend.is_none() && st.alpha_func.is_none());
+    }
     let drawn: Vec<_> = (single[4].stages.iter().map(|st| st.blend)).collect();
     assert_eq!(drawn.len(), 3, "the lightmap folds in, both glows stay");
     assert!(drawn[0].is_none() && drawn[1].is_some() && drawn[2].is_some());
