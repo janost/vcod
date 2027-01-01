@@ -540,8 +540,17 @@ vcod refuses a zone past these bounds before it allocates anything: a
   mod is 7 MB. VERIFIED (the census). The slots of the script string list have
   the same limit of their own.
 - A map with more than 65536 materials is refused: a soup names its material in
-  16 bits. 1.7 holds 2048 over all zones (the pool sizes at 0x7263a0, the type
-  names at 0x726840). VERIFIED (the tables).
+  16 bits.
+- 1.7 holds a fixed number of assets of each type over all its zones and ends the
+  load past it (0x488e60, `Exceeded limit of %d '%s' assets.`; the sizes at
+  0x7263a0, the type names at 0x726840): 64 physpresets, 4096 xanims, 1000
+  xmodels, 2048 materials, 1024 techsets, 2400 images, 16000 sounds, 64 sound
+  curves, 1200 loaded sounds, 1 of each map type (2 map_ents), 32 light defs, 16
+  fonts, 128 menufiles, 640 menus, 6144 localize, 128 weapons, 400 effects, 4
+  impact tables, 1024 rawfiles, 50 string tables. VERIFIED (the tables). vcod
+  refuses one zone past them. The stock zones and the five mods' stay under each:
+  116 weapons in common_mp, 728 xmodels in armada, 290 menus in ui_mp are nearest.
+  VERIFIED (a walk of each).
 
 ## 12. Not walked or not decoded yet
 

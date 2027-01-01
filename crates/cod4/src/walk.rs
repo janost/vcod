@@ -1027,6 +1027,21 @@ mod tests {
         assert!(w.stats.unresolved.is_empty());
     }
 
+    #[test]
+    fn a_zone_with_more_assets_than_a_pool_is_refused() {
+        let zone = |tables: usize| {
+            let mut body = le(&[0, 0, tables as u32, u32::MAX]);
+            body.extend(le(&[0x20, u32::MAX].repeat(tables)));
+            body.extend(vec![0; 16 * tables]);
+            fastfile(&[64, 0, 0, 0, 4096, 0, 0, 0, 0], &body)
+        };
+        let data = zone(50);
+        let w = walk(Zone::open(&data[..]).unwrap(), Keep::None).unwrap();
+        assert_eq!(w.assets.string_tables.len(), 50);
+        let e = walk_err(&zone(51));
+        assert!(e.contains("more than 50 StringTables"), "{e}");
+    }
+
     /// A map zone's bodies as the walk reads them.
     #[derive(Default)]
     struct Bodies {
