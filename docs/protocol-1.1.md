@@ -1092,6 +1092,17 @@ VERIFIED, those runs. The debug server's ticks took 3.5-6 ms (`--trace`) and its
 
 Cmds are still built every frame. A packet carries every cmd since the one sent `cl_packetdup` packets before the last (`CL_WritePacket`, `0x40ba50`: `cl.cmdNumber - outPackets[(outgoingSequence - cl_packetdup - 1) & 31].p_cmdNumber`, at most 32 with the `MAX_PACKET_USERCMDS` print). `cl_packetdup` is clamped to 0..5, default `"1"`, archived. VERIFIED. So one lost packet loses nothing, and two in a row lose the first one's new cmds.
 
+### The retail client on a bad link
+
+Retail's 1.1 `CoDMP.exe` at `com_maxfps` 85, played live on the 1.1d server over
+an off-LAN link, its state read from its memory once a frame:
+
+- It makes 91 cmds a second (11 ms a frame) and sends 30 packets, each with 6 cmds, 3 new and 3 repeated. An idle one is 26 bytes, one on the move 45: the cmds are deltas. VERIFIED live.
+- It draws the other players 65, 115 and 166 ms behind the server at a ping of 0, 100 and 200 ms. VERIFIED live. Past the newest snapshot they stand still until the next one. VERIFIED live.
+- While the link is dead its own view runs on for the 64 cmds it keeps (0.7 s). Then the oldest cmd runs the whole gap and the view drifts, up to twice the running speed. VERIFIED live.
+- The first answer after a second of silence moved the predicted place more than 200 units. The view slid there in 90 ms. VERIFIED live. `CG_PredictPlayerState` has no upper bound on a correction and tests no teleport bit, in 1.1, 1.5 (cgame `0x3002a860`) and UO (`0x30035800`). INFERRED (the decompiles).
+- At a ping of 450 ms it shows no Connection Interrupted. VERIFIED live (screenshots).
+
 ### Simulating a bad link
 
 `VCOD_NETSIM="ping=100,jitter=20,loss=2"` in the client's environment delays every datagram it sends or receives by half the ping, plus or minus half the jitter, and drops `loss` percent in each direction (`crates/common/src/net/netsim.rs`). Datagrams keep their order. It applies to `vcod --connect` and `--net-probe` alike, and makes the server count as off the LAN for the send rate.
