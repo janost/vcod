@@ -646,7 +646,7 @@ fn a_prone_move_leaves_the_sight_unless_the_weapon_is_busy() {
         let mut ps = prone.clone();
         let mut ws = rifle_up();
         (ws.state, ws.weapon_time, ws.pos_frac) = (s, 500, 1.0);
-        ps.pm_flags |= pmf::SIGHT | pmf::PRONE_SIGHT;
+        ps.pm_flags |= pmf::SIGHT | pmf::PRONE_STILL;
         let seq = ps.event_sequence;
         let mut old = cmd(ps.command_time, button::PRONE, 0, 0);
         old.weapon = 1;
@@ -671,11 +671,11 @@ fn a_prone_move_leaves_the_sight_unless_the_weapon_is_busy() {
     // Ready: `PM_ExitAimDownSight`'s event, both sight flags off.
     let (ps, _, evs) = step(state::READY);
     assert_eq!(evs, [wev::RESET_ADS]);
-    assert_eq!(ps.pm_flags & (pmf::SIGHT | pmf::PRONE_SIGHT), 0);
+    assert_eq!(ps.pm_flags & (pmf::SIGHT | pmf::PRONE_STILL), 0);
     // Firing keeps the sight and raises nothing.
     let (ps, _, evs) = step(state::FIRING);
     assert!(evs.is_empty());
-    assert_ne!(ps.pm_flags & pmf::PRONE_SIGHT, 0);
+    assert_ne!(ps.pm_flags & pmf::PRONE_STILL, 0);
     // The binoculars are cut off first.
     let (_, ws, evs) = step(state::BINOCULARS_HOLD);
     assert_eq!(evs, [wev::RESET_ADS, wev::BINOCULAR_EXIT, wev::RESET_ADS]);
@@ -774,6 +774,116 @@ fn a_prone_player_aims_with_the_forward_key_held() {
     assert_eq!(ps.velocity, Vec3::ZERO);
     assert_eq!(ws.pos_frac, 1.0);
     assert!(ps.aim_spread_scale < 255.0, "{}", ps.aim_spread_scale);
+}
+
+/// Retail's recordings of the shot and the throw (cod2-movement.md 4.1): 30 units a second, 0
+/// while the gun works, 30 after. A change of guns sets the flag and the next cmd clears it.
+#[test]
+fn a_prone_player_with_the_forward_key_held_lies_still_while_his_gun_works() {
+    use weapon::state::*;
+    let w = world(&[]);
+    let gun = weapon::WeaponParams {
+        ammo_index: 1,
+        clip_index: 1,
+        clip_size: 30,
+        fire_time: 300,
+        melee_damage: 50,
+        melee_time: 600,
+        melee_delay: 200,
+        drop_time: 300,
+        raise_time: 300,
+        quick_drop_time: 200,
+        quick_raise_time: 200,
+        ..Default::default()
+    };
+    let other = weapon::WeaponParams {
+        clip_index: 2,
+        ..gun.clone()
+    };
+    let swing_at_once = weapon::WeaponParams {
+        melee_delay: 0,
+        ..gun.clone()
+    };
+    let frag = weapon::WeaponParams {
+        weap_type: 1,
+        offhand_class: 1,
+        ammo_index: 3,
+        clip_index: 3,
+        clip_size: 1,
+        fire_time: 400,
+        hold_fire_time: 200,
+        fuse_time: 3500,
+        ..Default::default()
+    };
+    let defs = vec![
+        None,
+        Some(gun),
+        Some(other),
+        Some(frag),
+        Some(swing_at_once),
+    ];
+    let shot: &[i32] = &[FIRING];
+    let throw = &[OFFHAND_PREPARE, OFFHAND_HOLD, OFFHAND_START];
+    for (what, weapon, buttons, then, held) in [
+        ("fires", 1, button::ATTACK, 1, shot),
+        ("throws", 1, weapon::key::FRAG, 1, throw),
+        (
+            "swings",
+            1,
+            weapon::key::MELEE,
+            1,
+            &[MELEE_INIT, MELEE_RELAX],
+        ),
+        ("swings at once", 4, weapon::key::MELEE, 4, &[MELEE_RELAX]),
+        ("changes his gun", 1, 0, 2, &[]),
+    ] {
+        let mut ps = standing(&w);
+        run(&mut ps, &w, 14, button::PRONE, 0);
+        let mut ws = weapon::WeaponState {
+            weapon,
+            held: 0b11110,
+            ..Default::default()
+        };
+        ws.clip[1..4].fill(30);
+        let mut old = cmd(ps.command_time, 0, 127, 0);
+        old.weapon = weapon;
+        let (mut seen, mut flagged) = (Vec::new(), 0);
+        for i in 0..50 {
+            let acting = (10..20).contains(&i);
+            let c = UserCmd2 {
+                weapon: if i < 10 { weapon } else { then },
+                ..cmd(
+                    ps.command_time + 50,
+                    button::PRONE | if acting { buttons } else { 0 },
+                    127,
+                    0,
+                )
+            };
+            let (from, state) = (ps.origin, ws.state);
+            weapon::armed_step(
+                &mut ps,
+                &mut ws,
+                &c,
+                &mut old,
+                MoveWorld::bare(&w),
+                Rules::default(),
+                &defs,
+            );
+            flagged += usize::from(ps.pm_flags & pmf::PRONE_STILL != 0);
+            let speed = (ps.origin - from).length() / 0.05;
+            if held.contains(&state) {
+                assert_eq!(speed, 0.0, "{what}, cmd {i} in state {state}");
+                seen.push(state);
+            } else if i > 3 {
+                assert!(speed > 20.0, "{what}, cmd {i} in state {state}: {speed}");
+            }
+        }
+        seen.dedup();
+        assert!(held.iter().all(|s| seen.contains(s)), "{what}: {seen:?}");
+        // The gun's way down and its way up show the flag for a cmd each.
+        assert!(!held.is_empty() || flagged == 2, "{what}: {flagged}");
+        assert_eq!((ws.state, ws.weapon), (READY, then), "{what}");
+    }
 }
 
 /// `PM_UpdateAimDownSightLerp` (0x80ecc9c) under a held sight key.

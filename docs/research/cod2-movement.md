@@ -283,6 +283,48 @@ step says otherwise:
    where 1.1d's `fistp`/`fild` snap turns -0.0 into 0.0 (`pmove/frame.rs`,
    the snap). INFERRED.
 
+### 4.1 A prone body lies still while its gun works
+
+`PM_SetProneMovementOverride` (0x80e7f44) sets `pm_flags` 0x800 on a body with
+0x1. Eight places call it, each after it stores the new `weaponstate`:
+
+| Call | `weaponstate` | Action |
+|---|---|---|
+| 0x80edcd7, 0x80eddf9 | 2 | the gun goes down, without and with a weapon in hand |
+| 0x80ee006, 0x80ee023 | 1 | it comes up, out of empty hands and after another gun |
+| 0x80ef36a | 3 | a shot, an empty clip's too |
+| 0x80ef932 | 10 | a swing |
+| 0x80ef71b | 11 | its hit |
+| 0x80efaae | 13 | the pin of an offhand grenade |
+
+The sight flag's prone arm sets 0x840 (step 7). With 0x800 on an effectively
+prone body `PmoveSingle` zeroes both move keys. VERIFIED (the instructions; the
+Mac client's `PM_SetProneMovementOverride` has the same eight calls and
+`CoD2MP_s.exe` has them inlined at 0x4f348f, 0x4f34f1, 0x4f3646, 0x4f365a,
+0x4f4553, 0x4f489e, 0x4f4a52 and 0x4f4be6).
+
+Step 3 clears it ahead of the move: off the prone, on a move key that grew and
+may interrupt the weapon (17.3), and with no sight in `weaponstate` 0, 1, 2 or 5
+(0x80e8af1..0x80e8b42). So a shot, a swing and a throw from the pin on hold the
+body for their whole time. A change of guns only shows the flag: the cmd after
+each of its two steps clears it and crawls. A reload does not hold him either.
+VERIFIED (the instructions). Stages 15 and 16 of the throw clear it as well
+(`cod2-combat.md` 1.5).
+
+VERIFIED (two recordings of one round on retail's server, mp_carentan,
+thompson_mp, prone with the forward key held): 30 units a second, 0 while the
+gun fires (1.6 s) and while the frag is pulled and thrown (1.8 s), 30 after.
+
+vcod: `pmove::weapon::hold_prone` at the eight places.
+
+CoD4 1.7 has the function at 0x80561d0 (`pm_flags` 0x200) with eight calls:
+0x805fdc1 and 0x805fe9f (the gun goes down), 0x8062b74 (it comes up), 0x806416f
+(a shot), 0x8063529 and 0x8063f33 (a swing and its hit, and a knife's raise
+through 0x8063c1d), 0x8063c20 and 0x80650e4 (the pin). vcod has them all
+(`pin_prone`). VERIFIED (the instructions).
+
+CoD1 has the rule too, under `pm_flags` 0x400 (`cod11-combat.md` 10).
+
 ## 5. Friction, accelerate, the walk and the air
 
 - `PM_Friction` (0x80e156e). VERIFIED, the constants; INFERRED, the
@@ -931,7 +973,7 @@ the 1.1 column is vcod's `net/cod1/flags.rs` and `pmove.rs`.
 | 0x100 | sighted walk (scale 0.4) | the 0x100 timer (landing stun) |
 | 0x200 | landing stun timer (friction 0.3, accel 0.25) | damage knockback timer |
 | 0x400 | knockback timer (no friction, accel 1, gravity on the ground) | |
-| 0x800 | sighted while prone (move keys zeroed) | respawned |
+| 0x800 | a prone body held still by the sight or a weapon action (move keys zeroed; 4.1) | respawned |
 | 0x1000 | fire latch after a spawn | |
 | 0x2000 | | 1.5's jump penalty |
 | 0x8000 | frozen | prone refused |
