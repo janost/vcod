@@ -2907,7 +2907,7 @@ pub(crate) mod tests {
     fn the_turn_keys_and_the_mouse_steer_the_cmd() {
         use crate::Mode;
         let mut app = app_in_match();
-        app.mode = Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        app.mode = Mode::Session(FlyCamera::new(Vec3::ZERO, 0.0));
         app.grabbed = true;
         for bind in [
             "K +left",
@@ -2934,7 +2934,7 @@ pub(crate) mod tests {
             app.mouse.add(mouse.0, mouse.1);
             app.last_frame = Instant::now() - Duration::from_secs(1);
             app.mouse_frame();
-            let Mode::Cod2(cam) = &app.mode else {
+            let Mode::Session(cam) = &app.mode else {
                 unreachable!()
             };
             let view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];

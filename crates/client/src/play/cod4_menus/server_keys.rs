@@ -270,7 +270,7 @@ mod tests {
             let s = Cod4Session::open_capture(&text).unwrap();
             let c = Cod4Client::new(s, Default::default());
             app.session = crate::session::Session::Cod4(Box::new(c));
-            app.mode = crate::Mode::Cod2(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
+            app.mode = crate::Mode::Session(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
         };
         let server = |app: &mut crate::App, keys: &[&str]| {
             let menus = &mut app.session.cod4_mut().unwrap().session.menus;

@@ -11,7 +11,7 @@ the fill it rasterizes on the CPU, and two runs of one build spread by 10 to
 
 `tools/cod2_soak.sh <outdir> [map...]` runs `tools::cod2_soak`: per map,
 vcod-server `--game cod2` with six shooting bots rotates through dm, tdm, sd,
-ctf and hq, and the client plays through `main`'s `Mode::Cod2` frame. It is
+ctf and hq, and the client plays through `main`'s `Mode::Session` frame. It is
 the CoD4 soak (`cod4-map-sweep.md` 5) on the same harness, and `soak.md`
 also counts the frames past a level's first 5 s that built a mark material
 or loaded an fx image (`first-use builds`). A slow client frame at a level's

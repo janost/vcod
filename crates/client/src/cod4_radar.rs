@@ -235,8 +235,9 @@ impl Default for Radar {
 
 /// `1 - elapsed / over` once `start` is past, 1 before it.
 fn fade(start: i32, time: i32, over: f32) -> f32 {
-    if start < time {
-        1.0 - (time - start) as f32 / over
+    let since = time.wrapping_sub(start);
+    if since > 0 {
+        1.0 - since as f32 / over
     } else {
         1.0
     }
@@ -244,7 +245,7 @@ fn fade(start: i32, time: i32, over: f32) -> f32 {
 
 /// Whether a ping that started at `start` is still inside its fade.
 fn fading(start: i32, time: i32, over: f32) -> bool {
-    (time as f32) < start as f32 + over
+    (time.wrapping_sub(start) as f32) < over
 }
 
 /// `iCompassPlayerInfo` (cod4-hud.md 15.3): the client in bits 0..5, the x and y offsets from the
@@ -259,11 +260,15 @@ fn decode_compass_info(word: u32, view: [f32; 2]) -> (usize, [f32; 2], f32) {
 impl Actor {
     /// A sighting stamped past `time` (the clock went back) is forgotten.
     fn heard(&self, time: i32) -> i32 {
-        if self.heard_at > time {
+        if self.heard_at.wrapping_sub(time) > 0 {
             0
         } else {
             self.heard_at
         }
+    }
+
+    fn heard_lately(&self, time: i32) -> bool {
+        time.wrapping_sub(self.heard(time)) <= HEARD_MS
     }
 
     fn learn(&mut self, info: Info, my_team: u32) {
@@ -275,7 +280,7 @@ impl Actor {
     fn sweep_ping(&mut self, time: i32) {
         self.heard_at = self.heard(time);
         let jammed = self.perks & PERK_GPS_JAMMER != 0;
-        if !jammed && self.heard_at >= time - HEARD_MS {
+        if !jammed && self.heard_lately(time) {
             self.ping_pos = self.pos;
             self.swept_at = time;
         }
@@ -285,7 +290,7 @@ impl Actor {
     /// stood. The footstep ping is off by default (0x426263).
     fn move_to(&mut self, to: [f32; 2], time: i32, line: Option<&SweepLine>) {
         let crossed = line.is_some_and(|l| l.west_of(self.pos) != l.west_of(to));
-        if self.enemy && crossed && self.heard_at > time - HEARD_MS {
+        if self.enemy && crossed && time.wrapping_sub(self.heard_at) < HEARD_MS {
             self.sweep_ping(time);
         }
         self.pos = to;
@@ -305,8 +310,8 @@ impl Actor {
         self.move_to(at, time, line);
         self.heard_at = time;
         self.yaw = yaw;
-        if flash && self.flash_until <= time {
-            self.flash_until = time + FLASH_MS;
+        if flash && time.wrapping_sub(self.flash_until) >= 0 {
+            self.flash_until = time.wrapping_add(FLASH_MS);
         }
     }
 }
@@ -315,7 +320,7 @@ impl Radar {
     /// One frame in the client's order: the sweep, the frame's shots, then the snapshot's players
     /// and `iCompassPlayerInfo`. Without a minimap only the clock moves.
     pub(crate) fn step(&mut self, f: &Frame) {
-        let elapsed = f.time - self.last_time.unwrap_or(f.time);
+        let elapsed = f.time.wrapping_sub(self.last_time.unwrap_or(f.time));
         self.last_time = Some(f.time);
         let Some(map) = f.map else {
             return;
@@ -369,7 +374,8 @@ impl Radar {
         if let Some(info) = shooter {
             let actor = &mut self.actors[shot.client];
             actor.learn(info, my_team);
-            actor.fired(shot.pos, f.time, f.time + shot.hold_ms, line);
+            let until = f.time.wrapping_add(shot.hold_ms);
+            actor.fired(shot.pos, f.time, until, line);
         }
     }
 
@@ -387,7 +393,7 @@ impl Radar {
             }
             actor.place(f.time, b.pos, b.yaw, b.pinged, line);
             if b.talking {
-                actor.talk_until = f.time + TALK_HOLD_MS;
+                actor.talk_until = f.time.wrapping_add(TALK_HOLD_MS);
             }
         }
         if f.compass_info != 0 {
@@ -405,7 +411,7 @@ impl Radar {
         if let Some(actor) = self.actors.get_mut(client)
             && actor.shot_until == now
         {
-            actor.shot_until = now + ms.max(0);
+            actor.shot_until = now.wrapping_add(ms.max(0));
         }
     }
 
@@ -413,15 +419,15 @@ impl Radar {
     /// the second half of every 500 ms (0x429c59).
     pub(crate) fn friendlies(&self, time: i32, me: usize) -> Vec<Friendly> {
         let sound = |start: i32| {
-            (time as f32 <= start as f32 + SOUND_PING_FADE_MS)
+            (time.wrapping_sub(start) as f32 <= SOUND_PING_FADE_MS)
                 .then(|| fade(start, time, SOUND_PING_FADE_MS))
         };
         self.actors
             .iter()
             .enumerate()
-            .filter(|&(n, a)| !a.enemy && n != me && a.heard(time) >= time - HEARD_MS)
+            .filter(|&(n, a)| !a.enemy && n != me && a.heard_lately(time))
             .map(|(n, a)| {
-                let flash_left = a.flash_until - time;
+                let flash_left = a.flash_until.wrapping_sub(time);
                 Friendly {
                     client: n,
                     pos: a.pos,
@@ -442,7 +448,7 @@ impl Radar {
     /// Run on from the last step: the HUD steps on snapshot time and draws on render time, so the
     /// line moves every frame.
     pub(crate) fn progress_at(&self, time: i32) -> f32 {
-        let ahead = (time - self.last_time.unwrap_or(time)) as f32 / SWEEP_MS;
+        let ahead = time.wrapping_sub(self.last_time.unwrap_or(time)) as f32 / SWEEP_MS;
         (self.progress + ahead).rem_euclid(1.0)
     }
 
@@ -454,7 +460,7 @@ impl Radar {
             .flat_map(|(client, a)| {
                 let shot_live = a.shot_until != 0 && fading(a.shot_until, time, SOUND_PING_FADE_MS);
                 let (pos, sweep_alpha, drawn) = if show_all {
-                    (a.pos, 1.0, a.heard(time) >= time - HEARD_MS)
+                    (a.pos, 1.0, a.heard_lately(time))
                 } else {
                     let swept_live =
                         a.swept_at != 0 && fading(a.swept_at, time, SWEEP_PING_FADE_MS);
@@ -517,10 +523,10 @@ impl Vehicles {
     }
 
     pub(crate) fn drawn(&self, time: i32, etype: u32) -> Vec<Vehicle> {
-        let recent = (time - HEARD_MS)..=time;
+        let recent = |at: i32| (0..=HEARD_MS).contains(&time.wrapping_sub(at));
         self.0
             .iter()
-            .filter(|v| v.etype == etype && recent.contains(&v.last_update))
+            .filter(|v| v.etype == etype && recent(v.last_update))
             .copied()
             .collect()
     }
@@ -621,6 +627,16 @@ mod tests {
             off.step(&frame(t, false, &infos, &bodies));
             assert!(off.pings(t, false).is_empty());
         }
+        let mut r = Radar::default();
+        let mut swept = Vec::new();
+        for t in (0..=20_000).step_by(16) {
+            let now = (i32::MAX - 10_000).wrapping_add(t);
+            r.step(&frame(now, t >= 1000, &infos, &bodies));
+            if r.pings(now, false).first().is_some_and(|p| p.alpha == 1.0) {
+                swept.push(t);
+            }
+        }
+        assert_eq!(swept, pinged, "across the wrap");
     }
 
     /// No UAV is up. Past a level's first 4 s the sweep's ping (`1 - time / 4000` while no sweep
@@ -671,6 +687,29 @@ mod tests {
         let f = r.friendlies(12_000, 0);
         assert_eq!((f.len(), f[0].client, f[0].firing), (1, 2, Some(0.5)));
         assert!(r.friendlies(12_501, 0).is_empty(), "1.5 s past his last");
+        let at = |ms: i32| (i32::MAX - 1500).wrapping_add(ms);
+        let mut r = Radar::default();
+        r.step(&frame(at(0), false, &infos, &[]));
+        let pinged = [Body {
+            pinged: true,
+            talking: true,
+            ..mate[0]
+        }];
+        r.step(&Frame {
+            shots: &shots,
+            ..frame(at(1000), false, &infos, &pinged)
+        });
+        r.hold_shot(1, 100);
+        let mut half = r.pings(at(2100), false);
+        half.retain(|p| p.firing);
+        assert_eq!(half.len(), 1, "across the wrap: {half:?}");
+        assert!((half[0].alpha - 0.5).abs() < 1e-3, "{half:?}");
+        // Slots never heard read as heard on a negative clock: only the mate is looked at.
+        let heard = |t: i32| r.friendlies(t, 0).into_iter().find(|f| f.client == 2);
+        let f = heard(at(1600)).expect("heard across the wrap");
+        assert!(f.voice.is_some() && f.chat_icon, "{f:?}");
+        assert!(r.progress_at(at(2000)) >= 0.0);
+        assert!(heard(at(2501)).is_none());
     }
 
     /// cod4-hud.md 15.7: the distance over `compassMaxRange`, over the 0.4 thickness, from 0.5;
@@ -785,5 +824,15 @@ mod tests {
         assert!(v.drawn(200, 12).is_empty());
         assert_eq!(v.drawn(1608, 13).len(), 1);
         assert!(v.drawn(1609, 13).is_empty());
+        let at = |ms: i32| (i32::MAX - 1000).wrapping_add(ms);
+        let mut v = Vehicles::default();
+        let heli = Vehicle {
+            entity: 100,
+            etype: 13,
+            ..Vehicle::default()
+        };
+        v.seen(at(0), heli);
+        assert_eq!(v.drawn(at(1500), 13).len(), 1, "across the wrap");
+        assert!(v.drawn(at(1501), 13).is_empty());
     }
 }

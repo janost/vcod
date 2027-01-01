@@ -1693,6 +1693,39 @@ mod weapon_pins {
             assert_eq!(got, CANCEL, "{got}");
         }
 
+        /// 1.7's recording of `c4_mp`: state 21 on a delay of 230 ms and 830 in all, `EV_DETONATE`
+        /// as the delay runs out (cod4-combat.md 2).
+        #[test]
+        fn the_attack_key_presses_a_detonator() {
+            let det = kit(
+                WeaponDef {
+                    weap_type: weapon::WEAPTYPE_GRENADE,
+                    has_detonator: true,
+                    detonate_delay: 230,
+                    detonate_time: 830,
+                    ..def(1)
+                },
+                frag(),
+            );
+            let after = |gun: u8, state: i32| {
+                let mut ps = kitted();
+                ps.weapon_state = state;
+                let then = Cmd {
+                    weapon: gun,
+                    ..Cmd::default()
+                };
+                let log = run(&det, &mut ps, &[(50, keys(A), 1), (50, then, 20)]);
+                let pressed = log.lines().filter(|l| l.starts_with("s21 ")).count();
+                let raised = log.lines().position(|l| l.contains("[63:0]"));
+                (pressed, raised, log.matches("63:0").count())
+            };
+            assert_eq!(after(1, weapon::state::READY), (17, Some(5), 1));
+            // Another gun takes the hand on the cmd the delay runs out on, ahead of the event.
+            assert_eq!(after(2, weapon::state::READY), (5, None, 0));
+            assert_eq!(after(1, weapon::state::SPRINT_HOLD).2, 1, "off a sprint");
+            assert_eq!(after(1, weapon::state::FIRE).2, 0, "in its throw");
+        }
+
         #[test]
         fn the_melee_key_swings_hits_and_raises_a_knife() {
             let mut got = run(

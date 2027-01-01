@@ -117,7 +117,7 @@ impl WeaponStrip {
     ) {
         // The clock steps on every call, drawn or not; UO clamps a step back
         // to 0 (0x30046bce).
-        let mut dt = (now - std::mem::replace(&mut self.last_draw, now)) as f32;
+        let mut dt = now.wrapping_sub(std::mem::replace(&mut self.last_draw, now)) as f32;
         if s.uo {
             dt = dt.max(0.0);
         }
@@ -364,23 +364,27 @@ mod tests {
 
     #[test]
     fn a_mode_switch_slides_the_modes_past_each_other() {
-        let t = table();
-        let mut strip = WeaponStrip::default();
-        let s = view(&t, 2, [0, 2, 0, 0, 0, 0, 0, 0]);
-        quads(&mut strip, &s, 10_000);
-        let idle = quads(&mut strip, &s, 10_200);
-        // At rest, four empty slots in at 496: the mode in hand 128x64 on
-        // top, the other 64x32 below at 64 + 10, both centred on 432.
-        assert_eq!(idle[0], ("semi".into(), [400.0, 74.0, 64.0, 32.0]));
-        assert_eq!(idle[1], ("auto".into(), [368.0, 8.0, 128.0, 64.0]));
-        let s = view(&t, 3, [0, 3, 0, 0, 0, 0, 0, 0]);
-        let start = quads(&mut strip, &s, 10_200);
-        assert_eq!(start[0], ("auto".into(), [368.0, 8.0, 128.0, 64.0]));
-        assert_eq!(start[1], ("semi".into(), [400.0, 74.0, 64.0, 32.0]));
-        let half = quads(&mut strip, &s, 10_275);
-        assert_eq!(half[1], ("semi".into(), [384.0, 41.0, 96.0, 48.0]));
-        let done = quads(&mut strip, &s, 10_350);
-        assert_eq!(done[1], ("semi".into(), [368.0, 8.0, 128.0, 64.0]));
+        // The second start runs the slide across the clock's wrap.
+        for start_ms in [10_000, i32::MAX - 250] {
+            let at = |ms: i32| i32::wrapping_add(start_ms, ms);
+            let t = table();
+            let mut strip = WeaponStrip::default();
+            let s = view(&t, 2, [0, 2, 0, 0, 0, 0, 0, 0]);
+            quads(&mut strip, &s, at(0));
+            let idle = quads(&mut strip, &s, at(200));
+            // At rest, four empty slots in at 496: the mode in hand 128x64 on
+            // top, the other 64x32 below at 64 + 10, both centred on 432.
+            assert_eq!(idle[0], ("semi".into(), [400.0, 74.0, 64.0, 32.0]));
+            assert_eq!(idle[1], ("auto".into(), [368.0, 8.0, 128.0, 64.0]));
+            let s = view(&t, 3, [0, 3, 0, 0, 0, 0, 0, 0]);
+            let start = quads(&mut strip, &s, at(200));
+            assert_eq!(start[0], ("auto".into(), [368.0, 8.0, 128.0, 64.0]));
+            assert_eq!(start[1], ("semi".into(), [400.0, 74.0, 64.0, 32.0]));
+            let half = quads(&mut strip, &s, at(275));
+            assert_eq!(half[1], ("semi".into(), [384.0, 41.0, 96.0, 48.0]));
+            let done = quads(&mut strip, &s, at(350));
+            assert_eq!(done[1], ("semi".into(), [368.0, 8.0, 128.0, 64.0]));
+        }
     }
 
     #[test]

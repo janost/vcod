@@ -445,7 +445,7 @@ impl Session {
         }
     }
 
-    /// The F3 camera line's tag while the session drives `Mode::Cod2`'s
+    /// The F3 camera line's tag while the session drives `Mode::Session`'s
     /// camera.
     pub(crate) fn cam_tag(&self) -> &'static str {
         match self {

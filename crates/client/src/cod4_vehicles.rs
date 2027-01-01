@@ -141,7 +141,7 @@ impl Cod4Vehicles {
         if let (Some(c), Some(b)) = (&self.rotors, &rig.rotors) {
             // The tree's weight eases in over the blend; the clip runs at
             // its rate from the entity's first frame.
-            let t = (render_ms - born).max(0) as f32 / 1000.0;
+            let t = render_ms.wrapping_sub(born).max(0) as f32 / 1000.0;
             let w = (t / ROTOR_BLEND_S).min(1.0);
             let at = c.frame_pos(t * ROTOR_RATE, true);
             if w >= 1.0 {
@@ -191,7 +191,8 @@ impl Cod4Vehicles {
                     .clips
                     .entry(clip.name.clone())
                     .or_insert_with(|| rig.skeleton.bind(clip));
-                let at = clip.frame_pos((now - start).max(0) as f32 / 1000.0, clip.looping);
+                let at =
+                    clip.frame_pos(now.wrapping_sub(start).max(0) as f32 / 1000.0, clip.looping);
                 pose.apply_weighted(clip, b, at, w);
             };
             for (n, start, w) in c.layers(now, GUN_BLEND_MS) {
@@ -295,7 +296,7 @@ impl Cod4Vehicles {
         let mut out = Vec::new();
         for (n, origin, stage) in self.helis.clone() {
             let clock = self.clocks.entry(n).or_default();
-            if clock.dust <= now_ms {
+            if now_ms.wrapping_sub(clock.dust) >= 0 {
                 let mut next = 1000;
                 if let Some(clip) = clip {
                     let end = origin - Vec3::Z * WASH_REACH;
@@ -318,16 +319,16 @@ impl Cod4Vehicles {
                         self.wash += 1;
                     }
                 }
-                self.clocks.entry(n).or_default().dust = now_ms + next;
+                self.clocks.entry(n).or_default().dust = now_ms.wrapping_add(next);
             }
             let clock = self.clocks.entry(n).or_default();
             let Some((name, tag)) = stage_smoke(stage) else {
                 continue;
             };
-            if clock.smoke > now_ms {
+            if clock.smoke.wrapping_sub(now_ms) > 0 {
                 continue;
             }
-            clock.smoke = now_ms + SMOKE_MS;
+            clock.smoke = now_ms.wrapping_add(SMOKE_MS);
             if let Some((b, pose)) = self.bolt(n, tag) {
                 out.push((name, pose.into(), Some(b)));
                 self.smoke += 1;
