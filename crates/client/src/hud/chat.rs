@@ -136,7 +136,7 @@ impl Chat {
             return;
         };
         let oldest = self.slots[self.tail.rem_euclid(h) as usize].1;
-        if self.rules.time_ms < now_ms - oldest {
+        if self.rules.time_ms < now_ms.wrapping_sub(oldest) {
             self.tail += 1;
         }
     }
@@ -161,7 +161,7 @@ impl Chat {
     /// A line's alpha: 1, or `(cg_chatTime - age) * 0.005` inside its last
     /// 200 ms; `None` at 0 or less, which the draw skips.
     fn alpha(&self, now_ms: i32, t: i32) -> Option<f32> {
-        let left = self.rules.time_ms as f32 - (now_ms - t) as f32;
+        let left = self.rules.time_ms as f32 - now_ms.wrapping_sub(t) as f32;
         let alpha = if left > FADE_MS as f32 {
             1.0
         } else {
@@ -546,6 +546,11 @@ mod tests {
         assert_eq!(c.walk(t).len(), 2);
         assert_eq!(c.walk(t).len(), 1);
         assert_eq!(c.walk(t).len(), 1);
+        let edge = i32::MAX - 100;
+        let mut c = Chat::new();
+        c.push("a", edge);
+        assert_eq!(c.walk(edge.wrapping_add(200)).len(), 1, "across the wrap");
+        assert!(c.walk(edge.wrapping_add(CHAT_TIME_MS + 1)).is_empty());
     }
 
     #[test]
@@ -563,5 +568,12 @@ mod tests {
         out.clear();
         c.build(&fonts, Some([1.0; 3]), CHAT_TIME_MS + 1, &v, &mut out);
         assert!(out.is_empty());
+        let edge = i32::MAX - 100;
+        let mut c = Chat::new();
+        c.push("Bob^7: ^7hi", edge);
+        let late = edge.wrapping_add(CHAT_TIME_MS - 100);
+        c.build(&fonts, Some([1.0; 3]), late, &v, &mut out);
+        let alpha = out.last().unwrap().rgba[3];
+        assert!((alpha - 0.5).abs() < 1e-4, "across the wrap: {alpha}");
     }
 }

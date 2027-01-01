@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
+use vcod_cod4::net::events::Event;
 
 /// A frag 240 units off (cod4-hud.md 19). `shellshockOnDamage` shocks us for 0.5 s with a `blurred`
 /// record, which hides nothing; a flashbang's hides the icon and the crosshair (0x42c6f3).
@@ -701,7 +702,7 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
         if fired_at.is_none()
             && f.fired
                 .iter()
-                .any(|x| x.entity == Some(1) && x.name == "EV_FIRE_WEAPON")
+                .any(|x| x.entity == Some(1) && x.event == Event::FireWeapon)
         {
             fired_at = Some(t);
         }

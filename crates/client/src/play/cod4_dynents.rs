@@ -5,6 +5,7 @@
 use glam::Vec3;
 use vcod_cod4::dynent::{Broken, DynEnts, Struck};
 use vcod_cod4::es_word;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::ode::collide::JitterRegion;
 
 use super::cod4::{ET_EVENTS, ET_GENERAL, ET_PLAYER, Fired, ent_f32, weapon_name};
@@ -71,16 +72,16 @@ pub fn on_fired(
         if let Some(e) = super::cod4_players::explosion_at(f, radius) {
             // A weapon's explode does its inner to outer damage
             // (0x436b4e); a script's push none (0x437254).
-            let damage = match (f.name.starts_with("EV_PHYS_"), def) {
-                (false, Some(w)) => [w.explosion_inner_damage, w.explosion_outer_damage],
+            let damage = match (f.event.is_blast(), def) {
+                (true, Some(w)) => [w.explosion_inner_damage, w.explosion_outer_damage],
                 _ => [0, 0],
             };
             broken.extend(d.explode(&e, damage, now));
         }
-        match f.name {
+        match f.event {
             // The swinger's weapon (none, nothing: 0x48e3ff) does its
             // `meleeDamage` (`WeaponDef` +0x354, 0x48e40e).
-            "EV_FIRE_MELEE" if f.weapon != 0 => {
+            Event::FireMelee if f.weapon != 0 => {
                 let (Some(w), Some((eye, angles))) = (def, swing_view(f, own)) else {
                     continue;
                 };
@@ -91,7 +92,7 @@ pub fn on_fired(
             }
             // The outer radius is the parm (an unsigned `fild`, 0x43738d), the inner and the two
             // pushes `lerp.u` words 0 to 2 (0x437374..0x4373a3).
-            "EV_PHYS_JITTER" => {
+            Event::PhysJitter => {
                 let word = |k: usize| {
                     f.state.as_ref().map_or(0.0, |e| {
                         ent_f32(e, es_word!(ET_EVENTS, 3 "lerp.u.anonymous.data")[k])

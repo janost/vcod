@@ -78,7 +78,6 @@ pub const ET_PLANE: u32 = 13;
 pub const ET_VEHICLE: u32 = 14;
 pub const ET_EVENTS: u32 = 17;
 use vcod_cod4::net::flags::SOLID_BMODEL;
-pub const EV_OBITUARY: u32 = 66;
 /// Toggled, the entity or view starts over instead of lerping (`CG_SetNextSnap`,
 /// cod4-client-view.md 2).
 const EF_TELEPORT: u32 = 2;

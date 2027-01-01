@@ -31,6 +31,7 @@ pub(crate) use fonts::console_font;
 use messages::draw_say;
 use text::draw_interrupted;
 pub(crate) use text::{glow_text, line_break, styled};
+use vcod_cod4::net::events::Event;
 use vcod_common::net::Msec;
 use vcod_common::net::snapshot::ViewOwner;
 use weapon_info::{DPAD_MENU, LOW_HEALTH_MENU, TALKERS_MENU};
@@ -54,7 +55,7 @@ use crate::console::shell::{Shell, dvar_floats};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
-use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired};
+use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, Fired};
 use glam::Vec3;
 
 /// Per window (`iw3mp.exe` 0x6bdc7c, 0x6bdc8c); fade in 0.25 s (0.75 s for window 2), fade out 0.5
@@ -411,7 +412,7 @@ impl Cod4Hud {
                 }
             }
         }
-        for f in fired.iter().filter(|f| f.id == EV_OBITUARY) {
+        for f in fired.iter().filter(|f| f.event == Event::Obituary) {
             let c = s.client();
             let Some(snap) = c
                 .snapshots
