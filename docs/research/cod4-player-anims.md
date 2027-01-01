@@ -301,6 +301,11 @@ not yet confirmed on 1.7.
   others (0x407250), so his spine and head turn level in the first three
   pictures on the gun and do not jump. VERIFIED (the instructions, gdb:
   `back_up` 39, 21, 3, 0 degrees). CoD2's cgame does the same (Mac 0x182b82).
+- He plays one group whether he fires or not: `mp/playeranim.script`'s
+  `mounted mg42, firing` and `mounted mg42` clauses name the same
+  `standSAWgunner_aim`, `crouchSAWgunner_aim` or `proneSAWgunner_aim`, and the
+  `fireweapon` event does nothing on a gun. VERIFIED (the rawfile). So 1.7 has no
+  fade from aim to fire, which CoD2 has (cod2-turrets.md 15).
 - The server's placement sets the same goals at time 0 on the tree its hit
   boxes read (0x80b82dc, 0x80b8328, 0x80b83c9, 0x80b843f, 0x80b849b), and
   nothing there clears them at the release. VERIFIED (the instructions). So

@@ -451,7 +451,7 @@ pub(crate) fn place_gunner(
         frame.origin = Vec3::new(g.origin.x, g.origin.y, frame.origin.z);
         frame.angles = [0.0, g.yaw(), 0.0];
     }
-    body.turret = Some((g.node, g.rows));
+    body.place_turret(g.node, g.rows);
 }
 
 /// `tag_flash`, `j_head` and `tag_brass`, in that order.
@@ -507,8 +507,8 @@ mod tests {
         let cs = cs_weapons("mg42_bipod_stand_mp");
         let weapons = LevelWeapons::read(&fs, &cs);
         let mut players = Cod2Players::default();
-        let (mut checked, mut moved) = (0, 0);
-        for pair in rows.windows(2) {
+        let (mut checked, mut moved, mut fades) = (0, 0, 0);
+        for (pair, now) in rows.windows(2).zip((1000..).step_by(50)) {
             let (before, (ef, legs, at, _)) = (pair[0], pair[1]);
             if ef & 0x300 == 0 || before.0 & 0x300 == 0 {
                 continue;
@@ -533,14 +533,24 @@ mod tests {
                     barrel: before.3,
                 }),
             };
-            let posed = players.posed(&weapons, &fs, &[view], 1000, 50, 1000);
+            let frame = view.frame;
+            let posed = players.posed(&weapons, &fs, &[view], now, 50, now);
             let drawn = posed[0].2.transform.w_axis.truncate();
             let off = (drawn - at).truncate().length();
             assert!(off < 0.05, "{drawn} vs retail {at}, off {off}");
             checked += 1;
             moved += usize::from((before.2 - at).truncate().length() > 0.5);
+            // Aiming and firing play a group each, both blended by rows while one fades out.
+            let set = players.anims.as_ref().unwrap().as_ref().unwrap();
+            let body = &players.bodies[&3].body;
+            let legs = &body.leaves(set, &fs, &frame, now, false).unwrap()[0].1;
+            let bare = |t: &LeafTree| matches!(t, LeafTree::Leaf(l) if l.clip.contains("gunner"));
+            assert!(!legs.iter().any(bare), "one clip for a group at {now}");
+            let groups = legs.iter().filter(|t| matches!(t, LeafTree::Node(..)));
+            fades += usize::from(groups.count() == 2);
         }
         assert!(checked > 100 && moved >= 3, "{checked} {moved}");
+        assert!(fades >= 10, "{fades} pictures of a fade");
     }
 
     #[test]

@@ -419,8 +419,7 @@ pub struct PlayerBody {
     /// The turret group a gunner's placement last weighted and its rows, which stay with the clips
     /// they blend: a release fades out on them (cod4-player-anims.md 6.2).
     pub turret: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
-    /// The group he played before [`Self::turret`]'s, which fades out on its own rows. The CoD2
-    /// server's alone.
+    /// The group he played before [`Self::turret`]'s, which fades out on its own rows.
     pub turret_left: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
     /// A CoD4 body's lean dvars: its controls are CoD4's
     /// ([`Controllers::cod4`]); `None` poses CoD2's.
@@ -441,8 +440,17 @@ impl PlayerBody {
         if resets && f.eflags & eflags::DEAD == 0 && !f.corpse {
             self.legs = ChannelClock::default();
             self.torso = ChannelClock::default();
-            self.turret = None;
+            (self.turret, self.turret_left) = (None, None);
             self.angles.face(f.angles);
+        }
+    }
+
+    /// A placement's group and its rows. It clears and sets the children of this group alone
+    /// (`CG_Player`, cod2-turrets.md 15), so the one he leaves keeps its own.
+    pub fn place_turret(&mut self, node: usize, rows: Vec<vcod_common::turretpose::TurretRow>) {
+        let old = self.turret.replace((node, rows)).filter(|t| t.0 != node);
+        if old.is_some() {
+            self.turret_left = old;
         }
     }
 
