@@ -78,14 +78,22 @@ fn a_sighted_prone_body_holds_still_on_every_patch() {
         ps.stance = Stance::Prone;
         ps.view_target = VIEW_PRONE;
         ps.ads_active = true;
-        let held = hold_still_sighted(&ps, &moving);
+        let held = hold_still(&ps, &moving, ps.ads_active);
         assert_eq!((held.forward, held.right), (0.0, 0.0), "{rules:?}");
         ps.ads_active = false;
-        assert_eq!(hold_still_sighted(&ps, &moving).forward, 1.0, "{rules:?}");
+        assert_eq!(
+            hold_still(&ps, &moving, ps.ads_active).forward,
+            1.0,
+            "{rules:?}"
+        );
         ps.ads_active = true;
         ps.stance = Stance::Crouch;
         ps.view_target = VIEW_CROUCH;
-        assert_eq!(hold_still_sighted(&ps, &moving).forward, 1.0, "{rules:?}");
+        assert_eq!(
+            hold_still(&ps, &moving, ps.ads_active).forward,
+            1.0,
+            "{rules:?}"
+        );
     }
 }
 

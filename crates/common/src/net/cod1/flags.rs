@@ -75,6 +75,8 @@ pub const PMF_LADDER: i32 = 0x10;
 /// Backpedalling, retail's 0x40. The anim selection reads this bit rather than
 /// the usercmd, and both captures carry it at `run_back` and nowhere else.
 pub const PMF_BACKWARDS_RUN: i32 = 0x40;
+/// A weapon action or the sight holds a prone body still (`pmove::PlayerState::prone_still`).
+pub const PMF_PRONE_STILL: i32 = 0x400;
 /// `PMF_RESPAWNED`: set by every spawn, cleared by the first live move without attack held
 /// (docs/research/cod11-spectator-follow.md, 13).
 pub const PMF_RESPAWNED: i32 = 0x800;

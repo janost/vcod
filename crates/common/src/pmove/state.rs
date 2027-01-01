@@ -266,6 +266,9 @@ pub struct PlayerState {
     /// `pm_flags` 0x20, the ADS flag: the sight bit past its gates, and all the fraction's ramp
     /// reads.
     pub ads_active: bool,
+    /// `pm_flags` 0x400: a prone body aims, fires, swings, throws or changes guns, and its move keys
+    /// are zeroed (combat doc, section 10.1).
+    pub prone_still: bool,
     /// `ps.aimSpreadScale`, 0..255: how far the hip cone has opened
     /// (`pmove::weapon::adjust_aim_spread_scale`).
     pub aim_spread_scale: f32,
@@ -560,6 +563,7 @@ impl PlayerState {
             aim_spread_scale: 0.0,
             grenade_time_left_ms: 0,
             melee_latched: false,
+            prone_still: false,
             last_cmd_angles: [0; 2],
             last_cmd_ads: false,
             last_cmd_moves: [0; 2],

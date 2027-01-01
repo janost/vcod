@@ -5819,17 +5819,10 @@ server ran.
 - Settled, INFERRED: retail labels `head` at 47 to 51 units above the origin
   on a victim hit 200 to 400 ms earlier, though his `legsAnim` is back at
   634, because the knockback's run is still fading out of his legs (3.4).
-- Settled, VERIFIED (the instructions): `pm_flags` 0x400 holds a prone body still.
-  `PM_SetProneMovementOverride` (1.1d 0x34460, 1.5b 0x271e1) sets it with 0x1.
-  1.1d calls it at 0x37b51 and 0x37c4f (`weaponstate` 2), 0x37ea7 and 0x37ec2 (1),
-  0x38bab (3), 0x38f09 (11), 0x39093 (10) and 0x390d3 (11, no `meleeDelay`);
-  1.5b and UO at seven places each, for 1, 2, 3, 10 and 11. `PmoveSingle` then
-  zeroes both move keys (1.1d 0x34191, 1.5b 0x285c6, UO 0x2dcb7) and clears it
-  with no sight in `weaponstate` 0, 1, 2 or 5 (1.1d 0x33f00..0x33f22). So a prone
-  player does not crawl while he fires or swings. vcod zeroes the keys under the
-  sight alone. (0x800, which stops `PM_Weapon` outright, is `PMF_RESPAWNED`: 16.5
-  and `cod11-mantle.md`'s State reference give its set and clear; 0x4000 is
-  `cod11-mantle.md`, "`pm_flags` 0x4000".)
+- Settled: `pm_flags` 0x400 holds a prone body still, 10.1. (0x800, which stops
+  `PM_Weapon` outright, is `PMF_RESPAWNED`: 16.5 and `cod11-mantle.md`'s State
+  reference give its set and clear; 0x4000 is `cod11-mantle.md`, "`pm_flags`
+  0x4000".)
 - UNVERIFIED: the meaning of bit `0x10` of the trace word at offset 32, which
   makes a bullet continue through a surface at full damage.
 - UNVERIFIED: which 1.1d function calls `Bullet_Endpos` (`0x69624`). Its
@@ -5849,6 +5842,53 @@ server ran.
   sight. Section 15.
 
 ---
+
+### 10.1 A prone body lies still while its gun works
+
+VERIFIED (the instructions) unless a line says otherwise.
+`PM_SetProneMovementOverride` (1.1d 0x34460, 1.5b 0x271e1, UO 0x2c5dd) sets
+`pm_flags` 0x400 on a body with 0x1. Its calls, each after the store of the new
+`weaponstate`:
+
+| `weaponstate` | 1.1d | 1.5b | UO |
+|---|---|---|---|
+| 2, the gun goes down | 0x37b51, 0x37c4f | 0x2e290, 0x2e3ad | 0x34a46, 0x34b84 |
+| 1, it comes up | 0x37ea7, 0x37ec2 | 0x2e621, 0x2e646 | 0x34e61, 0x34e86 |
+| 3, a shot or a grenade's pin | 0x38bab | 0x2fce7 | 0x3698c |
+| 10, a swing | 0x39093 | 0x3039b | 0x3725a |
+| 11, its hit | 0x38f09, 0x390d3 | 0x30119 | 0x36f2c |
+
+1.1d's second call for state 11 is the swing of a weapon with no `meleeDelay`,
+which hits at once. 1.5b and UO call the hit's function there (1.5b 0x303a2 to
+0x3007e), so they have seven calls and the same rule.
+
+The sight flag's prone arm sets 0x420 (1.13). `PmoveSingle`:
+
+1. ahead of everything, clears 0x400 off the prone, on a move key that grew and
+   may interrupt the gun (1.13), and with no sight in `weaponstate` 0, 1, 2 or 5
+   (1.1d 0x33f00..0x33f2a, 1.5b 0x280c5..0x28168);
+2. zeroes both move keys under 0x20 on a prone body, ahead of the spread and the
+   view (1.1d 0x33f48);
+3. zeroes them under 0x400 after both (1.1d 0x34191, 1.5b 0x285c6, UO 0x2dcb7),
+   so the spread and the prone turn still see the keys.
+
+`PM_CheckDuck` clears 0x400 and the sight when a body goes prone with a move key
+down (1.1d 0x31cae..0x31cbb).
+
+So a shot, a swing and a grenade from its pin to the end of its throw (CoD1 has no
+offhand states, it is all `weaponstate` 3) hold him for their whole time. A change
+of guns shows the flag for a cmd on each of its two steps and stops nobody, and a
+reload does not either.
+
+UO: a deployed machine gun goes still by the sight (0x20 with weapon class 3, in
+any stance). Its deploy sets no 0x400, a prone gunner's shot does, and 0x400 then
+holds him through the breakdown (state 13), which step 1 does not list. A sprint
+is never prone. A vehicle's rider is stood up (`coduo-vehicles.md` 3), so 0x400
+never sets, and a mounted gun runs no `PM_Weapon`.
+
+vcod: `pmove::PlayerState::prone_still`, `weapon::hold_prone` at the calls and
+`frame::hold_still` for steps 2 and 3. `playerstate_combat_ab` compares the whole
+`pm_flags` word with retail's on all three, `moves_ab` the bit.
 
 ## 11. `fire_grenade`: what a throw spawns
 

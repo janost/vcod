@@ -183,12 +183,12 @@ pub fn update_ads_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&Weapo
         // A prone player crawling with the sight already held on the previous
         // cmd keeps the flag as it is; every other prone frame sets it.
         ps.ads_active = true;
+        ps.prone_still = true;
     }
 }
 
 /// The `pm_flags` bits of the sight. 0x80 is `ps.walking`, set ahead of `PM_Weapon` (0x342d8), so it
-/// outlasts the cmd that starts a reload. 0x400, which the prone arm sets beside 0x20, is not
-/// modelled (combat doc, section 10).
+/// outlasts the cmd that starts a reload.
 pub fn ads_pm_flags(ps: &PlayerState) -> i32 {
     let sight = if ps.ads_active { PMF_ADS } else { 0 };
     sight | if ps.walking { PMF_ADS_WALK } else { 0 }
@@ -442,7 +442,9 @@ fn pm_weapon_step(
         open_cone_on_prone_move(ps, input);
         return;
     };
-    melee_finish(ps, def, delay_expired, events);
+    if ps.weaponstate == WEAPON_MELEE_WINDUP && delay_expired {
+        melee_hit(ps, def, events);
+    }
     if melee_check(ps, input, def, delay_expired, events) {
         open_cone_on_prone_move(ps, input);
         return;
@@ -633,24 +635,39 @@ pub(super) fn interrupt_with_sprint(ps: &mut PlayerState) {
     }
 }
 
-/// `PmoveSingle`'s first act (1.1d 0x33e75, 1.5b 0x27fde, UO 0x2d67b; 1.13): on a prone body whose
-/// forward or right move grew since the last cmd, `PM_InteruptWeaponWithProneMove` (1.1d 0x37488,
-/// 1.5b 0x2d4bc, UO 0x338b0) drops a busy state and the sight.
+/// `PM_SetProneMovementOverride` (1.1d 0x34460, 1.5b 0x271e1, UO 0x2c5dd): a weapon action holds a
+/// prone body still (combat doc, section 10.1).
+fn hold_prone(ps: &mut PlayerState) {
+    if ps.stance == Stance::Prone {
+        ps.prone_still = true;
+    }
+}
+
+/// `PmoveSingle`'s first act (1.1d 0x33e75, 1.5b 0x27fde, UO 0x2d67b; 1.13). A prone body whose
+/// forward or right move grew since the last cmd drops a busy state, the sight and the hold
+/// (`PM_InteruptWeaponWithProneMove`); else an idle, unsighted gun ends the hold alone.
 pub fn prone_move_key(
     ps: &mut PlayerState,
     cmd: &crate::net::msg::UserCmd,
     weapons: &[Option<WeaponDef>],
 ) {
     if ps.stance != Stance::Prone {
+        ps.prone_still = false;
         return;
     }
     let grew = |old: i8, new: i8| old != new && i16::from(old).abs() < i16::from(new).abs();
     if !grew(ps.last_cmd_moves[0], cmd.forward) && !grew(ps.last_cmd_moves[1], cmd.right) {
+        let idle = matches!(
+            ps.weaponstate,
+            WEAPON_READY | WEAPON_RAISING | WEAPON_DROPPING | WEAPON_RELOADING
+        );
+        ps.prone_still &= ps.ads_active || !idle;
         return;
     }
     let def = weapon_def(weapons, ps.weapon);
     if interrupt_with_prone_move(ps, def, cmd.weapon) {
         ps.ads_active = false;
+        ps.prone_still = false;
     }
 }
 
@@ -775,32 +792,27 @@ fn melee_check(
     }
     set_anim(ps, WEAP_MELEE_ATTACK);
     events.push(PmEvent::plain(EV_MELEE_SWIPE));
-    // The timers and the state are the `meleeDelay` arm's; a weapon that
-    // spells none swings its anim and nothing else. No stock weapon does.
     if ms(def.melee_delay) != 0 {
         ps.weapon_time_ms = ms(def.melee_time);
         ps.weapon_delay_ms = ms(def.melee_delay);
         ps.weaponstate = WEAPON_MELEE_WINDUP;
+        hold_prone(ps);
+    } else {
+        // A weapon with no `meleeDelay` hits at once (0x390a0).
+        melee_hit(ps, def, events);
     }
     true
 }
 
 /// Section 1.10, the frame the swing connects: the hit event, and the rest of
 /// `meleeTime` to relax in.
-fn melee_finish(
-    ps: &mut PlayerState,
-    def: &WeaponDef,
-    delay_expired: bool,
-    events: &mut Vec<PmEvent>,
-) {
-    if ps.weaponstate != WEAPON_MELEE_WINDUP || !delay_expired {
-        return;
-    }
+fn melee_hit(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     ps.weapon_time_ms = ps
         .weapon_time_ms
         .max(ms(def.melee_time) - ms(def.melee_delay));
     events.push(PmEvent::plain(EV_FIRE_MELEE));
     ps.weaponstate = WEAPON_MELEE_RELAX;
+    hold_prone(ps);
 }
 
 /// The weapon-change check of section 1.8. A jump and a stance change do nothing here.
@@ -872,6 +884,7 @@ fn putaway(
     }
     ps.weapon_delay_ms = 0;
     ps.weaponstate = WEAPON_DROPPING;
+    hold_prone(ps);
     // The short branch of section 1.8: a weapon gone from under the player and a grenade on its pin
     // go without a drop time, an anim or an event.
     if ps.weapon == 0 || !holds(ps, ps.weapon) || ps.grenade_time_left_ms > 0 {
@@ -963,6 +976,7 @@ fn pickup(
         return;
     }
     ps.weaponstate = WEAPON_RAISING;
+    hold_prone(ps);
     let def = weapon_def(weapons, ps.weapon);
     // The select-fire mode comes up on `altRaiseTime` with no raise event,
     // and only opens the cone to 128 (`.so` 0x37ef4, 0x37f81).
@@ -1259,6 +1273,7 @@ fn pullback(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     ps.weapon_delay_ms = ms(def.hold_fire_time);
     ps.weapon_time_ms = 0;
     ps.weaponstate = WEAPON_FIRING;
+    hold_prone(ps);
 }
 
 /// The frames an armed grenade owns (1.11, 1.14); true when the frame is spent. The throw is the
@@ -1302,6 +1317,7 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
         ps.weapon_delay_ms = ms(def.hold_fire_time);
         ps.weapon_time_ms = 0;
         ps.weaponstate = WEAPON_FIRING;
+        hold_prone(ps);
     }
     let (ci, ai) = (def.clip_index, def.ammo_index);
     // Ahead of the ammo check (`.so` 0x38a44, step 1), so a dry trigger holds state 3 for
@@ -1320,6 +1336,7 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
             ps.weapon_rechamber |= 1u128 << ps.weapon;
         }
         ps.weaponstate = WEAPON_FIRING;
+        hold_prone(ps);
     }
     if ps.ammoclip[ci] < 1 {
         if ps.ammo[ai] > 0 {
