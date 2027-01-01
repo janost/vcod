@@ -469,7 +469,7 @@ pub fn game_types(fs: &crate::pk3::Pk3Fs) -> Vec<GameType> {
         }
         let txt = format!("{DIR}{script}.txt");
         let name = fs
-            .read(&txt)
+            .read_limited(&txt, MAX_MENU_BUFFER)
             .and_then(|b| tokenize(&crate::text::latin1(&b)).into_iter().next())
             .unwrap_or_else(|| {
                 log::warn!("menu file not found: {txt}, using default");
@@ -1588,12 +1588,15 @@ mod tests {
             "sd.gsc",
             "dm.txt",
             "mine.gsc",
+            "mine.txt",
             "tuer.gsc",
             "tuer.txt",
         ] {
             let body: &[u8] = match f {
                 "dm.txt" => b"\"DM_DEATHMATCH\"\r\n",
                 "tuer.txt" => b"\"T\xfcr\"",
+                // longer than the game's buffer: named by its script
+                "mine.txt" => &[b'a'; 0x8000],
                 _ => b"",
             };
             fs.overlay(&format!("maps/MP/gametypes/{f}"), body.to_vec());
