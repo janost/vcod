@@ -101,8 +101,8 @@ confirmed on 1.7.
   its `onClose` (0x545b60, through 0x54c420). VERIFIED (the instructions).
   The dispatcher runs them in the front end and in a game alike (0x546ccb).
 - `uiScript`s of the stock menus that vcod reads and does not run: in the
-  options `setRecommended` (3), `getLanguage` (`ui_language` from
-  `loc_language`), `verifyLanguage` (sets `ui_languagechanged` by the two)
+  options `getLanguage` (`ui_language` from `loc_language`),
+  `verifyLanguage` (sets `ui_languagechanged` by the two)
   and `updateLanguage` (`loc_language` from `ui_language`, then
   `vid_restart`); in the two PunkBuster popups `setPbClStatus` (turns
   PunkBuster on or off); in `pregame_loaderror_mp` `clearLoadErrorsSummary`,
@@ -252,8 +252,8 @@ confirmed on 1.7.
   top CPU row and, for most cards, the catch-all GPU rows: `r_mode`
   1024x768 and `r_aaSamples` 4 with every effect on. INFERRED (the
   wildcards matched by hand).
-- vcod has no autoconfigure: no `com_recommendedSet`, `sys_*` or
-  `setRecommended`. Its CoD4 defaults match the top rows' picks for the dvars
+- vcod has no autoconfigure: no `com_recommendedSet` or `sys_*`. Its
+  `setRecommended` (9.5) takes the defaults. Its CoD4 defaults match the top rows' picks for the dvars
   it reads but not `r_aaSamples`, which stays at the registered 1 for its cost
   (cod4-client-perf.md 19), or `r_mode`, which vcod's window owns.
 - An `exec` in the profile's config (`Cmd_Exec_f`, `iw3mp.exe` 0x4f9470) puts
@@ -831,6 +831,25 @@ row gives. vcod registers them on a CoD4 install
 - vcod: `Shell::register_kept`, for both games. It keeps the 1 alone, as the
   other flags a dvar can hold there come from the table every game's client
   starts on, `r_picmip`'s latch among them.
+
+### 9.5 Optimal System Settings
+
+- The tab opens `options_graphics_defaults`. Its Yes runs `uiScript
+  setRecommended`, `exec "wait; wait; r_applyPicmip;"` and `close self`, its
+  No opens `options_graphics`. VERIFIED (the walk). `setRecommended` (3)
+  runs `exec configure_mp.cfg` with the CPU section (0x4fe662) before it sets
+  the two rows of `configure_mp.csv`. VERIFIED (the instructions). That file
+  sets `r_aspectRatio`, `r_gamma` 0.8, `r_picmip_manual`, `r_vsync`,
+  `r_texFilterAnisoMin` and `Max`, `r_texFilterMipBias`, `r_texFilterMipMode`
+  and `r_multiGpu`. VERIFIED (`iw_00.iwd`).
+- vcod's own: each of those dvars it has goes to its default
+  (`COD4_RECOMMENDED`), for every machine alike. Left as they are: `r_mode`,
+  the window's; `snd_khz` and `snd_enableEq`, the sound. vcod has no dvar
+  for the rest of the columns.
+- vcod then opens `options_graphics`, where 1.7 leaves the Options list.
+  Anti-aliasing, aspect ratio and sync go into the page's `ui_r_*` copies,
+  and `vid_restart_popmenu` asks for the restart when one of them moves.
+  1.7 runs `snd_restart` unasked (0x4fe90d).
 
 ## 10. The view's aspect and the HUD's scale
 
