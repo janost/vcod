@@ -103,7 +103,8 @@ pub(crate) struct GunState {
     last_enemy: HashMap<usize, i32>,
     /// The last time each team saw an enemy in each gun's arc.
     lanes: HashMap<(EntId, i32), i32>,
-    /// Each bot's throw back: its line and the ticks left to hold it.
+    /// Each bot's throw back: its line and the ticks left to hold it, more than
+    /// [`THROW_HOLD_TICKS`] while the frag is in the hand.
     throws: HashMap<usize, ([f32; 2], u8)>,
     /// Guns manned and frags thrown back, for `bot_match`.
     pub mounts: u32,
@@ -482,7 +483,7 @@ impl Cod4Bots {
                 .throws
                 .get(&slot)
                 .map_or([ps.view_angles[0], ps.view_angles[1]], |t| t.0);
-            self.own.gun.throws.insert(slot, (line, THROW_HOLD_TICKS));
+            (self.own.gun.throws).insert(slot, (line, THROW_HOLD_TICKS + 1));
             return Some(ThrowBack {
                 view: line,
                 hold: false,
@@ -490,7 +491,9 @@ impl Cod4Bots {
         }
         if let Some((line, left)) = self.own.gun.throws.get(&slot).copied() {
             if left > 0 {
-                self.own.gun.throws.insert(slot, (line, left - 1));
+                self.own.gun.throw_backs += u32::from(left > THROW_HOLD_TICKS);
+                let left = left.min(THROW_HOLD_TICKS) - 1;
+                self.own.gun.throws.insert(slot, (line, left));
                 return Some(ThrowBack {
                     view: line,
                     hold: false,
@@ -519,7 +522,6 @@ impl Cod4Bots {
         };
         line[0] -= THROW_LOFT;
         self.own.gun.throws.insert(slot, (line, THROW_HOLD_TICKS));
-        self.own.gun.throw_backs += 1;
         Some(ThrowBack {
             view: line,
             hold: true,
