@@ -189,7 +189,8 @@ impl FoundFile {
 
     /// The whole file, `None` when it does not read.
     pub fn read(self) -> Option<Vec<u8>> {
-        self.read_limited(MAX_ENTRY_BYTES)
+        let limit = entry_limit(&self.path);
+        self.read_limited(limit)
     }
 
     fn read_limited(self, limit: u64) -> Option<Vec<u8>> {
@@ -263,6 +264,28 @@ fn fake_rand() -> i32 {
 /// Largest entry `Pk3Fs::read` will inflate. The biggest stock asset is a
 /// lightmapped BSP under 32 MiB; anything past this is a corrupt or hostile pak.
 pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
+
+/// How much of `path` a read takes: text costs its reader up to 56 times the file. The largest
+/// stock files are a CoD2 alias csv of 2.5 MB and, of the other small kinds, a UO anim of 1.2 MB.
+fn entry_limit(path: &str) -> u64 {
+    const LIMITS: [(&str, u64); 9] = [
+        (".bsp", MAX_ENTRY_BYTES),
+        (".d3dbsp", MAX_ENTRY_BYTES),
+        (".dds", MAX_ENTRY_BYTES),
+        (".tga", MAX_ENTRY_BYTES),
+        (".jpg", MAX_ENTRY_BYTES),
+        (".iwi", MAX_ENTRY_BYTES),
+        (".wav", MAX_ENTRY_BYTES),
+        (".mp3", MAX_ENTRY_BYTES),
+        (".csv", 16 << 20),
+    ];
+    let path = path.as_bytes();
+    let limit = LIMITS.iter().find(|(ext, _)| {
+        let at = path.len().saturating_sub(ext.len());
+        path[at..].eq_ignore_ascii_case(ext.as_bytes())
+    });
+    limit.map_or(8 << 20, |&(_, limit)| limit)
+}
 
 /// Case-insensitive virtual filesystem over the *.pk3 (CoD2: *.iwd) archives of one mod
 /// directory and the loose files beside them. Later archives override earlier ones, as
@@ -485,7 +508,7 @@ fn archives_in(dir: &Path, kind: ArchiveKind) -> Result<Vec<PathBuf>> {
 /// archives, then its loose file; then every directory's `localized_*` archives
 /// (cod4-handshake.md 14.1). Out of a `main/` a loose file must be one 1.7 reads there.
 pub fn read_search(dirs: &[PathBuf], kind: ArchiveKind, name: &str) -> Option<Vec<u8>> {
-    read_search_limited(dirs, kind, name, MAX_ENTRY_BYTES)
+    read_search_limited(dirs, kind, name, entry_limit(name))
 }
 
 fn read_search_limited(
@@ -1223,9 +1246,9 @@ impl Pk3Fs {
         }
     }
 
-    /// `read` with `MAX_ENTRY_BYTES` as the size limit.
+    /// [`Self::read_limited`] to what a file of its kind may hold ([`entry_limit`]).
     pub fn read(&self, path: &str) -> Option<Vec<u8>> {
-        self.read_limited(path, MAX_ENTRY_BYTES)
+        self.read_limited(path, entry_limit(path))
     }
 
     /// For the menus and configs that run on their own: without the paks that servers sent, but
@@ -1258,7 +1281,7 @@ impl Pk3Fs {
     /// (a load's parallel prefetch), whose user calls [`Self::mark_read`]
     /// on the path if and when it takes the bytes.
     pub fn read_unflagged(&self, path: &str) -> Option<Vec<u8>> {
-        self.read_flagging(path, MAX_ENTRY_BYTES, false, Self::hit)
+        self.read_flagging(path, entry_limit(path), false, Self::hit)
     }
 
     fn read_flagging<'a>(
@@ -1541,7 +1564,7 @@ impl crate::asset_source::AssetSource for Trusted<'_> {
     }
 
     fn read(&self, path: &str) -> Option<Vec<u8>> {
-        (self.fs).read_flagging(path, MAX_ENTRY_BYTES, true, Pk3Fs::trusted_hit)
+        (self.fs).read_flagging(path, entry_limit(path), true, Pk3Fs::trusted_hit)
     }
 
     fn exists(&self, path: &str) -> bool {
@@ -2065,6 +2088,14 @@ mod tests {
         // declared size beyond the limit: refused before allocating
         assert!(fs.read_limited("big.txt", 99).is_none());
         assert!(fs.read("big.txt").is_some());
+        let body = vec![b' '; (8 << 20) + 1];
+        let names = ["a.menu", "xmodelsurfs/a", "A.CSV", "a.wav"];
+        make_pk3(dir.path(), "pak1.pk3", &names.map(|n| (n, &body)));
+        let fs = Pk3Fs::open(dir.path()).unwrap();
+        assert_eq!(
+            names.map(|n| fs.read(n).is_some()),
+            [false, false, true, true]
+        );
     }
 
     #[test]
