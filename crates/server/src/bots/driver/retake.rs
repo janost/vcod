@@ -72,9 +72,8 @@ const FRAG_LEAD_MS: i32 = 4000;
 #[derive(Clone, Debug)]
 pub(crate) struct Retake {
     /// The round (`sv_serverid`), which seeds the draws, and where the bomb lay when it was fixed.
-    /// A bomb that moves
-    /// after keeps the retake: CoD4's planted model goes back to its home 50 ms on when it lands in
-    /// a minefield or a `trigger_hurt`.
+    /// A bomb that moves after keeps the retake: CoD4's planted model goes back to its home 50 ms on
+    /// when it lands in a minefield or a `trigger_hurt`.
     round: i32,
     bomb: [f32; 3],
     /// The tick it was fixed, ms.
