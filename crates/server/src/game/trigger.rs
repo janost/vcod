@@ -8,7 +8,6 @@ pub use crate::game::hulls::{BrushHull, model_brush_hulls};
 use crate::game::slot::ClientSlot;
 use glam::Vec3;
 use std::collections::BTreeMap;
-use vcod_common::fguard;
 use vcod_common::net::flags::Team;
 use vcod_gsc::{Atom, Cx, EntId, Host, Value};
 
@@ -97,19 +96,20 @@ pub struct Trigger {
 }
 
 /// CoD2's round triggers (`SP_trigger_radius` 0x811c6e0, `SP_trigger_disk` 0x811c880;
-/// cod2-gsc-diff.md 5.2): a vertical cylinder, tested by the horizontal distance to its axis.
+/// cod2-gsc-diff.md 5.2): a vertical cylinder.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Round {
     pub radius: f32,
 }
 
 impl Round {
-    /// Does a box `lo..hi` reach within `radius` of the vertical axis
-    /// through `origin`? Its closest point in the horizontal plane.
-    pub fn contacts(&self, origin: [f32; 3], lo: [f32; 3], hi: [f32; 3]) -> bool {
-        let dx = fguard::clamp(origin[0], lo[0], hi[0]) - origin[0];
-        let dy = fguard::clamp(origin[1], lo[1], hi[1]) - origin[1];
-        dx * dx + dy * dy <= self.radius * self.radius
+    /// `SV_EntityContact` (CoD2 0x8091ad6): the circle of the box's half width about its middle
+    /// against the trigger's, `z` the trigger's absolute span. A touch of the edges is none.
+    pub fn contacts(&self, origin: [f32; 3], z: [f32; 2], lo: [f32; 3], hi: [f32; 3]) -> bool {
+        let mid = |i: usize| (lo[i] + hi[i]) * 0.5;
+        let reach = self.radius + (hi[0] - mid(0));
+        let (dx, dy) = (mid(0) - origin[0], mid(1) - origin[1]);
+        hi[2] > z[0] && lo[2] < z[1] && dx * dx + dy * dy < reach * reach
     }
 }
 
@@ -573,11 +573,11 @@ pub fn contacts(
     let origin_atom = cx.intern_folded("origin");
     let t_origin = host.vec_field_at(cx, id, origin_atom).to_array();
     let b = abs_bounds(t_origin, t);
+    if let Some(round) = t.round {
+        return round.contacts(t_origin, [b.0[2], b.1[2]], exact.0, exact.1);
+    }
     if !boxes_overlap(exact, b) {
         return false;
-    }
-    if let Some(round) = t.round {
-        return round.contacts(t_origin, exact.0, exact.1);
     }
     // The world's clip at the trigger's origin (combat doc 5.9).
     if t.shape.model == Some(0) {
@@ -887,6 +887,12 @@ pub fn entity_contact(host: &mut GameHost, cx: &mut Cx, a: EntId, b: EntId) -> b
             |&m: &usize| m == 0 || host.model_brushes.get(m).is_some_and(|h| !h.is_empty());
         Some(m as usize).filter(brushes)
     };
+    for (round, other) in [(b, a), (a, b)] {
+        if let Some(t) = (host.triggers.get(round).copied()).filter(|t| t.round.is_some()) {
+            let exact = abs_bounds_with_atom(host, cx, other, origin_atom);
+            return contacts(host, cx, round, &t, exact, false);
+        }
+    }
     let (ma, mb) = (hulls_of(host, a), hulls_of(host, b));
     let (boxed, brushes, model) = match (ma, mb) {
         (None, Some(m)) => (a, b, m),

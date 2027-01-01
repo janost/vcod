@@ -915,8 +915,7 @@ The level runs on CoD2's tables where vcod has them:
   rule (`SP_trigger_radius` 0x811c6e0, `SP_trigger_disk` 0x811c880,
   VERIFIED); a missing `radius` or `height` is retail's `Com_Error`, a
   failed load (VERIFIED, the strings).
-  That the flags select a horizontal-distance test is INFERRED; vcod
-  touches when the player's box comes within the radius of the axis.
+  The contact is 5.2.0's.
   `trigger_use_touch` runs `SP_trigger_use`'s function (0x8110052 and
   0x811003e both call 0x810fe50, VERIFIED), so it registers as a `trigger_use`; its
   use rule is 5.3's. `script_struct`'s spawn function
@@ -977,6 +976,42 @@ under `g_allowVote` 0 or on a `;` in its three arguments and otherwise
 notifies `call_vote` with them, and `Cmd_Vote_f` (0x8100960) notifies
 `vote` with `"yes"` when the first letter is `y` or the second `Y` or `1`
 (Q3's test), else `"no"` (`ScriptRuntime::vote_command`).
+
+### 5.2.0 The round triggers, and `spawn`'s arguments
+
+`SV_EntityContact` (0x8091ad6) under `svFlags` 0x20, a `trigger_radius`:
+with `o` the trigger's origin and the other box's half width `w` and middle `m`,
+a contact is `box.hi.z > o.z`, `box.lo.z < o.z + height` and
+`|m - o|^2 < (radius + w)^2` in the plane, all strict. VERIFIED (the
+instructions). `isTouching` runs it whichever of the two is the receiver.
+
+VERIFIED (live, CoD2 1.3 on mp_toujane, CoD4 1.7 on mp_countdown, the same
+answers; the probe is not kept): `spawn("trigger_radius", origin, flags, radius,
+height)` at an offset from a standing player.
+
+| radius, height | `isTouching` |
+|---|---|
+| 64, 64 | at 78.9 off and not at 79.1; not at (57, 57), 80.6 off; 40 up, 63.9 down, not 75 up |
+| 30.5, 64 | at 40, not at 56.6 |
+| 0, 64 | on him, not at 40 |
+| -64, 64 | at 40, not at 56.6: the sum is -49 and its square counts |
+| 64, 0 | only over his feet: 40 up, not at his origin |
+| 64, -64 | at none of them, but 69.9 up |
+
+The `"trigger"` notify comes with each of these but under a negative radius,
+whose link box is inside out and is never listed, and on CoD2 at 69.9 up.
+
+`GScr_Spawn` (0x81112bc) reads the class, the origin and the flags and ignores
+what follows; only `SP_trigger_radius` reads two more. VERIFIED (live):
+
+| Call | Answer |
+|---|---|
+| `trigger_radius` with fewer than five | `USAGE: spawn( "trigger_radius", <origin>, <spawnflags>, <radius>, <height> )`, CoD2 and CoD4 |
+| a string radius, `"64"` too | `type string is not a float`, CoD2 and CoD4 |
+| `trigger_disk` from a script | CoD2 drops the level: `radius not specified for trigger_radius at (0 0 0)`; CoD4 has no such class |
+| `trigger_cylinder` | `unable to spawn "trigger_cylinder" entity`, CoD2 and CoD4 |
+| `script_origin` with two numbers more | spawned, on 1.1d, 1.5b, UO 1.51b, CoD2 and CoD4 |
+| `trigger_radius` with five on CoD1 | no such class: a script error on 1.1d, `undefined` on 1.5b, UO's server aborts after `trigger_radius doesn't have a spawn function` |
 
 ### 5.2.1 What a method does to its player
 
