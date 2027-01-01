@@ -186,7 +186,7 @@ impl App {
         self.reopen_cod2_fs()?;
         let (bsp, outdoor) = self.load_cod2_map(&map)?;
         if entering {
-            self.mode = Mode::Cod2(spawn_camera(&bsp));
+            self.mode = Mode::Session(spawn_camera(&bsp));
             self.set_grab(true);
         }
         if let Some(r) = &mut self.renderer {

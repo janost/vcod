@@ -556,7 +556,7 @@ enum Mode {
     Fly(FlyCamera),
     /// A CoD2 or CoD4 session (`App::session`): the camera follows its frames, or flies until the
     /// first one.
-    Cod2(FlyCamera),
+    Session(FlyCamera),
     /// The client joins through the stock menus and plays or spectates as the snapshot says.
     Online(Box<OnlineGame>),
 }
@@ -593,12 +593,12 @@ impl Mode {
         match self {
             Mode::Idle => true,
             Mode::Online(online) => !matches!(online.phase, Phase::Live(_)),
-            Mode::Fly(_) | Mode::Cod2(_) => false,
+            Mode::Fly(_) | Mode::Session(_) => false,
         }
     }
 }
 
-/// The free camera's frame once its view is set, `Mode::Fly`'s and `Mode::Cod2`'s alike.
+/// The free camera's frame once its view is set, `Mode::Fly`'s and `Mode::Session`'s alike.
 struct ViewTail<'a> {
     fs: &'a Pk3Fs,
     shell: &'a console::shell::Shell,
@@ -751,7 +751,7 @@ fn scene_only() -> Option<bool> {
 /// A free function because the caller holds the renderer borrowed out of `App`.
 fn hud_lines(
     mode: &Mode,
-    // `Mode::Cod2`'s camera tag: the game the session plays.
+    // `Mode::Session`'s camera tag: the game the session plays.
     cam_tag: &str,
     stats: &hud_text::HudStats,
     // (build_instances, render, fx step+build_quads) ms
@@ -842,7 +842,7 @@ fn hud_lines(
     match mode {
         Mode::Idle => {}
         Mode::Fly(cam) => lines.push(cam_line("fly", cam.pos, cam.yaw, cam.pitch)),
-        Mode::Cod2(cam) => lines.push(cam_line(cam_tag, cam.pos, cam.yaw, cam.pitch)),
+        Mode::Session(cam) => lines.push(cam_line(cam_tag, cam.pos, cam.yaw, cam.pitch)),
         Mode::Online(online) => {
             let OnlineGame { net, phase, player } = &**online;
             let LocalPlayer { cam, predictor, .. } = player;
@@ -1383,7 +1383,7 @@ fn run() -> Result<()> {
         };
         // A watched CoD4 session drives the camera.
         let mode = match cod4_session.is_some() {
-            true => Mode::Cod2(cam),
+            true => Mode::Session(cam),
             false => Mode::Fly(cam),
         };
         (
@@ -2768,7 +2768,7 @@ impl App {
         };
         match &mut self.mode {
             Mode::Online(online) => online.player.input.adjust_angles(frame_ms, speeds),
-            Mode::Cod2(cam) => cam.look(self.session.turn_keys(frame_ms, speeds)),
+            Mode::Session(cam) => cam.look(self.session.turn_keys(frame_ms, speeds)),
             Mode::Idle | Mode::Fly(_) => {}
         }
         if dx == 0.0 && dy == 0.0 {
@@ -2789,7 +2789,7 @@ impl App {
         match &mut self.mode {
             Mode::Idle => {}
             Mode::Fly(cam) => cam.look(look.degrees(dx, dy, zoom, false)),
-            Mode::Cod2(cam) => {
+            Mode::Session(cam) => {
                 let (mlook, strafe) = self.session.mlook_strafe();
                 let moved = look.moves(dx, dy, zoom, mounted, mlook, strafe);
                 cam.look(self.session.mouse_move(moved));
@@ -2883,7 +2883,7 @@ impl App {
         match &mut self.mode {
             Mode::Idle => {}
             Mode::Fly(_) => self.input.release_all(),
-            Mode::Cod2(_) => {
+            Mode::Session(_) => {
                 self.input.release_all();
                 self.session.release_keys();
             }
@@ -3014,7 +3014,7 @@ impl App {
         }
         match &mut self.mode {
             // CoD2's UI comes back closed too (cod2-sound.md section 9).
-            Mode::Online(_) | Mode::Cod2(_) => self.after_menu(),
+            Mode::Online(_) | Mode::Session(_) => self.after_menu(),
             Mode::Idle => self.enter_menu(None),
             Mode::Fly(_) => {}
         }
@@ -3324,7 +3324,7 @@ impl App {
                     .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
                 online.player.input.center_view(delta);
             }
-            Mode::Cod2(cam) => cam.pitch = 0.0,
+            Mode::Session(cam) => cam.pitch = 0.0,
             Mode::Idle | Mode::Fly(_) => {}
         }
     }
@@ -4722,7 +4722,7 @@ impl App {
         self.audio.on_gamestate(&map_name);
         self.cod4_prewarm();
         let (origin, yaw) = map.spawn;
-        self.mode = Mode::Cod2(FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw));
+        self.mode = Mode::Session(FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw));
         self.set_title(format!("{} — {map_name}", version_tag()));
         self.set_grab(true);
         Ok(())
@@ -5800,9 +5800,9 @@ mod tests {
 
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
         (cam.pitch, cam.yaw) = (0.3, 1.0);
-        app.mode = Mode::Cod2(cam);
+        app.mode = Mode::Session(cam);
         press(&mut app);
-        let Mode::Cod2(cam) = &app.mode else {
+        let Mode::Session(cam) = &app.mode else {
             unreachable!()
         };
         assert_eq!((cam.pitch, cam.yaw), (0.0, 1.0), "CoD2 and CoD4");

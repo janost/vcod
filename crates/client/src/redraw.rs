@@ -166,9 +166,9 @@ impl App {
         let level_pending = self.session.level_pending();
         let (mut frame, vm) = match &mut self.mode {
             Mode::Idle => (empty_frame(&tick), None),
-            Mode::Cod2(_) if level_pending => (empty_frame(&tick), None),
+            Mode::Session(_) if level_pending => (empty_frame(&tick), None),
             Mode::Fly(_) => self.fly_frame(&tick, &mut hud_quads),
-            Mode::Cod2(_) => self.cod2_frame(&tick, &mut hud_quads),
+            Mode::Session(_) => self.cod2_frame(&tick, &mut hud_quads),
             Mode::Online(_) => self.online_frame(&tick, &mut hud_quads, &mut fatal, &mut demo_over),
         };
         // A drop or a failed load ends the session, not the program:
@@ -466,7 +466,7 @@ impl App {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
-        let Mode::Cod2(cam) = &mut self.mode else {
+        let Mode::Session(cam) = &mut self.mode else {
             unreachable!()
         };
         let mut cx = session::ClientFrame {

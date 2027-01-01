@@ -1189,7 +1189,7 @@ mod tests {
         app.shell.execute("set timedemo 1");
         assert_eq!(app.timedemo_step(), step, "UO's timedemo");
         let data = include_bytes!("../../cod2/tests/fixtures/demos/mp_toujane-retail.dm_1");
-        app.mode = Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        app.mode = Mode::Session(FlyCamera::new(Vec3::ZERO, 0.0));
         for (timed, want) in [(false, None), (true, step)] {
             let s = play::cod2::Cod2Session::play_demo(data.to_vec(), timed).unwrap();
             let mut c = cod2_client::Cod2Client::new(None);
