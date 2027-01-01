@@ -53,9 +53,12 @@ impl Parts {
     }
 
     pub fn model(&mut self, fs: &dyn AssetSource, name: &str) -> Option<Arc<model::Model>> {
+        let held = (self.models.values().flatten())
+            .map(|m| m.mesh_bytes())
+            .sum();
         self.models
             .entry(name.to_ascii_lowercase())
-            .or_insert_with(|| match model::load(fs, name) {
+            .or_insert_with(|| match model::load_within(fs, name, held) {
                 Ok(m) => Some(Arc::new(m)),
                 Err(e) => {
                     log::warn!("viewmodel {name}: {e:#}");

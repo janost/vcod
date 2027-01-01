@@ -309,7 +309,7 @@ fn assemble(models: &BodyModels, parts: &PartCache) -> Option<Rc<Assembly>> {
 
 /// `None` on failure, warned once here.
 fn load_part(parts: &mut PartCache, fs: &Pk3Fs, renderer: &mut Renderer, name: &str) {
-    let outcome = match model::load(fs, name) {
+    let outcome = match model::load_within(fs, name, renderer.model_bytes()) {
         Ok(m) => match renderer.upload_dynamic_model(fs, &m) {
             Some(handle) => Some((Rc::new(m), handle)),
             None => {
@@ -666,9 +666,13 @@ impl EntityScene {
             !n.starts_with('*') && !self.parts.contains_key(n) && seen.insert(n.clone())
         });
         let mut loaded: Vec<(String, Model)> = Vec::new();
+        let mut held = renderer.model_bytes();
         for name in names {
-            match model::load(fs, &name) {
-                Ok(m) => loaded.push((name, m)),
+            match model::load_within(fs, &name, held) {
+                Ok(m) => {
+                    held += m.mesh_bytes();
+                    loaded.push((name, m));
+                }
                 Err(e) => {
                     log::warn!("xmodel '{name}': {e:#}, drawing nothing for it");
                     self.model_cache.insert(name.clone(), None);
@@ -1127,7 +1131,7 @@ pub(crate) fn resolve_model(
     if let Some(h) = cache.get(name) {
         return *h;
     }
-    let handle = match model::load(fs, name) {
+    let handle = match model::load_within(fs, name, renderer.model_bytes()) {
         Ok(m) => renderer.upload_dynamic_model(fs, &m),
         Err(e) => {
             log::warn!("live entity model '{name}': {e:#}, drawing nothing for it");
@@ -1146,12 +1150,16 @@ pub(crate) fn resolve_models(
     names: &[String],
 ) {
     let mut loaded: Vec<(&str, Model)> = Vec::new();
+    let mut held = renderer.model_bytes();
     for name in names {
         if cache.contains_key(name) || loaded.iter().any(|(n, _)| n == name) {
             continue;
         }
-        match model::load(fs, name) {
-            Ok(m) => loaded.push((name, m)),
+        match model::load_within(fs, name, held) {
+            Ok(m) => {
+                held += m.mesh_bytes();
+                loaded.push((name, m));
+            }
             Err(e) => {
                 log::warn!("live entity model '{name}': {e:#}, drawing nothing for it");
                 cache.insert(name.to_string(), None);
@@ -1175,7 +1183,7 @@ fn loaded(
     if let Some(Some((m, h))) = parts.get(name) {
         return Ok((m.clone(), Some(*h)));
     }
-    let m = model::load(fs, name)?;
+    let m = model::load_within(fs, name, renderer.model_bytes())?;
     let h = renderer.upload_dynamic_model(fs, &m);
     Ok((Rc::new(m), h))
 }

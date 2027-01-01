@@ -6,7 +6,7 @@
 use crate::asset_source::{Asset, AssetSource};
 use crate::game::Game;
 use crate::mapworld::cod4_lod_ramp;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail, ensure};
 use glam::{Quat, Vec3};
 use std::sync::RwLock;
 
@@ -137,6 +137,13 @@ impl Model {
     /// Per LOD, the distance it draws below ([`select_lod`]'s table).
     pub fn lod_dists(&self) -> Vec<f32> {
         self.lods.iter().map(|l| l.dist).collect()
+    }
+
+    /// What its meshes take, every LOD.
+    pub fn mesh_bytes(&self) -> usize {
+        let surfaces = self.lods.iter().flat_map(|l| &l.surfaces);
+        let bytes = |s: &Surface| size_of_val(&*s.verts) + size_of_val(&*s.indices);
+        surfaces.map(bytes).sum()
     }
 
     /// LOD `i`'s surfaces and materials; 0 is the model's own.
@@ -289,6 +296,18 @@ impl Asset for Model {
 /// [`Model::find`]: `name` is the `xmodel/` entry, e.g. `viewmodel_kar98k`.
 pub fn load(fs: &dyn AssetSource, name: &str) -> Result<Model> {
     Model::find(fs, name)
+}
+
+/// The meshes a level may keep for its entities. All of CoD2's model files have 191 MB.
+pub(crate) const MAX_MESHES: usize = 512 << 20;
+
+/// [`load`] for a cache whose models take `held` bytes already ([`Model::mesh_bytes`]).
+pub fn load_within(fs: &dyn AssetSource, name: &str, held: usize) -> Result<Model> {
+    ensure!(
+        held < MAX_MESHES,
+        "the level's models pass {MAX_MESHES} bytes"
+    );
+    load(fs, name)
 }
 
 /// The model's bones alone, without the surface geometry. The dedicated
