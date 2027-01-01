@@ -339,7 +339,7 @@ const OD_AMMO_VALUE: i32 = 5;
 
 /// `CG_DrawPlayerWeaponName` (0x441770): opaque until 700 ms before its end.
 fn name_alpha(since_ms: i32) -> f32 {
-    vcod_common::fguard::clamp((1800 - since_ms) as f32 / 700.0, 0.0, 1.0)
+    vcod_common::fguard::clamp(1800i32.wrapping_sub(since_ms) as f32 / 700.0, 0.0, 1.0)
 }
 
 /// `CG_CheckPlayerForLowAmmoSpecific`: of the player's maximum.
@@ -583,7 +583,7 @@ impl Cod4Hud {
             }
             if let Some((it, at)) = item("clipGraphic") {
                 let rgba = if w.low_clip() {
-                    low_clip_flash(it.fore_color, now - self.clip_flash_from)
+                    low_clip_flash(it.fore_color, now.wrapping_sub(self.clip_flash_from))
                 } else {
                     it.fore_color
                 };
@@ -605,12 +605,14 @@ impl Cod4Hud {
                     item: it,
                     at: [it.rect[0] + dx, it.rect[1] + dy],
                     ammo: w,
-                    since_ms: now - self.clip_flash_from,
+                    since_ms: now.wrapping_sub(self.clip_flash_from),
                 });
             }
         }
         if let Some((d, _)) = def(weapon) {
-            let alpha = self.selected.map_or(0.0, |x| name_alpha(now - x.at));
+            let alpha = self
+                .selected
+                .map_or(0.0, |x| name_alpha(now.wrapping_sub(x.at)));
             if let Some((it, [x, y])) = item("weapname").filter(|_| alpha > 0.0) {
                 let mut name = self.message(&d.display_name);
                 if !d.mode_name.is_empty() {
@@ -847,6 +849,21 @@ mod tests {
         assert!(pulsed > low / 2 && white_low > 0, "{pulsed} {white_low}");
         assert!(stock_red > 0);
         assert_eq!(stock_wrong, 0);
+        // The stamps before the wrap, the draw after it.
+        let (mut hud, s) = replay("play-1.7-kill-shooter.txt", |_, _, _| {});
+        let stamp = i32::MAX - 10;
+        hud.clip_flash_from = stamp;
+        if let Some(x) = &mut hud.selected {
+            x.at = stamp;
+        }
+        let (l, snap) = (
+            hud.loaded.as_deref().unwrap(),
+            s.client().snapshots.last().unwrap(),
+        );
+        let now = stamp.wrapping_add(100);
+        let shell = Shell::cod4();
+        let env = hud.env(&s, now, &shell);
+        assert!(!hud.weapon_info(l, &s, snap, &env, now).is_empty());
     }
 
     /// cod4-hud.md 9: 60 in stock, both offhands one each.

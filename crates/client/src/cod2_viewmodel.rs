@@ -468,7 +468,7 @@ impl Cod2View {
     ) -> Option<ViewFrame> {
         let dt = self
             .last_ms
-            .map_or(0, |l| (frame.time_ms - l).clamp(0, 1000));
+            .map_or(0, |l| frame.time_ms.wrapping_sub(l).clamp(0, 1000));
         self.last_ms = Some(frame.time_ms);
         self.last_flash = self.tags.take().and_then(|t| t.flash);
         self.sounds.clear();
@@ -846,6 +846,11 @@ mod tests {
         assert_eq!(sounds(0, 0, 2500), 0, "no weapon, no tags");
         assert_eq!(sounds(2, shot, 2700), 0, "the same shot, followed again");
         assert_eq!(sounds(2, 2, 2900), 1, "his next shot");
+        for t in [i32::MAX - 5, i32::MIN + 5] {
+            ps_frame(&cs, 2, 0, t, |f| {
+                view.frame(f, &weapons, &fs, true).unwrap();
+            });
+        }
     }
 
     /// A reload's clip is stretched over `reloadTime`.

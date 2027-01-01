@@ -104,8 +104,8 @@ impl CompassFriends {
             slot.seen = now;
             slot.at = Some(s.at);
             slot.yaw = s.yaw;
-            if s.pinged && slot.flash_until <= now {
-                slot.flash_until = now + ping_ms;
+            if s.pinged && now.wrapping_sub(slot.flash_until) >= 0 {
+                slot.flash_until = now.wrapping_add(ping_ms);
             }
         }
     }
@@ -115,20 +115,21 @@ impl CompassFriends {
     pub fn live(&mut self, now: i32, own: i32) -> Vec<Sighting> {
         let mut live = Vec::new();
         for (i, slot) in self.slots.iter_mut().enumerate() {
-            if now < slot.seen {
+            if now.wrapping_sub(slot.seen) < 0 {
                 slot.seen = 0;
             }
             let Some(at) = slot.at else {
                 continue;
             };
-            if slot.seen < now.wrapping_sub(LINGER_MS) || i as i32 == own {
+            if now.wrapping_sub(slot.seen) > LINGER_MS || i as i32 == own {
                 continue;
             }
+            let flash_left = slot.flash_until.wrapping_sub(now);
             live.push(Sighting {
                 client: i as u32,
                 at,
                 yaw: slot.yaw,
-                pinged: now < slot.flash_until && (slot.flash_until - now) % 500 >= 250,
+                pinged: flash_left > 0 && flash_left % 500 >= 250,
             });
         }
         live
@@ -198,6 +199,11 @@ mod tests {
         // A clock that ran backward (a new map) forgets the sighting.
         c.feed(10_000, [seen(3, Mark::At([0.0; 2]), false)], 3000);
         assert!(live(&mut c, 5_000).is_empty());
+        let edge = i32::MAX - 100;
+        let mut c = CompassFriends::default();
+        c.feed(edge, [seen(3, Mark::At([0.0; 2]), false)], 3000);
+        assert_eq!(live(&mut c, edge.wrapping_add(800)), [3], "the wrap");
+        assert!(live(&mut c, edge.wrapping_add(801)).is_empty());
     }
 
     #[test]
@@ -217,6 +223,13 @@ mod tests {
         assert!(!chat(&mut c, 3_990));
         assert!(!chat(&mut c, 4_000), "re-armed: 3000 left");
         assert!(chat(&mut c, 4_100));
+        let mut c = CompassFriends::default();
+        let at = |ms: i32| (i32::MAX - 100).wrapping_add(ms);
+        c.feed(at(0), [seen(2, Mark::At([0.0; 2]), true)], 3000);
+        assert!(chat(&mut c, at(100)), "across the wrap");
+        assert!(!chat(&mut c, at(300)));
+        assert!(!chat(&mut c, at(3000)), "re-armed after it");
+        assert!(chat(&mut c, at(3100)));
     }
 
     #[test]

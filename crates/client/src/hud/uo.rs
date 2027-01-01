@@ -247,12 +247,12 @@ impl CompassVehicles {
         out: &mut Vec<HudQuad>,
     ) {
         for slot in &mut self.slots {
-            if now < slot.seen {
+            if now.wrapping_sub(slot.seen) < 0 {
                 slot.seen = 0;
             }
             let Some(at) = slot
                 .at
-                .filter(|_| slot.seen >= now - LINGER_MS && slot.seen > 0)
+                .filter(|_| now.wrapping_sub(slot.seen) <= LINGER_MS && slot.seen > 0)
             else {
                 continue;
             };
@@ -399,5 +399,11 @@ mod tests {
         out.clear();
         c.build(1901, (0.0, [0.0; 3]), (55.0, 425.0), &v(), &mut out);
         assert!(out.is_empty());
+        let edge = i32::MAX - 100;
+        let mut c = CompassVehicles::default();
+        c.feed(edge, [seen(Some(1))]);
+        let later = edge.wrapping_add(800);
+        c.build(later, (0.0, [0.0; 3]), (55.0, 425.0), &v(), &mut out);
+        assert_eq!(out.len(), 1, "across the wrap");
     }
 }

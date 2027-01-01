@@ -1033,7 +1033,7 @@ impl Hud {
             return [0.0; 3];
         }
         let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
-        let kick = self.player.damage.kick_on(gun_ms - server_time);
+        let kick = self.player.damage.kick_on(gun_ms.wrapping_sub(server_time));
         let def = weapons
             .get(usize::from(gun_ps.weapon))
             .and_then(Option::as_ref);
@@ -1967,6 +1967,13 @@ pub(crate) mod tests {
         ] {
             assert_eq!(shown, None, "{case}");
         }
+        let mut seen = crate::hud::crosshair_names::CrosshairNames::default();
+        let edge = i32::MAX - 50;
+        seen.update(Some(7), edge);
+        let at = edge.wrapping_add(100);
+        let shown = seen.shown(at, 0, [7, 100], |_| Some((2, "mate".into())));
+        let alpha = shown.expect("across the wrap").1[3];
+        assert!((alpha - 0.3).abs() < 1e-6, "{alpha}");
     }
 
     /// cod11-hud-protocol.md 9.17.
@@ -2350,6 +2357,10 @@ pub(crate) mod tests {
             k.pitch.abs() < 1e-4 && (k.side.abs() - 20.0).abs() < 1e-4,
             "{k:?}"
         );
+        let edge = i32::MAX - 2;
+        hud.feed_damage(p, &ps(4), edge, edge);
+        let moved = hud.player.damage.kick_on(8).time_ms;
+        assert_eq!(moved, edge.wrapping_add(8), "across the wrap");
     }
 
     /// `CG_SetNextSnap` copies another player's state over `cg.snap`'s ahead of the compare (hud

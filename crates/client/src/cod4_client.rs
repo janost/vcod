@@ -2164,7 +2164,7 @@ impl Cod4Client {
         let gun_weapons = self.gun_weapons();
         let frame_ms = self
             .gun_trees_ms
-            .map_or(0, |t| (scene.render_time - t).max(0));
+            .map_or(0, |t| scene.render_time.wrapping_sub(t).max(0));
         self.gun_trees_ms = Some(scene.render_time);
         let guns = scene.entities.iter().filter(|d| d.turret.is_some());
         self.gun_trees
