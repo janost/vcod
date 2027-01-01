@@ -149,6 +149,11 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
     e("ducked", a.ducked.into(), b.ducked.into());
     e("prone_dive", a.prone_dive.into(), b.prone_dive.into());
     e("jump_latched", a.jump_latched.into(), b.jump_latched.into());
+    e(
+        "melee_latched",
+        a.melee_latched.into(),
+        b.melee_latched.into(),
+    );
     e("jump_penalty", a.jump_penalty.into(), b.jump_penalty.into());
     e(
         "knockback_flags",

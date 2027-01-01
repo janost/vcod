@@ -891,6 +891,17 @@ the key is up, and a key held for 3.5 s is one swing. The client predicts from
 the snapshot's flags, so a server that leaves the bit out makes it start
 another swing with each snapshot.
 
+VERIFIED (disassembly): the clear sits behind the same gates as the swing, so
+a key that comes up while `weaponDelay` runs stays latched until the delay is
+over. 1.1d tests `meleeDamage`, the expired flag and `weaponDelay` with the
+reload states (0x38f74..0x38fb7), then the key (0x38fbd), and clears at
+0x38fc5 or sets at 0x38fde. 1.5b has the same order and the same bit (0x301a4:
+clear 0x30278, test 0x30292, set 0x302b7). So does UO (0x36fb7: 0x3711c,
+0x37136, 0x37176), with its own gates ahead (`coduo-movement.md` 6) and the
+sprint's between the test and the set. The 1.1 melee capture shows it: the key
+is up at command time 12282, 34 ms before the delay ends, and `pm_flags` still
+reads 0x41000.
+
 What the retail melee capture read off this path is in 1.14.
 
 ### 1.11 Grenades in the same machine

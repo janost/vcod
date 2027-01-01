@@ -272,7 +272,7 @@ pub struct PlayerState {
     /// `ps.grenadeTimeLeft`, ms, 0 when none is armed. 1.1 never counts it down: it holds
     /// `fuseTime` from the pullback to the throw (combat doc, section 1.11).
     pub grenade_time_left_ms: i32,
-    /// `pm_flags` 0x1000: the melee bit was down last frame. The only edge
+    /// `pm_flags` 0x1000: set by a press of the melee key, cleared once it is up. The only edge
     /// latch in the weapon machine (combat doc, section 1.10).
     pub melee_latched: bool,
     /// `pm->oldcmd.angles`, pitch and yaw in ANGLE2SHORT units, for the spread's turn term.

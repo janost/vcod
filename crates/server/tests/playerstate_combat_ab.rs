@@ -28,7 +28,7 @@ struct Gap {
     kind: &'static str,
     label: &'static str,
     /// `weapAnim`, `torsoAnim`, `legsAnim`, `weaponstate`, `weaponDelay`,
-    /// `transients` (the sight fraction and the spread counter) or
+    /// `transients` (the sight fraction, the spread counter and `pm_flags`) or
     /// `viewangles`.
     channel: &'static str,
     why: &'static str,
@@ -188,8 +188,11 @@ fn trace_of(p: &Cod1Wire, s: &Sample, ms: i64) -> Trace {
     }
 }
 
-/// Every retail sample's sight fraction and spread counter against ours of the
-/// same frame, to the capture's print (4 and 2 decimals).
+/// The one bit of `pm_flags` in the captures that vcod does not model (cod11-combat.md 10).
+const PMF_UNMODELLED: i32 = 0x400;
+
+/// Every retail sample's sight fraction, spread counter and `pm_flags` against ours of the
+/// same frame, the floats to the capture's print (4 and 2 decimals).
 fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
     let mut bad = Vec::new();
     for r in retail {
@@ -201,7 +204,9 @@ fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
             continue;
         };
         let (of, os) = (o.pos_frac.unwrap_or(f32::NAN), o.spread.unwrap_or(f32::NAN));
-        if !((rf - of).abs() <= 0.00005 && (rs - os).abs() <= 0.005) {
+        let flags = |t: &Trace| t.pm_flags.map(|f| f & !PMF_UNMODELLED);
+        let same_flags = r.pm_flags.is_none() || flags(r) == flags(o);
+        if !((rf - of).abs() <= 0.00005 && (rs - os).abs() <= 0.005 && same_flags) {
             bad.push(format!(
                 "at {}ms retail fWeaponPosFrac {rf:.4} aimSpreadScale {rs:.2} pm=0x{:x} \
                  ground={}, ours {of:.4} {os:.2} pm=0x{:x} ground={}",
@@ -495,7 +500,7 @@ fn check_on(
         match gapped(map, kind, &step.label, "transients") {
             Some(why) => assert!(
                 !misses.is_empty(),
-                "{map} {kind} {}: the sight and spread match now; drop the \
+                "{map} {kind} {}: the sight, spread and flags match now; drop the \
                  KNOWN_GAPS entry ({why})",
                 step.label
             ),
