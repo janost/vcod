@@ -36,6 +36,7 @@ pub struct Layout {
     /// `connect` menu's levelshot.
     pub style: i32,
     pub background: Option<String>,
+    pub border: Border,
     /// `focusColor` (+232), `disableColor` (+248).
     pub focus_color: [f32; 4],
     pub disable_color: [f32; 4],
@@ -55,6 +56,15 @@ pub struct Layout {
     pub servers: bool,
 }
 
+/// A `windowDef_t`'s `border` (+60), `borderSize` (+72) and `borderColor` (+120).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Border {
+    /// 0 and 4 none, 1 full, 2 top and bottom, 3 the sides, 5 raised, 6 sunken.
+    pub kind: i32,
+    pub size: f32,
+    pub color: [f32; 4],
+}
+
 /// `itemDef_s`'s drawn and run parts (offsets into the struct).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutItem {
@@ -70,17 +80,13 @@ pub struct LayoutItem {
     /// `style` (+56): 1 filled, 3 shader, 5 the dvar's material, 6 load
     /// bar.
     pub style: i32,
-    /// `border` (+60) and `borderSize` (+72).
-    pub border: i32,
-    pub border_size: f32,
+    pub border: Border,
     /// `staticFlags` (+76) and the initial `dynamicFlags` (+80).
     pub static_flags: u32,
     pub dynamic_flags: u32,
-    /// `foreColor` (+88), `backColor` (+104), `borderColor` (+120),
-    /// `outlineColor` (+136).
+    /// `foreColor` (+88), `backColor` (+104), `outlineColor` (+136).
     pub fore_color: [f32; 4],
     pub back_color: [f32; 4],
-    pub border_color: [f32; 4],
     pub outline_color: [f32; 4],
     /// `background`'s material name.
     pub background: Option<String>,
@@ -564,6 +570,7 @@ impl Layout {
             blur_world: r.f(192),
             style: r.i(56),
             background: material(m.window.background),
+            border: r.border(),
             focus_color: r.colour(232),
             disable_color: r.colour(248),
             on_open: script(&m.on_open),
@@ -586,13 +593,11 @@ impl Layout {
                         rect: r.rect(4),
                         align: [r.i(20), r.i(24)],
                         style: r.i(56),
-                        border: r.i(60),
-                        border_size: r.f(72),
+                        border: r.border(),
                         static_flags: r.i(76) as u32,
                         dynamic_flags: r.i(80) as u32,
                         fore_color: r.colour(88),
                         back_color: r.colour(104),
-                        border_color: r.colour(120),
                         outline_color: r.colour(136),
                         background: material(it.window.background),
                         text: it.text.clone(),
@@ -682,6 +687,13 @@ impl Raw<'_> {
     }
     fn colour(&self, o: usize) -> [f32; 4] {
         self.rect(o)
+    }
+    fn border(&self) -> Border {
+        Border {
+            kind: self.i(60),
+            size: self.f(72),
+            color: self.colour(120),
+        }
     }
 }
 

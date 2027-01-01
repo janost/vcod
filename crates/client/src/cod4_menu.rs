@@ -5,7 +5,7 @@
 use vcod_cod4::assets::ui::TypeData;
 use vcod_cod4::menuexp;
 use vcod_cod4::scriptmenu::{
-    ITEM_TYPE_LISTBOX, ITEM_TYPE_OWNERDRAW, ITEM_TYPE_SLIDER, Layout, LayoutItem,
+    Border, ITEM_TYPE_LISTBOX, ITEM_TYPE_OWNERDRAW, ITEM_TYPE_SLIDER, Layout, LayoutItem,
     WINDOW_FORECOLORSET, is_text_field,
 };
 
@@ -56,6 +56,10 @@ pub(crate) fn paint(
         };
         let top = std::ptr::eq(m, open);
         if layout.shows(&env) {
+            let [dx, dy] = layout.moved(&env);
+            let [x, y, w, h] = layout.rect;
+            let rect = [x + dx, y + dy, w, h];
+            frame(layout.border, rect, layout.align, &sp, &mut out);
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };
@@ -621,7 +625,11 @@ fn text_rect(it: &LayoutItem, rect: [f32; 4], tw: f32, th: f32, extra: f32) -> [
         8 => 0.5 * (rect[3] + th) + y0,
         _ => y0 + rect[3],
     };
-    let b = if it.border != 0 { it.border_size } else { 0.0 };
+    let b = if it.border.kind != 0 {
+        it.border.size
+    } else {
+        0.0
+    };
     [x + b + rect[0], y + b + rect[1]]
 }
 
@@ -660,8 +668,8 @@ fn window(
     out: &mut Vec<HudQuad>,
 ) {
     let mut fill = rect;
-    if it.border != 0 {
-        let b = it.border_size;
+    if it.border.kind != 0 {
+        let b = it.border.size;
         fill = [
             fill[0] + b,
             fill[1] + b,
@@ -700,22 +708,71 @@ fn window(
         }
         _ => {}
     }
-    let (b, c) = (it.border_size, it.border_color);
-    let [x, y, w, h] = rect;
-    let edges: &[[f32; 4]] = match it.border {
-        // Full, top and bottom, the sides.
-        1 => &[
-            [x, y, w, b],
-            [x, y + h - b, w, b],
-            [x, y, b, h],
-            [x + w - b, y, b, h],
-        ],
-        2 => &[[x, y, w, b], [x, y + h - b, w, b]],
-        3 => &[[x, y, b, h], [x + w - b, y, b, h]],
-        _ => &[],
+    frame(it.border, rect, align, sp, out);
+}
+
+/// `ui_borderLowLightScale` (0x5425e4): a bevel's dark edges, of its colour.
+const BORDER_LOW_LIGHT: f32 = 0.35;
+
+/// `Window_Paint`'s border (0x54b88f, cod4-hud.md 12.9).
+fn frame(
+    border: Border,
+    rect: [f32; 4],
+    align: [i32; 2],
+    sp: &ScreenPlacement,
+    out: &mut Vec<HudQuad>,
+) {
+    let (b, [x, y, w, h], color) = (border.size, rect, border.color);
+    let across = [[x, y, w, b], [x, y + h - b, w, b]];
+    let sides = |y, h| [[x, y, b, h], [x + w - b, y, b, h]];
+    let edges = match border.kind {
+        1 => [across, sides(y + b, h - 2.0 * b)].concat(),
+        2 => across.to_vec(),
+        3 => sides(y, h).to_vec(),
+        5 | 6 => return bevel(border, rect, align, sp, out),
+        _ => Vec::new(),
     };
     for e in edges {
-        pic(*e, c, "white".into(), out);
+        let [x, y, w, h] = placed(sp, (e, align));
+        out.push(quad(x, y, w, h, color, "white".into(), false));
+    }
+}
+
+/// Four mitred edges (0x542cf0): a raised one is dark at the bottom and the right, a sunken one at
+/// the top and the left.
+fn bevel(
+    border: Border,
+    rect: [f32; 4],
+    align: [i32; 2],
+    sp: &ScreenPlacement,
+    out: &mut Vec<HudQuad>,
+) {
+    let [l, t, w, h] = placed(sp, (rect, align));
+    let [_, _, bx, by] = placed(sp, ([0.0, 0.0, border.size, border.size], align));
+    let (r, b) = (l + w, t + h);
+    let outer = [[l, t], [r, t], [r, b], [l, b]];
+    let inner = [
+        [l + bx, t + by],
+        [r - bx, t + by],
+        [r - bx, b - by],
+        [l + bx, b - by],
+    ];
+    let [red, green, blue, alpha] = border.color;
+    let dark = [red, green, blue].map(|c| c * BORDER_LOW_LIGHT);
+    let dark = [dark[0], dark[1], dark[2], alpha];
+    let (upper, lower) = match border.kind {
+        5 => (border.color, dark),
+        _ => (dark, border.color),
+    };
+    // top, right, bottom, left
+    for (k, rgba) in [upper, lower, lower, upper].into_iter().enumerate() {
+        let next = (k + 1) % 4;
+        out.push(HudQuad {
+            verts: [outer[k], outer[next], inner[next], inner[k]],
+            uvs: HudQuad::UNIT_UVS,
+            rgba,
+            texture: "white".into(),
+        });
     }
 }
 
@@ -727,6 +784,47 @@ mod tests {
     use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Join, MenuKey, MenuPointer};
     use vcod_cod4::net::parse::Gamestate;
     use winit::keyboard::KeyCode;
+
+    /// Top, right, bottom, left of a 2 unit border, at two pixels a unit (cod4-hud.md 12.10).
+    #[test]
+    fn a_border_draws_its_edges() {
+        let (c, dark) = ([1.0, 0.5, 0.0, 0.25], [0.35, 0.175, 0.0, 0.25]);
+        let drawn = |kind| {
+            let border = Border {
+                kind,
+                size: 2.0,
+                color: c,
+            };
+            let sp = ScreenPlacement::new(1280.0, 960.0);
+            let mut out = Vec::new();
+            frame(border, [10.0, 20.0, 100.0, 50.0], [0, 0], &sp, &mut out);
+            out.iter()
+                .map(|q| (q.verts.map(|v| v.map(|x| x as i32)), q.rgba))
+                .collect::<Vec<_>>()
+        };
+        let rect = |l, t, r, b| [[l, t], [r, t], [r, b], [l, b]];
+        let (top, bottom) = (rect(20, 40, 220, 44), rect(20, 136, 220, 140));
+        let side = |t, b| [(rect(20, t, 24, b), c), (rect(216, t, 220, b), c)];
+        assert_eq!(drawn(0), []);
+        let [left, right] = side(44, 136);
+        let full = [(top, c), (bottom, c), left, right];
+        assert_eq!(drawn(1), full, "the sides stop at the corners");
+        assert_eq!(drawn(2), [(top, c), (bottom, c)]);
+        assert_eq!(drawn(3), side(40, 140));
+        assert_eq!(drawn(4), []);
+        let mitred = [
+            [[20, 40], [220, 40], [216, 44], [24, 44]],
+            [[220, 40], [220, 140], [216, 136], [216, 44]],
+            [[220, 140], [20, 140], [24, 136], [216, 136]],
+            [[20, 140], [20, 40], [24, 44], [24, 136]],
+        ];
+        let shaded = |upper, lower| {
+            let rgba = [upper, lower, lower, upper];
+            std::array::from_fn::<_, 4, _>(|k| (mitred[k], rgba[k]))
+        };
+        assert_eq!(drawn(5), shaded(c, dark), "raised");
+        assert_eq!(drawn(6), shaded(dark, c), "sunken");
+    }
 
     /// A unit a character.
     #[test]
@@ -1061,6 +1159,12 @@ mod tests {
         );
         assert!(row(&mut m, "Leave Game").is_empty());
         assert_eq!(m.open().unwrap().name, "popup_leavegame");
+        let (quads, _) = paint(&m, &a, size, 0, true);
+        let edges: Vec<_> = (quads.iter().filter(|q| q.rgba == [0.4, 0.4, 0.42, 1.0]))
+            .map(|q| (q.verts[0], q.verts[2]))
+            .collect();
+        let top = ([156.0, 196.0], [484.0, 198.0]);
+        assert_eq!((edges.len(), edges[0]), (4, top), "the popup's own frame");
         assert!(m.open().unwrap().layout.is_some());
         assert!(row(&mut m, "Yes").is_empty());
         assert!(m.open().is_none());
