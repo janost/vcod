@@ -1418,6 +1418,15 @@ impl GameHost {
             }
             return;
         };
+        // `CM_LinkEntity` takes a model with no contents of its own out of the tree, and the world's
+        // has none (CoD2 0x805e390; movers doc 19.1).
+        let world_shaped = |t: &crate::game::trigger::Trigger| t.shape.model == Some(0);
+        if self.profile.game != vcod_common::game::Game::Cod1
+            && self.triggers.get(id).is_some_and(world_shaped)
+        {
+            self.area.unlink(id.0);
+            return;
+        }
         let link = match shape.kind {
             LinkKind::Brush | LinkKind::ScriptBrush | LinkKind::Vehicle => {
                 let brush = match &self.ext {

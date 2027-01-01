@@ -40,7 +40,8 @@ impl SnapshotMovers {
         let mut out = SnapshotMovers::default();
         for (&n, e) in entities {
             let etype = e.get(p, EsField::EType);
-            if etype == ET_MOVER || etype == ET_SCRIPTMOVER {
+            let mover = etype == ET_MOVER || etype == ET_SCRIPTMOVER;
+            if mover {
                 out.carriers.push((
                     n,
                     Trajectory::read(e, p, Trajectory::POS),
@@ -48,9 +49,10 @@ impl SnapshotMovers {
                 ));
             }
             let index = e.get(p, EsField::Index);
+            // Retail's client clips the copy of a model-less `trigger_use` too, which no server does.
             if e.get(p, EsField::Solid) == SOLID_BMODEL
                 && e.get(p, EsField::EFlags) & EF_NONSOLID_BMODEL == 0
-                && index >= 0
+                && (index > 0 || index == 0 && mover)
             {
                 out.clipped.push((
                     n,
@@ -193,6 +195,8 @@ mod tests {
                 rising(),
             ),
             ent(251, &[("eType", 8), ("index", 56)], Trajectory::default()),
+            // A `trigger_use` with no `model`, sent for its sound.
+            ent(300, &[("solid", SOLID_BMODEL)], Trajectory::default()),
         ]
         .into_iter()
         .collect();

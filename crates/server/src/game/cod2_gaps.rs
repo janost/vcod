@@ -494,6 +494,23 @@ fn a_look_fires_a_trigger_lookat_and_backs_islookingat() {
     assert_eq!(look(&mut f, "a teammate"), ([0, 0, 1], 0));
     f.level.rt.host.cvars.set("g_friendlyNameDist", "100");
     assert_eq!(look(&mut f, "a teammate past the distance"), ([0, 0, 0], 0));
+    // Without a `model` only `isTouching` finds one: the area tree holds none (movers doc 19.1).
+    let feet = f.level.players[0].as_ref().unwrap().ps.origin;
+    f.level.rt.with_host(|h, cx| {
+        use crate::game::trigger::{entity_contact, lookat_on, touched};
+        for class in ["trigger_lookat", "trigger_multiple", "trigger_hurt"] {
+            let class = Value::String(cx.intern_exact(class));
+            let args = [class, Value::Vector([0.0, 0.0, 8.0])];
+            let spawned = crate::game::builtins::entity::spawn(h, cx, None, &args);
+            let Ok(Value::Entity(id)) = spawned else {
+                panic!("{spawned:?}");
+            };
+            assert!(entity_contact(h, cx, me, id), "in the world 8 up");
+            assert!(!touched(h, cx, 0, feet.to_array()).contains(&id));
+            let met = lookat_on(h, cx, eye, feet - Vec3::Z * 64.0);
+            assert!(met.is_none_or(|(_, hit)| hit != id));
+        }
+    });
     assert_no_script_errors(&mut f);
 }
 

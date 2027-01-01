@@ -1615,6 +1615,32 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     rt.aim_lookat(0, 300);
     rt.run_frame(300);
     assert_eq!(rt.level_field("hits"), Value::Int(3));
+
+    // One without a `model` is the world's floor, here 30 over it (movers doc 19.1).
+    rt.host.world = Some(std::rc::Rc::new(crate::world::World::bare(
+        vcod_common::collision::test_world(&[]),
+    )));
+    rt.host.model_bounds = vec![([-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0])];
+    let bare = rt.with_host(|h, cx| {
+        let class = Value::String(cx.intern_exact("trigger_lookat"));
+        let args = [class, Value::Vector([500.0, 500.0, 30.0])];
+        match crate::game::builtins::entity::spawn(h, cx, None, &args) {
+            Ok(Value::Entity(id)) => id,
+            r => panic!("{r:?}"),
+        }
+    });
+    rt.start_thread_for_test(bare, "trigger_think");
+    rt.set_level_field_for_test("zone", Value::Entity(bare));
+    for (pitch, looks) in [(45.0, 1), (-45.0, 0)] {
+        rt.set_level_field_for_test("hits", Value::Int(0));
+        rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [pitch, 180.0], false);
+        rt.aim_lookat(0, 350);
+        rt.run_frame(350);
+        rt.start_thread_for_test(player, "check");
+        rt.run_frame(400);
+        let got = ["hits", "looking"].map(|f| rt.level_field(f));
+        assert_eq!(got, [Value::Int(looks); 2], "no `model`, pitch {pitch}");
+    }
 }
 
 /// The second pass's mask 0x22802001 carries BODY (object model doc 23.1).
