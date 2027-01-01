@@ -131,15 +131,14 @@ pub(crate) struct BotDriver {
     /// Per `re` objective, by its place in the frame, the defender that
     /// held its goal last tick ([`super::team::goal_holder`]).
     pub(crate) re_holders: Vec<Option<usize>>,
-    /// The level's gametype and round with each spawn side's mean, which
-    /// [`BotView::enemy_from`] reads ([`deal_enemy_from`]).
-    pub(crate) enemy_spawns: Option<(i32, String, crate::nav::SideMeans)>,
-    /// The round and the time the bomb was first seen down in it
-    /// ([`bomb_left`]).
-    pub(crate) bomb_down: Option<(u32, i32)>,
-    /// The round and its bombzones' stands, from its last tick with one
-    /// standing ([`keep_sites`]).
-    pub(crate) sd_sites: Option<(u32, Vec<[f32; 3]>)>,
+    /// Each spawn side's mean, which [`BotView::enemy_from`] reads
+    /// ([`deal_enemy_from`]).
+    pub(crate) enemy_spawns: Option<crate::nav::SideMeans>,
+    /// When the bomb was first seen down ([`bomb_left`]).
+    pub(crate) bomb_down: Option<i32>,
+    /// The bombzones' stands, from the last tick with one standing
+    /// ([`keep_sites`]).
+    pub(crate) sd_sites: Vec<[f32; 3]>,
     /// Per bot, the last [`BotView::enemy_from`] dealt, for the tests.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) enemy_from_seen: BTreeMap<usize, Option<[f32; 3]>>,
@@ -153,9 +152,8 @@ pub(crate) struct BotDriver {
     /// (the game's clock) it is still sent ([`yes_due`]).
     pub(crate) yes: Vec<(usize, i32)>,
     /// Per side (axis 0, allies 1), what it perceived of the enemy of late
-    /// ([`write_boards`]), and the round (`sv_serverid`) they hold.
+    /// ([`write_boards`]).
     pub(crate) boards: [Board; 2],
-    pub(crate) board_round: i32,
     /// Per side, the retake of the bomb down ([`deal_retake`]).
     pub(crate) retakes: [Option<retake::Retake>; 2],
     /// The attackers' entries and pre-aim spots ([`deal_push`]).
@@ -328,7 +326,6 @@ impl BotDriver {
             follows,
             yes,
             boards: _,
-            board_round: _,
             retakes: _,
             push,
             takers,
@@ -904,12 +901,7 @@ pub(crate) const HOT_MS: i32 = 10_000;
 /// sighting within [`HOT_NEAR`], held [`HOT_MS`] past the last one.
 fn deal_hot<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
-    let (now, round) = (w.now(), w.server_id() as u32);
-    let posts = &mut w.driver_mut().posts;
-    if posts.round != round {
-        posts.round = round;
-        posts.hot = [None; 2];
-    }
+    let now = w.now();
     for (i, team) in [TEAM_AXIS, TEAM_ALLIES].into_iter().enumerate() {
         let mine = |s: usize| teams.get(s) == Some(&team);
         let sites: Vec<[f32; 3]> = views
@@ -967,32 +959,20 @@ fn deal_bomb_left<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]) {
         .iter()
         .any(|(_, v)| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some()));
     let fuse = if shown { w.bomb_fuse_ms() } else { None };
-    let (now, round) = (w.now(), w.server_id() as u32);
-    bomb_left(&mut w.driver_mut().bomb_down, fuse, now, round, views);
+    let now = w.now();
+    bomb_left(&mut w.driver_mut().bomb_down, fuse, now, views);
 }
 
-/// [`super::SdView::bomb_left_ms`]: `fuse` less the ms since `down`, the
-/// round and time the bomb was first seen down in it. A tick with no bomb
-/// shown clears `down`, so `sab`'s bomb planted again counts afresh.
-fn bomb_left(
-    down: &mut Option<(u32, i32)>,
-    fuse: Option<i32>,
-    now: i32,
-    round: u32,
-    views: &mut [(usize, BotView)],
-) {
+/// [`super::SdView::bomb_left_ms`]: `fuse` less the ms since `down`, when
+/// the bomb was first seen down. A tick with no bomb shown clears `down`,
+/// so `sab`'s bomb planted again counts afresh.
+fn bomb_left(down: &mut Option<i32>, fuse: Option<i32>, now: i32, views: &mut [(usize, BotView)]) {
     let shown = |v: &BotView| v.sd.as_ref().is_some_and(|sd| sd.bomb.is_some());
     if !views.iter().any(|(_, v)| shown(v)) {
         *down = None;
         return;
     }
-    let at = match *down {
-        Some((r, at)) if r == round => at,
-        _ => {
-            *down = Some((round, now));
-            now
-        }
-    };
+    let at = *down.get_or_insert(now);
     let left = fuse.map(|f| f.saturating_sub(now.wrapping_sub(at)).max(0));
     for sd in views.iter_mut().filter_map(|(_, v)| v.sd.as_mut()) {
         if sd.bomb.is_some() {
@@ -1065,7 +1045,7 @@ fn deal_posts<W: BotWorld>(
         })
     };
     let graph = w.driver().graph;
-    let sites = keep_sites(&mut w.driver_mut().sd_sites, views, round);
+    let sites = keep_sites(&mut w.driver_mut().sd_sites, views);
     let mut kept = std::mem::take(&mut w.driver_mut().posts);
     kept.new_tick();
     // A guard listening to a heard step starts no new hop.
@@ -1092,26 +1072,15 @@ fn deal_posts<W: BotWorld>(
 
 /// The round's bombzone stands: this tick's while any stands, else those
 /// kept from its last tick with one ([`super::SdView::sites`] empties once
-/// a bomb is down). Another round's are forgotten.
-fn keep_sites(
-    kept: &mut Option<(u32, Vec<[f32; 3]>)>,
-    views: &[(usize, BotView)],
-    round: u32,
-) -> Vec<[f32; 3]> {
+/// a bomb is down).
+fn keep_sites(kept: &mut Vec<[f32; 3]>, views: &[(usize, BotView)]) -> Vec<[f32; 3]> {
     let standing = (views.iter())
         .filter_map(|(_, v)| v.sd.as_ref())
         .find(|s| !s.sites.is_empty());
     if let Some(sd) = standing {
-        let stands = sd.sites.iter().map(|s| s.stand);
-        match kept {
-            Some((r, v)) if *r == round && v.iter().copied().eq(stands.clone()) => {}
-            _ => *kept = Some((round, stands.collect())),
-        }
+        *kept = sd.sites.iter().map(|s| s.stand).collect();
     }
-    match kept {
-        Some((r, v)) if *r == round => v.clone(),
-        _ => Vec::new(),
-    }
+    kept.clone()
 }
 
 /// Where a retake of the objective at `centre` comes from, as the
@@ -2525,9 +2494,8 @@ pub(crate) struct Follow {
     k: usize,
     /// How far behind the leader it keeps.
     dist: f32,
-    /// When it ends, the game's clock, and the round it was dealt in.
+    /// When it ends, the game's clock.
     until: i32,
-    round: i32,
     /// A lone escort's watch off straight behind, degrees, and when it is
     /// drawn again.
     off: f32,
@@ -2547,7 +2515,7 @@ fn deal_follow<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[
     if d.follows.is_empty() && !d.calls.iter().any(|c| c.1 == QuickCall::FollowMe) {
         return;
     }
-    let (now, round) = (w.now(), w.server_id());
+    let now = w.now();
     let bodies: Vec<Option<Body>> = (0..teams.len()).map(|s| w.body(s)).collect();
     let body = |s: usize| bodies.get(s).copied().flatten();
     let BotDriver {
@@ -2557,11 +2525,11 @@ fn deal_follow<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[
         yes,
         ..
     } = w.driver_mut();
-    follow_in(follows, yes, bots, calls, &body, views, teams, (now, round));
+    follow_in(follows, yes, bots, calls, &body, views, teams, now);
 }
 
 /// [`deal_follow`] past its reads of the game: `follows` kept and dealt over `views` for `calls`,
-/// `body` each slot's, `now` the game's clock and `round` its `sv_serverid`. Only a living player's
+/// `body` each slot's, `now` the game's clock. Only a living player's
 /// call on a side draws any, never a bot's.
 fn follow_in(
     follows: &mut BTreeMap<usize, Follow>,
@@ -2571,7 +2539,7 @@ fn follow_in(
     body: &dyn Fn(usize) -> Option<Body>,
     views: &mut [(usize, BotView)],
     teams: &[i32],
-    (now, round): (i32, i32),
+    now: i32,
 ) {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     // A player playing on `team`, not a bot.
@@ -2593,8 +2561,7 @@ fn follow_in(
         });
         // The escort's own death ends nothing: it falls in again once it
         // spawns within `FOLLOW_LOST`.
-        f.round == round
-            && now.wrapping_sub(f.until) < 0
+        now.wrapping_sub(f.until) < 0
             && b.follow
             && teams.get(s) == Some(&f.team)
             && !busy(v, b)
@@ -2670,7 +2637,6 @@ fn follow_in(
                     k,
                     dist: (lo + (d % u64::from(hi - lo + 1)) as u32) as f32,
                     until,
-                    round,
                     off: 0.0,
                     redraw: now,
                     heading,
@@ -2742,23 +2708,18 @@ fn follow_in(
 }
 
 /// Sets [`BotView::enemy_from`] once the roles are dealt (an attacker's enemy spawns as the
-/// defenders), from the spawn means kept per round. Without typed spawns a `dom` bot gets the
+/// defenders), from the spawn means. Without typed spawns a `dom` bot gets the
 /// nearest flag its side does not hold.
 fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
-    let (game, gametype) = w.spawn_gametype();
-    let round = w.server_id();
-    if w.driver()
-        .enemy_spawns
-        .as_ref()
-        .is_none_or(|(r, g, _)| *r != round || *g != gametype)
-    {
+    if w.driver().enemy_spawns.is_none() {
         // No world yet (CoD4 builds its own on the first tick): try again.
         let Some(world) = w.world() else { return };
+        let (game, gametype) = w.spawn_gametype();
         let prefixes = crate::nav::gametype_prefixes(game, &gametype);
         let means = crate::nav::SideMeans::of(&world.spawns, prefixes);
-        w.driver_mut().enemy_spawns = Some((round, gametype, means));
+        w.driver_mut().enemy_spawns = Some(means);
     }
-    let Some((_, _, means)) = w.driver().enemy_spawns.as_ref() else {
+    let Some(means) = w.driver().enemy_spawns.as_ref() else {
         return;
     };
     for (slot, view) in views.iter_mut() {
@@ -3057,7 +3018,6 @@ fn write_boards<W: BotWorld>(
     let hurt = |s: usize| w.hurt_of(s);
     let tick = BoardTick {
         now: w.now(),
-        round: w.server_id(),
         teams,
         views,
         noises: heard.noises,
@@ -3099,11 +3059,10 @@ fn look_contact(
     d.boards[i].best(slot, view.origin, now).copied()
 }
 
-/// What [`boards_in`] reads of the tick: the game's clock and round, the
-/// teams, the bots' views, the fights' noises and who plays on a side.
+/// What [`boards_in`] reads of the tick: the game's clock, the teams, the bots'
+/// views, the fights' noises and who plays on a side.
 struct BoardTick<'a> {
     now: i32,
-    round: i32,
     teams: &'a [i32],
     views: &'a [(usize, BotView)],
     noises: &'a [Noise],
@@ -3111,7 +3070,7 @@ struct BoardTick<'a> {
 }
 
 /// [`write_boards`] past its reads of the game: `d`'s boards (axis, allies) written from what each
-/// side perceived this tick, in slot order, cleared when their round is not the tick's. Deaths are
+/// side perceived this tick, in slot order. Deaths are
 /// read off `Posts::alive` against `t.on_side`. Nothing reads where an enemy stands.
 fn boards_in(
     d: &mut BotDriver,
@@ -3125,16 +3084,11 @@ fn boards_in(
     let sd = sd_tick(t.views);
     let BotDriver {
         boards,
-        board_round: kept,
         bots,
         posts,
         calls,
         ..
     } = d;
-    if *kept != t.round {
-        *kept = t.round;
-        boards.iter_mut().for_each(Board::clear);
-    }
     for (board, side) in boards.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
         let ours = |s: usize| t.teams.get(s) == Some(&side);
         if !bots.iter().any(|(s, b)| ours(*s) && b.reads_board_in(sd)) {
@@ -6764,17 +6718,15 @@ mod tests {
         assert_eq!((a.post(0).approach, a.post(1).approach), (None, None));
     }
 
-    /// A new round forgets them.
     #[test]
     fn the_sites_are_kept_past_the_plant() {
         let mut views = vec![(0, BotView::default())];
         sd_site(&mut views[0].1);
-        let mut kept = None;
-        assert_eq!(keep_sites(&mut kept, &views, 3), [[0.0; 3]]);
+        let mut kept = Vec::new();
+        assert_eq!(keep_sites(&mut kept, &views), [[0.0; 3]]);
         let sd = views[0].1.sd.as_mut().unwrap();
         (sd.sites, sd.bomb) = (Vec::new(), Some(BOMB));
-        assert_eq!(keep_sites(&mut kept, &views, 3), [[0.0; 3]], "bomb down");
-        assert!(keep_sites(&mut kept, &views, 4).is_empty(), "next round");
+        assert_eq!(keep_sites(&mut kept, &views), [[0.0; 3]], "bomb down");
         assert_eq!(
             retake_sources(
                 Some([1.0, 0.0, 0.0]),
@@ -6947,7 +6899,7 @@ mod tests {
         }
     }
 
-    /// On every S&D view that shows it; a new round or a tick with none starts it over.
+    /// On every S&D view that shows it; a tick with none starts it over.
     #[test]
     fn bomb_left_counts_down_from_the_first_tick_seen() {
         let mut views: Vec<(usize, BotView)> = (0..2).map(|s| (s, BotView::default())).collect();
@@ -6971,24 +6923,22 @@ mod tests {
                 sd.bomb_left_ms = None;
             }
         };
-        bomb_left(&mut down, Some(60_000), 1_000, 7, &mut views);
+        bomb_left(&mut down, Some(60_000), 1_000, &mut views);
         assert_eq!(left(&views), [None, None], "no bomb down");
         plant(&mut views, true);
-        bomb_left(&mut down, Some(60_000), 2_000, 7, &mut views);
+        bomb_left(&mut down, Some(60_000), 2_000, &mut views);
         assert_eq!(left(&views), [Some(60_000); 2], "first seen");
-        bomb_left(&mut down, Some(60_000), 12_050, 7, &mut views);
+        bomb_left(&mut down, Some(60_000), 12_050, &mut views);
         assert_eq!(left(&views), [Some(49_950); 2]);
-        bomb_left(&mut down, Some(60_000), 70_000, 7, &mut views);
+        bomb_left(&mut down, Some(60_000), 70_000, &mut views);
         assert_eq!(left(&views), [Some(0); 2], "past the fuse");
-        bomb_left(&mut down, None, 71_000, 7, &mut views);
+        bomb_left(&mut down, None, 71_000, &mut views);
         assert_eq!(left(&views), [None; 2], "no fuse known");
-        bomb_left(&mut down, Some(45_000), 80_000, 8, &mut views);
-        assert_eq!(left(&views), [Some(45_000); 2], "a new round");
         plant(&mut views, false);
-        bomb_left(&mut down, Some(45_000), 81_000, 8, &mut views);
+        bomb_left(&mut down, Some(45_000), 81_000, &mut views);
         assert_eq!(down, None, "no bomb shown");
         plant(&mut views, true);
-        bomb_left(&mut down, Some(45_000), 90_000, 8, &mut views);
+        bomb_left(&mut down, Some(45_000), 90_000, &mut views);
         assert_eq!(left(&views), [Some(45_000); 2], "planted again");
     }
 
@@ -7001,7 +6951,6 @@ mod tests {
         views: Vec<(usize, BotView)>,
         follows: BTreeMap<usize, Follow>,
         yes: Vec<(usize, i32)>,
-        round: i32,
     }
 
     impl FollowScene {
@@ -7014,7 +6963,6 @@ mod tests {
                 views: Vec::new(),
                 follows: BTreeMap::new(),
                 yes: Vec::new(),
-                round: 1,
             };
             s.human(0, [0.0; 3], TEAM_ALLIES);
             for &(slot, at, team) in mates {
@@ -7057,7 +7005,7 @@ mod tests {
                 &body,
                 &mut self.views,
                 &self.teams,
-                (now, self.round),
+                now,
             );
         }
 
@@ -7471,9 +7419,9 @@ mod tests {
     }
 
     #[test]
-    fn the_escort_ends_on_death_distance_restart_and_time() {
+    fn the_escort_ends_on_death_distance_and_time() {
         use crate::game::script::TEAM_SPECTATOR;
-        let cases: [Case<FollowScene>; 6] = [
+        let cases: [Case<FollowScene>; 5] = [
             ("leader dead", |s| {
                 s.bodies[0].as_mut().unwrap().playing = false
             }),
@@ -7483,7 +7431,6 @@ mod tests {
             ("leader far", |s| {
                 s.bodies[0].as_mut().unwrap().origin = Vec3::new(-2000.0, 0.0, 0.0)
             }),
-            ("restart", |s| s.round += 1),
         ];
         for (case, set) in cases {
             let mut s = four_mates();
@@ -7594,7 +7541,6 @@ mod tests {
         calls: Vec<(usize, QuickCall, i32)>,
         rays: std::cell::Cell<u32>,
         now: i32,
-        round: i32,
     }
 
     impl BoardScene {
@@ -7609,7 +7555,6 @@ mod tests {
                 calls: Vec::new(),
                 rays: Default::default(),
                 now: 10_000,
-                round: 1,
             };
             for &(slot, at, team) in mates {
                 let name = if team == TEAM_AXIS { "axis" } else { "allies" };
@@ -7666,7 +7611,6 @@ mod tests {
             };
             let tick = BoardTick {
                 now: self.now,
-                round: self.round,
                 teams: &self.teams,
                 views: &self.views,
                 noises: &self.noises,
@@ -7854,15 +7798,8 @@ mod tests {
             [(ContactKind::Seen, [300.0, 0.0, 40.0], Some(2))]
         );
         assert_eq!(s.board(0).len(), 1);
-        s.view(1).enemy = None;
-        s.view(2).enemy = None;
-        s.round = 2;
-        s.tick();
-        assert!(s.board(0).is_empty() && s.board(1).is_empty());
-        s.view(1).enemy = Some(enemy(2, [300.0, 0.0, 40.0]));
-        s.tick();
         s.d.new_level(true);
-        assert!(s.board(1).is_empty());
+        assert!(s.board(0).is_empty() && s.board(1).is_empty());
     }
 
     #[test]

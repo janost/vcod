@@ -1793,8 +1793,6 @@ pub struct Posts {
     /// Per team (axis 0, allies 1), the S&D site its defenders converge on
     /// and the `level.time` its last sighting there runs out.
     pub hot: [Option<(usize, i32)>; 2],
-    /// The round [`Self::hot`] was read in.
-    pub round: u32,
     /// Per bot, its way in to the objective it makes for ([`lanes`]).
     pub lanes: BTreeMap<usize, Lane>,
     /// Per bot, its pull back to the objective it guards.

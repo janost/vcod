@@ -182,13 +182,12 @@ struct Rejoin {
     back: &'static str,
 }
 
-/// One side's bot sent to the bomb at `at` in `round` ([`sent_to`]): its
+/// One side's bot sent to the bomb at `at` ([`sent_to`]): its
 /// slot, the nearest it has come and the ticks since it last came
 /// [`FETCH_CLOSING`] nearer; and the bots passed over at this spot.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Sent {
     at: [f32; 3],
-    round: u32,
     bot: Option<(usize, f32, u32)>,
     passed: Vec<usize>,
 }
@@ -199,15 +198,13 @@ struct Sent {
 fn sent_to(
     k: &mut Sent,
     at: [f32; 3],
-    round: u32,
     t: i32,
     teams: &[i32],
     views: &[(usize, BotView)],
 ) -> Option<usize> {
-    if k.at != at || k.round != round {
+    if k.at != at {
         *k = Sent {
             at,
-            round,
             ..Default::default()
         };
     }
@@ -1461,7 +1458,7 @@ impl Cod4Bots {
                 *kept = Sent::default();
                 return None;
             };
-            sent_to(kept, at, round, sides[i], teams, views)
+            sent_to(kept, at, sides[i], teams, views)
         };
         let fetchers = [0, 1].map(|i| send(0, i, lying(sides[i])));
         let leads = [0, 1].map(|i| send(1, i, bomb_at));
@@ -2675,15 +2672,9 @@ pub(crate) mod tests {
     /// The bomb's spot in [`bomb_games`].
     const BOMB_AT: [f32; 3] = [1000.0, 0.0, 160.0];
 
-    /// One tick's deal of `g` in `round` to two axis bots at `xs` along x:
+    /// One tick's deal of `g` to two axis bots at `xs` along x:
     /// the slots sent to the bomb, to take it or to defuse it.
-    fn sent_bots(
-        b: &mut Cod4Bots,
-        g: &BombGame,
-        round: u32,
-        xs: [f32; 2],
-        dead: [bool; 2],
-    ) -> Vec<usize> {
+    fn sent_bots(b: &mut Cod4Bots, g: &BombGame, xs: [f32; 2], dead: [bool; 2]) -> Vec<usize> {
         let mut views: Vec<(usize, BotView)> = (0..2)
             .map(|s| {
                 let v = BotView {
@@ -2696,7 +2687,7 @@ pub(crate) mod tests {
             })
             .collect();
         let frame = Cod4Frame(Some(Cod4Objectives::Bomb(g.clone())), false);
-        b.deal(frame, &[TEAM_AXIS, TEAM_AXIS], round, &mut views);
+        b.deal(frame, &[TEAM_AXIS, TEAM_AXIS], 1, &mut views);
         let sent = |sd: &SdView| sd.lead || sd.key.is_some_and(|k| k.fetch.is_some());
         (views.iter())
             .filter(|(_, v)| v.sd.as_ref().is_some_and(sent))
@@ -2714,7 +2705,7 @@ pub(crate) mod tests {
             } else {
                 "fetch"
             };
-            let mut sent = |xs, dead| sent_bots(&mut b, &g, 1, xs, dead);
+            let mut sent = |xs, dead| sent_bots(&mut b, &g, xs, dead);
             assert_eq!(sent([900.0, 1150.0], [false; 2]), [0], "{what}");
             let away = sent([800.0, 1100.0], [false; 2]);
             assert_eq!(away, [0], "{what}: his way up leads away");
@@ -2728,7 +2719,7 @@ pub(crate) mod tests {
     fn a_bot_sent_to_the_bomb_that_comes_no_nearer_gives_it_up() {
         for g in bomb_games(BOMB_AT) {
             let mut b = Cod4Bots::new(false);
-            let mut sent = |xs| sent_bots(&mut b, &g, 1, xs, [false; 2]);
+            let mut sent = |xs| sent_bots(&mut b, &g, xs, [false; 2]);
             assert_eq!(sent([900.0, 1150.0]), [0]);
             for t in 1..FETCH_STALL_TICKS {
                 assert_eq!(sent([900.0, 1150.0]), [0], "tick {t}");
@@ -2742,7 +2733,7 @@ pub(crate) mod tests {
             let mut b = Cod4Bots::new(false);
             for t in 0..2 * FETCH_STALL_TICKS {
                 let x = 500.0 + (t / 100) as f32 * (FETCH_CLOSING + 1.0);
-                let got = sent_bots(&mut b, &g, 1, [x, 1600.0], [false; 2]);
+                let got = sent_bots(&mut b, &g, [x, 1600.0], [false; 2]);
                 assert_eq!(got, [0], "closing in, tick {t}");
             }
         }
@@ -2753,17 +2744,17 @@ pub(crate) mod tests {
     fn pass_over_slot_0(b: &mut Cod4Bots, g: &BombGame) {
         for t in 0..FETCH_STALL_TICKS {
             assert_eq!(
-                sent_bots(b, g, 1, [900.0, 1150.0], [false; 2]),
+                sent_bots(b, g, [900.0, 1150.0], [false; 2]),
                 [0],
                 "tick {t}"
             );
         }
-        assert_eq!(sent_bots(b, g, 1, [900.0, 1150.0], [false; 2]), [1]);
+        assert_eq!(sent_bots(b, g, [900.0, 1150.0], [false; 2]), [1]);
     }
 
-    /// A new spot, a new round, or the bomb taken, defused or gone.
+    /// A new spot, or the bomb taken, defused or gone.
     #[test]
-    fn the_bomb_s_sent_part_starts_afresh_at_a_new_spot_round_or_bomb() {
+    fn the_bomb_s_sent_part_starts_afresh_at_a_new_spot_or_bomb() {
         let moved = bomb_games([1010.0, 0.0, 160.0]);
         for (i, g) in bomb_games(BOMB_AT).into_iter().enumerate() {
             let gone = BombGame {
@@ -2771,16 +2762,15 @@ pub(crate) mod tests {
                 planted: None,
                 ..g.clone()
             };
-            let cases: [(&str, Vec<(&BombGame, u32)>); 3] = [
-                ("a new spot", vec![(&moved[i], 1)]),
-                ("a new round", vec![(&g, 2)]),
-                ("the bomb gone, then back", vec![(&gone, 1), (&g, 1)]),
+            let cases: [(&str, Vec<&BombGame>); 2] = [
+                ("a new spot", vec![&moved[i]]),
+                ("the bomb gone, then back", vec![&gone, &g]),
             ];
             for (why, then) in cases {
                 let mut b = Cod4Bots::new(false);
                 pass_over_slot_0(&mut b, &g);
                 let got = (then.iter())
-                    .map(|&(g, round)| sent_bots(&mut b, g, round, [900.0, 1150.0], [false; 2]))
+                    .map(|&g| sent_bots(&mut b, g, [900.0, 1150.0], [false; 2]))
                     .last();
                 assert_eq!(got, Some(vec![0]), "{why}, game {i}");
             }
@@ -2791,7 +2781,7 @@ pub(crate) mod tests {
     fn a_slot_that_leaves_takes_its_sent_part_and_its_pass_with_it() {
         for g in bomb_games(BOMB_AT) {
             let mut b = Cod4Bots::new(false);
-            let sent = |b: &mut Cod4Bots| sent_bots(b, &g, 1, [900.0, 1150.0], [false; 2]);
+            let sent = |b: &mut Cod4Bots| sent_bots(b, &g, [900.0, 1150.0], [false; 2]);
             for t in 0..FETCH_STALL_TICKS {
                 assert_eq!(sent(&mut b), [0], "tick {t}");
             }

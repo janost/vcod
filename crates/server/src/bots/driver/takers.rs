@@ -188,11 +188,10 @@ impl Dealt {
     }
 }
 
-/// One side's deal: the round (`sv_serverid`) it holds, each wanted
-/// objective's point last tick, and each dealt bot's part.
+/// One side's deal: each wanted objective's point last tick, and each dealt
+/// bot's part.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Takers {
-    round: i32,
     wanted: Vec<(usize, [f32; 3])>,
     parts: Vec<Dealt>,
 }
@@ -227,11 +226,11 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
         }
         return;
     }
-    let (now, round) = (w.now(), w.server_id());
+    let now = w.now();
     let mut kept = std::mem::take(&mut w.driver_mut().takers);
     let bots = &w.driver().bots;
     let arm = |s: usize, m: TakeMode| bots.get(&s).is_some_and(|b| m.armed(b));
-    takers_in(&mut kept, now, round, &arm, W::DOM_TAKERS, views, teams);
+    takers_in(&mut kept, now, &arm, W::DOM_TAKERS, views, teams);
     #[cfg(any(test, feature = "testing"))]
     {
         w.driver_mut().takers_seen = (views.iter())
@@ -244,23 +243,16 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
 
 /// [`deal_takers`] past its reads of the world: per side (axis 0, allies 1) its [`dealable`] bots
 /// with `arm` on are dealt against the want the first one's view reads ([`want_dom`],
-/// [`want_bas`]). A new round, or no want, clears the side.
+/// [`want_bas`]). No want clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
-    round: i32,
     arm: &dyn Fn(usize, TakeMode) -> bool,
     dom_takers: u8,
     views: &mut [(usize, BotView)],
     teams: &[i32],
 ) {
     for (k, team) in kept.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
-        if k.round != round {
-            *k = Takers {
-                round,
-                ..Default::default()
-            };
-        }
         let dealt: Vec<usize> = (0..views.len())
             .filter(|&i| {
                 let (s, v) = &views[i];
@@ -414,20 +406,19 @@ mod tests {
     /// UO's `dom` takers a flag.
     const DOM_TAKERS: u8 = <crate::server::Server as BotWorld>::DOM_TAKERS;
 
-    /// One tick at `now` in round 1, every bot's arm on: each slot's part.
+    /// One tick at `now`, every bot's arm on: each slot's part.
     fn tick(
         kept: &mut [Takers; 2],
         now: i32,
         views: &mut [(usize, BotView)],
         teams: &[i32],
     ) -> Vec<(usize, Option<TakePart>)> {
-        tick_in(kept, now, 1, &|_, _| true, DOM_TAKERS, views, teams)
+        tick_in(kept, now, &|_, _| true, DOM_TAKERS, views, teams)
     }
 
     fn tick_in(
         kept: &mut [Takers; 2],
         now: i32,
-        round: i32,
         arm: &dyn Fn(usize, TakeMode) -> bool,
         dom_takers: u8,
         views: &mut [(usize, BotView)],
@@ -436,7 +427,7 @@ mod tests {
         for (_, v) in views.iter_mut() {
             v.take_part = None;
         }
-        takers_in(kept, now, round, arm, dom_takers, views, teams);
+        takers_in(kept, now, arm, dom_takers, views, teams);
         views.iter().map(|(s, v)| (*s, v.take_part)).collect()
     }
 
@@ -562,44 +553,14 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_clears_the_deal() {
-        let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0], &[OPEN]);
-        let mut kept = <[Takers; 2]>::default();
-        settle(&mut kept, 0, &mut views, &teams);
-        let t = 2000;
-        let fresh = tick_in(
-            &mut kept,
-            t,
-            2,
-            &|_, _| true,
-            DOM_TAKERS,
-            &mut views,
-            &teams,
-        );
-        assert!(fresh.iter().all(|p| p.1.is_none()), "{fresh:?}");
-        assert_eq!(
-            tick_in(
-                &mut kept,
-                t + LATE,
-                2,
-                &|_, _| true,
-                DOM_TAKERS,
-                &mut views,
-                &teams
-            ),
-            vec![(1, TAKE), (2, TAKE), (3, POST)]
-        );
-    }
-
-    #[test]
     fn humans_and_arm_off_bots_are_not_dealt() {
         // Slot 2, nearest, has its arm off (or is a human).
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0, 200.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
         let arm = |s: usize, _| s != 2;
-        tick_in(&mut kept, 0, 1, &arm, DOM_TAKERS, &mut views, &teams);
+        tick_in(&mut kept, 0, &arm, DOM_TAKERS, &mut views, &teams);
         assert_eq!(
-            tick_in(&mut kept, LATE, 1, &arm, DOM_TAKERS, &mut views, &teams),
+            tick_in(&mut kept, LATE, &arm, DOM_TAKERS, &mut views, &teams),
             vec![(1, TAKE), (2, None), (3, POST), (4, TAKE)]
         );
     }
@@ -834,9 +795,9 @@ mod tests {
         let (mut views, teams) = dom_side(&xs, &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
         let cod4 = <crate::cod4::Cod4Server as BotWorld>::DOM_TAKERS;
-        tick_in(&mut kept, 0, 1, &|_, _| true, cod4, &mut views, &teams);
+        tick_in(&mut kept, 0, &|_, _| true, cod4, &mut views, &teams);
         assert_eq!(
-            tick_in(&mut kept, LATE, 1, &|_, _| true, cod4, &mut views, &teams),
+            tick_in(&mut kept, LATE, &|_, _| true, cod4, &mut views, &teams),
             vec![
                 (1, taker(0)),
                 (2, taker(0)),
