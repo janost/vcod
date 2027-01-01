@@ -93,12 +93,6 @@ impl Server {
         // step 9's `FS_ClearPakReferences`.
         fs.clear_references();
         let bsp = vcod_common::mapworld::find(&*fs, map).map_err(kept)?;
-        let script = format!("maps/mp/{}", map.to_ascii_lowercase());
-        let overlaid = (self.game.module.script_overlay.as_ref())
-            .is_some_and(|(p, _)| p.eq_ignore_ascii_case(&script));
-        if !overlaid && !fs.contains(&format!("{script}.gsc")) {
-            return Err(kept(anyhow::anyhow!("{script}.gsc is not in the paks")));
-        }
         // `CM_LoadMap`'s last pass drops the load on a static model with no
         // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
         let (game, uo) = (vcod_common::game::Game::Cod1, self.game.proto.is_uo());
@@ -1123,8 +1117,18 @@ mod tests {
         for (mut sv, mut fs) in each_install() {
             let build = sv.protocol().transport.version;
             let home = sv.game.cfg.map.clone();
+            let mut bad = (fs.resolve_map(&home).and_then(|p| fs.read(&p))).unwrap();
+            let custom = tempfile::tempdir().unwrap();
+            let pak = vcod_common::testing::pk3_with(&[("maps/mp/mp_noscript.bsp", &bad)]);
+            std::fs::write(custom.path().join("noscript.pk3"), pak).unwrap();
+            let mut dirs = fs.dirs().to_vec();
+            dirs.push(vcod_common::pk3::GameDir {
+                path: custom.path().into(),
+                game: dirs[0].game.clone(),
+            });
+            let opened = vcod_common::pk3::Pk3Fs::open_dirs(fs.game(), dirs, None, false);
+            fs = Rc::new(opened.unwrap());
             let paks = Rc::get_mut(&mut fs).expect("the one handle");
-            let mut bad = (paks.resolve_map(&home).and_then(|p| paks.read(&p))).unwrap();
             bad.truncate(100);
             // A stock name: `map` does not look into the overlay.
             paks.overlay("maps/mp/mp_brecourt.bsp", bad);
@@ -1165,6 +1169,7 @@ mod tests {
                     "dm",
                     ["map mp_brecourt failed to load", "restarting the map"],
                 ),
+                ("map mp_noscript", "mp_noscript", "dm", ["", ""]),
                 (&good, &home, "tdm", ["", ""]),
                 (
                     "gametype broken map mp_harbor",
