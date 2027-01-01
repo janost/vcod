@@ -329,14 +329,7 @@ impl Cod4Vehicles {
             }
             clock.smoke = now_ms + SMOKE_MS;
             if let Some((b, pose)) = self.bolt(n, tag) {
-                out.push((
-                    name,
-                    SpawnAt::Oriented {
-                        pos: pose.origin,
-                        axis: pose.axis,
-                    },
-                    Some(b),
-                ));
+                out.push((name, pose.into(), Some(b)));
                 self.smoke += 1;
             }
         }

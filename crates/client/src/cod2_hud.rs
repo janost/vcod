@@ -8,7 +8,7 @@ use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::delta::ClientState2;
 use vcod_cod2::net::protocol::{CS_GAME_TYPE, CS_LAYOUT_118, CS_MAP_NAME};
 use vcod_cod2::net::{ConfigStrings, Frame};
-use vcod_cod2::{cs, es, ps};
+use vcod_cod2::{es, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::net::protocol::CsRange;
@@ -21,6 +21,7 @@ use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
 use crate::hud::cod2elem::{self, ScreenPlacement};
 use crate::hud::font::{self, Slot, TextStyle, UiFonts};
+use crate::hud::grenades::Marker;
 use crate::hud::hudelem::Virtual;
 use crate::hud::level_images::announced;
 use crate::hud::messages::{KillLine, Kind, Window};
@@ -40,9 +41,16 @@ const CS_STATUS_ICONS: usize = 0x16;
 const CS_VOTE: usize = 15;
 /// `ps.eFlags` 0x100000: this client's vote is in.
 const EF_VOTED: u32 = 0x10_0000;
-/// `CG_Draw2D` hands `Con_DrawNotify` x 6 and the `Compass` menu's y (-140 from the bottom) plus 12
-/// (cod2-hud.md 14).
-const GAME_MESSAGES: (f32, f32) = (6.0, 480.0 - 128.0);
+/// `CG_Draw2D` hands `Con_DrawNotify` x 6 and the `Compass` menu's y, -140 from the bottom in the
+/// stock file, plus 12 (cod2-hud.md 14; `CoD2MP_s.exe` 0x4c0ab0, 0x4cad60).
+fn game_messages(fs: &dyn AssetSource) -> (f32, f32) {
+    let files = crate::hud::hudmenu::load_files(fs);
+    let mut menus = files.iter().flat_map(|f| &f.menus);
+    let compass = menus.find(|m| m.name.eq_ignore_ascii_case("Compass"));
+    let y = compass.map_or(0.0, |m| m.rect[1]);
+    (6.0, 480.0 + (y + 12.5).floor())
+}
+
 /// `Con_DrawBoldMessages(0, -60)` off the centre: the newest line's baseline on y 180.
 const BOLD_MESSAGES: (f32, f32) = (320.0, 184.0);
 
@@ -141,6 +149,7 @@ const GRAPHICS: [&str; 26] = [
 pub struct Cod2Hud {
     /// The UI fonts, loaded on first use; `None` inside once that failed.
     fonts: PakCache<Option<Option<UiFonts>>>,
+    game_messages: PakCache<Option<(f32, f32)>>,
     /// The player's own HUD: `hud.menu`'s owner draws, the crosshair.
     pub(crate) player: PlayerHud,
     /// [`HudInput::selected`] and [`HudInput::selected_at`], set by the session each frame.
@@ -222,6 +231,7 @@ pub struct HudDvars {
     pub stance_keys: Option<Vec<(&'static str, String)>>,
     /// `cg_hintFadeTime` (100).
     pub hint_fade_ms: i32,
+    pub grenade: Marker,
     /// `+gostand`'s keys, else `+moveup`'s (`CG_DrawMantleHint`, Mac 0x18ae44).
     pub jump_key: Option<String>,
 }
@@ -234,6 +244,7 @@ impl Default for HudDvars {
             say_pos: [5.0, 126.0],
             stance_keys: None,
             hint_fade_ms: 100,
+            grenade: Marker::default(),
             jump_key: None,
         }
     }
@@ -256,6 +267,7 @@ impl HudDvars {
                     .collect()
             }),
             hint_fade_ms: shell.cvar_i32("cg_hintFadeTime"),
+            grenade: Marker::read(shell, "cg_hudGrenadeIconMaxRange"),
             jump_key: keys("+gostand").or_else(|| keys("+moveup")),
         }
     }
@@ -273,7 +285,6 @@ impl Default for Cod2Hud {
         let mut scoreboard = Scoreboard::default();
         scoreboard.style = &scoreboard::COD2;
         let mut kills = Window::new(Kind::Game);
-        kills.origin = Some(GAME_MESSAGES);
         // Message window lines: style 3, unsnapped (0x406836 in 0x4066b0).
         kills.style = MESSAGE_STYLE;
         let mut bold = Window::new(Kind::Bold);
@@ -287,6 +298,7 @@ impl Default for Cod2Hud {
         vote.style = TextStyle::COD2;
         Cod2Hud {
             fonts: PakCache::default(),
+            game_messages: PakCache::default(),
             player: PlayerHud::default(),
             selected: 0,
             selected_at: 0,
@@ -482,8 +494,7 @@ fn localized(frame: &Frame, loc: &Localized, keys: &KeyText, index: i32) -> Opti
 /// leaves out.
 pub fn board_client(clients: &[ClientState2], n: u32) -> Option<(String, i32)> {
     let c = clients.iter().find(|c| c.number == n)?;
-    let team = c.f[cs!("team")] as i32;
-    Some((c.name(), team))
+    Some((c.name(), c.team()))
 }
 
 /// A hudelem's text before its label merges in: a value prints as `%g`
@@ -578,6 +589,7 @@ impl Cod2Hud {
         let banners = scoreboard::BANNERS.iter();
         out.extend(banners.filter_map(|b| server_dvar(all, b).map(str::to_string)));
         out.extend(self.player.level_images(weapons, fs));
+        (self.game_messages.of(fs)).get_or_insert_with(|| game_messages(fs));
         let fonts = self.fonts.of(fs).get_or_insert_with(|| load_fonts(fs));
         out.extend(fonts.iter().flat_map(|f| f.pages()).map(|p| p.to_string()));
         let blocks = [CsRange::Shader, CsRange::StatusIcon, CsRange::HeadIcon];
@@ -636,6 +648,7 @@ impl Cod2Hud {
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
             stance_button: self.stance_button,
             hint_fade_ms: self.dvars.hint_fade_ms,
+            grenade: self.dvars.grenade,
             voice: &self.voice,
         };
         self.chat.set_rules(self.dvars.chat);
@@ -801,6 +814,8 @@ impl Cod2Hud {
         // A board, held or fading, hides the rest.
         if !board {
             self.center.build(fonts, now, &v, &mut out);
+            let at = self.game_messages.of(fs);
+            self.kills.origin = Some(*at.get_or_insert_with(|| game_messages(fs)));
             self.kills.build(fonts, now, &v.left(), &mut out);
             self.bold.build(fonts, now, &v, &mut out);
             self.subtitles.build(fonts, now, &v.left(), &mut out);
@@ -872,7 +887,9 @@ mod tests {
         let item = |draw: i32| {
             format!("itemDef {{ rect 0 0 9 9 visible 1 ownerdraw {draw} background menu }}")
         };
-        let menu = format!("{{ menuDef {{ visible 1 {} {} }} }}", item(85), item(80));
+        let compass = "menuDef { name Compass visible 1 rect -10 -115 115 115 1 3 }";
+        let (map, hint) = (item(85), item(80));
+        let menu = format!("{{ {compass} menuDef {{ visible 1 {map} {hint} }} }}");
         fs.overlay("ui_mp/hud.menu", menu.into_bytes());
         let mut loc = Localized::default();
         let text = "REFERENCE MANTLE\nLANG_ENGLISH \"&&1\"\n";
@@ -943,6 +960,13 @@ mod tests {
             let size = (640.0, 480.0);
             let keys = |d: &str| d.to_string();
             let quads = hud.build(&f, &weapons, &fs, &loc, size, 1000, 0.0, &keys);
+            for q in quads.iter().filter(|q| *q.texture == *"killiconmelee") {
+                let rows = q.verts[0][1]..q.verts[2][1];
+                assert!(
+                    rows.contains(&384.0),
+                    "12 under 377 as it slides in: {rows:?}"
+                );
+            }
             quads.iter().map(|q| q.texture.to_string()).collect()
         };
         // Its text and its black rules aside.

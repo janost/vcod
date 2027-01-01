@@ -502,18 +502,10 @@ pub(super) mod tests {
     fn ev(event: i32) -> GameEvent {
         GameEvent {
             event,
-            parm: 0,
             entity_num: 5,
             client_num: 5,
-            weapon: 0,
-            surf_type: 0,
             pos: [10.0, 20.0, 30.0],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         }
     }
 

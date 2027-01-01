@@ -388,7 +388,13 @@ impl<'a> Compiler<'a> {
                 self.compile_expr(value)?;
                 self.compile_expr(obj)?;
                 let a = self.interner.intern_folded(name);
-                self.emit_at(obj.at, Op::StoreField(a));
+                self.emit_at(
+                    obj.at,
+                    match value.kind {
+                        ExprKind::Undefined => Op::ClearField(a),
+                        _ => Op::StoreField(a),
+                    },
+                );
             }
             // The literal `undefined` clears the key, and an unset local under it is not vivified,
             // a fatal error (`probe_undef_into_unset`); not measured under a field or element.

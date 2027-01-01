@@ -3,7 +3,6 @@
 
 use crate::hud::crosshair_names::{CrosshairNames, RANGE};
 use glam::Vec3;
-use vcod_cod2::cs;
 use vcod_cod2::net::Frame;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{CONTENTS_BODY, MoveWorld};
@@ -39,7 +38,7 @@ pub fn shown(names: &CrosshairNames, frame: &Frame, now: i32) -> Option<(String,
     let ps = &frame.snap.ps;
     let client = |n: u32| {
         let c = frame.snap.clients.iter().find(|c| c.number == n)?;
-        Some((c.f[cs!("team")] as i32, c.name()))
+        Some((c.team(), c.name()))
     };
     let own = u32::try_from(ps.client_num).ok()?;
     names.shown(now, own, [ps.raw.stats[3], ps.raw.stats[4]], client)

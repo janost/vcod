@@ -78,6 +78,9 @@ pub struct Rules {
     /// of Hand's and Double Tap's clock divisors (cod4-combat.md 2.1).
     pub perk_weap_reload_multiplier: f32,
     pub perk_weap_rate_multiplier: f32,
+    /// `perk_weapSpreadMultiplier`: what Steady Aim leaves of the hip spread
+    /// ([`crate::bullet::hip_spread`]).
+    pub perk_weap_spread_multiplier: f32,
     /// `perk_extraBreath` (seconds), under `specialty_holdbreath` (perk 0x10).
     pub perk_extra_breath: f32,
     /// `player_breath_fire_delay` (seconds): what a scope's shot adds to the breath's timer.
@@ -178,6 +181,7 @@ impl Default for Rules {
             view_kick: Default::default(),
             perk_weap_reload_multiplier: 0.5,
             perk_weap_rate_multiplier: 0.75,
+            perk_weap_spread_multiplier: 0.65,
             perk_extra_breath: 5.0,
             breath_fire_delay: 0.0,
             ads_exit_delay: 0,
@@ -199,7 +203,7 @@ impl Default for Rules {
 type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
-const DVARS: [(&str, Setter); 64] = [
+const DVARS: [(&str, Setter); 65] = [
     ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
     ("stopspeed", |r, v| {
         r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
@@ -290,6 +294,9 @@ const DVARS: [(&str, Setter); 64] = [
     }),
     ("perk_weapRateMultiplier", |r, v| {
         r.perk_weap_rate_multiplier = fguard::clamp(v, 0.0, 1.0)
+    }),
+    ("perk_weapSpreadMultiplier", |r, v| {
+        r.perk_weap_spread_multiplier = fguard::clamp(v, 0.0, 1.0)
     }),
     ("player_burstFireCooldown", |r, v| {
         r.burst_fire_cooldown = fguard::clamp(v, 0.0, 60.0)

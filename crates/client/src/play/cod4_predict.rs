@@ -1,7 +1,7 @@
 //! CoD4 1.7 client-side prediction (`CG_PredictPlayerState`, docs/research/cod4-client-view.md 5).
 //!
-//! The frame's own cmd goes on last and is not kept: a capture's client, and vcod live, send cmds
-//! less often than a frame, so the next frame builds its own off the same cmds.
+//! The frame's own cmd goes on last and is not kept, so the next frame builds its own off the same
+//! cmds.
 //!
 //! `oldVelocity` is not on the wire: what the last replay reached at the snapshot's `commandTime`
 //! is carried over. Item pickups are not predicted.
@@ -301,6 +301,38 @@ pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
     let corrected = (ring.start.max(seen - 3)..first_unseen)
         .filter(move |&q| ps.events[slot(q)] != old.events[slot(q)]);
     corrected.chain(first_unseen..ring.end).map(slot).collect()
+}
+
+/// The rules 1.7's client reads off its own dvars, which a server's script sets with `setClientDvar`
+/// (cod4-combat.md 2.4). They move the prediction and what is drawn; the hit is the server's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnRules {
+    /// `perk_weapSpreadMultiplier` and `perk_weapRateMultiplier`.
+    pub spread: f32,
+    pub rate: f32,
+    /// `player_meleeRange`.
+    pub melee_range: f32,
+}
+
+impl Default for OwnRules {
+    fn default() -> Self {
+        let r = Rules::default();
+        OwnRules {
+            spread: r.perk_weap_spread_multiplier,
+            rate: r.perk_weap_rate_multiplier,
+            melee_range: vcod_cod4::pmove::charge::MELEE_RANGE,
+        }
+    }
+}
+
+impl OwnRules {
+    pub fn read(shell: &crate::console::shell::Shell) -> OwnRules {
+        OwnRules {
+            spread: shell.cvar_f32("perk_weapSpreadMultiplier"),
+            rate: shell.cvar_f32("perk_weapRateMultiplier"),
+            melee_range: shell.cvar_f32("player_meleeRange"),
+        }
+    }
 }
 
 /// Read off the mirror once per [`Gamestate::mirror_version`].

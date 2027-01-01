@@ -393,7 +393,7 @@ mod tests {
             self.sv.tick(self.now);
             let mut out = Vec::new();
             for (_, pkt) in self.sv.take_outgoing() {
-                if let Ok(Some(m)) = self.nc.process_in(&pkt, &huff) {
+                if let Ok(Some(m)) = self.nc.process_in(&pkt) {
                     let mut r = MsgReader::new(&m[4..], &huff);
                     let mut op = r.read_byte();
                     while !r.is_overflowed() && op == msg::SVC_SERVER_COMMAND {

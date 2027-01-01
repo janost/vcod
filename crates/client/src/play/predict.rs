@@ -17,6 +17,7 @@ use vcod_common::net::snapshot::EntityMap;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict::{self, Predicted};
 use vcod_common::weapon::WeaponDef;
+use vcod_common::x87::angle_shorts;
 
 /// `cg_errordecay`'s default in all the games.
 pub const ERROR_DECAY_MS: f64 = 100.0;
@@ -30,12 +31,6 @@ use vcod_common::net::flags::ET_ITEM;
 use vcod_common::net::flags::ET_PLAYER;
 /// A brush submodel's `solid`; `SnapshotMovers` clips those.
 use vcod_common::net::flags::SOLID_BMODEL;
-
-/// `ANGLE2SHORT` as `CG_PredictPlayerState` computes it: times 182.04445 (cgame 0x30069380) on the
-/// x87 stack, truncated by `_ftol`.
-pub(super) fn angle_to_short(deg: f32) -> i32 {
-    (f64::from(deg) * f64::from(65536.0f32 / 360.0)) as i32 & 0xffff
-}
 
 /// What the camera draws for a predicted frame.
 pub struct PredictedView {
@@ -153,7 +148,7 @@ impl Replay {
     fn turn(&self, to: i32) -> i32 {
         let (movers, at) = &self.movers;
         let ground = self.pred.ps.ground_entity_num() as i32;
-        angle_to_short(movers.carry_yaw(ground, *at, to))
+        angle_shorts(movers.carry_yaw(ground, *at, to))
     }
 
     /// Whether the cached state cannot stand in for retail's full replay: its cmds hold a turn, or
@@ -367,7 +362,7 @@ impl Predictor {
         // The oldest kept cmd runs a gap whole (cgame 0x300295a6..0x300296db).
         // Losing only the cmd at `commandTime` costs its seeded fields.
         let oldest = ring.since(i32::MIN).next().map(|c| c.server_time);
-        if oldest.is_none_or(|t| t > command_time + CMD_MS) {
+        if oldest.is_none_or(|t| t > command_time.wrapping_add(CMD_MS)) {
             self.misses += 1;
         }
         if oldest.is_none() {
@@ -687,6 +682,11 @@ mod tests {
             assert_eq!(misses, 1, "{oldest}");
         }
         assert_eq!(run(CmdRing::default()), (None, 1));
+        let mut pr = Predictor::default();
+        let last = standing(i32::MAX, 0.0);
+        let r = ring((5008..=5400).step_by(8), true);
+        pr.predict(P, &last, &r, &world, &[], &still(), &[], 0.0);
+        assert_eq!(pr.misses, 1, "the clock's last ms");
     }
 
     #[test]
@@ -926,7 +926,7 @@ mod tests {
         let next = pr
             .predict(P, &snap, &r, &world, &[], &movers, &[], 8.0)
             .unwrap();
-        let turned = angle_to_short(90.0 * 50.0 / 1000.0);
+        let turned = angle_shorts(90.0 * 50.0 / 1000.0);
         assert_eq!(next.delta_angles[1], base[1].wrapping_add(turned));
         assert_eq!(pr.cmds_run - runs, 7);
         // No new cmd: nothing runs and the turn stays.
@@ -945,7 +945,7 @@ mod tests {
         let taken = pr
             .predict(P, &snap, &r, &world, &[], &movers, &[], 16.0)
             .unwrap();
-        let since = angle_to_short(90.0 * 12.0 / 1000.0);
+        let since = angle_shorts(90.0 * 12.0 / 1000.0);
         assert_eq!(taken.delta_angles[1], turned.wrapping_add(since));
     }
 

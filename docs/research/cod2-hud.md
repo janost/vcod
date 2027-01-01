@@ -715,7 +715,10 @@ pushed down while one slides in over the scroll time, then newest first,
 each 12 higher. VERIFIED. `Con_OneTimeInit` gives each window 8 lines, 3
 forced into their fade, 250 ms scroll and fade-in, 500 ms fade-out (1.1's
 numbers). VERIFIED. The window draws with alpha 1, and not at all under a
-drawn board (section 1). VERIFIED. vcod places the newest baseline at (6, 352) of the 640 x 480 grid.
+drawn board (section 1). VERIFIED. A mod that moves the menu moves the
+messages: Demon's `rect -10 -115` puts the newest baseline 25 units lower.
+VERIFIED (`CoD2MP_s.exe` 0x4c0ab0, 0x4cad60; its demo in the retail client).
+vcod: `game_messages`, for `cg_hudCompassSize` 1.
 
 The server's texts: `CG_ServerCommand` (0x1e2ea4) sends `e` and `f` to the
 game window and `c` and `g` to the bold one, each through
@@ -1477,9 +1480,11 @@ icons and so over a held board. `CoD2MP_s.exe` calls 0x4ca030 for them at
   250, `-IconMaxHeight` 104, `-IconInScope` 0, `-IconOffset` 50, `-IconHeight`
   and `-IconWidth` 25, `-PointerHeight` 12, `-PointerWidth` 25, `-PointerPivot`
   (12, 27), `-PointerPulseFreq` 1.7, `-PulseMax` 1.85, `-PulseMin` 0.3.
-  VERIFIED (the decompile). CoD4's defaults (cod4-hud.md 21).
+  VERIFIED (the decompile). CoD4's defaults (cod4-hud.md 21). The range takes 0 to 1000
+  and is a cheat, the offset, height and width take 0 to 512 and are archived. VERIFIED
+  (`CoD2MP_s.exe` 0x4be36a..0x4be3fe).
 - In retail's client a demo of frags of a foe, a friend and the recorder at
   rest beside him shows all three, turning with the view; the smoke grenade,
   the scope, the killcam and a followed man show none. VERIFIED (the pictures).
 - vcod: `hud::grenades`, which CoD4's HUD shares, and
-  `cod2_player_hud::grenades` at the defaults.
+  `cod2_player_hud::grenades`; the other dvars are at their defaults.

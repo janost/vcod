@@ -1218,7 +1218,7 @@ impl<T: Transport> NetClient<T> {
         // CoDMP.exe 0x4110b1, ahead of the netchan's own checks.
         self.last_packet = Some(self.now);
         let lost = self.netchan.total_dropped;
-        let got = self.netchan.process_in(pkt, &self.huff);
+        let got = self.netchan.process_in(pkt);
         let lost = self.netchan.total_dropped - lost;
         self.meter.packet(pkt, lost, self.now);
         match got {

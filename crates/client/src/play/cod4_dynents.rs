@@ -50,7 +50,7 @@ fn swing_view(f: &Fired, own: Option<&OwnView>) -> Option<(Vec3, Vec3)> {
 }
 
 /// `rounds` holds, per fired event, each leg the dynamic entities see; `own` is the drawn view a
-/// swing of ours starts from.
+/// swing of ours starts from, `melee_range` how far one reaches.
 pub fn on_fired(
     d: &mut DynEnts,
     world: &Cod4World,
@@ -58,6 +58,7 @@ pub fn on_fired(
     weapons: &[String],
     rounds: &[Vec<(Vec3, Vec3)>],
     own: Option<&OwnView>,
+    melee_range: f32,
     now: i32,
 ) -> Done {
     let mut done = Done::default();
@@ -84,7 +85,7 @@ pub fn on_fired(
                     continue;
                 };
                 let view = vcod_common::x87::angle_vectors(angles);
-                let (s, b) = d.melee(eye, view, w.melee_damage, now);
+                let (s, b) = d.melee(eye, view, melee_range, w.melee_damage, now);
                 broken.extend(b);
                 done.swung.extend(s.map(|s| s.at));
             }

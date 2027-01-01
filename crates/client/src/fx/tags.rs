@@ -40,12 +40,16 @@ pub(crate) fn bone_named(skeleton: &Skeleton, tag: &str) -> Option<usize> {
     bones.position(|b| b.name.eq_ignore_ascii_case(tag))
 }
 
-/// `(at, rot)` is in `model`'s space; the axes are `[forward, left, up]`.
+/// `[forward, left, up]`, as [`TagPose::axis`].
+pub(crate) fn axis_of(q: Quat) -> [Vec3; 3] {
+    [q * Vec3::X, q * Vec3::Y, q * Vec3::Z]
+}
+
+/// `(at, rot)` is in `model`'s space.
 pub(crate) fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
     let (_, turn, _) = model.to_scale_rotation_translation();
-    let q = turn * rot;
     TagPose {
         origin: model.transform_point3(at),
-        axis: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z],
+        axis: axis_of(turn * rot),
     }
 }

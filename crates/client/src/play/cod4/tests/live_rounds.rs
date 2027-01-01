@@ -200,6 +200,14 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
         s.level.view = [0.0, yaw];
         step(s, 6000);
         let before = feet(s);
+        // A script's longer reach asks for no lunge at him.
+        s.own_rules.melee_range = 200.0;
+        s.input.key(Action::Melee, true);
+        step(s, 100);
+        s.input.key(Action::Melee, false);
+        step(s, 2000);
+        let stood = feet(s).distance(before);
+        s.own_rules = Default::default();
         s.input.key(Action::Melee, true);
         let (mut charged, mut path) = (false, Vec::new());
         let t1 = clk_now();
@@ -212,11 +220,15 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
             path.push(feet(s));
         }
         let predicted = s.level.last_frame.as_ref().expect("a frame").ps.origin;
-        (before, at, charged, path, predicted, feet(s))
+        (stood, before, at, charged, path, predicted, feet(s))
     }) else {
         return;
     };
-    let (before, bot, charged, path, predicted, server) = out;
+    let (stood, before, bot, charged, path, predicted, server) = out;
+    assert!(
+        stood < 1.0,
+        "lunged {stood} inside his own player_meleeRange"
+    );
     println!("from {before} bot {bot} path {path:?}");
     assert!(charged, "the server never ran the charge");
     // At least the lunge's 100 units toward him (the forced forward
@@ -235,7 +247,7 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
 }
 
 /// A script mover with no `solid`, traced by its model's collision (`CG_LocationalTraceDObj`,
-/// cod4-combat.md 13.1).
+/// cod4-combat.md 13.1). The laser's plain trace passes it (cod4-effects.md 23).
 #[test]
 fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     use crate::cod4_fx::OwnView;
@@ -369,6 +381,22 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
                     &world.clip,
                     &s.level.shot_solids,
                 ) {
+                    let dir = (h.end - h.start).normalize_or_zero();
+                    let laser = crate::cod4_laser::Laser::new(
+                        (h.start, glam::Quat::from_rotation_arc(Vec3::X, dir)),
+                        scene.eye,
+                        crate::cod4_fx::ShotWorld {
+                            clip: &world.clip,
+                            solids: &s.level.shot_solids,
+                        },
+                        scene.view.client_num,
+                        false,
+                    );
+                    let past = laser.end.distance(h.start) - h.end.distance(h.start);
+                    assert!(
+                        past > 10.0,
+                        "the laser {past} past the round's end on the car"
+                    );
                     rounds.push((h.start, h.end));
                 }
             }

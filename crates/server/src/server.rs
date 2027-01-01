@@ -652,7 +652,7 @@ mod tests {
 
     /// The commands of the message `pkt` ends, none for a fragment ahead of its last.
     pub(super) fn server_commands(nc: &mut Netchan, pkt: &[u8], huff: &Huffman) -> Vec<String> {
-        let Some(msg) = nc.process_in(pkt, huff).expect("a netchan packet") else {
+        let Some(msg) = nc.process_in(pkt).expect("a netchan packet") else {
             return Vec::new();
         };
         let mut r = MsgReader::new(&msg[4..], huff);
@@ -715,12 +715,12 @@ mod tests {
         let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap().concat();
         sv.handle_packet(from, &pkt, now);
         for (_, pkt) in sv.take_outgoing() {
-            let _ = nc.process_in(&pkt, &huff).unwrap();
+            let _ = nc.process_in(&pkt).unwrap();
         }
         // The gamestate's later fragments, which ticks would send one a turn.
         for c in sv.core.clients.iter_mut().flatten() {
             for pkt in c.link.unsent.drain(..) {
-                let _ = nc.process_in(&pkt, &huff).unwrap();
+                let _ = nc.process_in(&pkt).unwrap();
             }
         }
         let ack = nc.incoming_sequence as i32;
@@ -773,7 +773,7 @@ mod tests {
         sv.tick(now);
         let mut snap = None;
         for (_, pkt) in sv.take_outgoing() {
-            if let Ok(Some(msgbytes)) = nc.process_in(&pkt, &huff) {
+            if let Ok(Some(msgbytes)) = nc.process_in(&pkt) {
                 let num = nc.incoming_sequence;
                 let mut r = MsgReader::new(&msgbytes[4..], &huff);
                 while !r.is_overflowed() {

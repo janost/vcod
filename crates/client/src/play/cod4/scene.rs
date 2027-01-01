@@ -53,6 +53,10 @@ impl Cod4Session {
 pub enum Visual {
     /// An xmodel by name.
     Model(String),
+    /// An item's weapon by name, in its `worldModel[]` slot.
+    Item { weapon: String, slot: u32 },
+    /// A missile's weapon by name.
+    Missile { weapon: String },
     /// Inline brush model `*N`.
     Submodel(usize),
     /// Nothing, under `EF_NODRAW`: it still moves, blocks and sounds (cod4-client-view.md 15.1).
@@ -212,10 +216,13 @@ impl Cod4Session {
         // The source alone, so the predictor can be stepped beside it.
         let c = source_client(&self.source);
         let gs = c.gamestate.as_ref()?;
-        let mirror = match self.mirror {
+        let mut mirror = match self.mirror {
             Some(m) if m.version == gs.mirror_version => m,
             _ => MirrorDvars::read(gs, self.world.as_deref()),
         };
+        mirror.rules.perk_weap_spread_multiplier = self.own_rules.spread;
+        mirror.rules.perk_weap_rate_multiplier = self.own_rules.rate;
+        let steady = mirror.rules.perk_weap_spread_multiplier;
         self.mirror = Some(mirror);
         let time = self.level.cg_time?;
         let pair = CgSnaps::at(&c.snapshots, time)?;
@@ -526,7 +533,13 @@ impl Cod4Session {
                             .flatten()
                             .map(|d| crate::cod4_fx::Aim {
                                 from: p.event_aims[k],
-                                ..crate::cod4_fx::Aim::own(&p.ps, d, last_scale, p.event_times[k])
+                                ..crate::cod4_fx::Aim::own(
+                                    &p.ps,
+                                    d,
+                                    last_scale,
+                                    p.event_times[k],
+                                    steady,
+                                )
                             }),
                         ps_eflags: new.ps.word(ps_word!("eFlags")),
                     });
@@ -960,17 +973,13 @@ pub(super) fn visual(
         ET_HELICOPTER => Visual::Model(model_cs(gs, e.0[es_word!(ET_GENERAL, "un2")])?),
         // An item's `index` is its weapon plus 128 times its camo (cod4-netfields.md 10), whose
         // `worldModel[]` slot it draws (`iw3mp.exe` 0x4328bf..0x4328e7).
-        ET_ITEM => {
-            let name = weapon(index & 0x7f)?;
-            Visual::Model(match index >> 7 {
-                0 => format!("weapon:{name}"),
-                slot => format!("weapon:{name}#{slot}"),
-            })
-        }
-        ET_MISSILE => Visual::Model(format!(
-            "projectile:{}",
-            weapon(e.0[es_word!(ET_GENERAL, "weapon")])?
-        )),
+        ET_ITEM => Visual::Item {
+            weapon: weapon(index & 0x7f)?,
+            slot: index >> 7,
+        },
+        ET_MISSILE => Visual::Missile {
+            weapon: weapon(e.0[es_word!(ET_GENERAL, "weapon")])?,
+        },
         _ => return None,
     })
 }

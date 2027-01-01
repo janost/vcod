@@ -520,89 +520,89 @@ impl App {
                 }
                 // `j/k/l` is quick chat; `s <idx>` is the announcer.
                 net::NetEvent::ServerCommand(tokens) => {
-                    // `CG_MapRestart` (cgame 0x3002ca60, events doc 9.8).
-                    if play::join::is_map_restart(tokens) {
-                        join.on_restart();
-                        let out = join.cvars.on_map_restart(&mut self.shell);
-                        cvar_effects(&self.shell, net, &mut self.config, out);
-                        // The next snapshot runs the respawn reset (0x30028a70) whatever its spawn
-                        // count.
-                        view.map_restart();
-                        input.map_restart();
-                        self.fx.clear();
-                        r.clear_marks();
-                        self.audio.stop_all();
-                        self.audio
-                            .ambient_configstring(&self.fs, net.configstring(3), cg_now);
-                        input.force_stance(play::input::Stance::Stand);
-                        let closes = play::join::RestartCloses::for_command(
-                            tokens,
-                            net.protocol().is_v1(),
-                            net.protocol().is_uo(),
-                        );
-                        let out = self.ui.map_restart(closes, &self.shell);
-                        self.ui_pending.extend(out);
-                        // the last syscall re-pegs the clock,
-                        // unless the snapshot is `SNAPFLAG_NOT_ACTIVE`
-                        if let Phase::Live(live) = &mut *phase
-                            && net
-                                .snapshots()
-                                .newest()
-                                .is_some_and(|s| s.snap_flags & 2 == 0)
-                        {
-                            live.clock.map_restart();
+                    let cmd = tokens.first().map_or("", String::as_str);
+                    match cmd {
+                        // `CG_MapRestart` (cgame 0x3002ca60, events doc 9.8).
+                        _ if play::join::is_map_restart(tokens) => {
+                            join.on_restart();
+                            let out = join.cvars.on_map_restart(&mut self.shell);
+                            cvar_effects(&self.shell, net, &mut self.config, out);
+                            // The next snapshot runs the respawn reset (0x30028a70) whatever its
+                            // spawn count.
+                            view.map_restart();
+                            input.new_gamestate();
+                            self.fx.clear();
+                            r.clear_marks();
+                            self.audio.stop_all();
+                            self.audio
+                                .ambient_configstring(&self.fs, net.configstring(3), cg_now);
+                            input.force_stance(play::input::Stance::Stand);
+                            let closes = play::join::RestartCloses::for_command(
+                                tokens,
+                                net.protocol().is_v1(),
+                                net.protocol().is_uo(),
+                            );
+                            let out = self.ui.map_restart(closes, &self.shell);
+                            self.ui_pending.extend(out);
+                            // the last syscall re-pegs the clock,
+                            // unless the snapshot is `SNAPFLAG_NOT_ACTIVE`
+                            if let Phase::Live(live) = &mut *phase
+                                && net
+                                    .snapshots()
+                                    .newest()
+                                    .is_some_and(|s| s.snap_flags & 2 == 0)
+                            {
+                                live.clock.map_restart();
+                            }
                         }
-                    }
-                    // UO's `F <ms>`, `rewindFx` (uo cgame
-                    // 0x3003ac90, trap 0xf0).
-                    if net.protocol().is_uo()
-                        && tokens.first().is_some_and(|t| t == "F")
-                        && let Some(ms) = tokens.get(1).and_then(|t| t.parse::<i32>().ok())
-                    {
-                        self.fx.rewind(ms as f32);
-                    }
-                    // `v` sets a client cvar in the console's store. A UO seat's `v cl_stance 0`
-                    // (game 0x8998d) moves vcod's stance, which lives in the input.
-                    if let Some(out) = join.cvars.on_server_command(tokens, &mut self.shell) {
-                        cvar_effects(&self.shell, net, &mut self.config, out);
-                        if tokens[1].eq_ignore_ascii_case("cl_stance") {
-                            let value = tokens.get(2).map_or("", String::as_str);
-                            input.force_stance(match value.trim() {
-                                "1" => play::input::Stance::Crouch,
-                                "2" => play::input::Stance::Prone,
-                                _ => play::input::Stance::Stand,
-                            });
+                        // UO's `F <ms>`, `rewindFx` (uo cgame
+                        // 0x3003ac90, trap 0xf0).
+                        "F" if net.protocol().is_uo() => {
+                            if let Some(ms) = tokens.get(1).and_then(|t| t.parse::<i32>().ok()) {
+                                self.fx.rewind(ms as f32);
+                            }
                         }
-                    }
-                    // `a <weapon>` selects (cgame 0x3002e139).
-                    if tokens.first().is_some_and(|t| t == "a") {
-                        input.server_select(tokens.get(1).map_or("", String::as_str));
-                    }
-                    // `g`, the bold game message, beeps.
-                    if tokens.first().is_some_and(|t| t == "g") {
-                        self.audio.play_local(&self.fs, "game_message");
-                    }
-                    if let Some(cmd) = screenshot::auto_command(
-                        tokens,
-                        net.protocol().is_v1(),
-                        self.shell.cvar("cg_autoscreenshot").unwrap_or("0"),
-                        self.shell.cvar("name").unwrap_or(""),
-                        &play::demos::stamp_now(),
-                    ) {
-                        // `screenshotJPEG <name>`, one word
-                        let args: Vec<String> =
-                            cmd.split(' ').skip(1).map(str::to_string).collect();
-                        self.shot = Some(screenshot::parse(true, &args));
-                    }
-                    if let Some(cmd) = play::demos::auto_command(
-                        tokens,
-                        net.protocol(),
-                        self.shell.cvar("cg_autodemo").unwrap_or("0"),
-                        self.shell.cvar("name").unwrap_or(""),
-                        &play::demos::stamp_now(),
-                    ) {
-                        match cmd.strip_prefix("record ") {
-                            Some(name) => {
+                        // `v` sets a client cvar in the console's store. A UO seat's `v cl_stance
+                        // 0` (game 0x8998d) moves vcod's stance, which lives in the input.
+                        "v" => {
+                            if let Some(out) = join.cvars.on_server_command(tokens, &mut self.shell)
+                            {
+                                cvar_effects(&self.shell, net, &mut self.config, out);
+                                if tokens[1].eq_ignore_ascii_case("cl_stance") {
+                                    let value = tokens.get(2).map_or("", String::as_str);
+                                    input.force_stance(match value.trim() {
+                                        "1" => play::input::Stance::Crouch,
+                                        "2" => play::input::Stance::Prone,
+                                        _ => play::input::Stance::Stand,
+                                    });
+                                }
+                            }
+                        }
+                        // `a <weapon>` selects (cgame 0x3002e139).
+                        "a" => input.server_select(tokens.get(1).map_or("", String::as_str)),
+                        // `g`, the bold game message, beeps.
+                        "g" => {
+                            self.audio.play_local(&self.fs, "game_message");
+                        }
+                        "E" => {
+                            let shot = screenshot::auto_command(
+                                net.protocol().is_v1(),
+                                self.shell.cvar("cg_autoscreenshot").unwrap_or("0"),
+                                self.shell.cvar("name").unwrap_or(""),
+                                play::demos::stamp_now,
+                            );
+                            if shot.is_some() {
+                                self.shot = shot;
+                            }
+                        }
+                        "C" | "D" => match play::demos::auto_command(
+                            cmd,
+                            net.protocol(),
+                            self.shell.cvar("cg_autodemo").unwrap_or("0"),
+                            self.shell.cvar("name").unwrap_or(""),
+                            play::demos::stamp_now,
+                        ) {
+                            Some(play::demos::AutoRecord::Start(name)) => {
                                 let dirs = demo_dirs(
                                     self.config.path(),
                                     &self.home,
@@ -611,16 +611,19 @@ impl App {
                                     &self.shell,
                                 );
                                 let (Ok(line) | Err(line)) =
-                                    start_record(net, &dirs[0], Some(name));
+                                    start_record(net, &dirs[0], Some(&name));
                                 console::log::print(&line);
                             }
-                            None => {
+                            Some(play::demos::AutoRecord::Stop) => {
                                 if net.stop_recording().unwrap_or(false) {
                                     console::log::print("Stopped demo.");
                                 }
                             }
-                        }
+                            None => {}
+                        },
+                        _ => {}
                     }
+                    // The menus, quick chat and the sounds see every command, after the above.
                     use play::join::MenuCommand;
                     // A demo answers no menu.
                     let menu = if net.is_demo() {
@@ -1028,6 +1031,7 @@ mod tests {
                 self.sock.send_to(&packet, to).unwrap();
                 self.client = Some(to);
             }
+            vcod_common::testing::loopback_delivered();
         }
     }
 
@@ -1144,6 +1148,7 @@ mod tests {
         ] {
             if let Some(word) = word {
                 server.sock.send_to(word, server.client.unwrap()).unwrap();
+                vcod_common::testing::loopback_delivered();
             }
             for _ in 0..80 {
                 match silent {

@@ -626,6 +626,7 @@ fn error_returns(op: &Op, operand: impl Fn(usize) -> Value) -> bool {
         Op::LoadIndex => !matches!((operand(0), operand(1)), (Value::Array(_), Value::Int(_))),
         Op::LoadField(_)
         | Op::StoreField(_)
+        | Op::ClearField(_)
         | Op::StoreIndex
         | Op::ClearIndex
         | Op::EnsureArrayLocal(_)
@@ -1155,14 +1156,15 @@ impl Vm {
                         None => fail!(is_not(obj.object_name(), "an object")),
                     }
                 }
-                Op::StoreField(name) => {
+                Op::StoreField(name) | Op::ClearField(name) => {
                     let obj = pop!();
                     let v = pop!();
                     self.heap.share(v);
                     match obj {
                         Value::Struct(id) => self.heap.set_field(id, name, v),
                         Value::Entity(id) => {
-                            if !host.is_live(id) {
+                            let clears = matches!(op, Op::ClearField(_));
+                            if !host.is_live(id) && !(clears && self.rules.removed_entities) {
                                 fail!(DEAD_OBJECT);
                             }
                             let mut cx = self.cx(notifies, field_spawns);

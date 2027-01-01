@@ -65,7 +65,7 @@ fn main() -> Result<()> {
         let t = &a.techniques[t.index()];
         for (pi, p) in t.passes.iter().enumerate() {
             let name = |s: &Option<vcod_cod4::assets::material::Shader>| {
-                s.as_ref().map_or("-".to_string(), |s| s.name.clone())
+                s.as_ref().map_or("-".to_string(), |s| s.name.to_string())
             };
             println!(
                 "technique {i} {} pass {pi}: vs {} ps {} args {:?}",

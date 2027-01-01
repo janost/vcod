@@ -281,7 +281,9 @@ impl Loader {
     pub fn start_demo(data: Vec<u8>, timedemo: bool, home: Home, csv: (PathBuf, i32)) -> Loader {
         Self::start_job(Status::default(), move |p, flag, held| {
             let mut s = Cod4Session::play_demo(data, timedemo)?;
-            s.write_timedemo_csv(csv.0, csv.1);
+            if let Some(p) = s.playback_mut() {
+                p.write_csv(csv.0, csv.1);
+            }
             load_level(s, &home, p, flag, held, || None)
         })
     }

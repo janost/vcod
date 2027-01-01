@@ -107,7 +107,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod4-client-view.md](cod4-client-view.md) | Client clock (`CL_AdjustTimeDelta`), snapshot lerp, teleport cuts, view weapon, prediction (`play::cod4_predict`), lean (7), shellshock (8), hardpoint jets and helicopter (11), depth of field (12), the gunner's view (13), recoil and kicks (14), hidden parts (15), third person (16) |
 | [cod4-hud.md](cod4-hud.md) | Fonts, server commands, scoreboard, kill feed, chat, hudelems, weapon HUD, compass, killcam, the script menus a join answers, damage overlays |
 | [cod4-sound.md](cod4-sound.md) | Alias lists, loaded and streamed sounds, `channels.def`, falloff, event and loop sounds, createfx sounds |
-| [cod4-effects.md](cod4-effects.md) | `FxEffectDef`, impact table, event effects, looping and tag-riding effects, createfx, client bullets and `whizby` |
+| [cod4-effects.md](cod4-effects.md) | `FxEffectDef`, impact table, event effects, looping and tag-riding effects, createfx, client bullets and `whizby`, the laser |
 | [cod4-voice.md](cod4-voice.md) | Voice chat: packets, relay rules, codec, talker list, mute |
 | [cod4-front-end.md](cod4-front-end.md) | `ui_mp` main menu, menu stack, profiles, Create a Class and its stat commands, Start New Server, Mods, menu sounds and music, the Options pages (9), aspect and HUD scale (10) |
 | [cod4-demos.md](cod4-demos.md) | Demos: what 1.7 keeps and changes from CoD2; screenshots and `cl_avidemo` (10) |

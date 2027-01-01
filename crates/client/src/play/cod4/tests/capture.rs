@@ -64,6 +64,8 @@ struct Counts {
     pub(super) most: usize,
     submodels: HashSet<usize>,
     pub(super) models: HashSet<String>,
+    items: HashSet<String>,
+    missiles: HashSet<String>,
     pub(super) fired: BTreeMap<&'static str, usize>,
     pub(super) lines: Vec<String>,
 }
@@ -92,6 +94,12 @@ fn replay(name: &str) -> (Cod4Session, Counts) {
                 }
                 Visual::Model(m) => {
                     n.models.insert(m.clone());
+                }
+                Visual::Item { weapon, .. } => {
+                    n.items.insert(weapon.clone());
+                }
+                Visual::Missile { weapon } => {
+                    n.missiles.insert(weapon.clone());
                 }
                 Visual::Hidden => {}
             }
@@ -200,11 +208,7 @@ fn spectator_capture_replays_through_the_frame_path() {
         "{:?}",
         n.models
     );
-    assert!(
-        n.models.contains("projectile:frag_grenade_mp"),
-        "{:?}",
-        n.models
-    );
+    assert!(n.missiles.contains("frag_grenade_mp"), "{:?}", n.missiles);
     // mp_crash's movers are its destructible cars, xmodels (`solid` 0),
     // not brush models.
     assert!(n.submodels.is_empty());
@@ -251,7 +255,7 @@ fn kill_capture_draws_the_corpse_and_prints_the_obituary() {
     assert_eq!(n.snapshots, 336);
     assert!(n.drawn.contains_key(&ET_PLAYER_CORPSE), "{:?}", n.drawn);
     assert!(n.drawn.contains_key(&ET_ITEM), "{:?}", n.drawn);
-    assert!(n.models.contains("weapon:m16_gl_mp"), "{:?}", n.models);
+    assert!(n.items.contains("m16_gl_mp"), "{:?}", n.items);
     // Twice: the killcam replays the shooter's frames, the obituary's
     // temp entity among them (cod4-netfields.md 10).
     assert_eq!(n.fired.get("EV_OBITUARY"), Some(&2), "{:?}", n.fired);

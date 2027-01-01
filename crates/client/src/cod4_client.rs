@@ -24,12 +24,14 @@ use crate::cod4_vehicles::Cod4Vehicles;
 use crate::cod4_viewmodel::{Cod4View, ViewPs, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
+use crate::fx::sim::SpawnAt;
 use crate::marks::{MarkBody, MarkEntity, MarkRequest};
 use crate::play::cod2_shock::{BreathDvars, HoldBreath};
 use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, position_at,
     weapon_list,
 };
+use crate::play::cod4_menus::MenuPointer;
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::cod4_predict::MirrorDvars;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
@@ -54,6 +56,44 @@ struct Found {
     impact_aliases: Option<Vec<Option<String>>>,
     /// The xmodels asked for that no zone holds, each warned of.
     unknown: HashSet<String>,
+}
+
+impl Found {
+    /// The handle of `name`, uploaded from `model` the first time it is asked for.
+    fn model<'a>(
+        &mut self,
+        cx: &mut ClientFrame,
+        name: &str,
+        model: impl FnOnce() -> Option<&'a Model>,
+    ) -> Option<ModelHandle> {
+        if let Some(h) = self.uploaded.get(name) {
+            return *h;
+        }
+        let h = model().and_then(|m| {
+            let h = cx.r.upload_dynamic_model(cx.fs, m);
+            if h.is_none() {
+                log::warn!("cod4: {} did not upload", m.name);
+            }
+            h
+        });
+        self.uploaded.insert(name.to_string(), h);
+        h
+    }
+}
+
+/// What a frame's fired events shot.
+#[derive(Default)]
+struct ShotFrame {
+    /// Per fired event, its client-side rounds.
+    hits: Vec<Vec<cod4_fx::BulletHit>>,
+    /// Per fired event, the round a server's hit event carries.
+    server: Vec<Option<cod4_fx::ServerRound>>,
+    /// Each hit on a dynamic entity or a launched part, by the fired event's index: its impact
+    /// plays as the world's would there.
+    struck: Vec<(usize, cod4_fx::BulletHit)>,
+    /// `cod4_dynents::Done::swung`.
+    swung: Vec<Vec3>,
+    broken: Vec<vcod_cod4::dynent::Broken>,
 }
 
 /// What began since the round did: a map restart starts it over.
@@ -125,6 +165,7 @@ pub(crate) struct Cod4Client {
     free: bool,
     /// The 2D layer, drawn on [`Self::render_time`].
     pub(crate) hud: Cod4Hud,
+    frame_times: crate::cod4_hud::fps::FrameTimes,
     pub(crate) render_time: i32,
     /// The drawn eye and yaw, for the compass.
     view: Option<(Vec3, f32)>,
@@ -148,6 +189,8 @@ pub(crate) struct Cod4Client {
     /// The drawn playerstate the crosshair reads.
     view_ps: Option<crate::cod4_viewmodel::ViewPs>,
     view_tags: Option<(u32, WeaponTags)>,
+    /// This frame's, off the view weapon.
+    pub(crate) laser: Option<crate::cod4_laser::Laser>,
     /// Each drawn mounted gun's `tag_flash` in the world this frame.
     turret_tags: HashMap<u32, WeaponTags>,
     /// Each drawn mounted gun's anim tree and the render time it last stepped at.
@@ -166,7 +209,7 @@ pub(crate) struct Cod4Client {
     view_roll: f32,
     /// The frame draws in third person (`play::cod4_third_person`).
     third_person: bool,
-    shock_look: crate::play::cod4_shock::Look,
+    shock_look: crate::play::shock::ShockMouse,
     overhead: Vec<crate::cod4_names::Name>,
     signs: Vec<crate::cod2_world_hud::Signs>,
     turn: crate::play::shock::TurnCap,
@@ -299,6 +342,7 @@ impl Cod4Client {
             keys: FlyKeys::default(),
             free: false,
             hud: Cod4Hud::default(),
+            frame_times: Default::default(),
             render_time: 0,
             view: None,
             aim: None,
@@ -313,6 +357,7 @@ impl Cod4Client {
             logged_screen: std::cell::Cell::new(None),
             view_ps: None,
             view_tags: None,
+            laser: None,
             turret_tags: HashMap::new(),
             gun_trees: HashMap::new(),
             gun_trees_ms: None,
@@ -323,7 +368,7 @@ impl Cod4Client {
             shock_kick: [0.0, 0.0],
             view_roll: 0.0,
             third_person: false,
-            shock_look: crate::play::cod4_shock::Look::NONE,
+            shock_look: crate::play::shock::ShockMouse::NONE,
             overhead: Default::default(),
             signs: Default::default(),
             turn: Default::default(),
@@ -387,6 +432,7 @@ impl Cod4Client {
         self.menus_loaded = false;
         self.cam_left = None;
         self.view_tags = None;
+        self.laser = None;
         self.reset_render();
     }
 
@@ -545,26 +591,18 @@ impl Cod4Client {
                 .is_some_and(|o| o.layout.is_some())
     }
 
-    /// Raw counts `d` or a window position `at`, or with neither MOUSE1. False when no drawn menu
-    /// holds the mouse.
-    pub(crate) fn menu_mouse(
-        &mut self,
-        d: Option<[f32; 2]>,
-        at: Option<[f32; 2]>,
-        size: (f32, f32),
-    ) -> bool {
+    /// False when no drawn menu holds the mouse.
+    pub(crate) fn menu_mouse(&mut self, p: MenuPointer, size: (f32, f32)) -> bool {
         if !self.menu_has_mouse() {
             return false;
         }
-        self.session.menu_mouse(d, at, size);
+        self.session.menu_mouse(p, size);
         true
     }
 
     /// A demo played out: `Some` with its `timedemo` line, if any.
     pub(crate) fn demo_over(&self) -> Option<Option<String>> {
-        self.session
-            .demo_over()
-            .then(|| self.session.timedemo_report())
+        self.session.playback()?.over()
     }
 
     fn now_ms(&mut self, dt: f32) -> f64 {
@@ -594,22 +632,7 @@ impl Cod4Client {
         }
         let menu_was = self.session.menus.open().is_some();
         if self.session.is_live() {
-            // The mouse turns `cl.viewangles`; the camera draws the predicted view, which the pitch
-            // clamp holds (cod4-client-view.md 2).
-            match self.cam_left {
-                // The location selector takes the mouse; the view holds.
-                Some((p, y)) if self.session.selecting_location() != 0 => {
-                    let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
-                    self.session
-                        .move_selector([-turn(cam.pitch, p), turn(cam.yaw, y)]);
-                    (cam.pitch, cam.yaw) = (p, y);
-                }
-                Some((p, y)) => {
-                    let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
-                    self.session.turn([-turn(cam.pitch, p), turn(cam.yaw, y)]);
-                }
-                None => self.session.level.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
-            }
+            self.mouse_view(cam);
             let on_gun = self.own_gun().is_some();
             self.perf_drive.run(&mut self.session, on_gun, cx.dt, now);
             // a quick message menu passes the keys on to the binds
@@ -617,8 +640,9 @@ impl Cod4Client {
             let menu_talks = menu_was && !self.session.menus.bypass_mouse();
             self.session.talking = cx.console_open || menu_talks || self.hud.chat_field.is_some();
         }
-        self.session
-            .set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
+        if let Some(p) = self.session.playback_mut() {
+            p.clock.freeze = cx.shell.cvar_bool("cl_freezeDemo");
+        }
         self.session.set_packet_rates(
             cx.shell.cvar_i32("cl_packetdup"),
             cx.shell.cvar_i32("cl_maxpackets"),
@@ -646,19 +670,7 @@ impl Cod4Client {
         if !menu_was && self.session.menus.open().is_some() && !self.session.menus.bypass_mouse() {
             self.session.input.release_all();
         }
-        if self.session.menus.open().is_some() {
-            self.session.menus.mirror = self.hud.mirrored_dvars(&self.session);
-            let players = self.session.players();
-            self.session.menus.host.refresh(cx.shell, players);
-            self.session.menus.repeat_arrow(std::time::Instant::now());
-            self.session.menus.game = self.hud.menu_game(&self.session, self.render_time);
-            let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
-            let m = &mut self.session.menus;
-            (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
-            if self.menu_has_mouse() {
-                self.session.menu_mouse(None, None, cx.r.screen_size());
-            }
-        }
+        self.script_menus(cx);
         let (team, map) = (self.session.own_team(), self.session.map_name());
         self.session.menus.team = team;
         self.session.menus.mapname = map.unwrap_or_default();
@@ -669,6 +681,7 @@ impl Cod4Client {
         self.session.night_vision_off = cx.shell.cvar_bool("nightVisionDisableEffects");
         self.share_body_pool();
         self.session.damage_kick = self.hud.damage_kick();
+        self.session.own_rules = crate::play::cod4_predict::OwnRules::read(cx.shell);
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
@@ -719,53 +732,12 @@ impl Cod4Client {
         self.view = Some((third.map_or(scene.eye, |t| t.origin), scene.angles.y));
         self.view_ps = Some(scene.view);
         self.aim = Some((scene.eye, scene.drawn_angles));
-        // Live, the server flies a free spectator by its cmd's moves; a capture's camera leaves the
-        // recorded view once a key flies it.
-        let live = self.session.is_live();
-        self.free = !live && !scene.following && (self.free || self.keys.moving());
-        if self.free {
-            cam.update(&self.keys.input(), cx.dt);
-        } else {
-            // A capture's recorded view, live the predicted one, or the third-person camera. The
-            // earthquakes shake it (`CG_ShakeCamera`).
-            let (pos, angles) =
-                third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
-            cam.pos = pos;
-            let [p, y, _] = self.level.quakes.shake(self.render_time, scene.eye);
-            // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
-            // own pitch clamp reads -180..180.
-            cam.pitch = -angle_normalize180(angles.x + p).to_radians();
-            cam.yaw = (angles.y + y).to_radians();
-        }
+        self.place_camera(cx, &scene, cam);
         self.shellshock(cx, scene.render_time);
         prof.next(Stage::Pose);
         self.players.view_origin = cam.pos;
         self.draw(cx, &scene, cam);
-        // `CG_CalcTurretViewValues` (cod4-client-view.md 13): the eye is the gun's `tag_player`. In
-        // third person nothing jitters (0x4508ba).
-        if !self.free
-            && let Some(eye) = self.turret_eye()
-        {
-            self.aim = Some((eye, scene.angles));
-            if let Some(t) = third {
-                let (pos, angles) = self.session.third_person_camera(
-                    eye + Vec3::Z * t.view_height,
-                    scene.angles,
-                    t.dead_yaw,
-                    scene.view.client_num,
-                );
-                cam.pos = pos;
-                cam.pitch = -angle_normalize180(angles.x).to_radians();
-                cam.yaw = angles.y.to_radians();
-                self.view = Some((pos, scene.angles.y));
-            } else {
-                cam.pos = eye;
-                self.view = Some((eye, scene.angles.y));
-                let [p, y] = self.turret_jitter();
-                cam.pitch -= p.to_radians();
-                cam.yaw += y.to_radians();
-            }
-        }
+        self.gunner_camera(&scene, cam);
         scene.view.drawn_angles = Vec3::new(
             -cam.pitch.to_degrees(),
             cam.yaw.to_degrees(),
@@ -809,6 +781,92 @@ impl Cod4Client {
         self.effects_frame(cx, &scene);
         self.marked.0 = scene.entities;
         true
+    }
+
+    /// The mouse turns `cl.viewangles`; the camera draws the predicted view, which the pitch clamp
+    /// holds (cod4-client-view.md 2).
+    fn mouse_view(&mut self, cam: &mut FlyCamera) {
+        let Some((pitch, yaw)) = self.cam_left else {
+            self.session.level.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];
+            return;
+        };
+        let turn = |a: f32, b: f32| angle_normalize180((a - b).to_degrees());
+        let turned = [-turn(cam.pitch, pitch), turn(cam.yaw, yaw)];
+        if self.session.selecting_location() == 0 {
+            self.session.turn(turned);
+        } else {
+            // The location selector takes the mouse; the view holds.
+            self.session.move_selector(turned);
+            (cam.pitch, cam.yaw) = (pitch, yaw);
+        }
+    }
+
+    /// What an open menu reads of the game this frame.
+    fn script_menus(&mut self, cx: &mut ClientFrame) {
+        if self.session.menus.open().is_none() {
+            return;
+        }
+        self.session.menus.mirror = self.hud.mirrored_dvars(&self.session);
+        let players = self.session.players();
+        self.session.menus.host.refresh(cx.shell, players);
+        self.session.menus.repeat_arrow(std::time::Instant::now());
+        self.session.menus.game = self.hud.menu_game(&self.session, self.render_time);
+        let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
+        let m = &mut self.session.menus;
+        (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
+        if self.menu_has_mouse() {
+            self.session
+                .menu_mouse(MenuPointer::Rests, cx.r.screen_size());
+        }
+    }
+
+    fn place_camera(&mut self, cx: &ClientFrame, scene: &Scene, cam: &mut FlyCamera) {
+        // Live, the server flies a free spectator by its cmd's moves; a capture's camera leaves the
+        // recorded view once a key flies it.
+        let live = self.session.is_live();
+        self.free = !live && !scene.following && (self.free || self.keys.moving());
+        if self.free {
+            cam.update(&self.keys.input(), cx.dt);
+        } else {
+            // A capture's recorded view, live the predicted one, or the third-person camera. The
+            // earthquakes shake it (`CG_ShakeCamera`).
+            let (pos, angles) = scene
+                .third_person
+                .map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
+            cam.pos = pos;
+            let ([p, y, _], _) = self.level.quakes.shake(self.render_time, scene.eye, false);
+            // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
+            // own pitch clamp reads -180..180.
+            cam.pitch = -angle_normalize180(angles.x + p).to_radians();
+            cam.yaw = (angles.y + y).to_radians();
+        }
+    }
+
+    /// `CG_CalcTurretViewValues` (cod4-client-view.md 13): the eye is the gun's `tag_player`. In
+    /// third person nothing jitters (0x4508ba).
+    fn gunner_camera(&mut self, scene: &Scene, cam: &mut FlyCamera) {
+        let Some(eye) = self.turret_eye().filter(|_| !self.free) else {
+            return;
+        };
+        self.aim = Some((eye, scene.angles));
+        if let Some(t) = scene.third_person {
+            let (pos, angles) = self.session.third_person_camera(
+                eye + Vec3::Z * t.view_height,
+                scene.angles,
+                t.dead_yaw,
+                scene.view.client_num,
+            );
+            cam.pos = pos;
+            cam.pitch = -angle_normalize180(angles.x).to_radians();
+            cam.yaw = angles.y.to_radians();
+            self.view = Some((pos, scene.angles.y));
+        } else {
+            cam.pos = eye;
+            self.view = Some((eye, scene.angles.y));
+            let [p, y] = self.turret_jitter();
+            cam.pitch -= p.to_radians();
+            cam.yaw += y.to_radians();
+        }
     }
 
     /// The marks on the frame's entities, those `requests` put there too (cod4-effects.md 21.1).
@@ -1009,6 +1067,7 @@ impl Cod4Client {
         let at = at.max(self.render_time);
         let size = cx.r.screen_size();
         self.hud.read_cvars(cx.shell);
+        self.frame_times.push(Instant::now());
         self.hud.update(&mut self.session, &fired, at, size);
         // `playLocalSound`'s `s`: the leader dialog, the announcer.
         for (alias, start) in self.hud.take_local_sounds() {
@@ -1091,10 +1150,8 @@ impl Cod4Client {
         e.add_tags(cx.fx, &self.vehicles.tags());
         e.add_tags(cx.fx, &on_bodies);
         for (name, at, bolt) in heli {
-            if let Some(p) = e.play_named(name, at, bolt) {
-                let sounds = e.start(cx.fx, cx.fs, &p, now, None);
-                cx.audio.play_fx(cx.fs, sounds);
-            }
+            let play = e.play_named(name, at, bolt);
+            play_effects(e, cx, play);
         }
         // `CG_Missile`: a drawn missile's `projTrailEffect` on its
         // `tag_fx`, once an entity (the trail flag; cod4-effects.md 16).
@@ -1102,15 +1159,12 @@ impl Cod4Client {
             .trails_made
             .retain(|n| scene.entities.iter().any(|d| d.number == *n));
         for d in &scene.entities {
-            let Visual::Model(name) = &d.visual else {
-                continue;
-            };
-            let Some(("projectile", w)) = name.split_once(':') else {
+            let Visual::Missile { weapon } = &d.visual else {
                 continue;
             };
             let Some(trail) = e
                 .weapons
-                .get(w)
+                .get(weapon)
                 .and_then(|a| a.effects.get("projTrailEffect"))
             else {
                 continue;
@@ -1123,14 +1177,8 @@ impl Cod4Client {
             }
             let trail = trail.clone();
             e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
-            let at = crate::fx::sim::SpawnAt::Oriented {
-                pos: pose.origin,
-                axis: pose.axis,
-            };
-            if let Some(p) = e.play_named(&trail, at, Some(b)) {
-                let sounds = e.start(cx.fx, cx.fs, &p, now, None);
-                cx.audio.play_fx(cx.fs, sounds);
-            }
+            let play = e.play_named(&trail, pose.into(), Some(b));
+            play_effects(e, cx, play);
         }
         let mut sounds = e.start_ambience(cx.fx, cx.fs, (scene.render_time, now));
         if let Some(snap) = self.session.client().snapshots.last() {
@@ -1179,6 +1227,7 @@ impl Cod4Client {
     fn view_weapon(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &mut FlyCamera) {
         self.vm = None;
         self.view_tags = None;
+        self.laser = None;
         self.ads_dof = None;
         if self.free {
             self.view_weapon.clear();
@@ -1191,6 +1240,7 @@ impl Cod4Client {
             .map(weapon_list)
             .unwrap_or_default();
         self.view_weapon.fov = crate::cod4_viewmodel::FovDvars::read(cx.shell);
+        self.view_weapon.own_rules = self.session.own_rules;
         let out = self.view_weapon.frame(
             &scene.view,
             &list,
@@ -1238,6 +1288,23 @@ impl Cod4Client {
             return;
         };
         frame.draw.light_origin = scene.light_eye;
+        if cx.shell.cvar_bool("cg_laserForceOn")
+            && let Some(tag) = out.laser
+            && let Some(w) = self.session.world()
+        {
+            let basis = (axes.x_axis, -axes.y_axis, axes.z_axis);
+            let world = cod4_fx::ShotWorld {
+                clip: &w.clip,
+                solids: &self.session.level.shot_solids,
+            };
+            self.laser = Some(crate::cod4_laser::Laser::new(
+                tag_to_world(tag, cam.pos, basis),
+                cam.pos,
+                world,
+                scene.view.client_num,
+                cx.shell.cvar_bool("cg_laserLight"),
+            ));
+        }
         self.ads_dof = crate::play::cod4::weapon_name(&list, scene.view.view_weapon())
             .and_then(|w| self.weapons.get(w)?.view.as_ref())
             .map(|d| d.numbers.ads_dof);
@@ -1270,12 +1337,14 @@ impl Cod4Client {
         const MASK: u32 = 0x0080_6c31;
         let (fwd, _, _) = crate::camera::basis(cam.yaw, cam.pitch);
         let end = cam.pos + fwd * 8192.0;
-        let trace = self.session.world().map_or(8192.0, |w| {
-            8192.0
-                * w.clip
-                    .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
-                    .fraction
-        });
+        let trace = || {
+            self.session.world().map_or(8192.0, |w| {
+                8192.0
+                    * w.clip
+                        .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
+                        .fraction
+            })
+        };
         let dof = self.level.dof.frame(
             &scene.view,
             &scene.dof,
@@ -1381,28 +1450,29 @@ impl Cod4Client {
         if (fired.iter()).any(|f| f.entity.is_none() && f.name == "EV_PLAY_FX_ON_TAG") {
             self.place_own_body();
         }
-        // Out of the session while its gamestate is read.
-        let mut dynents = self.session.dynents.take();
-        let mut physics = std::mem::take(&mut self.session.physics);
-        let tags = std::mem::take(&mut self.weapon_tags);
-        self.sound_and_fx_with(cx, fired, &mut dynents, &mut physics, &tags);
-        self.play_fx_bodies(cx.fx, &mut physics);
-        if let Some(w) = self.session.world() {
-            physics.run_loops(&w.parts, self.render_time);
+        if let Some(weapons) = weapon_list_of(&self.session) {
+            self.event_sounds(cx, fired, &weapons);
+            let shots = self.trace_shots(fired, &weapons);
+            self.shot_sounds(cx, fired, &weapons, &shots);
+            if let Some(e) = &mut self.effects {
+                take_level_effects(e, cx);
+            }
+            self.struck_effects(cx, fired, &weapons, &shots);
+            self.event_effects(cx, fired, &weapons);
+            self.shot_effects(cx, fired, &weapons, &shots);
+            self.quakes(fired);
         }
-        self.play_impacts(cx, &mut dynents, &mut physics);
-        self.session.dynents = dynents;
-        self.session.physics = physics;
-        self.weapon_tags = tags;
+        self.play_fx_bodies(cx.fx);
+        if let Some(w) = self.session.world().cloned() {
+            self.session.physics.run_loops(&w.parts, self.render_time);
+        }
+        self.play_impacts(cx);
     }
 
     /// The effects with physics model elements played since the last call become world 1 bodies at
-    /// the drawn time, off the CRT's one `rand()` stream.
-    fn play_fx_bodies(
-        &mut self,
-        fx: &mut crate::fx::sim::FxSystem,
-        physics: &mut crate::play::cod4_physics::Cod4Physics,
-    ) {
+    /// the drawn time, off the CRT's one `rand()` stream. A chained effect's are made in its own
+    /// frame (`FX_SpawnEffect`, cod4-effects.md 9.1.1.1).
+    pub(crate) fn play_fx_bodies(&mut self, fx: &mut crate::fx::sim::FxSystem) {
         let plays = fx.take_phys_plays();
         let Some(w) = self.session.world().cloned() else {
             return;
@@ -1415,17 +1485,8 @@ impl Cod4Client {
             let (pos, axis) = p.at.frame();
             let frame = vcod_cod4::fx_phys::EffectFrame::of_axis(pos.into(), &axis.map(Into::into));
             let rand = &mut self.session.crt_rand;
-            physics.play_fx(&w.parts, effect, &frame, self.render_time, rand);
+            (self.session.physics).play_fx(&w.parts, effect, &frame, self.render_time, rand);
         }
-    }
-
-    /// Runs after `FxSystem::spawn_chained`: a chained effect's bodies are made in this frame, as
-    /// `FX_SpawnEffect` makes them inside the element update that raised them (0x4a3f7d, 0x4a4694,
-    /// 0x4a36e9; cod4-effects.md 9.1.1.1).
-    pub(crate) fn play_chained_fx_bodies(&mut self, fx: &mut crate::fx::sim::FxSystem) {
-        let mut physics = std::mem::take(&mut self.session.physics);
-        self.play_fx_bodies(fx, &mut physics);
-        self.session.physics = physics;
     }
 
     /// Each world's bodies count against the others' share of the one pool of 512 (0x5b6aa0):
@@ -1443,14 +1504,9 @@ impl Cod4Client {
 
     /// The impact sounds worlds 1 and 0 played, in retail's stepping order (0x5fa373, then
     /// 0x5fa38d), at most [`IMPACT_QUEUE`] a frame.
-    fn play_impacts(
-        &mut self,
-        cx: &mut ClientFrame,
-        dynents: &mut Option<vcod_cod4::dynent::DynEnts>,
-        physics: &mut crate::play::cod4_physics::Cod4Physics,
-    ) {
-        let mut impacts = std::mem::take(&mut physics.pw.impacts);
-        if let Some(d) = dynents {
+    fn play_impacts(&mut self, cx: &mut ClientFrame) {
+        let mut impacts = std::mem::take(&mut self.session.physics.pw.impacts);
+        if let Some(d) = &mut self.session.dynents {
             impacts.append(&mut d.pw.impacts);
         }
         if impacts.is_empty() || self.sounds.is_none() {
@@ -1464,309 +1520,300 @@ impl Cod4Client {
         });
         for i in impacts.iter().take(IMPACT_QUEUE) {
             if let Some(Some(alias)) = aliases.get(i.slot) {
-                let pos = glam::Vec3::from(i.pos);
-                cx.audio.play(cx.fs, cod4_audio::impact_cue(alias, pos));
+                // The contacts' mean point (0x5c8db0; cod4-gsc.md 3.6.7).
+                let cue = cod4_audio::at_point(alias, i.pos.into());
+                cx.audio.play(cx.fs, cue);
             }
         }
     }
 
-    fn sound_and_fx_with(
+    /// The ambience, the events' sounds and the blasts' pushes on the running and sleeping ragdolls.
+    fn event_sounds(&mut self, cx: &mut ClientFrame, fired: &[Fired], weapons: &[String]) {
+        let Some(s) = &mut self.sounds else {
+            return;
+        };
+        if let Some(t) = s.take_table() {
+            cx.audio.set_cod4_aliases(t);
+        }
+        let cs = |n: u16| self.session.configstring(n);
+        cx.audio
+            .ambient_configstring(cx.fs, &cs(CS_AMBIENT), self.render_time);
+        let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
+        let flash = |e: Option<u32>| match e {
+            None => view_flash.map(|f| f.0),
+            Some(n) => self.weapon_tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
+        };
+        let at = cod4_audio::Placement {
+            own: self.session.viewed_client(),
+            flash: &flash,
+        };
+        play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, weapons, &cs, &at);
+        for f in fired {
+            if let Some(e) = crate::play::cod4_players::explosion_of(f, weapons, &s.weapons) {
+                self.players.explode(&e);
+            }
+        }
+    }
+
+    /// Our own client while its body draws: its shots flash and eject on the body's gun, as
+    /// anyone's do (cod4-client-view.md 16.4).
+    fn own_body(&self) -> Option<u32> {
+        self.view_ps
+            .filter(|_| self.third_person)
+            .map(|v| v.client_num)
+    }
+
+    fn own_view(&self) -> Option<cod4_fx::OwnView> {
+        let (eye, angles) = self.aim?;
+        let tags = self.view_tags.as_ref();
+        Some(cod4_fx::OwnView {
+            client: tags.map(|(c, _)| *c).or_else(|| self.own_body()),
+            eye,
+            angles,
+            flash: tags.and_then(|(_, t)| t.flash).map(|f| f.0),
+            third_person: self.third_person,
+        })
+    }
+
+    /// The rounds of the frame's shots, and what they, the blasts, the swings and the jitters do to
+    /// the map's dynamic entities and the launched parts.
+    fn trace_shots(&mut self, fired: &[Fired], weapons: &[String]) -> ShotFrame {
+        let own = self.own_view();
+        let (Some(w), Some(s)) = (self.session.world().cloned(), &self.sounds) else {
+            return ShotFrame::default();
+        };
+        let world = cod4_fx::ShotWorld {
+            clip: &w.clip,
+            solids: &self.session.level.shot_solids,
+        };
+        let gs = self.session.gamestate();
+        let client_side = gs.and_then(|gs| gs.systeminfo("sv_clientSideBullets"));
+        let snap = self.session.client().snapshots.last();
+        let (hits, server) = cod4_fx::frame_rounds(
+            fired,
+            weapons,
+            &s.weapons,
+            &self.weapon_tags,
+            own.as_ref(),
+            world,
+            cod4_fx::client_side_bullets(client_side.as_deref()),
+            snap.map_or(&[][..], |sn| &sn.entities),
+        );
+        let mut shots = ShotFrame {
+            hits,
+            server,
+            ..ShotFrame::default()
+        };
+        let Some(d) = &mut self.session.dynents else {
+            return shots;
+        };
+        let rounds: Vec<_> = shots
+            .hits
+            .iter()
+            .zip(&shots.server)
+            .map(|(h, r)| {
+                h.iter()
+                    .flat_map(|h| h.dyn_legs.into_iter().flatten())
+                    .chain(r.and_then(|r| r.leg))
+                    .collect()
+            })
+            .collect();
+        let done = crate::play::cod4_dynents::on_fired(
+            d,
+            &w,
+            fired,
+            weapons,
+            &rounds,
+            own.as_ref(),
+            self.session.own_rules.melee_range,
+            self.render_time,
+        );
+        (shots.swung, shots.broken) = (done.swung, done.broken);
+        shots.struck.extend(done.struck.iter().map(|(i, s)| {
+            let surf = s.surface_flags >> 20 & 0x1f;
+            (*i, cod4_fx::BulletHit::at(s.at, s.normal, surf))
+        }));
+        if !d.dvars.active {
+            return shots;
+        }
+        // A round's first contact on a flying launched part pushes it, and plays its impact there
+        // once more (0x48df10's 0x48dd00), as a server round's leg does (0x48e060).
+        let ours = (shots.hits.iter().enumerate())
+            .flat_map(|(i, hits)| hits.iter().map(move |h| (i, h.entity, *h)));
+        let servers = shots.server.iter().enumerate().filter_map(|(i, r)| {
+            let (n, h) = cod4_fx::server_round_entity(world, r.as_ref()?)?;
+            Some((i, Some(n), h))
+        });
+        let (force, msec0) = (d.dvars.bullet_force, d.msec_step());
+        for (i, n, h) in ours.chain(servers) {
+            let dir = (h.end - h.start).normalize_or_zero();
+            if n.is_some_and(|n| self.session.physics.shoot(n, h.end, dir, force, msec0)) {
+                let hit = cod4_fx::BulletHit {
+                    hit: h.hit,
+                    body: h.body,
+                    entity: h.entity,
+                    ..cod4_fx::BulletHit::at(h.end, h.normal, h.surf)
+                };
+                shots.struck.push((i, hit));
+            }
+        }
+        shots
+    }
+
+    fn shot_sounds(
         &mut self,
         cx: &mut ClientFrame,
         fired: &[Fired],
-        dynents: &mut Option<vcod_cod4::dynent::DynEnts>,
-        physics: &mut crate::play::cod4_physics::Cod4Physics,
-        tags: &HashMap<u32, WeaponTags>,
+        weapons: &[String],
+        shots: &ShotFrame,
     ) {
-        let Some(gs) = self.session.gamestate() else {
+        let Some(s) = &mut self.sounds else {
             return;
         };
-        let weapons = weapon_list(gs);
-        let cs = |n: u16| gs.text(n);
-        if let Some(s) = &mut self.sounds {
-            if let Some(t) = s.take_table() {
-                cx.audio.set_cod4_aliases(t);
-            }
-            cx.audio
-                .ambient_configstring(cx.fs, &gs.text(CS_AMBIENT), self.render_time);
-            let view_flash = self.view_tags.as_ref().and_then(|(_, t)| t.flash);
-            let flash = |e: Option<u32>| match e {
-                None => view_flash.map(|f| f.0),
-                Some(n) => tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
-            };
-            let at = cod4_audio::Placement {
-                own: self.session.viewed_client(),
-                flash: &flash,
-            };
-            play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, &weapons, &cs, &at);
-        }
-        // The blasts' pushes on the running and sleeping ragdolls.
-        let mut done = crate::play::cod4_dynents::Done::default();
-        if let Some(s) = &self.sounds {
-            for f in fired {
-                if let Some(e) = crate::play::cod4_players::explosion_of(f, &weapons, &s.weapons) {
-                    self.players.explode(&e);
-                }
+        let eye = self.view.map(|(eye, _)| eye);
+        for (i, hit) in &shots.struck {
+            for c in s.bullet_cues(&fired[*i], weapons, hit, eye) {
+                cx.audio.play(cx.fs, c);
             }
         }
-        // The client-side bullets of the other players' shots.
-        let own = self.aim.map(|(eye, angles)| cod4_fx::OwnView {
-            client: self.view_tags.as_ref().map(|(c, _)| *c).or_else(|| {
-                self.view_ps
-                    .filter(|_| self.third_person)
-                    .map(|v| v.client_num)
-            }),
-            eye,
-            angles,
-            flash: self
-                .view_tags
-                .as_ref()
-                .and_then(|(_, t)| t.flash)
-                .map(|f| f.0),
-            third_person: self.third_person,
-        });
-        let client_side =
-            cod4_fx::client_side_bullets(gs.systeminfo("sv_clientSideBullets").as_deref());
-        let (hits, server) = match (self.session.world(), &self.sounds) {
-            (Some(w), Some(s)) => cod4_fx::frame_rounds(
-                fired,
-                &weapons,
-                &s.weapons,
-                tags,
-                own.as_ref(),
-                cod4_fx::ShotWorld {
-                    clip: &w.clip,
-                    solids: &self.session.level.shot_solids,
-                },
-                client_side,
-                self.session
-                    .client()
-                    .snapshots
-                    .last()
-                    .map_or(&[][..], |sn| &sn.entities),
-            ),
-            _ => (vec![Vec::new(); fired.len()], vec![None; fired.len()]),
+        for &at in &shots.swung {
+            // `DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9
+            let cue = cod4_audio::at_point("melee_knife_hit_other", at);
+            cx.audio.play(cx.fs, cue);
+        }
+        for (f, hits) in fired.iter().zip(&shots.hits) {
+            for c in hits.iter().flat_map(|h| s.bullet_cues(f, weapons, h, eye)) {
+                cx.audio.play(cx.fs, c);
+            }
+        }
+        // A server round's `whizby` (0x457f40).
+        for r in shots.server.iter().flatten() {
+            if let Some(c) = eye.and_then(|eye| cod4_audio::whizby_cue(r.muzzle, r.end, eye)) {
+                cx.audio.play(cx.fs, c);
+            }
+        }
+    }
+
+    /// A struck dynamic entity or launched part plays the hit as the world does (0x48dd00), a broken
+    /// one its `destroyFx` at its pose (0x48dec7).
+    fn struck_effects(
+        &mut self,
+        cx: &mut ClientFrame,
+        fired: &[Fired],
+        weapons: &[String],
+        shots: &ShotFrame,
+    ) {
+        let Some(e) = &mut self.effects else {
+            return;
         };
-        // The blasts, swings, jitters and the rounds' legs on the map's
-        // dynamic entities.
-        if let (Some(d), Some(w)) = (dynents.as_mut(), self.session.world()) {
-            let rounds: Vec<_> = hits
-                .iter()
-                .zip(&server)
-                .map(|(h, r)| {
-                    h.iter()
-                        .flat_map(|h| h.dyn_legs.into_iter().flatten())
-                        .chain(r.and_then(|r| r.leg))
-                        .collect()
-                })
-                .collect();
-            done = crate::play::cod4_dynents::on_fired(
-                d,
-                w,
-                fired,
-                &weapons,
-                &rounds,
-                own.as_ref(),
-                self.render_time,
-            );
+        for (i, hit) in &shots.struck {
+            let plays = e.bullet_plays(&fired[*i], weapons, hit);
+            play_effects(e, cx, plays);
         }
-        // A round's first contact on a flying launched part pushes it, and
-        // plays the impact there once more (0x48df10's 0x48dd00).
-        let bullet_force = dynents
-            .as_ref()
-            .filter(|d| d.dvars.active)
-            .map(|d| (d.dvars.bullet_force, d.msec_step()));
-        let mut parts_struck = Vec::new();
-        for (i, hit) in hits.iter().enumerate() {
-            for h in hit {
-                let (Some(n), Some((force, msec0))) = (h.entity, bullet_force) else {
-                    continue;
-                };
-                let dir = (h.end - h.start).normalize_or_zero();
-                if physics.shoot(n, h.end, dir, force, msec0) {
-                    parts_struck.push((i, *h));
-                }
-            }
-        }
-        // A server round's leg on one under `sv_clientSideBullets` 0
-        // (0x48e060).
-        if let (Some(w), Some((force, msec0))) = (self.session.world(), bullet_force) {
-            let world = cod4_fx::ShotWorld {
-                clip: &w.clip,
-                solids: &self.session.level.shot_solids,
+        for b in &shots.broken {
+            let Some(name) = &b.fx else { continue };
+            let at = SpawnAt::Oriented {
+                pos: b.origin,
+                axis: b.axis,
             };
-            for (i, r) in server.iter().enumerate() {
-                let Some((n, h)) = r.and_then(|r| cod4_fx::server_round_entity(world, &r)) else {
-                    continue;
-                };
-                let dir = (h.end - h.start).normalize_or_zero();
-                if physics.shoot(n, h.end, dir, force, msec0) {
-                    parts_struck.push((i, h));
-                }
+            let play = e.play_named(name, at, None);
+            play_effects(e, cx, play);
+        }
+    }
+
+    fn event_effects(&mut self, cx: &mut ClientFrame, fired: &[Fired], weapons: &[String]) {
+        for f in fired {
+            let on_body = |c| Fired {
+                entity: Some(c),
+                ..f.clone()
+            };
+            let own_shot = f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON");
+            let shot = self.own_body().filter(|_| own_shot).map(on_body);
+            let f = shot.as_ref().unwrap_or(f);
+            let Some(e) = &mut self.effects else {
+                return;
+            };
+            let cs = |n: u16| self.session.configstring(n);
+            let plays = e.plays(f, weapons, &cs, &self.weapon_tags, self.view_tags.as_ref());
+            play_effects(e, cx, plays);
+            if f.name == "EV_PLAY_FX_ON_TAG" {
+                self.effect_on_tag(cx, f);
             }
         }
-        // A struck one's impact plays as the world's would there.
-        let dyn_hits: Vec<(usize, cod4_fx::BulletHit)> = done
-            .struck
-            .iter()
-            .map(|(i, s)| {
-                let hit = cod4_fx::BulletHit {
-                    start: s.at,
-                    muzzle: s.at,
-                    end: s.at,
-                    normal: s.normal,
-                    surf: s.surface_flags >> 20 & 0x1f,
-                    hit: true,
-                    own: false,
-                    body: None,
-                    pierced: [None; cod4_fx::PIERCE_MAX],
-                    entity: None,
-                    dyn_legs: [None; cod4_fx::DYN_LEGS],
-                };
-                (*i, hit)
-            })
-            .chain(parts_struck.into_iter().map(|(i, h)| {
-                let hit = cod4_fx::BulletHit {
-                    start: h.end,
-                    muzzle: h.end,
-                    pierced: [None; cod4_fx::PIERCE_MAX],
-                    dyn_legs: [None; cod4_fx::DYN_LEGS],
-                    own: false,
-                    ..h
-                };
-                (i, hit)
-            }))
-            .collect();
-        if let Some(s) = &mut self.sounds {
-            let eye = self.view.map(|(eye, _)| eye);
-            for (i, hit) in &dyn_hits {
-                for c in s.bullet_cues(&fired[*i], &weapons, hit, eye) {
-                    cx.audio.play(cx.fs, c);
-                }
-            }
-            for &at in &done.swung {
-                cx.audio.play(cx.fs, cod4_audio::swing_cue(at));
-            }
-            for (f, hit) in fired.iter().zip(&hits) {
-                for c in hit.iter().flat_map(|h| s.bullet_cues(f, &weapons, h, eye)) {
-                    cx.audio.play(cx.fs, c);
-                }
-            }
-            // A server round's `whizby` (0x457f40).
-            for r in server.iter().flatten() {
-                if let Some(c) = eye.and_then(|eye| cod4_audio::whizby_cue(r.muzzle, r.end, eye)) {
-                    cx.audio.play(cx.fs, c);
-                }
-            }
-        }
+    }
+
+    /// `CG_PlayFxOnTag`: the effect bolted to the entity's tag; nothing when its model has no such
+    /// tag.
+    fn effect_on_tag(&mut self, cx: &mut ClientFrame, f: &Fired) {
+        let cs = |n: u16| self.session.configstring(n);
+        let tag_cs = cs(cod4_fx::CS_EFFECT_TAGS + f.parm as u16);
+        let (Some((id, tag)), Some(e)) = (cod4_fx::effect_on_tag(&tag_cs), &mut self.effects)
+        else {
+            return;
+        };
+        let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
+        let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
+            let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
+            self.vehicles.bolt(n, tag).or_else(body)
+        });
+        let Some((b, pose)) = on else {
+            log::debug!("cod4: {name} on {tag}: no such tag drawn");
+            return;
+        };
+        e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
+        let play = e.play_named(&name, pose.into(), Some(b));
+        play_effects(e, cx, play);
+    }
+
+    /// The rounds' tracers and their hits on the world.
+    fn shot_effects(
+        &mut self,
+        cx: &mut ClientFrame,
+        fired: &[Fired],
+        weapons: &[String],
+        shots: &ShotFrame,
+    ) {
         let own_gun = self.own_gun();
-        // In third person our own shots flash and eject on our body's gun,
-        // as anyone's do (cod4-client-view.md 16.4).
-        let own_body = self
-            .view_ps
-            .filter(|_| self.third_person)
-            .map(|v| v.client_num);
-        if let Some(e) = &mut self.effects {
-            take_level_effects(e, cx);
-            // As on the world (0x48dd00), and a broken one's `destroyFx` at its pose (0x48dec7).
-            for (i, hit) in &dyn_hits {
-                for p in e.bullet_plays(&fired[*i], &weapons, hit) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
+        let own = self.own_view().and_then(|v| v.client);
+        let Some(e) = &mut self.effects else {
+            return;
+        };
+        let frame_ms = (cx.dt * 1000.0) as i32;
+        for (f, hits) in fired.iter().zip(&shots.hits) {
+            // The tracer test: never for the gun we man
+            // (cod4-effects.md 12.2).
+            #[cfg(test)]
+            let before = e.tracers;
+            if f.entity.is_none() || f.entity != own_gun {
+                e.tracers(cx.fx, hits, cx.time, frame_ms);
             }
-            for b in &done.broken {
-                let Some(name) = &b.fx else { continue };
-                let at = crate::fx::sim::SpawnAt::Oriented {
-                    pos: b.origin,
-                    axis: b.axis,
-                };
-                if let Some(p) = e.play_named(name, at, None) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
-            }
-            for f in fired {
-                let body_shot;
-                let f = match own_body {
-                    Some(c) if f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON") => {
-                        body_shot = Fired {
-                            entity: Some(c),
-                            ..f.clone()
-                        };
-                        &body_shot
-                    }
-                    _ => f,
-                };
-                for p in e.plays(f, &weapons, &cs, tags, self.view_tags.as_ref()) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
-                // `CG_PlayFxOnTag`: the effect bolted to the entity's tag;
-                // nothing when its model has no such tag.
-                if f.name != "EV_PLAY_FX_ON_TAG" {
-                    continue;
-                }
-                let tag_cs = cs(cod4_fx::CS_EFFECT_TAGS + f.parm as u16);
-                let Some((id, tag)) = cod4_fx::effect_on_tag(&tag_cs) else {
-                    continue;
-                };
-                let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
-                    let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
-                    self.vehicles.bolt(n, tag).or_else(body)
+            #[cfg(test)]
+            if !hits.is_empty() {
+                let axis = f
+                    .entity
+                    .and_then(|n| self.weapon_tags.get(&n)?.flash)
+                    .map(|(_, q)| q * Vec3::X);
+                self.rounds_seen.push(RoundsSeen {
+                    entity: f.entity,
+                    aim: f.aim,
+                    axis,
+                    hits: hits.clone(),
+                    tracers: e.tracers - before,
                 });
-                let Some((b, pose)) = on else {
-                    log::debug!("cod4: {name} on {tag}: no such tag drawn");
-                    continue;
-                };
-                e.add_tags(cx.fx, &HashMap::from([(b, pose)]));
-                let at = crate::fx::sim::SpawnAt::Oriented {
-                    pos: pose.origin,
-                    axis: pose.axis,
-                };
-                if let Some(p) = e.play_named(&name, at, Some(b)) {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
             }
-            for (f, hit) in fired.iter().zip(&hits) {
-                // The tracer test: never for the gun we man
-                // (cod4-effects.md 12.2).
-                #[cfg(test)]
-                let before = e.tracers;
-                if f.entity.is_none() || f.entity != own_gun {
-                    e.tracers(cx.fx, hit, cx.time, (cx.dt * 1000.0) as i32);
-                }
-                #[cfg(test)]
-                if !hit.is_empty() {
-                    let axis = f
-                        .entity
-                        .and_then(|n| tags.get(&n)?.flash)
-                        .map(|(_, q)| q * Vec3::X);
-                    self.rounds_seen.push(RoundsSeen {
-                        entity: f.entity,
-                        aim: f.aim,
-                        axis,
-                        hits: hit.clone(),
-                        tracers: e.tracers - before,
-                    });
-                }
-                let plays: Vec<_> = hit
-                    .iter()
-                    .flat_map(|h| e.bullet_plays(f, &weapons, h))
-                    .collect();
-                for p in plays {
-                    let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
-                    cx.audio.play_fx(cx.fs, sounds);
-                }
-            }
-            for r in server.iter().flatten() {
-                let own = own.as_ref().is_some_and(|v| v.client == Some(r.shooter))
-                    || own_gun == Some(r.shooter);
-                e.server_tracer(cx.fx, r, own, cx.time, (cx.dt * 1000.0) as i32);
+            for h in hits {
+                let plays = e.bullet_plays(f, weapons, h);
+                play_effects(e, cx, plays);
             }
         }
+        for r in shots.server.iter().flatten() {
+            let shooter = Some(r.shooter);
+            let own = own == shooter || own_gun == shooter;
+            e.server_tracer(cx.fx, r, own, cx.time, frame_ms);
+        }
+    }
+
+    fn quakes(&mut self, fired: &[Fired]) {
         for f in fired {
             if let Some(q) = cod4_fx::earthquake(f) {
                 self.level.quakes.start(q, self.render_time);
@@ -1900,14 +1947,7 @@ impl Cod4Client {
                 Some(h) => *h,
                 None => {
                     let name = &w.dynents[i as usize].model;
-                    // Checked first: a model clone for an uploaded name is only dropped.
-                    let h = match self.found.uploaded.get(name) {
-                        Some(h) => *h,
-                        None => {
-                            let model = self.models.get(name).cloned();
-                            self.upload(cx, name, || model)
-                        }
-                    };
+                    let h = self.found.model(cx, name, || self.models.get(name));
                     self.found.dynents.insert(i, h);
                     h
                 }
@@ -2040,13 +2080,7 @@ impl Cod4Client {
         // 0x498380), off the zones' xmodels.
         let phys = self.session.physics.fx_models(scene.render_time);
         for m in cx.fx.models(cx.time).into_iter().chain(phys) {
-            let handle = match self.found.uploaded.get(&m.model) {
-                Some(h) => *h,
-                None => {
-                    let model = self.models.get(&m.model).cloned();
-                    self.upload(cx, &m.model, || model)
-                }
-            };
+            let handle = (self.found).model(cx, &m.model, || self.models.get(&m.model));
             let Some(model) = handle else {
                 continue;
             };
@@ -2223,7 +2257,7 @@ impl Cod4Client {
             let light_origin =
                 frame.light_origin() + (p.transform.w_axis.truncate() - frame.origin);
             for ((name, model), (_, skins)) in rig.models.iter().zip(p.models) {
-                let Some(model) = self.upload(cx, name, || Some((**model).clone())) else {
+                let Some(model) = self.found.model(cx, name, || Some(&**model)) else {
                     continue;
                 };
                 out.push(DynamicModelInstance {
@@ -2303,10 +2337,7 @@ impl Cod4Client {
 
     /// The xmodel `d` draws, by name.
     fn model_of(&self, d: &Drawn) -> Option<String> {
-        let Visual::Model(name) = &d.visual else {
-            return None;
-        };
-        crate::cod4_fly::visual_model(&self.weapons, name)
+        crate::cod4_fly::visual_model(&self.weapons, &d.visual)
     }
 
     /// Hidden parts skip surfaces of the whole model's upload (`R_SkinXModel`, cod4-client-view.md
@@ -2319,20 +2350,15 @@ impl Cod4Client {
             .get(&name)
             .filter(|p| p.iter().any(hides))
             .map(|p| p.iter().map(|p| !hides(p)).collect());
-        let full = match self.found.uploaded.get(&name) {
-            Some(h) => (*h)?,
-            None => {
-                let model = self.models.get(&name).cloned();
-                // A model a zone holds without a mesh has its `parts` entry.
-                if model.is_none()
-                    && !self.parts.contains_key(&name)
-                    && self.found.unknown.insert(name.clone())
-                {
-                    log::warn!("cod4: no zone holds xmodel {name}, it is not drawn");
-                }
-                self.upload(cx, &name, || model)?
-            }
-        };
+        // A model a zone holds without a mesh has its `parts` entry.
+        if !self.found.uploaded.contains_key(&name)
+            && !self.parts.contains_key(&name)
+            && !self.models.contains_key(&name)
+            && self.found.unknown.insert(name.clone())
+        {
+            log::warn!("cod4: no zone holds xmodel {name}, it is not drawn");
+        }
+        let full = (self.found).model(cx, &name, || self.models.get(&name))?;
         let Some(keep) = keep else {
             return Some(full);
         };
@@ -2344,20 +2370,6 @@ impl Cod4Client {
         let h =
             cx.r.dynamic_model_hiding(full, self.models.get(&name)?, &keep);
         self.found.uploaded.insert(key, h);
-        h
-    }
-
-    fn upload(
-        &mut self,
-        cx: &mut ClientFrame,
-        name: &str,
-        model: impl FnOnce() -> Option<Model>,
-    ) -> Option<ModelHandle> {
-        if let Some(h) = self.found.uploaded.get(name) {
-            return *h;
-        }
-        let h = model().and_then(|m| upload(cx.r, cx.fs, &m));
-        self.found.uploaded.insert(name.to_string(), h);
         h
     }
 
@@ -2496,6 +2508,7 @@ impl Cod4Client {
             out.extend(self.hud.grenade_indicators(
                 &self.session,
                 ps,
+                &crate::hud::grenades::Marker::read(shell, "cg_hudGrenadeIconMaxRangeFrag"),
                 &ceiling,
                 size,
                 self.render_time,
@@ -2517,6 +2530,8 @@ impl Cod4Client {
             // The team and class menus' minimap (cod4-hud.md 15.8).
             out.extend(self.hud.menu_owner_draws(&self.session, size, self.view));
         }
+        let fps = shell.cvar("cg_drawFPS").unwrap_or_default();
+        out.extend(self.hud.frame_rate(fps, &self.frame_times, size));
         out
     }
 
@@ -2646,6 +2661,18 @@ impl Cod4Client {
     }
 }
 
+/// Starts them at the frame's time, their sounds with them.
+fn play_effects(
+    e: &mut Cod4Effects,
+    cx: &mut ClientFrame,
+    plays: impl IntoIterator<Item = cod4_fx::Play>,
+) {
+    for p in plays {
+        let sounds = e.start(cx.fx, cx.fs, &p, cx.time, None);
+        cx.audio.play_fx(cx.fs, sounds);
+    }
+}
+
 /// Sprite images and mark materials build with the level, not in an effect's or a surface's first
 /// frame (cod4-map-sweep.md 5).
 fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
@@ -2668,14 +2695,6 @@ fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
         cx.fx.insert(&k, v);
     }
     cx.fx.light = e.light.take();
-}
-
-fn upload(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, m: &Model) -> Option<ModelHandle> {
-    let h = r.upload_dynamic_model(fs, m);
-    if h.is_none() {
-        log::warn!("cod4: {} did not upload", m.name);
-    }
-    h
 }
 
 /// What 0x5c8db0 queues between two of 0x5c6020's plays (`cmp eax,0x20` at 0x5c8dc0): one past them
@@ -3001,6 +3020,16 @@ mod saw_tests {
             run(rig, 1, STILL);
             assert_eq!(!rig.hud.is_empty(), drawn, "cg_draw2D {on}: {:?}", rig.hud);
         }
+        // the frame rate stays without the HUD, a glyph a quad
+        rig.shell.server_set("cg_draw2D", "0");
+        for (entry, long) in [("Simple", false), ("Verbose", true), ("Off", false)] {
+            rig.shell.server_set("cg_drawFPS", entry);
+            run(rig, 1, STILL);
+            let n = rig.hud.iter().filter(|t| t.contains("devfonts")).count();
+            let right = (n > 15) == (entry != "Off") && (n > 80) == long;
+            assert!(right, "cg_drawFPS {entry}: {n}");
+        }
+        rig.shell.server_set("cg_draw2D", "1");
         rig.cod4_mut().session.command("setviewpos -770 68 320 0");
         run(rig, 1500, STILL);
         rig.key(Action::Use, true);
@@ -3226,7 +3255,8 @@ mod new_map_tests {
                 radius: 1e6,
                 ..Default::default()
             };
-            let shakes = |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO) != [0.0; 3];
+            let shakes =
+                |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO, false).0 != [0.0; 3];
             step += 1;
             match step {
                 1 => {

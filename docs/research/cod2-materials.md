@@ -88,6 +88,20 @@ Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
   `Material_FindShader` 0x000d3408; VERIFIED, names). A technique file is
   read only when one of its labels has `g_useTechnique[type]` set
   (INFERRED, the branch at 0x001046bc).
+- Retail prints each name into a 64-byte buffer with `Com_sprintf` (0x00028718),
+  which cuts at 63 bytes: `materials/%s` (0x000d2f74), `images/%s.iwi`
+  (0x000fcb88), `materials/techniquesets/%s.techset` and
+  `materials/techniques/%s.tech` (0x0010413a), `materials/statemaps/%s.sm`
+  (0x001035a0). VERIFIED (decompile). So an image name has 52 bytes at most, and
+  the longest stock one has 52 (VERIFIED, census).
+- `Material_RegisterString` (0x000d310a) keeps the names of all textures and
+  constants once each in 64 slots, and the 64th ends the load: `More than %i
+  string identifiers used by shaders`, with 63. VERIFIED (decompile). The longest
+  stock one is `distortionScale` (VERIFIED, census).
+- vcod refuses a material with a longer image, set, texture or constant name than
+  63 bytes, or with more than 63 textures or constants: records share a string by
+  its offset, and a copy for each filled the memory. `name` and `refImageName`
+  occur once and have no limit.
 - After loading, every pass's shader arguments are checked against the
   material (`Material_ValidatePassArguments` 0x0010107e; INFERRED, the
   loop at the end of 0x0010413a).

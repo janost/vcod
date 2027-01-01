@@ -200,7 +200,7 @@ fn draw_shader(a: &Assets, other: &Assets, id: vcod_cod4::assets::Id<Material>) 
             .iter()
             .find(|s| !s.name.starts_with(',') && s.name == name)?;
         let tech = &z.techniques[(*set.techniques.get(t)?)?.index()];
-        Some(tech.passes.first()?.pixel_shader.as_ref()?.name.clone())
+        Some(tech.passes.first()?.pixel_shader.as_ref()?.name.to_string())
     })
 }
 

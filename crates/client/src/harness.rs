@@ -203,6 +203,8 @@ pub(crate) fn serve_until<S: Held>(
     let mut heard = next;
     while let Some(until) = clock.turn(&finished) {
         sv.turn();
+        // What the client sent before it moved the clock.
+        vcod_common::testing::loopback_delivered();
         if !quiet {
             vcod_common::net::recv_each(sock, &mut buf, |d, from| {
                 sv.handle_packet(from, d, heard);
@@ -225,6 +227,7 @@ pub(crate) fn serve_until<S: Held>(
             let _ = sock.send_to(&p, to);
         }
         heard = until;
+        vcod_common::testing::loopback_delivered();
         clock.served(until);
     }
 }

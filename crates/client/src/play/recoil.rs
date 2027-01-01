@@ -238,7 +238,9 @@ impl Kicker {
 
     /// `now` is cg time; a step is at most a second.
     pub fn step(&mut self, now: i32, def: Option<&KickDef>, frac: f32, own_view: bool) {
-        let ms = self.last_ms.map_or(0, |l| (now - l).clamp(0, 1000));
+        let ms = self
+            .last_ms
+            .map_or(0, |l| now.wrapping_sub(l).clamp(0, 1000));
         self.last_ms = Some(now);
         self.recoil.step(ms, def.map(|d| &d.keys), frac, own_view);
     }

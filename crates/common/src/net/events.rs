@@ -45,6 +45,27 @@ pub struct GameEvent {
     pub eflags: i32,
 }
 
+/// An event of the playerstate ring: it names no entity, client or attacker. The rest is 0.
+impl Default for GameEvent {
+    fn default() -> GameEvent {
+        GameEvent {
+            event: 0,
+            parm: 0,
+            entity_num: u32::MAX,
+            client_num: -1,
+            weapon: 0,
+            surf_type: 0,
+            pos: [0.0; 3],
+            dir: [0.0; 3],
+            scale: 0,
+            other_entity_num: u32::MAX,
+            attacker_entity_num: -1,
+            e_type: 0,
+            eflags: 0,
+        }
+    }
+}
+
 /// `bytedirs`: 162 unit vectors indexed by one wire byte (doc section 3).
 /// Read out of `cgame_mp_x86.dll` at VA 0x300740d0; identical to Q3's table.
 #[rustfmt::skip]
@@ -244,17 +265,12 @@ impl EventTracker {
                     GameEvent {
                         event: (p.event_to_v1)(events[slot]),
                         parm: snap.ps.get(p, PsField::EVENT_PARMS[slot]),
-                        entity_num: u32::MAX,
                         client_num: snap.ps.get(p, PsField::ClientNum),
                         weapon: snap.ps.get(p, PsField::Weapon),
-                        surf_type: 0,
                         pos: snap.ps.origin(p),
-                        dir: [0.0; 3],
-                        scale: 0,
-                        other_entity_num: u32::MAX,
-                        attacker_entity_num: -1,
                         e_type: crate::net::flags::ET_PLAYER,
                         eflags: snap.ps.get(p, PsField::EFlags),
+                        ..GameEvent::default()
                     },
                 ));
             }

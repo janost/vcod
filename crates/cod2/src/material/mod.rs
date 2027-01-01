@@ -18,6 +18,19 @@ pub use statemap::{GROUP_NAMES, StateMap, StateRule};
 pub use tech::Technique;
 pub use techset::TechniqueSet;
 
+use anyhow::{Result, ensure};
+
+/// Retail prints an image's, a set's, a technique's and a statemap's name into a 64-byte path
+/// (docs/research/cod2-materials.md 1).
+const MAX_NAME: usize = 63;
+
+/// `name`, which records may share and each copies, held to [`MAX_NAME`].
+fn short(name: &str) -> Result<String> {
+    let len = name.chars().count();
+    ensure!(len <= MAX_NAME, "a name of {len} bytes, over {MAX_NAME}");
+    Ok(name.to_string())
+}
+
 macro_rules! technique_types {
     ($($name:ident = $label:literal,)+) => {
         /// `MaterialTechniqueType`, in `Material_TechniqueTypeForName`'s table

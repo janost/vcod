@@ -5,6 +5,7 @@ use crate::walk::{Follow, Handle, Keep, S, W, product};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
+use std::sync::Arc;
 
 /// `Material`, 0x50.
 #[derive(Clone, Debug)]
@@ -226,7 +227,7 @@ pub struct Pass {
 /// D3D9 bytecode (`programSize` dwords).
 #[derive(Clone, Debug)]
 pub struct Shader {
-    pub name: String,
+    pub name: Arc<str>,
     pub program: Option<Vec<u8>>,
 }
 
@@ -338,7 +339,7 @@ fn shader<R: BufRead>(w: &mut W<R>, p: Pointer, kind: &'static str) -> Result<Op
         Follow::Inline => {
             let at = w.here()?;
             let s = w.load(0x10)?;
-            let name = w.xstring(s.ptr(0))?.unwrap_or_default();
+            let name = w.xstring(s.ptr(0))?.unwrap_or_default().into();
             let mut program = None;
             if w.inline_only(s.ptr(8), 4)? {
                 program = Some(w.bytes(4, 4 * s.u16(12) as usize)?);
@@ -377,7 +378,7 @@ pub struct ImageLoadDef {
     /// The pixels, under [`crate::walk::Keep::All`]: shared
     /// by every image an offset token names this def from, and the walk's
     /// own record of it.
-    pub data: Option<std::sync::Arc<[u8]>>,
+    pub data: Option<Arc<[u8]>>,
 }
 
 pub fn image<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id<Image>>> {

@@ -5,6 +5,7 @@
 use crate::assets::Assets;
 use crate::assets::material::{Material, Pass, Shader, TechSet};
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 /// Technique slots `Material_Compare` reads (`techniques[]` at
 /// `MaterialTechniqueSet`+0xC): the two depth prepasses, the emissive
@@ -33,8 +34,8 @@ pub struct MaterialOrder {
     pub writes_depth: bool,
     /// The lit technique's (else the emissive one's) first pass's pixel
     /// and vertex shader names.
-    pub pixel: String,
-    pub vertex: String,
+    pub pixel: Arc<str>,
+    pub vertex: Arc<str>,
     pub techset: String,
     pub name: String,
     /// The set has `TECHNIQUE_BUILD_FLOAT_Z` (`techniques[1]`), which
@@ -166,7 +167,7 @@ impl MaterialOrder {
             (None, None) => 3,
         };
         let pass = lit.or(emissive).and_then(|t| t.passes.first());
-        let name = |s: Option<&Shader>| s.map_or_else(String::new, |s| s.name.clone());
+        let name = |s: Option<&Shader>| s.map(|s| s.name.clone()).unwrap_or_default();
         self.lit = lit.is_some();
         self.emissive = emissive.is_some();
         self.pixel = name(pass.and_then(|p| p.pixel_shader.as_ref()));

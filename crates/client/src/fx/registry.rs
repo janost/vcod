@@ -1011,17 +1011,11 @@ mod tests {
             event,
             parm,
             entity_num: 40,
-            client_num: -1,
             weapon: 2,
             surf_type,
             pos,
-            // origin2 is zero on bullet hits; the normal comes from `parm`.
-            dir: [0.0, 0.0, 0.0],
-            scale: 0,
             other_entity_num: 40,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         }
     }
 
@@ -1412,18 +1406,10 @@ mod tests {
         muzzles.insert(7u32, TagPose::along(Vec3::new(1.0, 2.0, 3.0), Vec3::X));
         let ev = GameEvent {
             event: EV_FIRE_WEAPON,
-            parm: 0,
             entity_num: 7,
             client_num: 3,
             weapon: 2,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: 0,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
+            ..GameEvent::default()
         };
         let rs = resolve(
             &ev,

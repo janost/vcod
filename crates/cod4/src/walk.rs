@@ -3,6 +3,7 @@
 //! `DB_SetStreamIndex` does, to resolve an offset token against what landed there and to hold the
 //! final positions against the `XFile`'s `blockSize`.
 
+use crate::anim::script_string;
 use crate::assets::{AssetRef, Assets};
 use crate::install::Install;
 use crate::zone::{BLOCK_COUNT, Block, MAX_BLOCK_SIZE, MAX_ZONE_SIZE, Pointer, Zone, ZoneStream};
@@ -48,10 +49,10 @@ pub struct WalkStats {
     pub copied: u64,
 }
 
-/// What a zone's offset tokens may name again: the blocks bound what is
-/// read, not how often a slot of 4 bytes copies it. The stock zone with
-/// the most, common_mp, reaches 49 MB.
-const MAX_COPIED: u64 = MAX_ZONE_SIZE as u64;
+/// What a zone's offset tokens, its references to assets and its script string indices may name
+/// again: the blocks bound what is read, not how often a slot of 2 or 4 bytes copies it. The stock
+/// zone with the most, common_mp, reaches 52 MB.
+pub(crate) const MAX_COPIED: u64 = MAX_ZONE_SIZE as u64;
 
 /// A walked zone: its assets, listed and inline, and the block positions.
 #[derive(Clone, Default)]
@@ -407,14 +408,20 @@ impl<'z, R: BufRead> W<'z, R> {
         Ok(b)
     }
 
-    /// Counts `n` bytes an offset token named again.
-    fn charge(&mut self, n: u64) -> Result<()> {
+    /// Counts `n` bytes that the zone names again.
+    pub fn charge(&mut self, n: u64) -> Result<()> {
         self.stats.copied = self.stats.copied.saturating_add(n);
         ensure!(
             self.stats.copied <= MAX_COPIED,
             "offsets name the same data again and again, past {MAX_COPIED} bytes"
         );
         Ok(())
+    }
+
+    /// Charges a copy of the script string behind each of `ids`.
+    pub fn charge_script_strings(&mut self, ids: &[u16]) -> Result<()> {
+        let copy = |&i: &u16| size_of::<String>() + script_string(&self.out, i).len();
+        self.charge(ids.iter().map(copy).sum::<usize>() as u64)
     }
 
     /// The bytes read and named again so far, but for those of assets: a
@@ -665,9 +672,9 @@ impl<'z, R: BufRead> W<'z, R> {
         *self.stats.unresolved.entry(what).or_default() += 1;
     }
 
-    /// An asset handle (`Load_*Ptr`) at `slot`: `temp` pushes [`Block::Temp`] around it, a -2 token
-    /// reserves the alias slot first. An offset token names that slot (`DB_ConvertOffsetToAlias`)
-    /// or, without `alias`, the struct's address.
+    /// An asset handle (`Load_*Ptr`) at `slot`, charged the asset's name ([`Assets::copied_name`]).
+    /// `temp` pushes [`Block::Temp`] around it, a -2 token reserves the alias slot first. An offset
+    /// names that slot (`DB_ConvertOffsetToAlias`) or, without `alias`, the struct's address.
     pub fn handle(
         &mut self,
         p: Pointer,
@@ -721,6 +728,7 @@ impl<'z, R: BufRead> W<'z, R> {
         }
         if let Some(r) = r {
             self.slots.insert(slot, r);
+            self.charge(self.out.copied_name(r).len() as u64)?;
         }
         Ok(r)
     }
@@ -900,6 +908,34 @@ mod tests {
         fastfile(&[64, 0, 0, 0, 1 << 20, 0, 0, 0, 0], &body)
     }
 
+    /// `count` xanims whose 255 bones are all the script string `name`, or
+    /// with `slots` as many slots of the script string list that name it.
+    fn script_names(slots: u32, count: u32, name: &[u8]) -> Vec<u8> {
+        const INLINE: u32 = u32::MAX;
+        let mut z = Bodies::default();
+        z.add(4, &le(&[INLINE]));
+        z.add(
+            4,
+            &le(&vec![
+                addr(Block::Virtual, 4 * slots + 4) + 1;
+                slots as usize
+            ]),
+        );
+        z.add(1, &[name, &[0]].concat());
+        z.add(4, &le(&[2, INLINE].repeat(count as usize)));
+        for _ in 0..count {
+            z.bytes
+                .extend(record(0x58, &[(0, INLINE), (24, 255 << 24), (48, INLINE)]));
+            z.add(1, b"a\0");
+            z.add(2, &[0; 2 * 255]);
+        }
+        let head = le(&[slots + 1, INLINE, count, INLINE]);
+        fastfile(
+            &[0x1000, 0, 0, 0, 1 << 26, 0, 0, 0, 0],
+            &[head, z.bytes].concat(),
+        )
+    }
+
     #[test]
     fn a_string_named_over_and_over_is_refused() {
         let walked = |data: &[u8]| walk(Zone::open(data).unwrap(), Keep::None);
@@ -913,8 +949,33 @@ mod tests {
                 .all(|v| v.len() == 1000)
         );
         assert_eq!(w.stats.copied, 99 * (1000 + size_of::<String>() as u64));
-        let e = walk_err(&table(100_000, 65_000));
-        assert!(e.contains("again and again"), "{e}");
+        let long = [b'x'; 65_000];
+        let map = |models, name: &[u8]| {
+            let blocks = [0x1000, 1 << 26, 0, 0, 1 << 26, 0, 0, 0x1000, 0x1000];
+            fastfile(&blocks, &map_bodies(models, name))
+        };
+        let unnamed = {
+            let mut z = Bodies::default();
+            z.bytes.extend(le(&[0, 0, 1, u32::MAX, 7, u32::MAX]));
+            z.bytes.extend(le(&[u32::MAX, u32::MAX, 100_000]));
+            z.at = 8;
+            z.add(1, &[&long[..], &[0]].concat());
+            z.add(4, &vec![0; 0x5C * 100_000]);
+            fastfile(&[0x1000, 0, 0, 0, 1 << 26, 0, 0, 0, 0], &z.bytes)
+        };
+        walked(&script_names(2, 2, b"tag_origin")).unwrap();
+        let w = walked(&map(3, b"crate")).unwrap();
+        assert_eq!(w.assets.gfx_worlds[0].static_models.len(), 3);
+        for (what, zone) in [
+            ("cells", table(100_000, 65_000)),
+            ("static models", map(100_000, &long)),
+            ("script string slots", script_names(17_000, 0, &long)),
+            ("bone names", script_names(0, 100, &long)),
+            ("aliases without a name", unnamed),
+        ] {
+            let e = walk_err(&zone);
+            assert!(e.contains("again and again"), "{what}: {e}");
+        }
     }
 
     #[test]
@@ -1004,11 +1065,10 @@ mod tests {
         lo as u32 | (hi as u32) << 16
     }
 
-    /// The bodies of a map zone: a clip map, a gfx world and a light list. The clip map has a plane
-    /// that parts two leafs, a brush with a sloped side, a terrain partition with a border, a
-    /// submodel and a static model; the world has a cell on each side of the plane, a portal each
-    /// way, a surface tree, a brush model, a cull group, a light grid and the static model.
-    fn map_bodies() -> Vec<u8> {
+    /// A map zone's clip map, gfx world and light list, the static model `name` placed `models` times:
+    /// two leafs, a sloped brush, terrain with a border and a submodel; two cells with portals, a
+    /// surface tree, a brush model, a cull group and a light grid.
+    fn map_bodies(models: usize, name: &[u8]) -> Vec<u8> {
         const INLINE: u32 = u32::MAX;
         const LO: [f32; 3] = [-256.0; 3];
         const HI: [f32; 3] = [256.0; 3];
@@ -1056,7 +1116,7 @@ mod tests {
             vec![(44, 1), (152, INLINE), (156, 1), (160, 1), (196, 1)],
         ];
         z.bytes.extend(with(0xDC, &model));
-        z.add(1, b"crate\0");
+        z.add(1, &[name, &[0]].concat());
         z.add(
             4,
             &record(0x38, &[(0, 3 << 16), (4, 1), (12, INLINE), (28, INLINE)]),
@@ -1157,7 +1217,7 @@ mod tests {
             (376, INLINE),
             (576, INLINE),
             // static models, sorted surfaces
-            (580, 1),
+            (580, models as u32),
             (584, 1),
             (652, INLINE),
             (656, INLINE),
@@ -1236,10 +1296,8 @@ mod tests {
         z.add(4, &with(0x50, &hull));
         z.add(4, &record(0x14, &floats(0, &[0.0, 0.0, 1.0, 0.0, 256.0])));
         z.add(2, &0u16.to_le_bytes());
-        z.add(
-            4,
-            &record(0x1C, &floats(0, &[90.0, -10.0, 0.0, 110.0, 10.0, 10.0])),
-        );
+        let inst = record(0x1C, &floats(0, &[90.0, -10.0, 0.0, 110.0, 10.0, 10.0]));
+        z.add(4, &inst.repeat(models));
         let no_lightmap = u32::from(crate::map::NO_LIGHTMAP);
         let surface = vec![(8, pair(4, 2)), (16, material), (20, no_lightmap | 1 << 16)];
         z.add(4, &with(0x30, &[surface, bounds(24)]));
@@ -1249,7 +1307,7 @@ mod tests {
             floats(16, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0]),
             vec![(56, clip_model), (68, 1 << 8)],
         ];
-        z.add(4, &with(0x4C, &placed));
+        z.add(4, &with(0x4C, &placed).repeat(models));
 
         z.bytes.extend(le(&[INLINE, 0, 2, INLINE]));
         z.add(1, b"maps/mp/a.d3dbsp\0");
@@ -1311,7 +1369,7 @@ mod tests {
         for (name, blocks, body, rounds) in [
             ("localize zone", LOCAL_BLOCKS, localize_body(), 1000),
             ("rawfile zone", BLOCKS, raw, 1000),
-            ("map zone", map_blocks, map_bodies(), 4000),
+            ("map zone", map_blocks, map_bodies(1, b"crate"), 4000),
         ] {
             let good = inflated(&blocks, &body);
             let is_map = name == "map zone";

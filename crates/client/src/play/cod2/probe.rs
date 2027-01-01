@@ -241,7 +241,7 @@ pub fn demo_probe(path: &Path, fs: &Pk3Fs, timedemo: bool) -> anyhow::Result<()>
         start.elapsed().as_secs_f32(),
     );
     println!("cod2: events {events_all} sound cues {cues_all} effects started {fx_all}");
-    if let Some(line) = s.timedemo_report() {
+    if let Some(Some(line)) = s.playback().and_then(|p| p.over()) {
         println!("cod2: {line}");
     }
     if st.parse_errors > 0 {
@@ -314,7 +314,7 @@ pub fn probe(
     let mut fx_last = start;
     let (mut cues_sec, mut fx_sec, mut events_sec) = (0usize, 0usize, 0usize);
     let (mut cues_all, mut fx_all, mut events_all) = (0usize, 0usize, 0usize);
-    let mut predict_all = PredictLog::default();
+    let mut predict_all = PredictStats::default();
     // The obituaries as the HUD resolves them.
     let hud = crate::cod2_hud::Cod2Hud::default();
     let loc = vcod_common::localize::Localized::load(fs, "english");

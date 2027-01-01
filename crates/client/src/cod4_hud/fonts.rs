@@ -13,6 +13,8 @@ use crate::hud::font::{COD4_COLORS, Font, Glyph, Slot, UiFonts, iw_font};
 pub(crate) struct Fonts {
     ui: UiFonts,
     objective: Font,
+    /// `cg_drawFPS`'s.
+    pub(super) dev: Option<Font>,
 }
 
 impl Fonts {
@@ -32,12 +34,14 @@ impl Fonts {
                 whole_hundredths: false,
             },
             objective: f("fonts/objectiveFont")?,
+            dev: f("fonts/smallDevFont"),
         })
     }
 
     /// The atlas images of every font.
     pub(super) fn pages(&self) -> impl Iterator<Item = &Arc<str>> {
-        self.ui.pages().chain(&self.objective.pages)
+        let dev = self.dev.iter().flat_map(|f| &f.pages);
+        self.ui.pages().chain(&self.objective.pages).chain(dev)
     }
 
     /// `UI_GetFontHandle`: enums 2, 3, 5 and 6 name a font, 4 is `bigfixed` and anything else
