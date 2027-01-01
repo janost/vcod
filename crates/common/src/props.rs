@@ -17,6 +17,7 @@ use glam::{Mat3, Vec3};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 mod hide;
 pub use hide::{Cut, Texels};
@@ -347,27 +348,25 @@ fn load_models<'a>(
     let mut seen = HashSet::new();
     let mut files = names.clone();
     files.retain(|n| seen.insert(n.to_ascii_lowercase()));
-    let mut left = MAX_MODEL_VERTS;
-    let mut models = HashMap::new();
-    for run in files.chunks(32) {
-        let loaded = crate::laps::par_map(run, |name| match left {
-            0 => Err(anyhow::anyhow!(
-                "the map's models pass {MAX_MODEL_VERTS} vertices and triangles"
-            )),
-            _ => model::load(fs, name),
-        });
-        for (name, m) in run.iter().zip(loaded) {
-            let m = m
-                .map_err(|e| log::warn!("prop {name}: {e:#}, skipping its placements"))
-                .ok();
-            let surfaces = m.iter().flat_map(|m| &m.lods).flat_map(|l| &l.surfaces);
-            let hulls = m.iter().flat_map(|m| &m.collision);
-            let held = surfaces.map(|s| s.verts.len()).sum::<usize>()
-                + hulls.map(|c| c.tris.len()).sum::<usize>();
-            left = left.saturating_sub(held as u64);
-            models.insert(name.to_ascii_lowercase(), m.map(Arc::new));
-        }
-    }
+    let held = AtomicU64::new(0);
+    let loaded = crate::laps::par_map(&files, |name| {
+        anyhow::ensure!(
+            held.load(Ordering::Relaxed) < MAX_MODEL_VERTS,
+            "the map's models pass {MAX_MODEL_VERTS} vertices and triangles"
+        );
+        let m = model::load(fs, name)?;
+        let surfaces = m.lods.iter().flat_map(|l| &l.surfaces);
+        let n = surfaces.map(|s| s.verts.len()).sum::<usize>()
+            + m.collision.iter().map(|c| c.tris.len()).sum::<usize>();
+        held.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(Arc::new(m))
+    });
+    let models: HashMap<String, Option<Arc<model::Model>>> = (files.iter().zip(loaded))
+        .map(|(name, m)| {
+            let m = m.map_err(|e| log::warn!("prop {name}: {e:#}, skipping its placements"));
+            (name.to_ascii_lowercase(), m.ok())
+        })
+        .collect();
     let of = |n: &str| models[&n.to_ascii_lowercase()].clone();
     names.into_iter().map(|n| (n.to_string(), of(n))).collect()
 }
