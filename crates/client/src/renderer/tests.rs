@@ -3025,7 +3025,8 @@ mod uo {
             let at = crate::fx::sim::SpawnAt::Point {
                 pos: glam::Vec3::ZERO,
             };
-            fx.spawn_effect_for_test(effect, at, 0.0);
+            fx.insert("fx/a.efx", effect);
+            fx.play(&fs, &crate::fx::sim::Play::at("fx/a.efx", at), 0.0);
             fx.spawn_chained(&fs, 0.0);
             let eye = glam::Vec3::X * 100.0;
             r.set_fx_quads(

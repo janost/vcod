@@ -19,8 +19,8 @@ use crate::cod4_audio::WeaponAv;
 use crate::cod4_hud::in_killcam;
 use crate::fx::efx::{self, Effect};
 use crate::fx::sim::{
-    FxLight, FxSound, FxSystem, FxWorld, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose, due,
-    offset_frame,
+    self, FxLight, FxSound, FxSystem, FxWorld, On, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose,
+    due, offset_frame,
 };
 use crate::fx::tags::axis_of;
 use crate::play::cod4::{ET_EVENTS, ET_FX, ET_GENERAL, ET_LOOP_FX, Fired, ent_f32, origin_of};
@@ -908,10 +908,12 @@ impl Cod4Effects {
         parent: Parent,
         t: f64,
     ) -> Vec<FxSound> {
-        match bolt.and_then(|b| Some((b, *self.running.tags.get(&b)?))) {
-            Some((b, pose)) => fx.spawn_on_tag_from(fs, key, b, pose, t, None, parent),
-            None => fx.spawn_marked_from(fs, key, at, None, t, true, None, parent),
-        }
+        let tag = bolt.and_then(|b| Some(On::Tag(b, *self.running.tags.get(&b)?)));
+        let play = sim::Play {
+            parent,
+            ..sim::Play::new(key, tag.unwrap_or(On::At(at)))
+        };
+        fx.play(fs, &play, t)
     }
 
     /// `now` is on the fx clock, seconds. A looper ends past its count, or once its tag stops
@@ -2692,7 +2694,7 @@ pub(crate) mod tests {
             pos: Vec3::ZERO,
             dir: Vec3::X,
         };
-        fx.spawn(&fs, &key("impacts/large_brick"), at, 0.0);
+        fx.play(&fs, &sim::Play::at(&key("impacts/large_brick"), at), 0.0);
         for i in 1..=60 {
             let now = f64::from(i) / 60.0;
             fx.step(1.0 / 60.0, now, None);
@@ -2760,7 +2762,9 @@ pub(crate) mod tests {
                 pos: Vec3::new(sky.x, sky.y, floor + 20.0),
                 dir: Vec3::Z,
             };
-            fx.spawn_effect_for_test(effect, at, 0.0);
+            let fs = vcod_common::pk3::Pk3Fs::empty();
+            fx.insert("fx/test.efx", effect);
+            fx.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
             let (mut lowest, mut last) = (f32::MAX, 0);
             for i in 1..=frames {
                 let now = f64::from(i) / 60.0;
@@ -2804,7 +2808,11 @@ pub(crate) mod tests {
         };
         fx.set_tag_bolts(&HashMap::from([(bolt, pose(0.0))]));
         let trail_key = one_shot_key(&key("smoke/smoke_geotrail_rpg"));
-        fx.spawn_on_tag(&fs, &trail_key, bolt, pose(0.0), 0.0);
+        fx.play(
+            &fs,
+            &sim::Play::new(&trail_key, On::Tag(bolt, pose(0.0))),
+            0.0,
+        );
         let trail = |fx: &FxSystem, now: f64| -> Vec<crate::fx::sim::FxQuad> {
             fx.build_quads(Vec3::new(500.0, -500.0, 100.0), Vec3::X, Vec3::Z, now)
                 .into_iter()
@@ -3043,7 +3051,8 @@ pub(crate) mod tests {
         };
         let pose = TagPose::along(Vec3::new(1700.0, 1800.0, 20.0), Vec3::X);
         sim.set_tag_bolts(&HashMap::from([(tag, pose)]));
-        sim.spawn_on_tag(&fs, &key("muzzleflashes/saw_flshview_a"), tag, pose, 1.0);
+        let flash = key("muzzleflashes/saw_flshview_a");
+        sim.play(&fs, &sim::Play::new(&flash, On::Tag(tag, pose)), 1.0);
         sim.step(0.05, 1.0, None);
         let quads = sim.build_quads(pose.origin - Vec3::X * 40.0, -Vec3::Y, Vec3::Z, 1.0);
         let out: Vec<f32> = (quads.iter())
@@ -3276,7 +3285,8 @@ pub(crate) mod tests {
                 dir: Vec3::Z,
             };
             for _ in 0..plays {
-                sim.spawn(&fs, &key("explosions/small_vehicle_explosion"), at, 0.0);
+                let name = key("explosions/small_vehicle_explosion");
+                sim.play(&fs, &sim::Play::at(&name, at), 0.0);
             }
             for i in 1..=6 {
                 let now = f64::from(i) * 0.025;
@@ -3325,7 +3335,9 @@ pub(crate) mod tests {
             let mut sim = FxSystem::new();
             sim.light = light.map(|l| -> vcod_cod4::mapworld::PointLight { Arc::new(move |_| l) });
             let at = SpawnAt::Point { pos: Vec3::ZERO };
-            sim.spawn_effect_for_test(elements(&a, def), at, 0.0);
+            sim.insert("fx/test.efx", elements(&a, def));
+            let fs = vcod_common::pk3::Pk3Fs::empty();
+            sim.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
             sim.step(0.5, 0.5, None);
             let quads = sim.build_quads(Vec3::X * 500.0, Vec3::Y, Vec3::Z, 0.5);
             let smoke = quads.iter().find(|q| q.rgba[0] < 1.0);
@@ -3351,7 +3363,9 @@ pub(crate) mod tests {
         let fx = a.fx.iter().find(|f| f.name == name).unwrap();
         let mut sim = FxSystem::new();
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        sim.spawn_effect_for_test(elements(&a, fx), at, 0.0);
+        sim.insert("fx/test.efx", elements(&a, fx));
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        sim.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
         sim.step(0.1, 0.1, None);
         let clouds = sim.clouds(Vec3::X * 100.0, Vec3::Y, Vec3::Z, 0.1);
         Some(clouds.list.into_iter().next().expect("a cloud"))

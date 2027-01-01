@@ -554,7 +554,7 @@ mod tests {
     /// The engine refuses one stock file.
     #[test]
     fn stock_effects_run_through_the_sim() {
-        use crate::fx::sim::{FxSystem, SpawnAt};
+        use crate::fx::sim::{FxSystem, Play, SpawnAt};
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
@@ -573,12 +573,13 @@ mod tests {
             }
             let mut fx = FxSystem::new();
             let mut now = 1.0;
-            fx.spawn(&fs, n, SpawnAt::Point { pos: Vec3::ZERO }, now);
+            let point = SpawnAt::Point { pos: Vec3::ZERO };
+            fx.play(&fs, &Play::at(n, point), now);
             let at = SpawnAt::Surface {
                 pos: Vec3::new(64.0, 0.0, 0.0),
                 normal: Vec3::Z,
             };
-            fx.spawn(&fs, n, at, now);
+            fx.play(&fs, &Play::at(n, at), now);
             let (mut quads, mut lights) = (0, 0);
             for _ in 0..80 {
                 now += 0.05;
@@ -603,7 +604,7 @@ mod tests {
 
     #[test]
     fn preloaded_stock_effects_chain_without_reading_a_file() {
-        use crate::fx::sim::{FxSystem, SpawnAt};
+        use crate::fx::sim::{FxSystem, Play, SpawnAt};
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
@@ -618,7 +619,8 @@ mod tests {
         let empty = vcod_common::pk3::Pk3Fs::empty();
         let mut now = 1.0;
         for n in &names {
-            fx.spawn(&empty, n, SpawnAt::Point { pos: Vec3::ZERO }, now);
+            let at = SpawnAt::Point { pos: Vec3::ZERO };
+            fx.play(&empty, &Play::at(n, at), now);
         }
         for _ in 0..80 {
             now += 0.05;
@@ -632,14 +634,18 @@ mod tests {
     /// `size` 300, `size2` 1.5 under `nonUniformScale`, no `useLength`.
     #[test]
     fn snow_draws_as_clouds_of_flakes() {
-        use crate::fx::sim::{FxSystem, SpawnAt};
+        use crate::fx::sim::{FxSystem, Play, SpawnAt};
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
         let mut fx = FxSystem::new();
         let mut now = 1.0;
         let path = "fx/misc/snow_light_mp_downtown.efx";
-        fx.spawn(&fs, path, SpawnAt::Point { pos: Vec3::ZERO }, now);
+        fx.play(
+            &fs,
+            &Play::at(path, SpawnAt::Point { pos: Vec3::ZERO }),
+            now,
+        );
         for _ in 0..20 {
             now += 0.05;
             fx.step(0.05, now, None);

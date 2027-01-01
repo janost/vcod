@@ -17,7 +17,7 @@ use crate::console::{
     shell::{Effect, Shell},
 };
 use crate::frontend::Ui;
-use crate::fx::sim::{FxQuad, Parent, TagBolt, TagPose};
+use crate::fx::sim::{self, FxQuad, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_fx::{FxPlay, Play, ViewTag};
 use crate::renderer::{self, Renderer};
@@ -489,15 +489,11 @@ impl Cod2Client {
                         log::debug!("cod2 fx {path} on entity {entity}: no {tag} drawn");
                         continue;
                     };
-                    cx.fx.spawn_on_tag_from(
-                        cx.fs,
-                        &path,
-                        bolt,
-                        pose,
-                        start,
-                        Some(from),
-                        Parent::default(),
-                    );
+                    let play = sim::Play {
+                        cull_from: Some(from),
+                        ..sim::Play::new(&path, sim::On::Tag(bolt, pose))
+                    };
+                    cx.fx.play(cx.fs, &play, start);
                 }
                 _ => play.spawn(cx.fx, cx.fs, cx.time, cx.dt),
             }
@@ -655,7 +651,8 @@ impl Cod2Client {
                 slot: tag.slot(),
             };
             log::debug!("cod2 fx {path} on the view weapon's {tag:?} ({why})");
-            cx.fx.spawn_on_tag(cx.fs, &path, bolt, pose, start);
+            let play = sim::Play::new(&path, sim::On::Tag(bolt, pose));
+            cx.fx.play(cx.fs, &play, start);
             #[cfg(test)]
             self.view_spawned.push((path, tag, pose));
         }

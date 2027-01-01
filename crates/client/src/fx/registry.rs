@@ -1,7 +1,7 @@
 //! Event to visual-effect resolution: the MP `EV_*` ids joined with
 //! `fx/iw_impacts.csv`. docs/research/cod11-events-and-fx.md sections 1 and 5a.
 
-use crate::fx::sim::{SpawnAt, TagPose};
+use crate::fx::sim::{SpawnAt, TagPose, TracerShot};
 use glam::Vec3;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -271,7 +271,7 @@ pub enum Resolved {
         with_draw: bool,
     },
     /// `EV_PLAY_FX_ON_TAG`; the caller poses the tag
-    /// ([`crate::fx::sim::FxSystem::spawn_on_tag`]). `entity` is `u32::MAX` on
+    /// ([`crate::fx::sim::On::Tag`]). `entity` is `u32::MAX` on
     /// the playerState ring; `slot` is the event's parm, the bolt's key.
     OnTag {
         path: String,
@@ -279,20 +279,7 @@ pub enum Resolved {
         tag: String,
         slot: i32,
     },
-    /// Retail draws tracers as a hardcoded quad, not an `.efx`
-    /// (docs/research/efx-grammar.md R8); see [`crate::fx::sim::FxSystem::spawn_tracer`].
-    Tracer {
-        muzzle: Vec3,
-        impact: Vec3,
-        /// `surfType == 7`, which retail draws as a one-frame segment.
-        flesh: bool,
-        /// A United Offensive lmg, hmg or umg round (`ammoType` 3..5), the
-        /// `*lmg` tracer cvars' (uo cgame 0x30048d60).
-        heavy: bool,
-        /// Whether the tracer chance still has to be rolled; a server's
-        /// `EV_BULLET_TRACER` comes rolled.
-        roll: bool,
-    },
+    Tracer(TracerShot),
     Known,
     Unknown,
 }
@@ -753,13 +740,13 @@ fn bullet_hit(
     let muzzle = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
         .filter(|_| tracer && ctx.view_body != Some(ev.other_entity_num));
     if let Some(muzzle) = muzzle {
-        out.push(Resolved::Tracer {
+        out.push(Resolved::Tracer(TracerShot {
             muzzle,
             impact,
             flesh,
             heavy,
             roll: true,
-        });
+        }));
     }
     known_or(out)
 }
@@ -869,13 +856,13 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             if end == Vec3::ZERO {
                 return vec![Resolved::Known];
             }
-            vec![Resolved::Tracer {
+            vec![Resolved::Tracer(TracerShot {
                 muzzle: Vec3::from(ev.pos),
                 impact: end,
                 flesh: false,
                 heavy: weapon_at(ctx.weapons, ev.parm).is_some_and(heavy_round),
                 roll: false,
-            }]
+            })]
         }
 
         // United Offensive's bullet hit (0x30048e60); no tracer for a grenade
@@ -1222,15 +1209,10 @@ mod tests {
         let rs = resolve_with(&e, &ImpactTable::default(), &ctx);
         assert_eq!(rs.len(), 1, "{rs:?}"); // impact itself was a blank cell
         match &rs[0] {
-            Resolved::Tracer {
-                muzzle,
-                impact,
-                flesh,
-                ..
-            } => {
-                assert_eq!(*muzzle, Vec3::ZERO);
-                assert_eq!(*impact, Vec3::new(10.0, 0.0, 0.0));
-                assert!(!flesh);
+            Resolved::Tracer(t) => {
+                assert_eq!(t.muzzle, Vec3::ZERO);
+                assert_eq!(t.impact, Vec3::new(10.0, 0.0, 0.0));
+                assert!(!t.flesh);
             }
             other => panic!("{other:?}"),
         }
@@ -1256,7 +1238,7 @@ mod tests {
         let mut e = ev(EV_BULLET_HIT_SMALL, 0, 5, [400.0, 200.0, 0.0]);
         e.other_entity_num = 7;
         match &resolve_with(&e, &ImpactTable::default(), &ctx)[..] {
-            [Resolved::Tracer { muzzle, .. }] => assert_eq!(*muzzle, base + Vec3::Z * 60.0),
+            [Resolved::Tracer(t)] => assert_eq!(t.muzzle, base + Vec3::Z * 60.0),
             r => panic!("{r:?}"),
         }
         let mut fire = ev(EV_FIRE_WEAPON, 0, 0, [0.0; 3]);
@@ -1291,7 +1273,7 @@ mod tests {
             e.other_entity_num = shooter;
             resolve_with(&e, &table, &ctx)
         };
-        let tracer = |rs: &[Resolved]| rs.iter().any(|r| matches!(r, Resolved::Tracer { .. }));
+        let tracer = |rs: &[Resolved]| rs.iter().any(|r| matches!(r, Resolved::Tracer(_)));
         for (pm_flags, what) in [(0x40000, "playing"), (0x30000, "following")] {
             let rs = resolve_for(pm_flags, 3, 3);
             assert!(!tracer(&rs), "{what}: {rs:?}");
@@ -1323,16 +1305,9 @@ mod tests {
             let mut e = ev(id, 0, 7, [300.0, 0.0, 50.0]);
             e.other_entity_num = 7;
             match resolve_with(&e, &table, &ctx).as_slice() {
-                [
-                    Resolved::Tracer {
-                        muzzle,
-                        impact,
-                        flesh: true,
-                        ..
-                    },
-                ] => {
-                    assert_eq!(*muzzle, Vec3::new(0.0, 0.0, 60.0));
-                    assert_eq!(*impact, Vec3::new(300.0, 0.0, 50.0));
+                [Resolved::Tracer(t)] if t.flesh => {
+                    assert_eq!(t.muzzle, Vec3::new(0.0, 0.0, 60.0));
+                    assert_eq!(t.impact, Vec3::new(300.0, 0.0, 50.0));
                 }
                 other => panic!("event {id}: {other:?}"),
             }
@@ -1552,7 +1527,7 @@ mod tests {
             other => panic!("expected the impact spawn first: {other:?}"),
         }
         match &rs[1] {
-            Resolved::Tracer { .. } => {}
+            Resolved::Tracer(_) => {}
             other => panic!("expected the tracer second: {other:?}"),
         }
     }
@@ -2295,17 +2270,9 @@ mod uo_capture_gates {
                 EV_BULLET_TRACER => {
                     assert_eq!(ev.parm, 30);
                     match resolve_with(&ev, &ImpactTable::default(), &ctx).as_slice() {
-                        [
-                            Resolved::Tracer {
-                                muzzle,
-                                impact,
-                                flesh: false,
-                                heavy: true,
-                                roll: false,
-                            },
-                        ] => {
-                            assert_eq!(*muzzle, Vec3::from(ev.pos));
-                            assert_eq!(*impact, Vec3::from(ev.dir));
+                        [Resolved::Tracer(t)] if !t.flesh && t.heavy && !t.roll => {
+                            assert_eq!(t.muzzle, Vec3::from(ev.pos));
+                            assert_eq!(t.impact, Vec3::from(ev.dir));
                         }
                         r => panic!("{r:?}"),
                     }
@@ -2626,7 +2593,7 @@ mod uo_capture_gates {
                 let mut sim = crate::fx::sim::FxSystem::new();
                 let at = SpawnAt::Point { pos: Vec3::ZERO };
                 let path = format!("fx/explosions/vehicles/t34_mp_n/{name}.efx");
-                sim.spawn(&fs, &path, at, 0.0);
+                sim.play(&fs, &crate::fx::sim::Play::at(&path, at), 0.0);
                 assert!(sim.counts().0 > 0, "{name}");
             }
         }

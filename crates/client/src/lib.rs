@@ -6400,7 +6400,8 @@ mod tests {
         s.audio.play(&fs, shout());
         assert_eq!(s.audio.stats().misses, 1);
         let at = fx::sim::SpawnAt::Point { pos: Vec3::ZERO };
-        assert!(s.fx.spawn(&fs, "fx/mod/shout.efx", at, 0.0).is_empty());
+        let play = fx::sim::Play::at("fx/mod/shout.efx", at);
+        assert!(s.fx.play(&fs, &play, 0.0).is_empty());
 
         // `parse_font_dat` takes any file of the right length.
         let font = vec![0u8; 20552];
@@ -6432,7 +6433,7 @@ mod tests {
         assert!(s.hud.is_some(), "fonts from the new pak");
         s.audio.play(&fs, shout());
         assert_eq!(s.audio.stats().misses, 1, "alias from the new pak");
-        let sounds = s.fx.spawn(&fs, "fx/mod/shout.efx", at, 0.0);
+        let sounds = s.fx.play(&fs, &play, 0.0);
         assert_eq!(sounds.len(), 1, "effect from the new pak");
         assert_eq!(sounds[0].alias, "mod_shout");
 

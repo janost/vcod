@@ -174,6 +174,64 @@ impl From<TagPose> for SpawnAt {
     }
 }
 
+/// Where an effect plays.
+#[derive(Clone, Copy, Debug)]
+pub enum On {
+    At(SpawnAt),
+    /// A shooter's muzzle, by [`FxSystem::set_bolts`] key: on its whole pose while it has one,
+    /// else at the point.
+    Muzzle(u32, SpawnAt),
+    /// `CG_PlayFxOnTag` (cgame 0x3001db80): only the effect's `relative` elements follow the tag
+    /// after this frame (`PlayEffect` 0x493870, R10).
+    Tag(TagBolt, TagPose),
+}
+
+/// One play of an effect, for [`FxSystem::play`].
+#[derive(Clone, Copy, Debug)]
+pub struct Play<'a> {
+    pub path: &'a str,
+    pub on: On,
+    /// Off, its `Decal` elements and those it starts at once place nothing
+    /// (`EV_ROCKET_EXPLODE_NOMARKS`).
+    pub marks: bool,
+    /// What `cullrange` is measured from, where that is not the play's own place: the shooter's or
+    /// the entity's `lerpOrigin` or the view weapon's origin (cgame 0x30036cf0, R10), its last
+    /// `tag_brass` for brass (0x30038a30).
+    pub cull_from: Option<Vec3>,
+    pub parent: Parent,
+}
+
+impl<'a> Play<'a> {
+    pub fn new(path: &'a str, on: On) -> Play<'a> {
+        Play {
+            path,
+            on,
+            marks: true,
+            cull_from: None,
+            parent: Parent::default(),
+        }
+    }
+
+    pub fn at(path: &'a str, at: SpawnAt) -> Play<'a> {
+        Play::new(path, On::At(at))
+    }
+}
+
+/// A shot's tracer, which retail draws as a hardcoded quad, not an `.efx` (grammar doc R8).
+#[derive(Clone, Copy, Debug)]
+pub struct TracerShot {
+    pub muzzle: Vec3,
+    pub impact: Vec3,
+    /// `surfType == 7`, which retail draws as a one-frame segment.
+    pub flesh: bool,
+    /// A United Offensive lmg, hmg or umg round (`ammoType` 3..5), the `*lmg` tracer cvars' (uo
+    /// cgame 0x30048d60).
+    pub heavy: bool,
+    /// Whether the tracer chance still has to be rolled; a server's `EV_BULLET_TRACER` comes
+    /// rolled.
+    pub roll: bool,
+}
+
 /// What a played effect is bolted to (the bolt record of R10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Bolt {
@@ -2702,7 +2760,7 @@ impl FxSystem {
     }
 
     /// An effect built elsewhere (CoD4's zone effects, `cod4_fx`), held
-    /// under `path` as [`Self::spawn`] and the chains look it up.
+    /// under `path` as [`Self::play`] and the chains look it up.
     pub fn insert(&mut self, path: &str, effect: Effect) {
         self.cache.insert(path.to_string(), Some(effect));
     }
@@ -2847,105 +2905,36 @@ impl FxSystem {
         self.tag_bolts().iter().map(|b| (*b, at(b))).collect()
     }
 
-    /// `CG_PlayFxOnTag` (cgame 0x3001db80): only the effect's `relative`
-    /// elements follow the tag after this frame (`PlayEffect` 0x493870, R10).
-    pub fn spawn_on_tag(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        tag: TagBolt,
-        pose: TagPose,
-        now: f64,
-    ) -> Vec<FxSound> {
-        self.spawn_on_tag_from(fs, path, tag, pose, now, None, Parent::default())
-    }
-
-    /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`, the
-    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10), and
-    /// under `parent` for the loop of a chained effect ([`ChainedLoops`]).
-    pub fn spawn_on_tag_from(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        tag: TagBolt,
-        pose: TagPose,
-        now: f64,
-        cull_from: Option<Vec3>,
-        parent: Parent,
-    ) -> Vec<FxSound> {
-        crate::frame_digest::effect(path, pose.origin);
-        self.bolts.insert(Bolt::Tag(tag), pose);
-        let first_chain = self.chains.len();
-        let bolt = Some(Bolt::Tag(tag));
-        self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, pose.into(), now, 0, bolt, cull_from, parent);
-        sounds.extend(self.drain_chains(fs, now, first_chain));
-        self.drop_oldest_pending();
-        sounds
-    }
-
     /// Missing or broken files warn once and no-op. Returns the `Sound`
     /// cues for the audio system.
-    pub fn spawn(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        at: SpawnAt,
-        now: f64,
-    ) -> Vec<FxSound> {
-        self.spawn_marked(fs, path, at, None, now, true)
-    }
-
-    /// [`Self::spawn`] on the tag `bolt` (a [`Self::set_bolts`] key) when set.
-    /// Without `marks` its `Decal` elements and those it starts at once place
-    /// nothing (`EV_ROCKET_EXPLODE_NOMARKS`).
-    pub fn spawn_marked(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        at: SpawnAt,
-        bolt: Option<u32>,
-        now: f64,
-        marks: bool,
-    ) -> Vec<FxSound> {
-        self.spawn_marked_from(fs, path, at, bolt, now, marks, None, Parent::default())
-    }
-
-    /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`: the
-    /// shooter's `lerpOrigin` or the view weapon's origin for a flash (cgame
-    /// 0x30036cf0), its last `tag_brass` for brass (0x30038a30).
-    pub fn spawn_marked_from(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        at: SpawnAt,
-        bolt: Option<u32>,
-        now: f64,
-        marks: bool,
-        cull_from: Option<Vec3>,
-        parent: Parent,
-    ) -> Vec<FxSound> {
-        crate::frame_digest::effect(path, spawn_pos(at));
+    pub fn play(&mut self, fs: &dyn AssetSource, play: &Play, now: f64) -> Vec<FxSound> {
+        let (bolt, at) = match play.on {
+            On::At(at) => (None, at),
+            On::Muzzle(key, at) => (Some(Bolt::Muzzle(key)), at),
+            On::Tag(tag, pose) => {
+                self.bolts.insert(Bolt::Tag(tag), pose);
+                (Some(Bolt::Tag(tag)), pose.into())
+            }
+        };
+        crate::frame_digest::effect(play.path, spawn_pos(at));
+        // PlayEffect spawns on a posed bolt's whole pose (0x493912..0x49397d)
+        let posed = bolt.and_then(|b| self.bolts.get(&b));
+        let at = posed.map_or(at, |&pose| pose.into());
         let first_mark = self.marks.len();
         let first_chain = self.chains.len();
-        let bolt = bolt.map(Bolt::Muzzle);
-        // PlayEffect spawns on a posed bolt's whole pose (0x493912..0x49397d)
-        let at = match bolt.and_then(|b| self.bolts.get(&b)) {
-            Some(&f) => f.into(),
-            None => at,
-        };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
+        let (from, parent) = (play.cull_from, play.parent);
+        let mut sounds = self.spawn_effect(fs, play.path, at, now, 0, bolt, from, parent);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
-        if !marks {
+        if !play.marks {
             self.marks.truncate(first_mark);
         }
         self.drop_oldest_pending();
         sounds
     }
 
-    /// What the last [`Self::spawn`] took of its [`MAX_SPAWN_BUDGET`].
+    /// What the last [`Self::play`] took of its [`MAX_SPAWN_BUDGET`].
     pub(crate) fn last_cost(&self) -> usize {
         MAX_SPAWN_BUDGET - self.budget
     }
@@ -3106,17 +3095,16 @@ impl FxSystem {
         sounds
     }
 
-    /// One tracer from `muzzle` towards `impact` (grammar doc R8). `heavy` is a United Offensive
-    /// lmg, hmg or umg round, `roll` false a server-rolled one. The step that follows moves it by
-    /// `frame_dt`. False when the chance or a length gate drops it.
-    pub fn spawn_tracer(
-        &mut self,
-        (muzzle, impact): (Vec3, Vec3),
-        flesh: bool,
-        (heavy, roll): (bool, bool),
-        now: f64,
-        frame_dt: f32,
-    ) -> bool {
+    /// The step that follows moves it by `frame_dt`. False when the chance or a length gate drops
+    /// it.
+    pub fn spawn_tracer(&mut self, shot: &TracerShot, now: f64, frame_dt: f32) -> bool {
+        let &TracerShot {
+            muzzle,
+            impact,
+            flesh,
+            heavy,
+            roll,
+        } = shot;
         crate::frame_digest::effect("", muzzle);
         crate::frame_digest::effect("", impact);
         let flags = u32::from(flesh) | u32::from(heavy) << 1 | u32::from(roll) << 2;
@@ -3172,41 +3160,6 @@ impl FxSystem {
         };
         self.particles.push_back(p);
         true
-    }
-
-    #[cfg(test)]
-    pub fn spawn_effect_for_test(&mut self, effect: Effect, at: SpawnAt, now: f64) -> Vec<FxSound> {
-        let mut sounds = Vec::new();
-        let cx = SpawnCx {
-            at,
-            now,
-            view: self.view,
-            cull_from: None,
-            frustum: self.frustum,
-            uo: self.uo_rules,
-            wind: self.wind,
-            light: self.light_on(&effect, at),
-            instance: 0,
-            owner: 0,
-            sort: None,
-            stop: f64::INFINITY,
-            struck: None,
-            depth: 0,
-            bolt: None,
-        };
-        let mut out = SpawnOut {
-            particles: &mut self.particles,
-            waiting: &mut self.waiting,
-            marks: &mut self.marks,
-            chains: &mut self.chains,
-            trails: &mut self.trails,
-            budget: &mut self.budget,
-        };
-        for em in &effect.emitters {
-            spawn_emitter(&mut self.rng, &mut out, em, &cx);
-            sounds.extend(spawn_sound_cues(&mut self.rng, em, at));
-        }
-        sounds
     }
 
     fn enter_pool(&mut self, now: f64) {
@@ -3607,8 +3560,24 @@ mod tests {
 
     fn sys_with(e: Emitter, at: SpawnAt) -> FxSystem {
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(Effect { emitters: vec![e] }, at, 0.0);
+        play_effect(&mut s, Effect { emitters: vec![e] }, at, 0.0);
         s
+    }
+
+    fn play_effect(s: &mut FxSystem, effect: Effect, at: SpawnAt, now: f64) -> Vec<FxSound> {
+        s.insert("fx/test.efx", effect);
+        s.play(&Pk3Fs::empty(), &Play::at("fx/test.efx", at), now)
+    }
+
+    /// A rolled streak off the world's origin.
+    fn shot(impact: f32) -> TracerShot {
+        TracerShot {
+            muzzle: Vec3::ZERO,
+            impact: Vec3::X * impact,
+            flesh: false,
+            heavy: false,
+            roll: false,
+        }
     }
 
     /// `iw3mp.exe` 0x4a2b20: puffs 50 units wide at (200, 0, 0), alpha 0.7.
@@ -3625,7 +3594,7 @@ mod tests {
         let at = |emitters| {
             let mut s = FxSystem::new();
             let pos = Vec3::X * 200.0;
-            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos }, 0.0);
+            play_effect(&mut s, Effect { emitters }, SpawnAt::Point { pos }, 0.0);
             s
         };
         let smoke = attr::BLOCKS_SIGHT;
@@ -3675,7 +3644,7 @@ mod tests {
             let effect = Effect {
                 emitters: vec![simple_emitter()],
             };
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, base);
+            play_effect(&mut s, effect, SpawnAt::Point { pos: Vec3::ZERO }, base);
             (1..=70)
                 .map(|k| {
                     let now = base + f64::from(k) * 0.007;
@@ -3783,7 +3752,7 @@ mod tests {
         for _ in 0..20 {
             s.budget = MAX_SPAWN_BUDGET;
             let emitters = vec![e.clone()];
-            s.spawn_effect_for_test(Effect { emitters }, at, 0.0);
+            play_effect(&mut s, Effect { emitters }, at, 0.0);
         }
         assert_eq!(s.waiting.len(), MAX_WAITING);
     }
@@ -3804,7 +3773,7 @@ mod tests {
             em.spawn_flags |= spawn::CHEAP_ORG_CALC;
             let effect = Effect { emitters: vec![em] };
             let pos = Vec3::new(play, 0.0, 0.0);
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+            play_effect(&mut s, effect, SpawnAt::Point { pos }, 0.0);
         }
         s.spawn_chained(&fs, 0.0);
         let q = s.build_quads(Vec3::ZERO, Vec3::Y, Vec3::Z, 0.0);
@@ -3834,7 +3803,7 @@ mod tests {
                 e.delay = R1::fixed(delay);
                 let effect = Effect { emitters: vec![e] };
                 let pos = Vec3::new(x, 0.0, 0.0);
-                s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+                play_effect(&mut s, effect, SpawnAt::Point { pos }, 0.0);
             };
             (0..waiting).for_each(|_| spawn(-1.0, 500.0));
             (0..held + 10).for_each(|i| spawn(i as f32, 0.0));
@@ -3854,7 +3823,8 @@ mod tests {
     fn quads_sorted_far_to_near() {
         let mut s = FxSystem::new();
         for x in [10.0f32, 200.0, 50.0] {
-            s.spawn_effect_for_test(
+            play_effect(
+                &mut s,
                 Effect {
                     emitters: vec![simple_emitter()],
                 },
@@ -3885,7 +3855,8 @@ mod tests {
         em.delay = R1::fixed(250.0);
         let effect = Effect { emitters: vec![em] };
         let mut fx = FxSystem::new();
-        let cues = fx.spawn_effect_for_test(
+        let cues = play_effect(
+            &mut fx,
             effect,
             SpawnAt::Point {
                 pos: Vec3::new(1.0, 2.0, 3.0),
@@ -3940,7 +3911,12 @@ mod tests {
             let prim = vcod_cod2::efx::parse(efx.as_bytes()).unwrap().primitives;
             let e = crate::fx::cod2::to_emitter(prim[0].clone(), &|_| (1, 1));
             let emitters = vec![e; 64];
-            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            play_effect(
+                &mut s,
+                Effect { emitters },
+                SpawnAt::Point { pos: Vec3::ZERO },
+                0.0,
+            );
             let marks = s.take_marks(0.0);
             let ends = |(a, b): (f32, f32), m: &MarkRequest| (a.min(m.radius), b.max(m.radius));
             let (lo, hi) = marks.iter().fold((99.0, 0.0), ends);
@@ -3961,10 +3937,14 @@ mod tests {
         };
         let path = "fx/explosions/grenade2.efx";
         let mut s = FxSystem::new();
-        s.spawn_marked(&fs, path, at, None, 0.0, false);
+        let silent = Play {
+            marks: false,
+            ..Play::at(path, at)
+        };
+        s.play(&fs, &silent, 0.0);
         assert_eq!(s.counts().1, 0);
         assert!(s.counts().0 > 0);
-        s.spawn(&fs, path, at, 0.0);
+        s.play(&fs, &Play::at(path, at), 0.0);
         assert_eq!(s.take_marks(0.0).len(), 1);
     }
 
@@ -3974,7 +3954,8 @@ mod tests {
         let mut decal = simple_emitter();
         decal.kind = Kind::Decal;
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             Effect {
                 emitters: vec![simple_emitter(), decal],
             },
@@ -3999,7 +3980,8 @@ mod tests {
         e.cullrange = 100.0;
         let mut s = FxSystem::new();
         s.set_view(Vec3::new(0.0, 101.0, 0.0));
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             Effect { emitters: vec![e] },
             SpawnAt::Point { pos: Vec3::ZERO },
             0.0,
@@ -4049,7 +4031,8 @@ mod tests {
         e.kind = Kind::Light;
         let mut s = FxSystem::new();
         for x in [50.0f32, 5.0, 20.0] {
-            s.spawn_effect_for_test(
+            play_effect(
+                &mut s,
                 Effect {
                     emitters: vec![e.clone()],
                 },
@@ -4070,7 +4053,8 @@ mod tests {
         e.kind = Kind::Light;
         let mut s = FxSystem::new();
         for i in 0..40 {
-            s.spawn_effect_for_test(
+            play_effect(
+                &mut s,
                 Effect {
                     emitters: vec![e.clone()],
                 },
@@ -4202,7 +4186,7 @@ mod tests {
             e.life = R1::fixed(life);
             let effect = Effect { emitters: vec![e] };
             let pos = Vec3::new(0.0, y, 0.0);
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, now);
+            play_effect(s, effect, SpawnAt::Point { pos }, now);
         };
         let drawn = |s: &mut FxSystem, now: f64| {
             s.spawn_chained(&Pk3Fs::empty(), now);
@@ -4298,7 +4282,7 @@ mod tests {
                 peaks: uo,
                 ..UoRules::default()
             });
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            play_effect(&mut s, effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
             for (now, want) in [(0.25, at_quarter), (0.5, at_half), (1.0, at_end)] {
                 let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
                 let half = quad_half_x(&q[0]).abs();
@@ -4325,7 +4309,7 @@ mod tests {
     fn tracer_tail_leaves_the_muzzle_and_the_head_leads_by_its_length() {
         let mut s = FxSystem::new();
         let impact = Vec3::new(4000.0, 0.0, 0.0);
-        assert!(s.spawn_tracer((Vec3::ZERO, impact), false, (false, false), 0.0, 0.0));
+        assert!(s.spawn_tracer(&shot(impact.x), 0.0, 0.0));
         let (tail, head, width) = tracer_extent(&s, 0.0).unwrap();
         assert!(tail.abs() < 1e-3, "tail {tail} must sit on the muzzle");
         assert!((head - 160.0).abs() < 1e-3, "{head}");
@@ -4348,13 +4332,7 @@ mod tests {
     fn tracer_lives_until_its_tail_reaches_length_short_of_the_impact() {
         let mut s = FxSystem::new();
         // (4000 - 160) / 4500 s = 853.33 ms, truncated to 853.
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(4000.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(4000.0), 0.0, 0.0));
         s.step(0.853, 0.853, None);
         let (_, head, _) = tracer_extent(&s, 0.853).unwrap();
         assert!((head - (0.853 * 4500.0 + 160.0)).abs() < 1e-1, "{head}");
@@ -4369,7 +4347,7 @@ mod tests {
         for i in 0..200 {
             s.clear();
             let now = i as f64;
-            assert!(s.spawn_tracer((Vec3::ZERO, impact), false, (false, false), now, 0.016));
+            assert!(s.spawn_tracer(&shot(impact.x), now, 0.016));
             s.step(0.016, now, None);
             let (tail, head, _) = tracer_extent(&s, now).unwrap();
             // `(rand() % 16) / 2` ms, so at most 7 ms of travel.
@@ -4382,13 +4360,7 @@ mod tests {
     fn tracer_short_of_its_length_still_starts_at_the_muzzle() {
         // Retail's moving branch has no distance gate.
         let mut s = FxSystem::new();
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(80.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(80.0), 0.0, 0.0));
         let (tail, head, _) = tracer_extent(&s, 0.0).unwrap();
         assert!(
             tail.abs() < 1e-3 && (head - 160.0).abs() < 1e-3,
@@ -4404,32 +4376,22 @@ mod tests {
             min_length: true,
             ..UoRules::default()
         });
-        assert!(!s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(159.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(!s.spawn_tracer(&shot(159.0), 0.0, 0.0));
         assert_eq!(s.counts().0, 0);
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(160.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(160.0), 0.0, 0.0));
         assert!(!s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(219.0, 0.0, 0.0)),
-            false,
-            (true, false),
+            &TracerShot {
+                heavy: true,
+                ..shot(219.0)
+            },
             0.0,
             0.0
         ));
         assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(150.0, 0.0, 0.0)),
-            true,
-            (false, false),
+            &TracerShot {
+                flesh: true,
+                ..shot(150.0)
+            },
             0.0,
             0.0
         ));
@@ -4439,13 +4401,7 @@ mod tests {
             night: true,
             ..UoRules::default()
         });
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(4000.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(4000.0), 0.0, 0.0));
         let (_, _, width) = tracer_extent(&s, 0.0).unwrap();
         assert!((width - 8.0).abs() < 1e-3, "{width}");
     }
@@ -4457,9 +4413,10 @@ mod tests {
             s.clear();
             let now = i as f64;
             assert!(s.spawn_tracer(
-                (Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0)),
-                true,
-                (false, false),
+                &TracerShot {
+                    flesh: true,
+                    ..shot(1000.0)
+                },
                 now,
                 0.016
             ));
@@ -4479,9 +4436,10 @@ mod tests {
     fn flesh_tracer_is_skipped_for_short_shots() {
         let mut s = FxSystem::new();
         assert!(!s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(80.0, 0.0, 0.0)),
-            true,
-            (false, false),
+            &TracerShot {
+                flesh: true,
+                ..shot(80.0)
+            },
             0.0,
             0.0
         ));
@@ -4616,7 +4574,7 @@ mod tests {
             normal: Vec3::Z,
         };
         for (i, path) in paths.iter().enumerate() {
-            s.spawn(&empty, path, at, i as f64);
+            s.play(&empty, &Play::at(path, at), i as f64);
         }
         let mut now = paths.len() as f64;
         for _ in 0..200 {
@@ -4716,7 +4674,7 @@ mod tests {
         let spawn_seen_from = |view: Vec3, e: Emitter| {
             let mut s = FxSystem::new();
             s.set_view(view);
-            s.spawn_effect_for_test(Effect { emitters: vec![e] }, far, 0.0);
+            play_effect(&mut s, Effect { emitters: vec![e] }, far, 0.0);
             s
         };
         let s = spawn_seen_from(Vec3::ZERO, e.clone());
@@ -4792,7 +4750,7 @@ mod tests {
             (Cod4Frame::Effect, axis),
         ] {
             let mut s = FxSystem::new();
-            s.spawn_effect_for_test(cod4_model(run), at, 0.0);
+            play_effect(&mut s, cod4_model(run), at, 0.0);
             for t in [0.0, 0.25, 0.5] {
                 let m = s.models(f64::from(t));
                 assert_eq!(m.len(), 1);
@@ -4814,7 +4772,7 @@ mod tests {
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(cod4_model(efx::Cod4Frame::World), at, 0.0);
+        play_effect(&mut s, cod4_model(efx::Cod4Frame::World), at, 0.0);
         // no velocity: it rests on the first update, 100 ms in
         s.step(0.1, 0.1, None);
         let rest = f32::from(at_rest_fraction(100.0, 1000.0)) * 1000.0 / 255.0;
@@ -4859,7 +4817,8 @@ mod tests {
     fn brass_at(pos: Vec3, dir: Vec3) -> FxSystem {
         let mut s = FxSystem::new();
         s.set_view(pos);
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             efx::parse(PISTOL_BRASS.as_bytes()),
             SpawnAt::Directed { pos, dir },
             0.0,
@@ -4951,7 +4910,8 @@ mod tests {
     fn brass_past_its_cullrange_from_the_view_spawns_nothing() {
         let mut s = FxSystem::new();
         s.set_view(Vec3::new(500.0, 0.0, 0.0));
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             efx::parse(PISTOL_BRASS.as_bytes()),
             SpawnAt::Directed {
                 pos: Vec3::ZERO,
@@ -5015,7 +4975,7 @@ mod tests {
             pos: Vec3::new(1.0, 2.0, 3.0),
             dir: Vec3::Y,
         };
-        s.spawn(&Pk3Fs::empty(), "fx/parent.efx", at, 0.0);
+        s.play(&Pk3Fs::empty(), &Play::at("fx/parent.efx", at), 0.0);
         let c = centers(&s, 0.0);
         assert_eq!(c.len(), 3);
         for p in c {
@@ -5034,7 +4994,7 @@ mod tests {
                 ("fx/child.efx", vec![still_particle()]),
             ]);
             let pos = SpawnAt::Point { pos: Vec3::ZERO };
-            s.spawn(&fs, "fx/parent.efx", pos, at(0));
+            s.play(&fs, &Play::at("fx/parent.efx", pos), at(0));
             let mut shown = |ms: u64| {
                 s.step(0.05, at(ms), None);
                 s.spawn_chained(&fs, at(ms));
@@ -5054,12 +5014,8 @@ mod tests {
             ("fx/child.efx", vec![still_particle()]),
         ]);
         s.set_view(Vec3::new(0.0, 200.0, 0.0));
-        s.spawn(
-            &Pk3Fs::empty(),
-            "fx/parent.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
+        let at = SpawnAt::Point { pos: Vec3::ZERO };
+        s.play(&Pk3Fs::empty(), &Play::at("fx/parent.efx", at), 0.0);
         assert_eq!(s.counts().0, 0);
     }
 
@@ -5067,12 +5023,8 @@ mod tests {
     #[test]
     fn a_self_playing_effect_stops_at_the_chain_depth() {
         let mut s = sys_with_files(&[("fx/loop.efx", vec![runner("fx/loop"), still_particle()])]);
-        s.spawn(
-            &Pk3Fs::empty(),
-            "fx/loop.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
+        let at = SpawnAt::Point { pos: Vec3::ZERO };
+        s.play(&Pk3Fs::empty(), &Play::at("fx/loop.efx", at), 0.0);
         assert_eq!(s.counts().0, MAX_CHAIN_DEPTH as usize + 1);
         assert!(s.chains.is_empty());
     }
@@ -5085,7 +5037,7 @@ mod tests {
         let mut s = sys_with_files(&[("fx/loop.efx", vec![r.clone(), still_particle()])]);
         let fs = Pk3Fs::empty();
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        s.spawn(&fs, "fx/loop.efx", at, 0.0);
+        s.play(&fs, &Play::at("fx/loop.efx", at), 0.0);
         assert!(s.chains.len() <= MAX_PENDING);
         assert!(s.counts().0 <= MAX_PARTICLES);
         s.spawn_chained(&fs, 0.0);
@@ -5095,7 +5047,7 @@ mod tests {
         r.delay = R1::fixed(1e30);
         let mut s = sys_with_files(&[("fx/far.efx", vec![r])]);
         for _ in 0..8 {
-            s.spawn(&fs, "fx/far.efx", at, 0.0);
+            s.play(&fs, &Play::at("fx/far.efx", at), 0.0);
         }
         assert_eq!(s.chains.len(), MAX_PENDING);
     }
@@ -5126,7 +5078,7 @@ mod tests {
                 pos: Vec3::ZERO,
                 dir: Vec3::X,
             };
-            s.spawn(&Pk3Fs::empty(), "fx/emit.efx", at, 0.0);
+            s.play(&Pk3Fs::empty(), &Play::at("fx/emit.efx", at), 0.0);
             let mut plays = Vec::new();
             for i in 1..=10 {
                 let now = i as f64 * 0.01;
@@ -5239,7 +5191,11 @@ mod tests {
             pos: Vec3::ZERO,
             dir: Vec3::X,
         };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         assert_eq!(s.counts().0, 2);
         assert!(s.muzzle_bolts().any(|m| m == 7) && s.tag_bolts().is_empty());
         bolts.insert(7, TagPose::along(Vec3::new(100.0, 0.0, 0.0), Vec3::Y));
@@ -5273,7 +5229,11 @@ mod tests {
             pos: Vec3::ZERO,
             dir: Vec3::X,
         };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         for c in centers(&s, 0.0) {
             assert!((c - Vec3::new(0.0, 0.0, 5.0)).length() < 1e-4, "{c:?}");
         }
@@ -5306,7 +5266,11 @@ mod tests {
         let at = SpawnAt::Point {
             pos: Vec3::new(0.0, 0.0, 1.0),
         };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         s.step(0.1, 0.1, Some(&world));
         let c = centers(&s, 0.1);
         assert_eq!(c.len(), 1);
@@ -5332,7 +5296,7 @@ mod tests {
             let effect = Effect {
                 emitters: vec![e.clone()],
             };
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            play_effect(&mut s, effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
             let mut due: Vec<f64> = (s.particles.iter().chain(&s.waiting))
                 .map(|p| (p.spawn * 1000.0).round())
                 .collect();
@@ -5363,7 +5327,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis,
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/tag.efx", tag, pose, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/tag.efx", On::Tag(tag, pose)),
+            0.0,
+        );
         assert_eq!(s.tag_bolts(), HashSet::from([tag]));
         for c in centers(&s, 0.0) {
             assert!((c - Vec3::new(10.0, 5.0, 0.0)).length() < 1e-4, "{c:?}");
@@ -5398,7 +5366,11 @@ mod tests {
         };
         let pose = |origin: Vec3, axis| TagPose { origin, axis };
         let play = pose(Vec3::new(10.0, 0.0, 0.0), [Vec3::X, Vec3::Y, Vec3::Z]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         assert_eq!(s.tag_bolts(), HashSet::from([tag]));
         // Turned to face +y and moved before the element falls due.
         let due = pose(Vec3::new(0.0, 100.0, 0.0), [Vec3::Y, -Vec3::X, Vec3::Z]);
@@ -5420,7 +5392,11 @@ mod tests {
             ("fx/run.efx", vec![run]),
             ("fx/child.efx", vec![still_particle()]),
         ]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/run.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/run.efx", On::Tag(tag, play)),
+            0.0,
+        );
         s.set_tag_bolts(&HashMap::from([(tag, due)]));
         s.step(0.11, 0.11, None);
         s.spawn_chained(&Pk3Fs::empty(), 0.11);
@@ -5429,7 +5405,11 @@ mod tests {
         assert!((c[0] - Vec3::new(0.0, 105.0, 0.0)).length() < 1e-4, "{c:?}");
 
         let mut s = sys_with_files(&[("fx/late.efx", vec![late_clone])]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         assert_eq!(s.waiting.len(), 1);
         s.set_tag_bolts(&HashMap::new());
         s.step(0.2, 0.2, None);
@@ -5454,7 +5434,7 @@ mod tests {
                 pos: Vec3::ZERO,
                 axis: [Vec3::Y, -Vec3::X, Vec3::Z],
             };
-            s.spawn(&fs, "fx/a.efx", at, 0.0);
+            s.play(&fs, &Play::at("fx/a.efx", at), 0.0);
             s.step(0.5, 0.5, None);
             s.step(1.0, 1.5, None);
             let p = &s.particles[0];
@@ -5570,7 +5550,7 @@ mod tests {
                 axis,
             };
             let level = pose([Vec3::X, Vec3::Y, Vec3::Z]);
-            s.spawn_on_tag(&fs, "fx/a.efx", tag, level, 0.0);
+            s.play(&fs, &Play::new("fx/a.efx", On::Tag(tag, level)), 0.0);
             s.step(0.1, 0.1, None);
             s.set_wind(after);
             let turned = pose([Vec3::Y, -Vec3::X, Vec3::Z]);
@@ -5624,7 +5604,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         let due = TagPose {
             origin: Vec3::new(0.0, 100.0, 0.0),
             axis: [Vec3::Y, -Vec3::X, Vec3::Z],
@@ -5652,7 +5636,11 @@ mod tests {
             origin: Vec3::new(x, 0.0, 0.0),
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/trail.efx", tag, pose(0.0), 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/trail.efx", On::Tag(tag, pose(0.0))),
+            0.0,
+        );
         for (now, x, plays) in [(0.05, 50.0, 5), (0.1, 100.0, 4)] {
             s.set_tag_bolts(&HashMap::from([(tag, pose(x))]));
             s.step(0.05, now, None);
@@ -5678,7 +5666,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis,
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/tag.efx", tag, pose, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/tag.efx", On::Tag(tag, pose)),
+            0.0,
+        );
         let moved = TagPose {
             origin: Vec3::new(0.0, 100.0, 0.0),
             axis,
@@ -5709,7 +5701,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         assert!(s.take_marks(0.05).is_empty());
         assert_eq!(s.tag_bolts(), HashSet::from([tag]));
         let due = TagPose {
@@ -5727,7 +5723,11 @@ mod tests {
         assert!((m[0].dir - Vec3::Y).length() < 1e-4, "{:?}", m[0].dir);
 
         let mut s = sys_with_files(&[("fx/late.efx", vec![decal])]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         s.set_tag_bolts(&HashMap::new());
         assert!(s.take_marks(0.2).is_empty());
     }
@@ -5749,17 +5749,14 @@ mod tests {
         let mut s = sys_with_files(&[("fx/tag.efx", vec![e])]);
         // The tag is 90 from the view, the entity's origin 150.
         s.set_view(Vec3::new(0.0, 0.0, 150.0));
-        s.spawn_on_tag_from(
-            &fs,
-            "fx/tag.efx",
-            tag,
-            pose,
-            0.0,
-            Some(Vec3::ZERO),
-            Parent::default(),
-        );
+        let play = Play::new("fx/tag.efx", On::Tag(tag, pose));
+        let from_entity = Play {
+            cull_from: Some(Vec3::ZERO),
+            ..play
+        };
+        s.play(&fs, &from_entity, 0.0);
         assert_eq!(s.counts().0, 0);
-        s.spawn_on_tag(&fs, "fx/tag.efx", tag, pose, 0.0);
+        s.play(&fs, &play, 0.0);
         assert_eq!(s.counts().0, 1);
     }
 
@@ -5769,7 +5766,11 @@ mod tests {
         rel.flags |= attr::RELATIVE;
         let mut s = sys_with_files(&[("fx/flash.efx", vec![rel, still_particle()])]);
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         assert_eq!(s.counts().0, 1);
     }
 
@@ -5784,14 +5785,15 @@ mod tests {
         };
         let mut alone = FxSystem::new();
         alone.set_view(Vec3::ZERO);
-        alone.spawn_effect_for_test(
+        play_effect(
+            &mut alone,
             efx::parse(&fs.read("fx/explosions/grenade2.efx").unwrap()),
             at,
             0.0,
         );
         let mut s = FxSystem::new();
         s.set_view(Vec3::ZERO);
-        s.spawn(&fs, "fx/explosions/grenade2.efx", at, 0.0);
+        s.play(&fs, &Play::at("fx/explosions/grenade2.efx", at), 0.0);
         assert!(s.counts().0 > alone.counts().0, "the runner's flash");
         let mut emitted = 0;
         for i in 1..=10 {
@@ -5815,7 +5817,7 @@ mod tests {
         let extents = |e: &Emitter| {
             let mut s = sys_with_files(&[("fx/flash.efx", vec![e.clone()])]);
             let at = SpawnAt::Point { pos: Vec3::ZERO };
-            s.spawn(&Pk3Fs::empty(), "fx/flash.efx", at, 0.0);
+            s.play(&Pk3Fs::empty(), &Play::at("fx/flash.efx", at), 0.0);
             let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.5)[0];
             let [a, _, c, _] = q.verts.map(Vec3::from);
             ((c.x - a.x).abs() / 2.0, (c.z - a.z).abs() / 2.0)
@@ -5898,7 +5900,11 @@ mod tests {
         );
         let mut fx = FxSystem::new();
         let pos = Vec3::new(1.0, 2.0, 3.0);
-        fx.spawn(&fs, "fx/test/shake.efx", SpawnAt::Point { pos }, 0.0);
+        fx.play(
+            &fs,
+            &Play::at("fx/test/shake.efx", SpawnAt::Point { pos }),
+            0.0,
+        );
         assert_eq!(
             fx.take_shakes(),
             [Shake {
@@ -5920,8 +5926,8 @@ mod tests {
             em.life = R1::fixed(5000.0);
             Effect { emitters: vec![em] }
         };
-        fx.spawn_effect_for_test(effect(), SpawnAt::Point { pos: Vec3::ZERO }, 1.0);
-        fx.spawn_effect_for_test(effect(), SpawnAt::Point { pos: Vec3::ZERO }, 2.5);
+        play_effect(&mut fx, effect(), SpawnAt::Point { pos: Vec3::ZERO }, 1.0);
+        play_effect(&mut fx, effect(), SpawnAt::Point { pos: Vec3::ZERO }, 2.5);
         fx.rewind(1000.0);
         fx.step(0.0, 3.0, None);
         assert_eq!(fx.particles.len(), 1);
