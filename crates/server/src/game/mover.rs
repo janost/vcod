@@ -59,6 +59,14 @@ impl Plan {
         bg_evaluate(self.stored, &self.current, t)
     }
 
+    /// A script's write on the group: it rests at `at` and owes no notify.
+    fn stand(&mut self, at: Vec3) {
+        if self.started {
+            self.current = stationary(at);
+            self.notify = None;
+        }
+    }
+
     /// `G_MoverTeam`'s blocked arm: the running segment starts a frame later. Retail shifts a
     /// stationary group's `trTime` too (movers doc 12).
     fn stall(&mut self, frame_ms: i32) {
@@ -435,29 +443,20 @@ impl Movers {
         self.rows.remove(&id);
     }
 
-    /// A script `.origin` write on a mover whose position rests: it stands at `at`. One that moves is
-    /// left to its plan, where retail stops it (movers doc 9.1).
+    /// `G_SetOrigin` on a mover (movers doc 9.1): its move ends at `at`, with no notify.
     pub fn set_origin(&mut self, id: EntId, at: Vec3) {
-        let Some(m) = self.rows.get_mut(&id) else {
-            return;
-        };
-        if m.pos.notify.is_none() {
-            if m.pos.started {
-                m.pos.current = stationary(at);
-            }
+        if let Some(m) = self.rows.get_mut(&id) {
+            m.pos.stand(at);
             if let Some(c) = m.clip.as_mut() {
                 c.0 = at;
             }
         }
     }
 
-    /// [`Self::set_origin`]'s twin for `.angles` (`Scr_SetAngles`).
+    /// [`Self::set_origin`]'s twin for `.angles` (`G_SetAngle`).
     pub fn set_angles(&mut self, id: EntId, at: Vec3) {
-        let Some(m) = self.rows.get_mut(&id) else {
-            return;
-        };
-        if m.apos.started && m.apos.notify.is_none() {
-            m.apos.current = stationary(at);
+        if let Some(m) = self.rows.get_mut(&id) {
+            m.apos.stand(at);
             if let Some(c) = m.clip.as_mut() {
                 c.1 = at;
             }
@@ -748,16 +747,11 @@ fn reached_script(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
         if !apos {
             continue;
         }
-        // Quantized after the link, so no link snaps it. A trace turns a brush model by
-        // `r.currentAngles` as it finds them, so these clip with no link (movers doc 22).
+        // Quantized after the link, so no link snaps it.
         let a = (host.profile.reached_angles)(at);
         let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(a.into()));
-        if let Some(model) = submodel(host, id) {
-            let (origin, _) = pose(host, cx, id);
-            if let Some(world) = &host.world {
-                world.collision.set_model_pose(model, origin, a);
-            }
-        }
+        let (origin, _) = pose(host, cx, id);
+        host.pose_clip(id, origin, a);
     }
 }
 
