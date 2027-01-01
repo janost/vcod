@@ -43,6 +43,8 @@ pub struct ChannelRow {
     pub restricted: bool,
     /// A full pool gives up no voice of a higher one than the newcomer's.
     pub priority: i32,
+    /// At this many voices of the row a new one does not start.
+    pub max_voices: u8,
 }
 
 impl Channel {
@@ -62,6 +64,7 @@ impl Channel {
             ),
             restricted: !matches!(self, Channel::Auto | Channel::Auto2d),
             priority: self as i32,
+            max_voices: u8::MAX,
         }
     }
 

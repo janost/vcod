@@ -230,6 +230,8 @@ pub(crate) struct AudioProfile {
     /// CoD4: a `null.wav` of a restricted row ends that row's voices on its entity
     /// (cod4-sound.md 3.1).
     pub(crate) silent_row_ends: bool,
+    /// CoD4's voice pools (cod4-sound.md 3.1).
+    pub(crate) cod4_pools: bool,
     pub(crate) ambient: AmbientRule,
     /// United Offensive: `loopFireSound`, the sound blends and the `lod` pick.
     pub(crate) uo: bool,
@@ -244,6 +246,7 @@ impl AudioProfile {
         slave_lerp: false,
         chain_secondaries: false,
         silent_row_ends: false,
+        cod4_pools: false,
         ambient: AmbientRule::Crossfade,
         uo: false,
     };
@@ -272,6 +275,7 @@ impl AudioProfile {
         slave_lerp: true,
         chain_secondaries: true,
         silent_row_ends: true,
+        cod4_pools: true,
         ambient: AmbientRule::CrossfadeBoth,
         ..AudioProfile::COD1
     };
@@ -434,6 +438,9 @@ impl AudioSystem {
         let mut table = VoiceTable::new();
         if profile.slave_lerp {
             table.use_slave_lerp();
+        }
+        if profile.cod4_pools {
+            table.use_cod4_pools();
         }
         AudioSystem {
             profile,
@@ -1194,14 +1201,15 @@ impl AudioSystem {
                         if num == cues::MUSIC_ENTITY || cues::AMBIENT_SLOTS.contains(&num)
                 ),
             },
+            &self.listener,
             |id| {
                 self.handles
                     .get(&id)
                     .is_some_and(|h| h.state() == PlaybackState::Stopped)
             },
         ) else {
-            // Every slot was held by voices this sound may not steal;
-            // retail's allocator comes up empty in the same case.
+            // Its row is at its limit, or every slot was held by voices this sound
+            // may not steal; retail's allocator comes up empty in the same case.
             self.stats.drops += 1;
             return None;
         };
@@ -1567,7 +1575,7 @@ mod tests {
             duration_ms: Some(500),
             protected: false,
         };
-        assert!(a.table.add(v, |_| false).is_some());
+        assert!(a.table.add(v, &Listener::default(), |_| false).is_some());
         a.stop_all();
         assert!(a.table.is_empty());
     }
