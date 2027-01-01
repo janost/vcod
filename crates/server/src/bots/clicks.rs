@@ -61,14 +61,14 @@ fn layout(m: &UiMenu) -> (String, Layout) {
     (m.name.clone(), menu)
 }
 
-fn commands(script: &[String]) -> Vec<Cmd> {
+fn commands(script: &[String]) -> String {
     let mut text = String::new();
     for mut words in script_commands(script) {
         words[0] = words[0].to_ascii_lowercase().replace("cvar", "dvar");
         text.extend(words.iter().map(|w| format!("\"{w}\" ")));
         text.push(';');
     }
-    Cmd::parse(&text)
+    text
 }
 
 /// What the bot's client shows: the open menus and what they and the server set.
@@ -411,15 +411,15 @@ impl<W: BotWorld> Seat<'_, W> {
         (live.into_iter())
             .filter(|&i| {
                 let action = &m.items[i].action;
-                let shows = action.iter().any(|c| matches!(c, Cmd::Show(_)));
+                let shows = Cmd::parse(action).iter().any(|c| matches!(c, Cmd::Show(_)));
                 shows || self.leads(action, &mut HashSet::new())
             })
             .collect()
     }
 
     /// Whether `script` answers the server, itself or through a menu it opens.
-    fn leads(&mut self, script: &[Cmd], seen: &mut HashSet<String>) -> bool {
-        script.iter().any(|c| match self.opens(c) {
+    fn leads(&mut self, script: &str, seen: &mut HashSet<String>) -> bool {
+        Cmd::parse(script).iter().any(|c| match self.opens(c) {
             _ if matches!(c, Cmd::Response(_)) => true,
             Some(name) if seen.insert(name.to_ascii_lowercase()) => {
                 let menu = self.menu(name);
@@ -446,8 +446,8 @@ impl<W: BotWorld> Seat<'_, W> {
         }
     }
 
-    fn run(&mut self, menu: &str, script: &[Cmd], depth: u32) {
-        for c in script {
+    fn run(&mut self, menu: &str, script: &str, depth: u32) {
+        for c in &Cmd::parse(script) {
             self.commands += 1;
             if self.commands > MAX_COMMANDS || depth > MAX_DEPTH {
                 return;
@@ -528,8 +528,8 @@ impl<W: BotWorld> Seat<'_, W> {
     }
 }
 
-fn responds(script: &[Cmd], answer: &str) -> bool {
-    (script.iter()).any(|c| matches!(c, Cmd::Response(r) if r == answer))
+fn responds(script: &str, answer: &str) -> bool {
+    (Cmd::parse(script).iter()).any(|c| matches!(c, Cmd::Response(r) if r == answer))
 }
 
 #[cfg(test)]
