@@ -145,9 +145,8 @@ impl AudioSystem {
         }
     }
 
-    /// United Offensive's per-frame refresh of a playing loop (`CoDUOMP.exe`
-    /// 0x4523c0): volume to `vol_min`, a fixed pitch set again, stopped past
-    /// `dist_max` (0x452870; coduo-diff.md 19.1, "MG fire loop").
+    /// CoD 1's refresh of a playing loop (1.1 CoDMP.exe 0x44d250, UO's 0x4523c0): volume to
+    /// `vol_min`, a fixed pitch set again, stopped past `dist_max` (cod11-sound-system.md 2).
     fn refresh_loop(&mut self, id: VoiceId, alias: &str, source: Source) {
         let cue = Cue::new(alias, source);
         let Some(r) = self.pick_row(&cue, false) else {
@@ -421,7 +420,10 @@ impl AudioSystem {
             };
             if let Some(&LoopVoice { id, looping, .. }) = voices.get(&ent) {
                 // Still live, or a non-looping row already played once.
-                if looping && self.profile.uo && self.table.looping(id).is_some() {
+                if looping
+                    && self.profile.aliases == AliasSource::Cod1Csv
+                    && self.table.looping(id).is_some()
+                {
                     self.refresh_loop(id, alias, Source::Entity { num: ent, pos });
                 }
                 if !looping || self.table.looping(id).is_some() {

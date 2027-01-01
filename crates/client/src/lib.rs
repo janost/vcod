@@ -1334,7 +1334,12 @@ fn run() -> Result<()> {
             format!("{} — connecting", version_tag()),
         )
     } else if let Some((map, bsp, source)) = local {
-        audio.on_gamestate(&map);
+        // The alias rows name a single-player level without the `mp/`.
+        let file = |dir: &str| fs.exists(&format!("maps/{dir}{map}.bsp"));
+        match file("") && !file("mp/") {
+            true => audio.on_gamestate(&format!("maps/{map}")),
+            false => audio.on_gamestate(&map),
+        }
         // CoD2 runs no script in fly mode: the map's own fog call stands in
         let fog = if cod2_fly {
             fs.load::<RawFile>(&format!("maps/mp/{map}.gsc"))

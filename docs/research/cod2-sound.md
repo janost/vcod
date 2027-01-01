@@ -300,7 +300,9 @@ store). Else, on the lowercased cell: a cell starting `!` starts out excluding
 word (the byte before at most `!`, the byte after below `!`) keeps that; not
 found, it flips, unless the level is not `menu` and the cell's remainder after
 the last partial hit equals the system string, `all_mp` on the client.
-INFERRED (the branches). So `!mp_toujane` drops a row on mp_toujane only,
+INFERRED (the branches). The level's name is bare on the Windows client:
+0x42e380 drops `maps/mp/`, else `maps/`, and the extension
+(0x42e396..0x42e3d3). VERIFIED (the instructions). So `!mp_toujane` drops a row on mp_toujane only,
 `mp_toujane mp_burgundy` keeps it on those two only, and `all_mp` keeps it
 everywhere. INFERRED.
 

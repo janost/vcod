@@ -1343,14 +1343,16 @@ compare at 0x4f9dc2..0x4fa24f and the stores after them):
   quad. The centre is their average (`* 0.25`, 0x568ed0); the half-width
   is the first vertex's distance to it times 0.707 (0x5691cc); the quad is
   stamped through 0x50fe20 along the view's left and up axes (0x16d8b60,
-  0x16d8b6c) with texture coordinates 0,0 to 1,1 and the first vertex's
+  0x16d8b6c) with texture coordinates 0,0 to 1,1, the same in the texture's
+  array and the lightmap's (0x17dff60, 0x17fff60), and the first vertex's
   colour. A vertex count not a multiple of 4 warns "Autosprite shader %s
   had odd vertex count".
 - VERIFIED, 0x514330 (autosprite2): per six indices it measures the six
   triangle edges, takes the two shortest as the quad's ends, and moves
   each end's two vertices to its midpoint plus and minus
   `normalize((mid1 - mid0) x forward) * 0.5 * |end|` (forward 0x16d8b54,
-  the 0.5 at 0x568f38). INFERRED, from the decompile's pointer shuffling:
+  the 0.5 at 0x568f38). It writes neither array of texture coordinates, so
+  the ribbon keeps its place in the lightmap. INFERRED, from the decompile's pointer shuffling:
   which vertex of an end takes the minus side follows the edge's direction
   in the index list, as Q3's AutospriteDeform2 does.
 
@@ -1407,14 +1409,14 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   the whole would. flap scales by `uv.x` or `uv.y`. A rate of 0 drops the
   spread term, as retail does.
 - autosprite: at load each quad's vertices take the centre as position,
-  their stamp corner as uv and the half-width in `lm_uv.x`, and the quad's
-  indices become the stamp's (0, 1, 3, 3, 1, 2). The vertex shader offsets
+  their stamp corner as both coordinates and a normal as long as the
+  half-width, and the quad's indices become the stamp's (0, 1, 3, 3, 1, 2). The vertex shader offsets
   along the view's right and up, read off `view_proj`'s first two rows.
   Props are encoded in `props::build`, map soups in
   `encode_world_sprites` (renderer).
-- autosprite2: at load each vertex takes its end's midpoint, the axis
-  between the midpoints as its normal and its signed half end-length; the
-  vertex shader crosses the axis with the view forward. vcod picks each
+- autosprite2: at load each vertex takes its end's midpoint and, as its
+  normal, the axis between the midpoints, as long as half the end and turned
+  about on one side; the vertex shader crosses it with the view forward. vcod picks each
   vertex's side as the one that puts it back where it was seen face on.
 - Deformed props draw two-sided like every prop; a stock autosprite stage
   is additive, so winding does not show.
@@ -1821,6 +1823,20 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   0x4fc732); with one it builds the shader from its type (0x4fc0c0, called
   at 0x4fc748) and never reads a script (0x4fbde0 runs only on the no-`@`
   branch at 0x4fc775).
+- VERIFIED (the instructions), 0x4fc440: a name with no script and no `@` is
+  opaque on both branches of a world surface, lightmapped and vertex-lit: no
+  alphaFunc and no blend, so nothing reads the image's alpha. VERIFIED, a
+  census of every stock MP `.bsp`: no such material has an image with alpha
+  under 128. mp_berlin's `textures/notexture` has no file: retail draws the
+  default image there opaque and unlit (32, 32, 32), vcod times the lightmap.
+  VERIFIED (live).
+- VERIFIED, pak4 `shadertypes/world/metal_objective.stype`, the one world type
+  with stages past the lightmap: a white image added at `rgbGen constLighting
+  ( 0.10 0.079 0.031 )`, then once more with `alphaGen wave sin -0.1 1.1 0 .5`
+  under `GL_SRC_ALPHA GL_ONE`. Of the stock MP maps UO's mp_streets alone has
+  such a surface. vcod draws it by its template; over one pulse of 2 s the
+  frame there is in step with retail's, each colour within 2 of 255. VERIFIED
+  (live).
 - VERIFIED, pak4 `shadertypes/world/` and UO's `pakuo01`: `cloth_blend`,
   `glass_blend_in`, `glass_blend_out`, `foliage_blend` and UO's
   `dirt_blend` are one stage, `map $texturename`, `rgbGen exactVertex`,
