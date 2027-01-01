@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 
+use super::super::weapon::WeaponDef;
 use super::super::*;
 use super::{ProneCheck, check_prone, gunner_arcs};
 
@@ -195,6 +196,42 @@ fn prone_down_and_up_on_the_flat() {
         &snap(&ps),
         "pmf 0x0 ef 0x0 eye 60.0/60 o Vec3(0.0, 0.0, 0.125) view [0.0, 30.000002, 0.0] delta [0.0, 30.0, 0.0] dir 30.000002 dirpitch -0.0 torsopitch -0.0 pitches 3.0356396e-6 8.717179e-6 lean 0.0 ev 0 [0, 0, 0, 0] [0, 0, 0, 0]",
     );
+    // With a weapon in hand, standing and already prone: the flags and the event of one cmd.
+    let press = |ps: &mut PlayerState, blocks_prone| {
+        ps.weapon = 1;
+        let held = WeaponDef {
+            blocks_prone,
+            ..WeaponDef::default()
+        };
+        let defs = vec![WeaponDef::default(), held];
+        let c = Cmd {
+            server_time: ps.command_time + 50,
+            buttons: button::PRONE,
+            weapon: 1,
+            ..Default::default()
+        };
+        let (mut old, none) = (Cmd::default(), WeaponMove::NONE);
+        player_step_armed(ps, &c, &mut old, &w, Rules::default(), none, &defs);
+        let forced = [ev::STANCE_FORCE_STAND, ev::STANCE_FORCE_CROUCH]
+            .into_iter()
+            .find(|&e| ps.events.contains(&(e as _)));
+        (ps.pm_flags & pmf::PRONE_REFUSED != 0, forced)
+    };
+    for (blocks, want) in [
+        (false, [(false, None); 2]),
+        (
+            true,
+            [
+                (true, Some(ev::STANCE_FORCE_STAND)),
+                (true, Some(ev::STANCE_FORCE_CROUCH)),
+            ],
+        ),
+    ] {
+        let mut prone = standing(0.125, 30.0);
+        run(&w, &mut prone, 12, button::PRONE, 0.0, (0, 0));
+        let got = [&mut standing(0.125, 30.0), &mut prone].map(|ps| press(ps, blocks));
+        assert_eq!(got, want, "a weapon with blocksProne {blocks}");
+    }
 }
 
 #[test]

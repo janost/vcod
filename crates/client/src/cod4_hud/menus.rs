@@ -320,7 +320,7 @@ impl Cod4Hud {
                 }
                 let [red, green, blue, _] = it.fore_color;
                 let held = l.weapon(&self.weapons, s.level.drawn_view?.weapon);
-                let t = tr(match held.is_some_and(|d| d.blocks_prone) {
+                let t = tr(match held.is_some_and(|d| d.def.blocks_prone) {
                     true => "CGAME_PRONE_BLOCKED_WEAPON",
                     false => "CGAME_PRONE_BLOCKED",
                 });
@@ -485,7 +485,7 @@ mod tests {
         assert!(line(&hud, &faded, at + 699).is_some(), "1699 ms after it");
         assert_eq!(line(&hud, &faded, at + 700), None, "1700 ms after it");
         for w in hud.loaded.as_mut().unwrap().weapon_hud.values_mut() {
-            w.blocks_prone = true;
+            w.def.blocks_prone = true;
         }
         kept.server_set("cg_hudProneY", "-100");
         let line = line(&hud, &kept, at).unwrap();

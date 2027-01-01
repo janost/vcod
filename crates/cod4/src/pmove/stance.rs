@@ -902,9 +902,13 @@ fn update_lean(pm: &mut Pmove, msec: f32) {
     }
 }
 
-/// `PM_CheckDuck`'s prone test (0x8058f20, also built alone at 0x8056a7e). 1.7 also refuses a
-/// weapon whose def has +0x54c set (0x80609de), which the model does not read.
+/// `PM_CheckDuck`'s prone test (0x8058f20, also built alone at 0x8056a7e), the weapon's
+/// `blocksProne` (0x80609de) first: it refuses a prone body too.
 fn may_lie_down(pm: &mut Pmove) -> bool {
+    let held = pm.defs.and_then(|d| d.def(pm.ps.weapon));
+    if held.is_some_and(|d| d.blocks_prone) {
+        return false;
+    }
     if pm.ps.pm_flags & pmf::PRONE != 0 {
         return true;
     }
