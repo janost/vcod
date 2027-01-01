@@ -954,9 +954,9 @@ replays the probe.
   `exec`, `isValidPlayer`, `getFullClipAmmo`. The stock UO MP scripts call
   about 45 builtins no 1.1 table has (VERIFIED, `dump_builtins.py` on 1.1
   against the scripts' call sites).
-- New engine notifies: `activated`, `deactivated`, `turret_fire`,
-  `turret_alt_fire`, `turret_gunner_fire`, `overheating`,
-  `vehicle_collision` on vehicles; `vehicle_activated`,
+- New engine notifies: `activated`, `deactivated` and `overheating` on
+  vehicles and turrets (21.3.2), `turret_fire`, `turret_alt_fire`,
+  `turret_gunner_fire`, `vehicle_collision` on vehicles; `vehicle_activated`,
   `vehicle_deactivated`, `artillery` on players (INFERRED from the scripts'
   `waittill`s and the notifying code).
 - Fields (VERIFIED): entity `vehicletype`, `capturing`, `vehicle_owner`;
@@ -3976,6 +3976,21 @@ ours handed the struck player the blast point 4 units off the face.
   capture's 301 lines, every printed digit, with ours holding the trigger
   as many frames as retail's heat rose. 1.1 and 1.5 do not compile these
   methods, so the probe is UO's alone.
+
+#### 21.3.2 A manned gun's notifies
+
+- `turret_use` (0x6c919) ends in `Scr_Notify(gun, activated, 1)` with its
+  third argument, the activator, as the one argument, and
+  `G_ClientStopUsingTurret` (0x6bcc8) in `Scr_Notify(gun, deactivated, 0)`
+  (INFERRED (decompile)). A vehicle's `activated` has the seat ahead of the
+  player (`coduo-vehicles.md` 11.1). `_turret_gmi.gsc` waits for both on
+  every gun, `_flak_gmi.gsc` only on its `script_vehicle`.
+- VERIFIED, live (retail 1.51b and its recorded demo, `tdm` on mp_carentan):
+  a gunner who mounts at 91000 ms, fires from 92500 to 93500 and lets go at
+  95000 is sent the bar at (502, 450) 128 by 4 from 91150, 126 by 5 from
+  91250, 122 at 92650 and 99 at 93550, white turning red with it, both
+  elements gone at 95100. vcod's 26 rows over the same script are the same in
+  every field and ms.
 
 #### 21.3.3 A flesh hit names the gun
 
