@@ -3,6 +3,8 @@
 //! failures.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -23,11 +25,21 @@ pub struct SoundBank {
     /// Streamed files that did not open, lower-cased: the ambient and the
     /// loops ask again every frame.
     bad_streams: HashSet<String>,
+    held: Arc<Held>,
     /// Read or decode failures, counted once per file.
     pub failures: u64,
     /// The mixer rate `mss_khz` picked ([`mixer_rate`]); a file above it
     /// is resampled down to it once, at decode. 0 keeps every file as is.
     pub rate: u32,
+}
+
+/// What the bank's decodes share.
+#[derive(Default)]
+struct Held {
+    /// The decoded frames, those nobody asked for again too.
+    frames: AtomicU64,
+    /// A decode holds one of these, as each may need 200 MB while it runs.
+    turns: [Mutex<()>; 4],
 }
 
 /// A loaded (not streamed) file from its first ask on; one with neither job nor data is missing
@@ -65,6 +77,10 @@ pub fn mixer_rate(khz: i32) -> u32 {
 /// vcod's cap on a loaded (not streamed) sound, about six minutes at
 /// 44.1 kHz, 128 MiB decoded: a pak's file decodes whole before it plays.
 const MAX_STATIC_FRAMES: u64 = 1 << 24;
+
+/// The most frames the bank keeps, 1 GiB. Past half of them it forgets the sounds that do not
+/// play. The longest file of the installs, CoD4's `emt_distant_war3.wav`, has 8.9M.
+const MAX_HELD_FRAMES: u64 = 8 * MAX_STATIC_FRAMES;
 
 /// The bytes that hold a sound's header: every stock WAV's lies in its first 1024.
 const HEAD_LEN: usize = 4096;
@@ -115,6 +131,20 @@ fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<Decoded, String> {
     })
 }
 
+impl Held {
+    /// Counts `d`; `Err` when the bank is full.
+    fn take(&self, d: Decoded) -> Result<Decoded, String> {
+        let n = d.data.frames.len() as u64;
+        if self.frames.fetch_add(n, Ordering::Relaxed) + n > MAX_HELD_FRAMES {
+            self.frames.fetch_sub(n, Ordering::Relaxed);
+            return Err(format!(
+                "not loaded, the sounds in use pass {MAX_HELD_FRAMES} frames"
+            ));
+        }
+        Ok(d)
+    }
+}
+
 /// Alias `file` values are relative to `sound/`; some carry a leading slash.
 pub(crate) fn sound_path(file: &str) -> String {
     format!("sound/{}", file.trim_start_matches('/'))
@@ -152,6 +182,8 @@ impl SoundBank {
         if !self.cache.contains_key(&key) {
             let path = sound_path(file);
             let rate = self.rate;
+            self.make_room();
+            let (held, turn) = (self.held.clone(), self.cache.len() % self.held.turns.len());
             let mut found = fs.found(&path);
             if found.is_none() {
                 log::warn!("sound {path}: not found in pk3s");
@@ -163,9 +195,11 @@ impl SoundBank {
             });
             let job = found.map(|f| {
                 std::thread::spawn(move || {
+                    let _turn = held.turns[turn].lock();
                     let bytes = f.read().ok_or_else(|| "does not read".to_string());
                     bytes
                         .and_then(|b| decode(b, rate, MAX_STATIC_FRAMES))
+                        .and_then(|d| held.take(d))
                         .inspect_err(|e| log::warn!("sound {path}: {e}"))
                         .ok()
                 })
@@ -179,6 +213,22 @@ impl SoundBank {
         }
         let loaded = self.cache.get(&key)?;
         (loaded.job.is_some() || loaded.data.is_some()).then_some(loaded)
+    }
+
+    /// Forgets the decoded sounds that no voice plays when the bank is half full.
+    fn make_room(&mut self) {
+        let held = &self.held.frames;
+        if held.load(Ordering::Relaxed) <= MAX_HELD_FRAMES / 2 {
+            return;
+        }
+        self.cache.retain(|_, l| {
+            let idle = |d: &&Decoded| Arc::strong_count(&d.data.frames) == 1;
+            let Some(d) = l.data.as_ref().filter(idle) else {
+                return true;
+            };
+            held.fetch_sub(d.data.frames.len() as u64, Ordering::Relaxed);
+            false
+        });
     }
 
     /// The samples of a `file` that [`Self::load`] took: pending while it decodes, `None` when
@@ -332,6 +382,27 @@ pub(crate) mod tests {
         assert_eq!(decode(wav(5000), 0, 5000).unwrap().data.frames.len(), 5000);
         assert!(decode(wav(5001), 0, 5000).is_err());
         assert!(decode(b"not a sound".to_vec(), 0, 5000).is_err());
+    }
+
+    #[test]
+    fn a_full_bank_forgets_what_does_not_play_then_refuses() {
+        let mut fs = Pk3Fs::empty();
+        for name in ["a", "b", "c", "d"] {
+            fs.overlay(&format!("sound/{name}"), wav(100));
+        }
+        let mut bank = SoundBank::default();
+        let playing = bank.get(&fs, "a").unwrap().clone();
+        assert!(bank.get(&fs, "b").is_some());
+        let hold = |b: &SoundBank, n| b.held.frames.store(n, Ordering::Relaxed);
+        hold(&bank, MAX_HELD_FRAMES / 2);
+        assert!(bank.get(&fs, "c").is_some());
+        assert_eq!(bank.len(), 3);
+        hold(&bank, MAX_HELD_FRAMES + 200);
+        assert!(bank.get(&fs, "d").is_none());
+        assert_eq!(bank.len(), 2, "b and c are forgotten, a plays");
+        drop(playing);
+        hold(&bank, MAX_HELD_FRAMES);
+        assert!(bank.get(&fs, "b").is_some(), "a made room");
     }
 
     #[test]
