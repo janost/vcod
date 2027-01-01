@@ -14,7 +14,7 @@ use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::{EventTracker, GameEvent};
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
-use vcod_common::net::snapshot::{Snapshot, ViewOwner};
+use vcod_common::net::snapshot::{Snapshot, SnapshotRing, ViewOwner};
 use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
@@ -25,6 +25,7 @@ use vcod_common::weapon::WeaponDef;
 use super::cmds::CmdRing;
 use super::events::{self, PredictedEvents, SnapshotEvents};
 use super::predict::{Predictor, solid_bodies};
+use super::walk::SnapshotWalk;
 use crate::audio::cues::{self, CueCtx};
 use crate::fx::registry::{self, ResolveCtx, Resolved};
 use crate::fx::sim::TagPose;
@@ -65,6 +66,8 @@ struct Client<'a> {
     configstrings: &'a [String],
     tracked: PredictedEvents,
     snaps: SnapshotEvents,
+    ring: SnapshotRing,
+    walk: SnapshotWalk,
     predictor: Predictor,
     damage: DamageIndicators,
     tally: Tally,
@@ -84,6 +87,8 @@ impl<'a> Client<'a> {
             configstrings,
             tracked: PredictedEvents::default(),
             snaps: SnapshotEvents::default(),
+            ring: SnapshotRing::new(),
+            walk: SnapshotWalk::default(),
             predictor: Predictor::default(),
             damage: DamageIndicators::default(),
             tally: Tally::default(),
@@ -132,10 +137,11 @@ impl<'a> Client<'a> {
             self.tally.mounted_hits +=
                 usize::from(newest.ps.field_i32(p, "eFlags") & crate::turret::EF_MOUNTED != 0);
         }
+        self.ring.insert(newest.clone());
         let evs = events::frame_events(
             &mut self.tracked,
             &mut self.snaps,
-            (newest, Some(newest)),
+            &self.walk.frame(&self.ring, Some((newest, newest))),
             p,
             Some(self.client_num),
             own && predict::predictable(pm_type),

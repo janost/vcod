@@ -2749,7 +2749,8 @@ splits along the view drawn the frame before, kick, quake and turret
 included. vcod feeds it from `Hud::feed_damage` every frame before the
 snapshot's events, along the last drawn view (`Hud::drawn_view`; the
 playerstate's view before the first frame): on the newest snapshot's
-playerstate when it predicts, a followed player's `cg.snap`; the first
+playerstate when it predicts, a followed player's on each `cg.snap` the frame
+goes through; the first
 playerstate seen is the only baseline. VERIFIED, `CG_ProcessSnapshots`'s
 loop (0x300303d8..0x300303e6) calls the transition 0x3002fc80, whose
 respawn reset is at 0x300300cd, before 0x3002faa0, whose tail feeds a

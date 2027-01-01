@@ -43,6 +43,9 @@ pub struct GameEvent {
     pub e_type: i32,
     /// The carrier's `eFlags`, in 1.1's layout ([`Cod1Wire::eflags_to_v1`]).
     pub eflags: i32,
+    /// `angles2` and `time`: an earthquake's numbers. 0 on playerState events.
+    pub angles2: [f32; 3],
+    pub time: i32,
 }
 
 /// An event of the playerstate ring: it names no entity, client or attacker. The rest is 0.
@@ -62,6 +65,8 @@ impl Default for GameEvent {
             attacker_entity_num: -1,
             e_type: 0,
             eflags: 0,
+            angles2: [0.0; 3],
+            time: 0,
         }
     }
 }
@@ -218,15 +223,23 @@ impl EventTracker {
             return Vec::new();
         }
         self.last_message = Some(snap.message_num);
-        let mut out = Vec::new();
+        let mut out: Vec<_> = (self.drain_entities(snap, p).into_iter())
+            .map(|ev| (None, ev))
+            .collect();
+        out.extend((self.drain_ps(snap, p).into_iter()).map(|(seq, ev)| (Some(seq), ev)));
+        out
+    }
 
+    /// The entities' half of [`Self::drain_seq`], for each snapshot once.
+    pub fn drain_entities(&mut self, snap: &Snapshot, p: &Cod1Wire) -> Vec<GameEvent> {
+        let mut out = Vec::new();
         for (&num, es) in &snap.entities {
             let etype = es.get(p, EsField::EType);
             if let Some(event) = p.event_of(etype) {
                 let key = (etype, es.get(p, EsField::EventParm));
                 if self.fired.get(&num) != Some(&key) {
                     self.fired.insert(num, key);
-                    out.push((None, Self::event_from(es, p, num, event, key.1)));
+                    out.push(Self::event_from(es, p, num, event, key.1));
                 }
                 continue;
             }
@@ -244,14 +257,19 @@ impl EventTracker {
                 let slot = (i & 3) as usize;
                 let ev = (p.event_to_v1)(es.get(p, EsField::EVENTS[slot]));
                 let parm = es.get(p, EsField::EVENT_PARMS[slot]);
-                out.push((None, Self::event_from(es, p, num, ev, parm)));
+                out.push(Self::event_from(es, p, num, ev, parm));
             }
         }
         // Forget entities gone from this snapshot so slot reuse refires.
         self.seq.retain(|n, _| snap.entities.contains_key(n));
         self.fired.retain(|n, _| snap.entities.contains_key(n));
+        out
+    }
 
-        // playerState ring; entity_num u32::MAX marks the view.
+    /// The playerstate's half of [`Self::drain_seq`]: what its ring holds past the last one drained.
+    /// `entity_num` `u32::MAX` marks the view.
+    pub fn drain_ps(&mut self, snap: &Snapshot, p: &Cod1Wire) -> Vec<(i32, GameEvent)> {
+        let mut out = Vec::new();
         let cur = snap.ps.get(p, PsField::EventSequence);
         let events = PsField::EVENTS.map(|f| snap.ps.get(p, f));
         if let Some((prev, old)) = self.ps_prev.replace((cur, events)) {
@@ -261,7 +279,7 @@ impl EventTracker {
                     continue;
                 }
                 out.push((
-                    Some(i & 0xff),
+                    i & 0xff,
                     GameEvent {
                         event: (p.event_to_v1)(events[slot]),
                         parm: snap.ps.get(p, PsField::EVENT_PARMS[slot]),
@@ -297,6 +315,8 @@ impl EventTracker {
             attacker_entity_num: es.get(p, EsField::AttackerEntityNum),
             e_type: es.get(p, EsField::EType),
             eflags: es.get(p, EsField::EFlags),
+            angles2: EsField::ANGLES2.map(|f| es.get_f32(p, f)),
+            time: es.get(p, EsField::Time),
         }
     }
 }

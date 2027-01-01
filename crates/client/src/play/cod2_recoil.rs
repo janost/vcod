@@ -155,6 +155,7 @@ pub(super) mod tests {
             weapon: 3,
             surf: 0,
             other_entity: 0,
+            attacker: 1022,
             time: 0,
             scale: 0,
             pos: Vec3::ZERO,

@@ -18,16 +18,17 @@ pub struct MissileTrails {
 
 impl MissileTrails {
     /// The drawn snapshot's missiles whose trail starts now, with its path and where `pose` has
-    /// their tag; one not drawn yet waits.
+    /// their tag; one not drawn yet waits. `passed` are the snapshots since the last frame's.
     pub fn frame(
         &mut self,
         snap: &Snapshot,
+        passed: &[&Snapshot],
         p: &Cod1Wire,
         weapons: &[Option<WeaponDef>],
         mut pose: impl FnMut(u32) -> Option<TagPose>,
     ) -> Vec<(u32, String, TagPose)> {
         let made = &mut self.made;
-        made.retain(|n| snap.entities.contains_key(n));
+        made.retain(|n| passed.iter().all(|s| s.entities.contains_key(n)));
         snap.entities
             .iter()
             .filter(|(_, e)| {
@@ -82,6 +83,7 @@ mod tests {
             (vec![(9, rocket.clone())], true, 0),
             // the number comes back on a new rocket
             (vec![], true, 0),
+            (vec![(9, rocket.clone())], true, 1),
             (vec![(9, rocket)], true, 1),
         ];
         let mut trails = MissileTrails::default();
@@ -91,7 +93,14 @@ mod tests {
                 ..Snapshot::default()
             };
             let pose = TagPose::along(Vec3::ZERO, Vec3::X);
-            let out = trails.frame(&snap, p, &weapons, |_| drawn.then_some(pose));
+            // the last frame is long: the number was gone and came back in it
+            let gone = Snapshot::default();
+            let passed = if i == 6 {
+                vec![&gone, &snap]
+            } else {
+                vec![&snap]
+            };
+            let out = trails.frame(&snap, &passed, p, &weapons, |_| drawn.then_some(pose));
             assert_eq!(out.len(), plays, "frame {i}");
         }
     }
