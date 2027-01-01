@@ -212,9 +212,11 @@ fn linked_entities_follow_their_parents_like_retail() {
     let mut bad = Vec::new();
     // The link itself moves nothing: the pose after the call is the one
     // before it.
-    let (r, o) = (&retail.once["linked"], &ours.once["linked"]);
-    if diff(&common::vectors(r), &common::vectors(o)) > TOL {
-        bad.push(format!("linked: retail {r} ours {o}"));
+    for (key, tol) in [("linked", TOL), ("linked_pl", TAG_TOL)] {
+        let (r, o) = (&retail.once[key], &ours.once[key]);
+        if diff(&common::vectors(r), &common::vectors(o)) > tol {
+            bad.push(format!("{key}: retail {r} ours {o}"));
+        }
     }
     for (phase, rows) in &retail.rows {
         let o = ours
@@ -305,7 +307,7 @@ fn the_linked_model_goes_out_interpolated_at_the_frames_pose() {
     let ours = capture(run.log.iter().map(String::as_str));
     let (rs, os) = (retail.starts["bm_up"], ours.starts["bm_up"]);
     let mut bad = Vec::new();
-    let mut seen = 0;
+    let (mut seen, mut missed) = (Vec::new(), Vec::new());
     for line in std::fs::read_to_string(WIRE).unwrap().lines() {
         let t: Vec<&str> = line.split_whitespace().collect();
         if t.first() != Some(&"entity") {
@@ -331,16 +333,18 @@ fn the_linked_model_goes_out_interpolated_at_the_frames_pose() {
             .unwrap();
         let model = ent_number(&run.log, "b").unwrap();
         let Some((pos, apos)) = run.wire.get(&model).and_then(|w| w.get(&(os + st - rs))) else {
+            missed.push(st);
             continue;
         };
-        seen += 1;
+        seen.push(st);
         let d = (pos.base - glam::Vec3::from(v[0])).abs().max_element();
         // The wire's one decimal.
         if pos.tr_type != tr_pos || apos.tr_type != tr_pos || d > 0.05 + TOL {
             bad.push(format!("{st}: retail {line}\nours {pos:?} {apos:?}"));
         }
     }
-    assert!(seen > 100, "only {seen} snapshots compared");
+    let holes = common::holes(&seen, &missed);
+    assert!(holes.is_empty(), "no snapshot of ours at {holes:?}");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
 }
 
@@ -437,11 +441,11 @@ fn the_linked_turret_and_item_go_out_like_retail() {
     let ours = capture(run.log.iter().map(String::as_str));
     let retail_log: Vec<String> = retail_text.lines().map(str::to_string).collect();
     let mut bad = Vec::new();
-    let mut seen = 0;
     for (name, phase) in [("mg", "mg_up"), ("it", "item_air")] {
         let rn = ent_number(&retail_log, name).unwrap();
         let on = ent_number(&run.log, name).unwrap();
         let (rs, os) = (retail.starts[phase], ours.starts[phase]);
+        let (mut seen, mut missed) = (Vec::new(), Vec::new());
         for line in std::fs::read_to_string(WIRE2).unwrap().lines() {
             let t: Vec<&str> = line.split_whitespace().collect();
             if t.first() != Some(&"entity") || t[1].parse::<u32>().ok() != Some(rn) {
@@ -471,9 +475,10 @@ fn the_linked_turret_and_item_go_out_like_retail() {
             };
             let (pos_type, apos_type) = (field("pos", 2), field("apos", 2));
             let Some((pos, apos)) = run.wire.get(&on).and_then(|w| w.get(&(os + st - rs))) else {
+                missed.push(st);
                 continue;
             };
-            seen += 1;
+            seen.push(st);
             let d = (pos.base - glam::Vec3::from(v[0]))
                 .abs()
                 .max_element()
@@ -482,8 +487,9 @@ fn the_linked_turret_and_item_go_out_like_retail() {
                 bad.push(format!("{name} {st}: retail {line}\nours {pos:?} {apos:?}"));
             }
         }
+        let holes = common::holes(&seen, &missed);
+        assert!(holes.is_empty(), "{name}: no snapshot of ours at {holes:?}");
     }
-    assert!(seen > 50, "only {seen} snapshots compared");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
 }
 

@@ -650,7 +650,7 @@ fn the_talk_captures_fail_under_the_other_rules() {
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
         let r = replay(protocol, rules, &parse(protocol, &text), &worlds, &weapons);
         print(&format!("{file} under {rules:?}"), &r);
-        let off = r.count("fWeaponPosFrac") + r.count("pm_flags");
+        let off = r.count("fWeaponPosFrac");
         assert!(off > 20, "{file}: {off}");
     }
 }

@@ -7176,8 +7176,9 @@ floats into `apos.trBase` and `r.currentAngles` with no wrap). VERIFIED,
 skyrocket`): a rocket fired 80 degrees up with `trDelta` (344, 350, 2756)
 went out with `apos.trBase` (280.09662, 45.49534, 0): `vectoangles`' pitch,
 down positive and wrapped into [0, 360), not Q3's -79.9.
-`missile_edge_ab::launch_angles_match_retail_on_1_1` holds ours within the panzerfaust's 3.5 degree `adsSpread` of it (each server
-draws the spread off its own RNG). VERIFIED, `game.mp.uo.i386.so`: UO's
+`missile_edge_ab::launch_angles_match_retail_on_1_1` pins that `trDelta`, since
+each server draws the spread off its own RNG, and gets the same angles.
+VERIFIED, `game.mp.uo.i386.so`: UO's
 `fire_rocket` calls `vectoangles` (0x5ff25) on `s.pos.trDelta` after the
 three `fistp`s that truncate it (0x5fe8c..0x5fecc), then `G_SetAngle`
 (0x5ff3c). VERIFIED, `net/snapshots-uo-bazooka.bin`: `trDelta` (2799, 22,
