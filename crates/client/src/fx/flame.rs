@@ -7,6 +7,7 @@
 //! that doc's.
 
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 use vcod_common::clipmap::SURF_NOIMPACT;
 use vcod_common::fguard;
 use vcod_common::net::msg::{EsField, PsField};
@@ -42,6 +43,10 @@ const MAX_SIZE: f32 = 290.0;
 /// The pool's chunks (0x300255d8; coduo-diff.md 19.3.6, "The leak").
 const MAX_CHUNKS: usize = 0x2000;
 const FRAMES: f32 = 43.0;
+static FIRES: LazyLock<[Arc<str>; FRAMES as usize]> =
+    LazyLock::new(|| std::array::from_fn(|i| format!("flamethrowerFire{}", i + 2).into()));
+static SMOKES: LazyLock<[Arc<str>; 6]> =
+    LazyLock::new(|| std::array::from_fn(|i| format!("flameSmoke{}", i + 1).into()));
 /// A frame draws this many sprites nearer the eye than their size, and no more
 /// (`jg` at 0x30026da3).
 const NEAR_SPRITES: u32 = 51;
@@ -216,6 +221,11 @@ fn aim_of(dir: Vec3) -> Vec2 {
     Vec2::new(pitch, dir.y.atan2(dir.x).to_degrees())
 }
 
+/// Degrees in `-180..180`.
+fn wrap180(a: f32) -> f32 {
+    (a + 180.0).rem_euclid(360.0) - 180.0
+}
+
 /// Q3's `AngleVectors` forward.
 fn dir_of(aim: Vec2) -> Vec3 {
     let (sp, cp) = aim.x.to_radians().sin_cos();
@@ -242,9 +252,8 @@ fn owner_velocity(n: &Nozzle, last: Option<(Vec3, f64)>, now: f64) -> Vec3 {
 /// more the further the aim or the nozzle has moved since it left (19.3.2, "Its
 /// friction").
 fn chain_brake(fired: (Vec2, Vec3), now: (Vec2, Vec3)) -> f32 {
-    let wrap = |a: f32| (a + 180.0).rem_euclid(360.0) - 180.0;
     let turn = now.0 - fired.0;
-    let m = Vec2::new(wrap(turn.x), wrap(turn.y))
+    let m = Vec2::new(wrap180(turn.x), wrap180(turn.y))
         .length()
         .max(0.05 * now.1.distance(fired.1));
     let f = if m >= 30.5 {
@@ -701,8 +710,8 @@ impl FlameSystem {
             }
             if let Some(o) = self.owners.get_mut(&n.owner) {
                 let aim = aim_of(n.dir);
-                let wrap = |a: f32| ((a + 180.0).rem_euclid(360.0) - 180.0).abs();
-                let turn = wrap(aim.x - o.aim.x).max(wrap(aim.y - o.aim.y));
+                let turned = aim - o.aim;
+                let turn = wrap180(turned.x).abs().max(wrap180(turned.y).abs());
                 o.turn_rate = (turn / (dt_ms.max(0.1) / 1000.0)).min(200.0);
                 o.run_ms = (o.run_ms + dt_ms).min(1000.0);
                 o.aim = aim;
@@ -1290,12 +1299,8 @@ impl FlameSystem {
                 let (p, r) = sprite(c, view.eye, view.forward, &mut near)?;
                 let frac = fguard::clamp((now - c.born) as f32 / c.life, 0.0, 1.0);
                 let shader = match c.kind {
-                    Kind::Smoke(n) => format!("flameSmoke{n}"),
-                    _ => {
-                        let frame =
-                            fguard::clamp((frac * FRAMES).floor(), 0.0, FRAMES - 1.0) as i32 + 2;
-                        format!("flamethrowerFire{frame}")
-                    }
+                    Kind::Smoke(n) => &SMOKES[usize::from(n) - 1],
+                    _ => &FIRES[fguard::clamp((frac * FRAMES).floor(), 0.0, FRAMES - 1.0) as usize],
                 };
                 let [_, right, up] = angle_vectors_msvc(aim.with_z(c.roll.trunc()));
                 let (right, up) = (right * r, up * r);
@@ -1309,7 +1314,7 @@ impl FlameSystem {
                     ],
                     uvs: [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
                     rgba: colour(c.kind, frac, halve),
-                    shader: shader.into(),
+                    shader: shader.clone(),
                     depth_hack: false,
                 })
             })

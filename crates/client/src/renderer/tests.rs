@@ -2983,7 +2983,9 @@ mod uo {
         let Some((mut r, _errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
             return;
         };
-        r.set_fx_order(FxNames::Cod2(["smoke", "fire"].map(String::from).into()));
+        r.set_fx_order(FxNames::Cod2(
+            ["smoke", "fire"].map(std::sync::Arc::from).into(),
+        ));
         let quad = |blast: u32, shader: &str| {
             let mut q = frame_rig::fx_quad(glam::Vec3::ZERO, 0.0, 100.0, shader);
             q.blast = blast;
@@ -3017,7 +3019,9 @@ mod uo {
         let file = b"Cloud\n{\nlife 9000\nshaders\n[\ncloud\n]\n}\n\
             Particle\n{\nlife 9000\nshaders\n[\nsprite\n]\n}\n";
         fs.overlay("fx/a.efx", file.to_vec());
-        r.set_fx_order(FxNames::Cod2(["cloud", "sprite"].map(String::from).into()));
+        r.set_fx_order(FxNames::Cod2(
+            ["cloud", "sprite"].map(std::sync::Arc::from).into(),
+        ));
         for (cod4, order) in [(false, ["sprite", "cloud"]), (true, ["cloud", "sprite"])] {
             let mut effect = crate::fx::cod2::load(&fs, "fx/a").unwrap();
             effect.emitters.iter_mut().for_each(|e| e.cod4 = cod4);
@@ -3025,7 +3029,8 @@ mod uo {
             let at = crate::fx::sim::SpawnAt::Point {
                 pos: glam::Vec3::ZERO,
             };
-            fx.spawn_effect_for_test(effect, at, 0.0);
+            fx.insert("fx/a.efx", effect);
+            fx.play(&fs, &crate::fx::sim::Play::at("fx/a.efx", at), 0.0);
             fx.spawn_chained(&fs, 0.0);
             let eye = glam::Vec3::X * 100.0;
             r.set_fx_quads(

@@ -6,6 +6,7 @@
 use crate::fx::sim::FxQuad;
 use crate::fx::sim::due;
 use glam::Vec3;
+use std::sync::Arc;
 use vcod_common::fguard;
 
 /// The dvar defaults `CG_Init` registers (Mac 0x145214).
@@ -93,9 +94,11 @@ pub const COD4: Rules = Rules {
     }),
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Tracer {
     pub rules: Rules,
+    /// [`Rules::material`], for its quads to share.
+    pub material: Arc<str>,
     /// `trBase`: the muzzle.
     pub muzzle: Vec3,
     pub dir: Vec3,
@@ -117,6 +120,7 @@ impl Tracer {
         let life_ms = (dist * 1000.0 / rules.speed) as i32;
         Tracer {
             rules,
+            material: rules.material.into(),
             muzzle,
             dir: d.normalize_or_zero(),
             dist,
@@ -158,7 +162,7 @@ impl Tracer {
             ],
             uvs: [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]],
             rgba: [1.0; 4],
-            shader: self.rules.material.into(),
+            shader: self.material.clone(),
             depth_hack: false,
         }
     }
@@ -188,7 +192,7 @@ impl Tracer {
                     (wt, wh),
                     screw,
                     (eye, fwd, right, up),
-                    self.rules.material,
+                    &self.material,
                     out,
                 );
             }
@@ -205,7 +209,7 @@ pub(crate) fn beam(
     radius: (f32, f32),
     screw: Screw,
     view: (Vec3, Vec3, Vec3, Vec3),
-    material: &str,
+    material: &Arc<str>,
     out: &mut Vec<FxQuad>,
 ) {
     let (eye, fwd, right, up) = view;
@@ -217,7 +221,6 @@ pub(crate) fn beam(
     // `(int)(len * 8.0 / cg_tracerScrewDist)`; retail divides by a zero
     // count at the streak's last 12 units, vcod draws one segment there
     let n = ((len * 8.0 / screw.dist) as i32).max(1);
-    let shader: std::sync::Arc<str> = material.into();
     let side = |i: i32| {
         let a = i as f32 / n as f32;
         let w = WIGGLE[(i & 7) as usize];
@@ -230,7 +233,7 @@ pub(crate) fn beam(
         verts: verts.map(|v| v.to_array()),
         uvs,
         rgba: [1.0; 4],
-        shader: shader.clone(),
+        shader: material.clone(),
         depth_hack: false,
     };
     let (a0, a1) = side(0);
@@ -282,30 +285,12 @@ fn flat_delta(begin: Vec3, end: Vec3, eye: Vec3, fwd: Vec3, right: Vec3, up: Vec
 /// `CG_DrawTracer`'s width at an end `dist` from the eye: [`WIDTH`] up to
 /// [`SCALE_MIN_DIST`], then times `(dist - min) / range * scale` held to
 /// `[1, scale]`.
-#[cfg(test)]
-pub fn end_width(dist: f32) -> f32 {
-    rules_width(&COD2, dist)
-}
-
-/// [`end_width`] under `rules`.
 fn rules_width(r: &Rules, dist: f32) -> f32 {
     if r.scale == 1.0 {
         return r.width;
     }
-    let d = if SCALE_MIN_DIST != 0.0 {
-        dist - SCALE_MIN_DIST
-    } else {
-        dist
-    };
-    if d <= 0.0 {
-        return r.width;
-    }
-    let f = if SCALE_DIST_RANGE <= 0.0 {
-        r.scale
-    } else {
-        fguard::clamp(d / SCALE_DIST_RANGE * r.scale, 1.0, r.scale)
-    };
-    r.width * f
+    let grown = (dist - SCALE_MIN_DIST) / SCALE_DIST_RANGE * r.scale;
+    r.width * fguard::clamp(grown, 1.0, r.scale)
 }
 
 #[cfg(test)]
@@ -348,11 +333,11 @@ mod tests {
         assert_eq!(v[2].x, 0.0);
         assert!((v[0].z.abs() - 0.8).abs() < 1e-6 && v[0].y == 100.0);
         assert_eq!(v[0].z, -v[1].z);
-        assert_eq!(end_width(5000.0), WIDTH);
+        assert_eq!(rules_width(&COD2, 5000.0), WIDTH);
         // 5000 past the start: 10x, held at 1x below, 50x at most.
-        assert!((end_width(10000.0) - WIDTH * 10.0).abs() < 1e-4);
-        assert_eq!(end_width(5100.0), WIDTH);
-        assert_eq!(end_width(1e6), WIDTH * SCALE);
+        assert!((rules_width(&COD2, 10000.0) - WIDTH * 10.0).abs() < 1e-4);
+        assert_eq!(rules_width(&COD2, 5100.0), WIDTH);
+        assert_eq!(rules_width(&COD2, 1e6), WIDTH * SCALE);
     }
 
     /// `perp` is z here.

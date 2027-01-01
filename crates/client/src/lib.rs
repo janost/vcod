@@ -2011,17 +2011,19 @@ fn prewarm_level(
         live.scene.fx_model(r, fs, m);
     }
     laps.lap("effect models");
-    sprites.insert(fx::sim::TRACER_SHADER.to_string());
-    sprites.extend(head_icon::level_shaders(p, net.configstrings()));
+    sprites.insert(fx::cod2_tracer::MATERIAL.into());
+    sprites.extend((head_icon::level_shaders(p, net.configstrings()).into_iter()).map(Arc::from));
     // The blob shadows and the coronas draw through the mark pass.
-    marks.insert(blob_shadow::SHADOW_SHADER.to_string());
-    marks.insert(corona::SHADER.to_string());
-    r.prewarm_marks(fs, marks.iter().map(String::as_str));
+    marks.insert(blob_shadow::SHADOW_SHADER.into());
+    marks.insert(corona::SHADER.into());
+    r.prewarm_marks(fs, marks.iter().map(|s| &**s));
     laps.lap("marks");
-    r.prewarm_fx(fs, sprites.iter().map(String::as_str));
+    r.prewarm_fx(fs, sprites.iter().map(|s| &**s));
     // `CG_RegisterGraphics` has the tracer and the fixed icons ahead of the weapons.
-    let first = [fx::sim::TRACER_SHADER].into_iter().chain(head_icon::FIXED);
-    let names = first.map(str::to_string).chain(order).collect();
+    let first = [fx::cod2_tracer::MATERIAL]
+        .into_iter()
+        .chain(head_icon::FIXED);
+    let names = first.map(Arc::from).chain(order).collect();
     r.set_fx_order(renderer::FxNames::Cod1(names));
     laps.lap("sprites");
     laps.finish();
@@ -6401,7 +6403,8 @@ mod tests {
         s.audio.play(&fs, shout());
         assert_eq!(s.audio.stats().misses, 1);
         let at = fx::sim::SpawnAt::Point { pos: Vec3::ZERO };
-        assert!(s.fx.spawn(&fs, "fx/mod/shout.efx", at, 0.0).is_empty());
+        let play = fx::sim::Play::at("fx/mod/shout.efx", at);
+        assert!(s.fx.play(&fs, &play, 0.0).is_empty());
 
         // `parse_font_dat` takes any file of the right length.
         let font = vec![0u8; 20552];
@@ -6433,7 +6436,7 @@ mod tests {
         assert!(s.hud.is_some(), "fonts from the new pak");
         s.audio.play(&fs, shout());
         assert_eq!(s.audio.stats().misses, 1, "alias from the new pak");
-        let sounds = s.fx.spawn(&fs, "fx/mod/shout.efx", at, 0.0);
+        let sounds = s.fx.play(&fs, &play, 0.0);
         assert_eq!(sounds.len(), 1, "effect from the new pak");
         assert_eq!(sounds[0].alias, "mod_shout");
 

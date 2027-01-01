@@ -748,7 +748,7 @@ mod tests {
             true
         });
         let emitted = crate::cod4_fx::key("fire/fire_smoke_trail_m");
-        seen.emits = rig.fx.chained.iter().filter(|p| **p == emitted).count();
+        seen.emits = rig.fx.chained.iter().filter(|p| ***p == *emitted).count();
         let c = rig.cod4_mut();
         seen.effects = c.effects_named().unwrap_or_default();
         seen.smoke = c.vehicles.smoke;

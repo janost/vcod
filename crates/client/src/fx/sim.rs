@@ -7,7 +7,7 @@ use crate::fx::{cod2, cod2_cloud, cod2_tracer, cod4_trail};
 use crate::marks::{Fade, MarkRequest};
 use glam::{BVec3, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use vcod_cod2::efx::{attr, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::collision::{CONTENTS_SOLID, CollisionWorld, Trace};
@@ -38,16 +38,9 @@ const EMIT_STEP_MS: i64 = 12;
 pub const MAX_SCENE_LIGHTS: usize = 32;
 
 // Bullet tracers are hardcoded in the retail client: `CG_Tracer` 0x30039590,
-// `CG_DrawTracer` 0x300390c0 (grammar doc R8). Addresses below are cgame VAs.
+// `CG_DrawTracer` 0x300390c0 (grammar doc R8). Addresses below are cgame VAs. The plain streak's
+// numbers are CoD2's (`cod2_tracer`).
 
-/// `cg_tracerchance` default, cvar row @ 0x30074e54.
-const TRACER_CHANCE: f32 = 0.4;
-/// `cg_tracerwidth` default, cvar row @ 0x30074e64. A half-width.
-const TRACER_WIDTH: f32 = 0.8;
-/// `cg_tracerSpeed` default, cvar row @ 0x30074e74. Units/sec.
-const TRACER_SPEED: f32 = 4500.0;
-/// `cg_tracerlength` default, cvar row @ 0x30074e84. The full streak length.
-const TRACER_LENGTH: f32 = 160.0;
 /// United Offensive's `cg_tracer*lmg` defaults, for an lmg, hmg or umg round
 /// (uo cgame vmCvars 0x30455900, 0x304506e0, 0x304407c0; coduo-diff.md 19.2).
 const TRACER_CHANCE_HEAVY: f32 = 0.7;
@@ -62,8 +55,6 @@ const TRACER_FLESH_MIN_DIST: f32 = 100.0;
 /// (0x300393a0).
 const TRACER_FLESH_NEAR: f32 = 50.0;
 const TRACER_FLESH_SPREAD_CUT: f32 = 60.0;
-/// Registered in CG_RegisterGraphics @ 0x30020da0.
-pub(crate) const TRACER_SHADER: &str = "gfx/misc/tracer";
 
 /// Where an effect is planted; decides emitter orientation.
 #[derive(Clone, Copy, Debug)]
@@ -108,12 +99,60 @@ impl TagPose {
     /// A muzzle known only by its forward: the frame `MakeNormalVectors`
     /// builds on it, as a `Directed` spawn has.
     pub fn along(origin: Vec3, dir: Vec3) -> TagPose {
-        let (x, y, z) = tangent_basis(dir.normalize_or_zero());
         TagPose {
             origin,
-            axis: [x, y, z],
+            axis: tangent_basis(dir.normalize_or_zero()),
         }
     }
+
+    /// A direction off the tag's axes, in the world; [`Self::unrotate`] goes back.
+    fn rotate(&self, v: Vec3) -> Vec3 {
+        on_axes(&self.axis, v)
+    }
+
+    fn unrotate(&self, v: Vec3) -> Vec3 {
+        Vec3::from(self.axis.map(|a| v.dot(a)))
+    }
+
+    /// As [`Self::rotate`] and [`Self::unrotate`], a point.
+    fn point(&self, p: Vec3) -> Vec3 {
+        self.origin + self.rotate(p)
+    }
+
+    fn unpoint(&self, p: Vec3) -> Vec3 {
+        self.unrotate(p - self.origin)
+    }
+
+    /// `at` taken into this frame, or with `back` out of it.
+    fn carry(&self, at: SpawnAt, back: bool) -> SpawnAt {
+        let pos = |p: Vec3| match back {
+            false => self.unpoint(p),
+            true => self.point(p),
+        };
+        let dir = |d: Vec3| match back {
+            false => self.unrotate(d),
+            true => self.rotate(d),
+        };
+        match at {
+            SpawnAt::Point { pos: p } => SpawnAt::Point { pos: pos(p) },
+            SpawnAt::Surface { pos: p, normal } => SpawnAt::Surface {
+                pos: pos(p),
+                normal: dir(normal),
+            },
+            SpawnAt::Directed { pos: p, dir: d } => SpawnAt::Directed {
+                pos: pos(p),
+                dir: dir(d),
+            },
+            SpawnAt::Oriented { pos: p, axis } => SpawnAt::Oriented {
+                pos: pos(p),
+                axis: axis.map(dir),
+            },
+        }
+    }
+}
+
+fn on_axes(&[x, y, z]: &[Vec3; 3], v: Vec3) -> Vec3 {
+    x * v.x + y * v.y + z * v.z
 }
 
 /// On the tag's own axes.
@@ -124,6 +163,64 @@ impl From<TagPose> for SpawnAt {
             axis: p.axis,
         }
     }
+}
+
+/// Where an effect plays.
+#[derive(Clone, Copy, Debug)]
+pub enum On {
+    At(SpawnAt),
+    /// A shooter's muzzle, by [`FxSystem::set_bolts`] key: on its whole pose while it has one,
+    /// else at the point.
+    Muzzle(u32, SpawnAt),
+    /// `CG_PlayFxOnTag` (cgame 0x3001db80): only the effect's `relative` elements follow the tag
+    /// after this frame (`PlayEffect` 0x493870, R10).
+    Tag(TagBolt, TagPose),
+}
+
+/// One play of an effect, for [`FxSystem::play`].
+#[derive(Clone, Copy, Debug)]
+pub struct Play<'a> {
+    pub path: &'a str,
+    pub on: On,
+    /// Off, its `Decal` elements and those it starts at once place nothing
+    /// (`EV_ROCKET_EXPLODE_NOMARKS`).
+    pub marks: bool,
+    /// What `cullrange` is measured from, where that is not the play's own place: the shooter's or
+    /// the entity's `lerpOrigin` or the view weapon's origin (cgame 0x30036cf0, R10), its last
+    /// `tag_brass` for brass (0x30038a30).
+    pub cull_from: Option<Vec3>,
+    pub parent: Parent,
+}
+
+impl<'a> Play<'a> {
+    pub fn new(path: &'a str, on: On) -> Play<'a> {
+        Play {
+            path,
+            on,
+            marks: true,
+            cull_from: None,
+            parent: Parent::default(),
+        }
+    }
+
+    pub fn at(path: &'a str, at: SpawnAt) -> Play<'a> {
+        Play::new(path, On::At(at))
+    }
+}
+
+/// A shot's tracer, which retail draws as a hardcoded quad, not an `.efx` (grammar doc R8).
+#[derive(Clone, Copy, Debug)]
+pub struct TracerShot {
+    pub muzzle: Vec3,
+    pub impact: Vec3,
+    /// `surfType == 7`, which retail draws as a one-frame segment.
+    pub flesh: bool,
+    /// A United Offensive lmg, hmg or umg round (`ammoType` 3..5), the `*lmg` tracer cvars' (uo
+    /// cgame 0x30048d60).
+    pub heavy: bool,
+    /// Whether the tracer chance still has to be rolled; a server's `EV_BULLET_TRACER` comes
+    /// rolled.
+    pub roll: bool,
 }
 
 /// What a played effect is bolted to (the bolt record of R10).
@@ -158,7 +255,7 @@ pub struct FxLight {
 /// the element's `size` (grammar doc R9).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FxModel {
-    pub model: String,
+    pub model: Arc<str>,
     pub origin: Vec3,
     pub axis: [Vec3; 3],
     /// The refEntity scale its LOD distance is divided by: a CoD1 element's
@@ -234,7 +331,7 @@ enum Behavior {
 }
 
 /// [`Lay`] turns the sprites that do not face the camera.
-fn classify(kind: &Kind) -> Behavior {
+fn classify(kind: Kind) -> Behavior {
     match kind {
         // CoD2's `Cloud` lives as a sprite does and draws through
         // `FxSystem::clouds` (docs/research/cod2-efx.md 5).
@@ -246,15 +343,16 @@ fn classify(kind: &Kind) -> Behavior {
         Kind::Light => Behavior::Light,
         Kind::Emitter => Behavior::Emitter,
         Kind::FxRunner => Behavior::Runner,
-        Kind::Sound | Kind::CameraShake | Kind::Flash | Kind::Other => Behavior::NoOp,
+        Kind::Sound | Kind::CameraShake | Kind::Flash => Behavior::NoOp,
     }
 }
 
 /// What a quad lies along, bolt-local while the particle's `bolt` is set
 /// (grammar doc R5).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 enum Lay {
     /// The view's axes, or the travel under a `length`.
+    #[default]
     View,
     /// A `Line`: from the origin to this point.
     To(Vec3),
@@ -278,6 +376,7 @@ impl Lay {
     }
 }
 
+#[derive(Default)]
 struct Particle {
     spawn: f64, // absolute seconds, after delay
     /// A delayed element's, until it falls due.
@@ -324,9 +423,9 @@ struct Particle {
     /// `bounce`: the share of the reflected velocity a hit keeps.
     elasticity: f32,
     /// Played where the particle hits, until it comes to rest.
-    impact_fx: Option<String>,
+    impact_fx: Option<Arc<str>>,
     /// Played where its life runs out (R10).
-    death_fx: Option<String>,
+    death_fx: Option<Arc<str>>,
     shader: Arc<str>,
     is_light: bool,
     /// `Some` for an `Emitter` element, which draws no sprite.
@@ -344,7 +443,7 @@ struct Particle {
     bolt: Option<Bolt>,
     /// The bolt's frame as the particle last stood on it: where a deathfx
     /// plays once the tag is gone.
-    last_frame: Option<BoltFrame>,
+    last_frame: Option<TagPose>,
     /// A CoD2 element's channels and spawn frame (`fx::cod2`).
     cod2: Option<Box<cod2::Live>>,
     /// [`Emitter::cod4`].
@@ -510,6 +609,41 @@ impl Start {
 }
 
 impl Particle {
+    /// Moves it into another frame, a tag's or the world.
+    fn map(&mut self, point: impl Fn(Vec3) -> Vec3, dir: impl Fn(Vec3) -> Vec3) {
+        self.pos = point(self.pos);
+        self.lay = self.lay.map(&point, &dir);
+        self.vel = dir(self.vel);
+        self.accel = dir(self.accel);
+        self.vel_clamp = dir(self.vel_clamp);
+        if let Some(l) = &mut self.cod2 {
+            l.carry(&point, &dir);
+        }
+        if let Some(e) = &mut self.emit {
+            (e.pos, e.vel) = (self.pos, self.vel);
+        }
+    }
+
+    /// Puts a fresh one that rides its play's tag, or waits on it, into the tag's frame.
+    fn take_to_tag(&mut self, em: &Emitter, cx: &SpawnCx) {
+        let ridden = cx.ridden(em);
+        let Some((id, pose)) = ridden.or_else(|| cx.held_on(self.spawn)) else {
+            return;
+        };
+        self.map(|p| pose.unpoint(p), |d| pose.unrotate(d));
+        self.bolt = Some(id);
+        if ridden.is_some() {
+            self.last_frame = Some(pose);
+            return;
+        }
+        if let Some(h) = &mut self.held {
+            h.repose = true;
+        }
+        if let Some(d) = self.debris.as_mut().filter(|d| d.cod4.is_none()) {
+            d.angles -= super::vectoangles(pose.axis[0]);
+        }
+    }
+
     /// Seconds since the spawn, off the f64 clock so it stays exact.
     fn age(&self, now: f64) -> f32 {
         (now - self.spawn) as f32
@@ -544,7 +678,7 @@ impl Particle {
 /// path it walks is its spawn origin and velocity under its current
 /// acceleration, not its traced position, so bounces do not move it.
 struct Emit {
-    fx: String,
+    fx: Arc<str>,
     pos: Vec3,
     vel: Vec3,
     last_ms: i64,
@@ -557,7 +691,7 @@ struct Emit {
 /// A CoD4 element's `effectEmitted` cursor (docs/research/cod4-effects.md 15):
 /// plays `gap + spread * rand` apart along the element's path.
 struct Emit4 {
-    fx: String,
+    fx: Arc<str>,
     /// The spacing's fixed part: the element's `emitDist` draw plus
     /// `emitDistVariance.base`.
     gap: f32,
@@ -580,7 +714,7 @@ impl Emit4 {
 /// `emitfx`, a hit's `impactfx`, a death's `deathfx`.
 struct Chain {
     due: f64,
-    path: String,
+    path: Arc<str>,
     at: SpawnAt,
     depth: u8,
     bolt: Option<Bolt>,
@@ -590,64 +724,9 @@ struct Chain {
     parent: Parent,
 }
 
-/// A tag an effect was played on, this frame: its origin and its own
-/// axis, a muzzle's and a `playFxOnTag` tag's alike (0x49e8d0).
-#[derive(Clone, Copy)]
-struct BoltFrame {
-    origin: Vec3,
-    axis: (Vec3, Vec3, Vec3),
-}
-
-impl BoltFrame {
-    fn tag(pose: TagPose) -> BoltFrame {
-        let [x, y, z] = pose.axis;
-        BoltFrame {
-            origin: pose.origin,
-            axis: (x, y, z),
-        }
-    }
-
-    fn rotate(&self, v: Vec3) -> Vec3 {
-        let (x, y, z) = self.axis;
-        x * v.x + y * v.y + z * v.z
-    }
-
-    fn unrotate(&self, v: Vec3) -> Vec3 {
-        let (x, y, z) = self.axis;
-        Vec3::new(v.dot(x), v.dot(y), v.dot(z))
-    }
-
-    /// `at` taken into this frame, or with `back` out of it.
-    fn carry(&self, at: SpawnAt, back: bool) -> SpawnAt {
-        let pos = |p: Vec3| match back {
-            false => self.unrotate(p - self.origin),
-            true => self.origin + self.rotate(p),
-        };
-        let dir = |d: Vec3| match back {
-            false => self.unrotate(d),
-            true => self.rotate(d),
-        };
-        match at {
-            SpawnAt::Point { pos: p } => SpawnAt::Point { pos: pos(p) },
-            SpawnAt::Surface { pos: p, normal } => SpawnAt::Surface {
-                pos: pos(p),
-                normal: dir(normal),
-            },
-            SpawnAt::Directed { pos: p, dir: d } => SpawnAt::Directed {
-                pos: pos(p),
-                dir: dir(d),
-            },
-            SpawnAt::Oriented { pos: p, axis } => SpawnAt::Oriented {
-                pos: pos(p),
-                axis: axis.map(dir),
-            },
-        }
-    }
-}
-
 /// An `Emitter` element's own state (`CEmitter`, CoDMP.exe 0x4a02c0).
 struct Debris {
-    model: Option<String>,
+    model: Option<Arc<str>>,
     /// Euler angles, degrees.
     angles: Vec3,
     /// Degrees per 100 ms (0x490300 scales by `frametime * 0.01`).
@@ -808,13 +887,17 @@ struct LiveRamp {
     share: f32,
 }
 
-impl LiveRamp {
-    const LINEAR: LiveRamp = LiveRamp {
-        ramp: Ramp::LINEAR,
-        parm: 0.0,
-        share: 1.0,
-    };
+impl Default for LiveRamp {
+    fn default() -> LiveRamp {
+        LiveRamp {
+            ramp: Ramp::LINEAR,
+            parm: 0.0,
+            share: 1.0,
+        }
+    }
+}
 
+impl LiveRamp {
     /// `peaks`: the channel reads `parm` under a bare `linear` ([`UoRules::peaks`]).
     fn sample(rng: &mut Rng, ramp: Ramp, peaks: bool) -> LiveRamp {
         let parm = match ramp.mode {
@@ -884,8 +967,7 @@ enum Ramped {
 impl SpawnAt {
     /// Its point and the emitter frame it plays in, `[forward, left, up]`.
     pub fn frame(self) -> (Vec3, [Vec3; 3]) {
-        let (x, y, z) = spawn_frame(self).unwrap_or(UP_AXIS);
-        (spawn_pos(self), [x, y, z])
+        (spawn_pos(self), spawn_frame(self))
     }
 }
 
@@ -900,26 +982,28 @@ fn spawn_pos(at: SpawnAt) -> Vec3 {
 
 /// The axes `axisFromSphere` gives an element spread along `radial`: a cylinder's stand on the
 /// world's z (CoDMP.exe 0x494050, CoD2's Mac `FX_CalcOriginAndAxis`).
-fn spread_axes(spawn_flags: u32, radial: Vec3) -> (Vec3, Vec3, Vec3) {
+fn spread_axes(spawn_flags: u32, radial: Vec3) -> [Vec3; 3] {
     if spawn_flags & spawn::ORG_ON_SPHERE != 0 {
         return tangent_basis(radial);
     }
     let up = if radial.z == 1.0 { Vec3::Y } else { Vec3::Z };
     let right = up.cross(radial).normalize_or_zero();
-    (radial, right, radial.cross(right))
+    [radial, right, radial.cross(right)]
 }
 
 /// The effect axis a direction plays on: `MakeNormalVectors` (CoDMP.exe
 /// 0x42e1b0), run by syscall 0xe4 (docs/research/efx-grammar.md R11).
-pub(super) fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
+pub(super) fn tangent_basis(axis: Vec3) -> [Vec3; 3] {
     let r = Vec3::new(axis.z, -axis.x, axis.y);
     let right = (r - axis * r.dot(axis)).normalize_or_zero();
-    (axis, right, right.cross(axis))
+    [axis, right, right.cross(axis)]
 }
 
 /// Syscall 0xe3's fixed axis (CoDMP.exe 0x4936c0), what an effect played
 /// with no direction gets: forward up, then world x and y.
-const UP_AXIS: (Vec3, Vec3, Vec3) = (Vec3::Z, Vec3::X, Vec3::Y);
+const UP_AXIS: [Vec3; 3] = [Vec3::Z, Vec3::X, Vec3::Y];
+
+const WORLD_AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
 /// Rotate the 2D basis `(x, y)` by `rad` radians in their shared plane.
 fn rotate2(x: Vec3, y: Vec3, rad: f32) -> (Vec3, Vec3) {
@@ -933,7 +1017,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 /// The `orgOnSphere` or `orgOnCylinder` offset (grammar doc R6), the cylinder round the play's
 /// forward axis; else none.
-fn spawn_offset(rng: &mut Rng, em: &Emitter, (f, a1, a2): (Vec3, Vec3, Vec3)) -> Vec3 {
+fn spawn_offset(rng: &mut Rng, em: &Emitter, [f, a1, a2]: [Vec3; 3]) -> Vec3 {
     use std::f32::consts::{PI, TAU};
     if em.spawn_flags & spawn::ORG_ON_SPHERE != 0 {
         let radius = sample_r1(rng, em.radius);
@@ -1063,18 +1147,16 @@ struct SpawnCx {
     struck: Option<u32>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
-    bolt: Option<(Bolt, Option<BoltFrame>)>,
+    bolt: Option<(Bolt, Option<TagPose>)>,
 }
 
 /// The emitter frame of `at`: forward along its direction or normal.
-fn spawn_frame(at: SpawnAt) -> Option<(Vec3, Vec3, Vec3)> {
+fn spawn_frame(at: SpawnAt) -> [Vec3; 3] {
     match at {
-        SpawnAt::Directed { dir, .. } => Some(tangent_basis(dir.normalize_or_zero())),
-        SpawnAt::Surface { normal, .. } => Some(tangent_basis(normal.normalize_or_zero())),
-        SpawnAt::Point { .. } => Some(UP_AXIS),
-        SpawnAt::Oriented {
-            axis: [x, y, z], ..
-        } => Some((x, y, z)),
+        SpawnAt::Directed { dir, .. } => tangent_basis(dir.normalize_or_zero()),
+        SpawnAt::Surface { normal, .. } => tangent_basis(normal.normalize_or_zero()),
+        SpawnAt::Point { .. } => UP_AXIS,
+        SpawnAt::Oriented { axis, .. } => axis,
     }
 }
 
@@ -1090,104 +1172,71 @@ fn spawn_moved(at: SpawnAt, pos: Vec3) -> SpawnAt {
 
 /// The sampled `origin` in the emitter frame unless cheapOrgCalc (R6),
 /// then spread by orgOnSphere/orgOnCylinder: (centre, spawn point).
-fn element_origin(
-    rng: &mut Rng,
-    em: &Emitter,
-    at: SpawnAt,
-    frame: Option<(Vec3, Vec3, Vec3)>,
-) -> (Vec3, Vec3) {
+fn element_origin(rng: &mut Rng, em: &Emitter, at: SpawnAt, frame: [Vec3; 3]) -> (Vec3, Vec3) {
     let mut offset = sample_r3(rng, em.origin);
-    if let Some((x, y, z)) = frame
-        && em.spawn_flags & spawn::CHEAP_ORG_CALC == 0
-    {
-        offset = offset.x * x + offset.y * y + offset.z * z;
+    if em.spawn_flags & spawn::CHEAP_ORG_CALC == 0 {
+        offset = on_axes(&frame, offset);
     }
     let center = spawn_pos(at) + offset;
-    let axes = frame.unwrap_or(UP_AXIS);
-    (center, center + spawn_offset(rng, em, axes))
+    (center, center + spawn_offset(rng, em, frame))
+}
+
+impl SpawnCx {
+    /// The play's tag, where it poses.
+    fn posed(&self) -> Option<(Bolt, TagPose)> {
+        self.bolt.and_then(|(id, pose)| Some((id, pose?)))
+    }
+
+    /// The tag a `relative` element rides.
+    fn ridden(&self, em: &Emitter) -> Option<(Bolt, TagPose)> {
+        self.posed().filter(|_| em.flags & attr::RELATIVE != 0)
+    }
+
+    /// The tag in whose frame an element that starts at `spawn` waits until it falls due.
+    fn held_on(&self, spawn: f64) -> Option<(Bolt, TagPose)> {
+        self.posed().filter(|_| !due(spawn, self.now))
+    }
+
+    /// Tested at the play, and for good (CoDMP.exe 0x493a1f, grammar doc R9).
+    fn past_cullrange(&self, em: &Emitter) -> bool {
+        let from = self.cull_from.unwrap_or(spawn_pos(self.at));
+        let past = |view: Vec3| (from - view).length() > em.cullrange;
+        em.cullrange > 0.0 && self.view.is_some_and(past)
+    }
+
+    fn culled(&self, em: &Emitter) -> bool {
+        let at = spawn_pos(self.at);
+        let prim = em.cod2.as_ref().map(|el| &el.prim);
+        // `relative` on a tag that is gone (0x494050's 0x200000 branch, R10).
+        let tag_gone = em.flags & attr::RELATIVE != 0 && matches!(self.bolt, Some((_, None)));
+        // CoD2's `spawnRange` also has a near end (cod2-efx.md 4.1).
+        let too_near = |view: Vec3| prim.is_some_and(|p| (at - view).length() < p.spawn_range.0);
+        // `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90; cod4-effects.md 18).
+        let frustum_cull = prim.filter(|p| p.has_spawn(spawn::FRUSTUM_CULL));
+        let out_of_sight =
+            |f: &Frustum| frustum_cull.is_some_and(|p| f.culls(at, p.spawn_frustum_cull_radius));
+        tag_gone
+            || self.past_cullrange(em)
+            || self.view.is_some_and(too_near)
+            || self.frustum.as_ref().is_some_and(out_of_sight)
+    }
 }
 
 fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) {
-    let at = cx.at;
-    let now = cx.now;
-    let behavior = classify(&em.kind);
+    let behavior = classify(em.kind);
     if behavior == Behavior::NoOp {
         return;
     }
-    // A CoD4 trail drops its cross-sections as the effect's tag moves; an
-    // effect on no tag never moves, so it draws none.
     if let Some(def) = &em.cod4_trail {
-        if let (Some((id, Some(f))), Some(el)) = (cx.bolt, &em.cod2) {
-            let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
-            let (x, y, z) = f.axis;
-            out.trails.push((
-                id,
-                cod4_trail::Trail::start(
-                    el.clone(),
-                    def.clone(),
-                    shader,
-                    (f.origin, [x, y, z]),
-                    now,
-                    rng,
-                ),
-            ));
-            if out.trails.len() > MAX_TRAILS {
-                out.trails.remove(0);
-            }
-        }
+        start_trail(rng, out.trails, em, def, cx);
         return;
     }
-    // An element past its `cullrange` at the play is skipped for good
-    // (CoDMP.exe 0x493a1f, grammar doc R9).
-    if em.cullrange > 0.0
-        && let Some(view) = cx.view
-        && (cx.cull_from.unwrap_or(spawn_pos(at)) - view).length() > em.cullrange
-    {
-        return;
-    }
-    // A `relative` element rides the tag; with the tag gone it is not
-    // created (0x494050's 0x200000 branch, R10).
-    let bolt = match cx.bolt {
-        Some((id, frame)) if em.flags & attr::RELATIVE != 0 => match frame {
-            Some(frame) => Some((id, frame)),
-            None => return,
-        },
-        _ => None,
-    };
-    // The tag's frame a delayed element is held in until it falls due.
-    let posed = match cx.bolt {
-        Some((id, Some(frame))) => Some((id, frame)),
-        _ => None,
-    };
-    // CoD2's `spawnRange` also has a near end (cod2-efx.md 4.1).
-    if let Some(el) = &em.cod2
-        && el.prim.spawn_range.0 > 0.0
-        && let Some(view) = cx.view
-        && (spawn_pos(at) - view).length() < el.prim.spawn_range.0
-    {
-        return;
-    }
-    // `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90; cod4-effects.md 18).
-    if let Some(el) = &em.cod2
-        && el.prim.has_spawn(vcod_cod2::efx::spawn::FRUSTUM_CULL)
-        && let Some(f) = &cx.frustum
-        && f.culls(spawn_pos(at), el.prim.spawn_frustum_cull_radius)
-    {
+    if cx.culled(em) {
         return;
     }
     // Clamped so a malformed count (1e9) does not spin the loop.
     let count = (sample_r1(rng, em.count).round().max(0.0) as usize).min(MAX_PARTICLES);
-    // `evenDistribution` spreads the delays by the spawn's index
-    // (CoDMP.exe 0x493a6b, grammar doc R6; CoD2's FxScheduler::PlayEffect).
-    let span = match &em.cod2 {
-        Some(el) => el
-            .prim
-            .has_spawn(vcod_cod2::efx::spawn::EVEN_DISTRIBUTION)
-            .then(|| (el.prim.delay.1 - el.prim.delay.0).abs()),
-        None => (em.spawn_flags & spawn::EVEN_DISTRIBUTION != 0)
-            .then(|| (em.delay.b - em.delay.a).abs()),
-    };
-    let even = span.map(|span| span / count.max(1) as f32);
+    let even = even_step(em, count);
     let first = if cx.uo.even_from_min { em.delay.a } else { 0.0 };
     for index in 0..count {
         if *out.budget == 0 {
@@ -1199,435 +1248,415 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             None if em.cod4 => sample_r1(rng, em.delay) / 1000.0,
             None => sample_r1(rng, em.delay).trunc() / 1000.0,
         };
-        let spawn = now + f64::from(delay);
-        if behavior == Behavior::Runner {
-            // Case 10 of the spawner: the element's origin and frame, then
-            // PlayEffect on one `playfx` entry (0x492780 picks).
-            let (_, pos) = element_origin(rng, em, at, spawn_frame(at));
-            if let Some(fx) = pick(rng, &em.play_fx) {
-                let mut at = spawn_moved(at, pos);
-                let tag = posed.filter(|_| !due(spawn, now));
-                if let Some((_, f)) = tag {
-                    at = f.carry(at, false);
+        let spawn = cx.now + f64::from(delay);
+        match behavior {
+            Behavior::Runner => out.chains.extend(runner_chain(rng, em, cx, spawn)),
+            Behavior::Decal => out.marks.push(decal_mark(rng, em, cx, spawn)),
+            _ => {
+                let Some(mut p) = draw_particle(rng, em, cx, index as u32, spawn) else {
+                    continue;
+                };
+                p.take_to_tag(em, cx);
+                if p.held.is_some() && !p.cod4 {
+                    if out.waiting.len() < MAX_WAITING {
+                        out.waiting.push(p);
+                    }
+                } else if out.particles.len() < MAX_PENDING {
+                    out.particles.push_back(p);
                 }
-                out.chains.push(Chain {
-                    due: spawn,
-                    path: efx::chained_path(fx),
-                    at,
-                    depth: cx.depth + 1,
-                    bolt: cx.bolt.map(|(id, _)| id),
-                    repose: tag.is_some(),
-                    parent: Parent {
-                        runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
-                        stop: cx.stop,
-                        struck: cx.struck,
-                    },
-                });
             }
-            continue;
         }
-        let life = sample_r1(rng, em.life) / 1000.0;
-        if behavior == Behavior::Decal {
-            let fade = match cx.uo.late_fade {
+    }
+}
+
+/// A CoD4 trail drops its cross-sections as the effect's tag moves; an effect on no tag never
+/// moves, so it draws none.
+fn start_trail(
+    rng: &mut Rng,
+    trails: &mut Vec<(Bolt, cod4_trail::Trail)>,
+    em: &Emitter,
+    def: &cod4_trail::TrailDef,
+    cx: &SpawnCx,
+) {
+    let (Some((id, pose)), Some(el)) = (cx.posed(), &em.cod2) else {
+        return;
+    };
+    let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
+    let trail = cod4_trail::Trail::start(el.clone(), def.clone(), shader, pose, cx.now, rng);
+    trails.push((id, trail));
+    if trails.len() > MAX_TRAILS {
+        trails.remove(0);
+    }
+}
+
+/// `evenDistribution` spreads the delays by the spawn's index, this many ms apart (CoDMP.exe
+/// 0x493a6b, grammar doc R6; CoD2's `FxScheduler::PlayEffect`).
+fn even_step(em: &Emitter, count: usize) -> Option<f32> {
+    (em.spawn_flags & spawn::EVEN_DISTRIBUTION != 0)
+        .then(|| (em.delay.b - em.delay.a).abs() / count.max(1) as f32)
+}
+
+/// Case 10 of the spawner: the element's origin and frame, then PlayEffect on one `playfx` entry
+/// (0x492780 picks).
+fn runner_chain(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> Option<Chain> {
+    let (_, pos) = element_origin(rng, em, cx.at, spawn_frame(cx.at));
+    let fx = pick(rng, &em.play_fx)?;
+    let at = spawn_moved(cx.at, pos);
+    let tag = cx.held_on(spawn);
+    Some(Chain {
+        due: spawn,
+        path: fx.clone(),
+        at: tag.map_or(at, |(_, pose)| pose.carry(at, false)),
+        depth: cx.depth + 1,
+        bolt: cx.bolt.map(|(id, _)| id),
+        repose: tag.is_some(),
+        parent: Parent {
+            runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
+            stop: cx.stop,
+            struck: cx.struck,
+        },
+    })
+}
+
+/// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
+/// `size` is the radius.
+fn decal_mark(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> PendingMark {
+    let life = sample_r1(rng, em.life) / 1000.0;
+    let mut origin = spawn_pos(cx.at);
+    let mut dir = match cx.at {
+        SpawnAt::Surface { normal, .. } => normal,
+        SpawnAt::Directed { dir, .. } => dir,
+        SpawnAt::Oriented { axis, .. } => axis[0],
+        SpawnAt::Point { .. } => Vec3::Z,
+    };
+    let tag = cx.held_on(spawn);
+    if let Some((_, pose)) = tag {
+        (origin, dir) = (pose.unpoint(origin), pose.unrotate(dir));
+    }
+    let orientation = sample_r1(rng, em.rotation);
+    let (radius, _) = sample_curve(rng, &em.size);
+    let (alpha, _) = sample_curve(rng, &em.alpha);
+    let (rgb, _) = sample_curve_v3(rng, &em.rgb);
+    let shader = pick(rng, &em.shaders);
+    PendingMark {
+        due: spawn,
+        req: MarkRequest {
+            shader: shader.map_or_else(String::new, |s| s.to_string()),
+            origin,
+            dir,
+            orientation,
+            rgba: [rgb.x, rgb.y, rgb.z, alpha],
+            fade: match cx.uo.late_fade {
                 true => Fade::UoAlpha,
                 false => Fade::Alpha,
-            };
-            let mut req = decal_request(rng, em, at, life, cx.struck, fade);
-            let repose = posed.filter(|_| !due(spawn, now));
-            if let Some((_, f)) = repose {
-                req.origin = f.unrotate(req.origin - f.origin);
-                req.dir = f.unrotate(req.dir);
-            }
-            out.marks.push(PendingMark {
-                due: spawn,
-                req,
-                repose: repose.map(|(id, _)| id),
-            });
-            continue;
-        }
-        if life <= 0.0 {
-            // An explicit `life 0` would make the age fraction 0/0.
-            continue;
-        }
+            },
+            radius,
+            life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
+            entity: cx.struck,
+        },
+        repose: tag.map(|(id, _)| id),
+    }
+}
 
-        let frame = spawn_frame(at);
-        let (center, base) = element_origin(rng, em, at, frame);
-        // axisFromSphere: the frame turns to the way the spread took the element.
-        let mut axes = frame.unwrap_or(UP_AXIS);
-        if em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0
-            && let Some(radial) = (base - center).try_normalize()
-        {
-            axes = spread_axes(em.spawn_flags, radial);
+/// Element `index` of its play in the world, off any tag. `None` for an explicit `life 0`, which
+/// would make the age fraction 0/0.
+fn draw_particle(
+    rng: &mut Rng,
+    em: &Emitter,
+    cx: &SpawnCx,
+    index: u32,
+    spawn: f64,
+) -> Option<Particle> {
+    let at = cx.at;
+    let behavior = classify(em.kind);
+    let life = sample_r1(rng, em.life) / 1000.0;
+    if life <= 0.0 {
+        return None;
+    }
+    let ridden = cx.ridden(em).map(|(_, pose)| pose);
+
+    let frame = spawn_frame(at);
+    let (center, pos) = element_origin(rng, em, at, frame);
+    // axisFromSphere: the frame turns to the way the spread took the element.
+    let spread = (pos - center)
+        .try_normalize()
+        .filter(|_| em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0)
+        .map(|radial| spread_axes(em.spawn_flags, radial));
+    let axes = spread.unwrap_or(frame);
+    // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
+    // vector world-space (grammar doc R6).
+    let turned = |v: Vec3| on_axes(&axes, v);
+    let mut vel = sample_r3(rng, em.velocity);
+    if em.flags & attr::ABSOLUTE_VEL == 0 {
+        vel = turned(vel);
+    }
+    let mut accel = sample_r3(rng, em.accel);
+    if em.flags & attr::ABSOLUTE_VEL2 == 0 {
+        accel = turned(accel);
+    }
+    let pose = em.cod4_frame.map(|run| match run {
+        efx::Cod4Frame::World => PoseFrame::Axes(WORLD_AXES),
+        // a bolted element turns with the tag as it stands
+        efx::Cod4Frame::Effect => PoseFrame::Axes(match ridden {
+            None => frame,
+            Some(_) => WORLD_AXES,
+        }),
+        efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
+            dir: ridden.map_or(pos - center, |f| f.unrotate(pos - center)),
+            sphere,
+        },
+    });
+    let lay = match em.kind {
+        // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
+        Kind::Line => {
+            let end = sample_r3(rng, em.origin2);
+            Lay::To(spawn_pos(at) + turned(end))
         }
-        // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
-        // vector world-space (grammar doc R6).
-        let turned = |v: Vec3| v.x * axes.0 + v.y * axes.1 + v.z * axes.2;
-        let mut vel = sample_r3(rng, em.velocity);
+        Kind::OrientedParticle => pose.map_or(Lay::Across(axes[0]), Lay::In),
+        Kind::Cylinder => Lay::Round(axes[0]),
+        _ => Lay::View,
+    };
+
+    let brakes = if cx.uo.brakes { em.brakes } else { 0 };
+    let start = Start {
+        wind: match em.cod2 {
+            None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
+            _ => 0.0,
+        },
+        oppose: brakes & brake::OPPOSITE_ACCEL != 0,
+        gravity: sample_r1(rng, em.gravity),
+    };
+    let held = !due(spawn, cx.now);
+    if !held {
+        start.join(&mut vel, &mut accel, cx.wind);
+    }
+    let clamped = BVec3::new(
+        brakes & brake::CLAMP_VELOCITY_X != 0,
+        brakes & brake::CLAMP_VELOCITY_Y != 0,
+        brakes & brake::CLAMP_VELOCITY_Z != 0,
+    );
+    // Turned with the velocity, though the flags name the axes it ends up on (0x4a7d2c).
+    let mut vel_clamp = Vec3::ZERO;
+    if clamped.any() {
+        vel_clamp = Vec3::select(clamped, sample_r3(rng, em.velocity_clamp), Vec3::ZERO);
         if em.flags & attr::ABSOLUTE_VEL == 0 {
-            vel = turned(vel);
+            vel_clamp = turned(vel_clamp);
         }
-        let mut accel = sample_r3(rng, em.accel);
-        if em.flags & attr::ABSOLUTE_VEL2 == 0 {
-            accel = turned(accel);
+    }
+    let rot = sample_r1(rng, em.rotation);
+    let mut rot_delta = sample_r1(rng, em.rotation_delta);
+    let (mut rot_accel, mut rot_clamp) = (0.0, None);
+    if cx.uo.brakes {
+        rot_accel = sample_r1(rng, em.rotation_accel);
+        if brakes & brake::OPPOSITE_ROTATION != 0 && rot_accel * rot_delta > 0.0 {
+            rot_accel = -rot_accel;
         }
-        let pose = em.cod4_frame.map(|run| match run {
-            efx::Cod4Frame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
-            // a bolted element turns with the tag as it stands
-            efx::Cod4Frame::Effect => PoseFrame::Axes(match (frame, bolt) {
-                (Some((x, y, z)), None) => [x, y, z],
-                _ => [Vec3::X, Vec3::Y, Vec3::Z],
-            }),
-            efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
-                dir: match bolt {
-                    Some((_, f)) => f.unrotate(base - center),
-                    None => base - center,
-                },
-                sphere,
-            },
-        });
-        let mut lay = match em.kind {
-            // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
-            Kind::Line => {
-                let end = sample_r3(rng, em.origin2);
-                Lay::To(spawn_pos(at) + turned(end))
+        if brakes & brake::CLAMP_ROTATION != 0 {
+            let clamp = sample_r1(rng, em.rotation_clamp);
+            // Already past it and going on (0x4a86d1).
+            if (rot_delta - clamp) * rot_accel > 0.0 {
+                (rot_delta, rot_accel) = (clamp, 0.0);
             }
-            Kind::OrientedParticle => pose.map_or(Lay::Across(axes.0), Lay::In),
-            Kind::Cylinder => Lay::Round(axes.0),
-            _ => Lay::View,
-        };
-
-        let mut pos = base;
-
-        let brakes = if cx.uo.brakes { em.brakes } else { 0 };
-        let start = Start {
-            wind: match em.cod2 {
-                None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
-                _ => 0.0,
-            },
-            oppose: brakes & brake::OPPOSITE_ACCEL != 0,
-            gravity: sample_r1(rng, em.gravity),
-        };
-        let held = !due(spawn, now);
-        if !held {
-            start.join(&mut vel, &mut accel, cx.wind);
+            rot_clamp = Some(clamp);
         }
-        let clamped = BVec3::new(
-            brakes & brake::CLAMP_VELOCITY_X != 0,
-            brakes & brake::CLAMP_VELOCITY_Y != 0,
-            brakes & brake::CLAMP_VELOCITY_Z != 0,
-        );
-        // Turned with the velocity, though the flags name the axes it ends up on (0x4a7d2c).
-        let mut vel_clamp = Vec3::ZERO;
-        if clamped.any() {
-            vel_clamp = Vec3::select(clamped, sample_r3(rng, em.velocity_clamp), Vec3::ZERO);
-            if em.flags & attr::ABSOLUTE_VEL == 0 {
-                vel_clamp = turned(vel_clamp);
-            }
-        }
-        let rot = sample_r1(rng, em.rotation);
-        let mut rot_delta = sample_r1(rng, em.rotation_delta);
-        let (mut rot_accel, mut rot_clamp) = (0.0, None);
-        if cx.uo.brakes {
-            rot_accel = sample_r1(rng, em.rotation_accel);
-            if brakes & brake::OPPOSITE_ROTATION != 0 && rot_accel * rot_delta > 0.0 {
-                rot_accel = -rot_accel;
-            }
-            if brakes & brake::CLAMP_ROTATION != 0 {
-                let clamp = sample_r1(rng, em.rotation_clamp);
-                // Already past it and going on (0x4a86d1).
-                if (rot_delta - clamp) * rot_accel > 0.0 {
-                    (rot_delta, rot_accel) = (clamp, 0.0);
-                }
-                rot_clamp = Some(clamp);
-            }
-        }
-        let (size0, size1) = sample_curve(rng, &em.size);
-        // The constructor copies `size` into `size2` without the flag
-        // (CoDMP.exe 0x49f360), but on a `Cylinder` (0x49ffb0).
-        let own_height = em.non_uniform_scale || em.kind == Kind::Cylinder;
-        let (height0, height1) = if own_height {
-            sample_curve(rng, &em.size2)
-        } else {
-            (size0, size1)
-        };
-        // A `Tail` and a `Cylinder` have a `length` (grammar doc R3); sprites
-        // carrying one (fx/muzzleflashes/heavy.efx) stay square.
-        let (len0, len1) = match sample_curve(rng, &em.length) {
-            l if behavior == Behavior::Stretch || em.kind == Kind::Cylinder => l,
-            _ => (0.0, 0.0),
-        };
-        let (alpha0, alpha1) = sample_curve(rng, &em.alpha);
-        let (rgb0, rgb1) = sample_curve_v3(rng, &em.rgb);
-        let height = if own_height {
-            em.size2.ramp
-        } else {
-            em.size.ramp
-        };
-        let ramps = [
-            em.size.ramp,
-            height,
-            em.length.ramp,
-            em.alpha.ramp,
-            em.rgb.ramp,
-        ];
-        let mut ramps = [
-            Ramped::Size,
-            Ramped::Height,
-            Ramped::Length,
-            Ramped::Alpha,
-            Ramped::Rgb,
-        ]
-        .map(|c| {
-            let peaks = cx.uo.peaks && !matches!(c, Ramped::Length);
-            LiveRamp::sample(rng, ramps[c as usize], peaks)
-        });
-        if !own_height {
-            ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
-        }
-        // `bounce` and an `impactfx` list each turn physics on (R9).
-        let physics =
-            em.flags & attr::USE_PHYSICS != 0 || em.bounce.is_some() || !em.impact_fx.is_empty();
-        let impact_kills = em.flags & attr::IMPACT_KILLS != 0;
-        let elasticity = em.bounce.map_or(0.0, |b| sample_r1(rng, b));
-        let impact_fx = pick(rng, &em.impact_fx).cloned();
-        let death_fx = pick(rng, &em.death_fx).map(|f| efx::chained_path(f));
-        let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
-        let debris = (behavior == Behavior::Emitter).then(|| {
-            // The models list turns `useModel` on (0x49cae0).
-            let model = pick(rng, &em.models).cloned();
-            let mut angles = sample_r3(rng, em.angle);
-            let angle_delta = sample_r3(rng, em.angle_delta);
-            if let Some(frame) = pose {
-                return Debris {
-                    model,
-                    angles: Vec3::ZERO,
-                    angle_delta: Vec3::ZERO,
-                    cod4: Some(Cod4Pose {
-                        angles,
-                        // degrees per second to per ms
-                        rate: angle_delta / 1000.0,
-                        frame,
-                        at_rest: 255,
-                    }),
-                };
-            }
-            // A bolted model's angles are in the tag's frame, whose forward
-            // is the spawn direction.
-            if let Some((x, _, _)) = frame.filter(|_| bolt.is_none()) {
-                angles += super::vectoangles(x);
-            }
-            Debris {
-                model,
-                angles,
-                angle_delta,
-                cod4: None,
-            }
-        });
-        // `CEmitter` (0x4a02c0) starts its cursor at its own origin and
-        // velocity; the first spacing is drawn like every later one.
-        let emit = match pick(rng, &em.emit_fx) {
-            Some(fx) if behavior == Behavior::Emitter && em.cod4_emit.is_none() => {
-                let density = sample_r1(rng, em.density);
-                let variance = sample_r1(rng, em.variance);
-                Some(Emit {
-                    fx: efx::chained_path(fx),
-                    pos,
-                    vel,
-                    last_ms: (spawn * 1000.0).round() as i64,
-                    spacing: emit_spacing(rng, density, variance),
-                    density,
-                    variance,
-                })
-            }
-            _ => None,
-        };
-        let mut emit = emit;
-        let mut debris = debris;
-        let emit4 = em.cod4_emit.and_then(|c| {
-            let fx = pick(rng, &em.emit_fx)?;
-            Some(Emit4 {
-                fx: efx::chained_path(fx),
-                gap: sample_r1(rng, c.dist) + c.variance_base,
-                spread: c.variance_amp,
-                at: pos,
-                owed: 0,
+    }
+    let (size0, size1) = sample_curve(rng, &em.size);
+    // The constructor copies `size` into `size2` without the flag
+    // (CoDMP.exe 0x49f360), but on a `Cylinder` (0x49ffb0).
+    let own_height = em.non_uniform_scale || em.kind == Kind::Cylinder;
+    let (height0, height1) = if own_height {
+        sample_curve(rng, &em.size2)
+    } else {
+        (size0, size1)
+    };
+    // A `Tail` and a `Cylinder` have a `length` (grammar doc R3); sprites
+    // carrying one (fx/muzzleflashes/heavy.efx) stay square.
+    let (len0, len1) = match sample_curve(rng, &em.length) {
+        l if behavior == Behavior::Stretch || em.kind == Kind::Cylinder => l,
+        _ => (0.0, 0.0),
+    };
+    let (alpha0, alpha1) = sample_curve(rng, &em.alpha);
+    let (rgb0, rgb1) = sample_curve_v3(rng, &em.rgb);
+    let height = if own_height {
+        em.size2.ramp
+    } else {
+        em.size.ramp
+    };
+    let ramps = [
+        em.size.ramp,
+        height,
+        em.length.ramp,
+        em.alpha.ramp,
+        em.rgb.ramp,
+    ];
+    let mut ramps = [
+        Ramped::Size,
+        Ramped::Height,
+        Ramped::Length,
+        Ramped::Alpha,
+        Ramped::Rgb,
+    ]
+    .map(|c| {
+        let peaks = cx.uo.peaks && !matches!(c, Ramped::Length);
+        LiveRamp::sample(rng, ramps[c as usize], peaks)
+    });
+    if !own_height {
+        ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
+    }
+    let elasticity = em.bounce.map_or(0.0, |b| sample_r1(rng, b));
+    let impact_fx = pick(rng, &em.impact_fx).cloned();
+    let death_fx = pick(rng, &em.death_fx).cloned();
+    let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
+    let debris = (behavior == Behavior::Emitter)
+        .then(|| draw_debris(rng, em, pose, ridden.is_none().then_some(frame[0])));
+    // `CEmitter` (0x4a02c0) starts its cursor at its own origin and
+    // velocity; the first spacing is drawn like every later one.
+    let mut emit = match pick(rng, &em.emit_fx) {
+        Some(fx) if behavior == Behavior::Emitter && em.cod4_emit.is_none() => {
+            let density = sample_r1(rng, em.density);
+            let variance = sample_r1(rng, em.variance);
+            Some(Emit {
+                fx: fx.clone(),
+                pos,
+                vel,
+                last_ms: (spawn * 1000.0).round() as i64,
+                spacing: emit_spacing(rng, density, variance),
+                density,
+                variance,
             })
-        });
-        // A CoD2 element moves on its curves from here, on the effect's axis or, under
-        // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
-        let mut live = em.cod2.as_ref().map(|el| {
-            let (fx, fy, fz) = frame.unwrap_or(UP_AXIS);
-            let mut axis = match em.cod4_frame {
-                Some(efx::Cod4Frame::World) => [Vec3::X, Vec3::Y, Vec3::Z],
-                Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(base - center, sphere),
-                _ => [fx, fy, fz],
-            };
-            if el.prim.has_spawn(vcod_cod2::efx::spawn::AXIS_FROM_SPHERE)
-                && let Some(radial) = (base - center).try_normalize()
-            {
-                let (x, y, z) = spread_axes(em.spawn_flags, radial);
-                axis = [x, y, z];
-            }
-            let l = cod2::Live::spawn(
-                el.clone(),
-                rng,
-                (pos, axis),
-                Vec3::Z,
-                life * 1000.0,
-                &shader,
-                index as u32,
-            );
-            vel = (l.position(0.001) - l.position(0.0)) / 0.001;
-            if let Some(e) = &mut emit {
-                e.vel = vel;
-            }
-            Box::new(l)
-        });
-        // A delayed non-`relative` element waits in the tag's frame.
-        let repose = posed.filter(|_| bolt.is_none() && held);
-        if let Some((_, frame)) = repose {
-            if let Some(l) = &mut live {
-                l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
-            }
-            pos = frame.unrotate(pos - frame.origin);
-            lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
-            vel = frame.unrotate(vel);
-            accel = frame.unrotate(accel);
-            vel_clamp = frame.unrotate(vel_clamp);
-            if let Some(e) = &mut emit {
-                e.pos = pos;
-                e.vel = vel;
-            }
-            if let Some(d) = debris.as_mut().filter(|d| d.cod4.is_none()) {
-                d.angles -= super::vectoangles(frame.axis.0);
-            }
         }
-        if let Some((_, frame)) = bolt {
-            if let Some(l) = &mut live {
-                l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
-            }
-            pos = frame.unrotate(pos - frame.origin);
-            lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
-            vel = frame.unrotate(vel);
-            accel = frame.unrotate(accel);
-            vel_clamp = frame.unrotate(vel_clamp);
-            if let Some(e) = &mut emit {
-                e.pos = pos;
-                e.vel = vel;
-            }
+        _ => None,
+    };
+    let emit4 = em.cod4_emit.and_then(|c| {
+        let fx = pick(rng, &em.emit_fx)?;
+        Some(Emit4 {
+            fx: fx.clone(),
+            gap: sample_r1(rng, c.dist) + c.variance_base,
+            spread: c.variance_amp,
+            at: pos,
+            owed: 0,
+        })
+    });
+    // A CoD2 element moves on its curves from here, on the effect's axis or, under
+    // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
+    let cod2 = em.cod2.as_ref().map(|el| {
+        let axis = spread.unwrap_or_else(|| match em.cod4_frame {
+            Some(efx::Cod4Frame::World) => WORLD_AXES,
+            Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(pos - center, sphere),
+            _ => frame,
+        });
+        let from = (pos, axis);
+        let l = cod2::Live::spawn(
+            el.clone(),
+            rng,
+            from,
+            Vec3::Z,
+            life * 1000.0,
+            &shader,
+            index,
+        );
+        vel = (l.position(0.001) - l.position(0.0)) / 0.001;
+        if let Some(e) = &mut emit {
+            e.vel = vel;
         }
+        Box::new(l)
+    });
+    Some(Particle {
+        spawn,
+        held: held.then_some(Held {
+            start,
+            repose: false,
+        }),
+        lay,
+        life,
+        pos,
+        vel,
+        accel,
+        vel_clamp,
+        clamped,
+        rot,
+        rot_delta,
+        rot_accel,
+        rot_clamp,
+        size0,
+        size1,
+        height0,
+        height1,
+        len0,
+        len1,
+        alpha0,
+        alpha1,
+        rgb0,
+        rgb1,
+        ramps,
+        use_alpha: em.flags & attr::USE_ALPHA != 0,
+        depth_hack: em.flags & attr::DEPTH_HACK != 0,
+        // `bounce` and an `impactfx` list each turn physics on (R9).
+        physics: em.flags & attr::USE_PHYSICS != 0
+            || em.bounce.is_some()
+            || !em.impact_fx.is_empty(),
+        bbox: em.bbox,
+        impact_kills: em.flags & attr::IMPACT_KILLS != 0,
+        elasticity,
+        impact_fx,
+        death_fx,
+        shader,
+        is_light: behavior == Behavior::Light,
+        debris,
+        emit,
+        emit4,
+        depth: cx.depth,
+        stop: cx.stop,
+        cod2,
+        cod4: em.cod4,
+        lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
+        order: Order {
+            instance: cx.instance,
+            owner: cx.owner,
+            effect: cx.sort.unwrap_or(em.sort_order[1]),
+            elem: em.sort_order[0],
+        },
+        played_at: spawn_pos(at),
+        ..Particle::default()
+    })
+}
 
-        let p = Particle {
-            spawn,
-            held: held.then_some(Held {
-                start,
-                repose: repose.is_some(),
+/// `forward` is the play's; `None` for a model on a tag, whose angles are in the tag's frame.
+fn draw_debris(
+    rng: &mut Rng,
+    em: &Emitter,
+    pose: Option<PoseFrame>,
+    forward: Option<Vec3>,
+) -> Debris {
+    // The models list turns `useModel` on (0x49cae0).
+    let model = pick(rng, &em.models).cloned();
+    let angles = sample_r3(rng, em.angle);
+    let angle_delta = sample_r3(rng, em.angle_delta);
+    match pose {
+        Some(frame) => Debris {
+            model,
+            angles: Vec3::ZERO,
+            angle_delta: Vec3::ZERO,
+            cod4: Some(Cod4Pose {
+                angles,
+                // degrees per second to per ms
+                rate: angle_delta / 1000.0,
+                frame,
+                at_rest: 255,
             }),
-            lay,
-            life,
-            pos,
-            vel,
-            accel,
-            vel_clamp,
-            clamped,
-            rot,
-            rot_delta,
-            rot_accel,
-            rot_clamp,
-            size0,
-            size1,
-            height0,
-            height1,
-            len0,
-            len1,
-            alpha0,
-            alpha1,
-            rgb0,
-            rgb1,
-            ramps,
-            use_alpha: em.flags & attr::USE_ALPHA != 0,
-            depth_hack: em.flags & attr::DEPTH_HACK != 0,
-            physics,
-            bbox: em.bbox,
-            impact_kills,
-            elasticity,
-            impact_fx,
-            death_fx,
-            shader,
-            is_light: behavior == Behavior::Light,
-            debris,
-            emit,
-            emit4,
-            depth: cx.depth,
-            stop: cx.stop,
-            bolt: bolt.or(repose).map(|(id, _)| id),
-            last_frame: bolt.map(|(_, f)| f),
-            cod2: live,
-            cod4: em.cod4,
-            lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
-            order: Order {
-                instance: cx.instance,
-                owner: cx.owner,
-                effect: cx.sort.unwrap_or(em.sort_order[1]),
-                elem: em.sort_order[0],
-            },
-            slot: None,
-            played_at: spawn_pos(at),
-            cluster: 0,
-        };
-
-        if held && !p.cod4 {
-            if out.waiting.len() < MAX_WAITING {
-                out.waiting.push(p);
-            }
-        } else if out.particles.len() < MAX_PENDING {
-            out.particles.push_back(p);
-        }
+        },
+        None => Debris {
+            model,
+            angles: forward.map_or(angles, |f| angles + super::vectoangles(f)),
+            angle_delta,
+            cod4: None,
+        },
     }
 }
 
 /// 0x4902a9; `CEmitter`'s constructor draws the first the same way.
 fn emit_spacing(rng: &mut Rng, density: f32, variance: f32) -> f32 {
     density + variance * (2.0 * rng.next_f32() - 1.0)
-}
-
-/// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
-/// `size` is the radius.
-fn decal_request(
-    rng: &mut Rng,
-    em: &Emitter,
-    at: SpawnAt,
-    life: f32,
-    entity: Option<u32>,
-    fade: Fade,
-) -> MarkRequest {
-    let dir = match at {
-        SpawnAt::Surface { normal, .. } => normal,
-        SpawnAt::Directed { dir, .. } => dir,
-        SpawnAt::Oriented { axis, .. } => axis[0],
-        SpawnAt::Point { .. } => Vec3::Z,
-    };
-    let orientation = sample_r1(rng, em.rotation);
-    let (radius, _) = sample_curve(rng, &em.size);
-    let (alpha, _) = sample_curve(rng, &em.alpha);
-    let (rgb, _) = sample_curve_v3(rng, &em.rgb);
-    let shader = if em.shaders.is_empty() {
-        String::new()
-    } else {
-        let idx = ((rng.next_f32() * em.shaders.len() as f32) as usize).min(em.shaders.len() - 1);
-        em.shaders[idx].to_string()
-    };
-    MarkRequest {
-        shader,
-        origin: spawn_pos(at),
-        dir,
-        orientation,
-        rgba: [rgb.x, rgb.y, rgb.z, alpha],
-        fade,
-        radius,
-        life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
-        entity,
-    }
 }
 
 /// One entry at random, as the shader, model and impact lists are drawn.
@@ -1661,7 +1690,7 @@ struct StepCx<'a> {
     dt: f32,
     now: f64,
     world: Option<&'a dyn FxWorld>,
-    bolts: &'a HashMap<Bolt, BoltFrame>,
+    bolts: &'a HashMap<Bolt, TagPose>,
     wind: Vec3,
 }
 
@@ -1718,19 +1747,12 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     return false;
                 };
                 p.bolt = None;
-                p.pos = f.origin + f.rotate(p.pos);
-                p.lay = p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d));
-                p.vel = f.rotate(p.vel);
-                p.accel = f.rotate(p.accel);
-                p.vel_clamp = f.rotate(p.vel_clamp);
-                if let Some(l) = &mut p.cod2 {
-                    l.carry(|v| f.origin + f.rotate(v), |d| f.rotate(d));
-                }
+                p.map(|v| f.point(v), |d| f.rotate(d));
                 if let Some(e) = &mut p.emit4 {
                     e.at = p.pos;
                 }
                 if let Some(d) = p.debris.as_mut().filter(|d| d.cod4.is_none()) {
-                    d.angles += super::vectoangles(f.axis.0);
+                    d.angles += super::vectoangles(f.axis[0]);
                 }
             }
             match tag.filter(|_| !repose) {
@@ -1812,7 +1834,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             };
             for (pos, dir) in plays {
                 let (pos, dir) = match frame {
-                    Some(f) => (f.origin + f.rotate(pos), f.rotate(forward)),
+                    Some(f) => (f.point(pos), f.rotate(forward)),
                     None => (pos, dir),
                 };
                 chains.push(Chain {
@@ -1831,7 +1853,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             p.emit = Some(e);
         }
         if let Some(e) = &mut p.emit4 {
-            let end = frame.map_or(p.pos, |f| f.origin + f.rotate(p.pos));
+            let end = frame.map_or(p.pos, |f| f.point(p.pos));
             for (pos, dir) in emit4_along(e, end, rng) {
                 // iw3mp.exe 0x4a3651
                 let left = perpendicular(dir);
@@ -1889,7 +1911,7 @@ fn emit4_along(e: &mut Emit4, end: Vec3, rng: &mut Rng) -> Vec<(Vec3, Vec3)> {
 /// those).
 fn death_chain(
     p: &Particle,
-    frame: Option<BoltFrame>,
+    frame: Option<TagPose>,
     now: f64,
     rng: &mut Rng,
     chains: &mut Vec<Chain>,
@@ -1903,7 +1925,7 @@ fn death_chain(
         2.0 * rng.next_f32() - 1.0,
     )
     .normalize_or_zero();
-    let pos = frame.map_or(p.pos, |f| f.origin + f.rotate(p.pos));
+    let pos = frame.map_or(p.pos, |f| f.point(p.pos));
     chains.push(Chain {
         due: now,
         path: fx.clone(),
@@ -2015,7 +2037,7 @@ fn emit_along(e: &mut Emit, accel: Vec3, now_ms: i64, rng: &mut Rng) -> Vec<Vec3
 /// it traces both ends posed on it and reflects in it (0x48dfa3, 0x48e1a5, R10).
 fn update_origin(
     p: &mut Particle,
-    frame: Option<BoltFrame>,
+    frame: Option<TagPose>,
     dt: f32,
     world: Option<&dyn FxWorld>,
     now: f64,
@@ -2045,7 +2067,7 @@ fn update_origin(
     if p.physics
         && let Some(world) = world
     {
-        let world_pos = |v: Vec3| frame.map_or(v, |f| f.origin + f.rotate(v));
+        let world_pos = |v: Vec3| frame.map_or(v, |f| f.point(v));
         let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos), p.bbox);
         if tr.fraction < 1.0 && !tr.startsolid && !tr.allsolid {
             if let Some(fx) = &p.impact_fx {
@@ -2060,7 +2082,7 @@ fn update_origin(
                 };
                 chains.push(Chain {
                     due: now,
-                    path: efx::chained_path(fx),
+                    path: fx.clone(),
                     at,
                     depth: p.depth + 1,
                     bolt: None,
@@ -2167,12 +2189,12 @@ fn stretch_side_dir(axis: Vec3, view_dir: Vec3, cam_up: Vec3, cam_right: Vec3) -
 }
 
 /// A particle's world origin and velocity; `None` when its tag is gone.
-fn world_state(p: &Particle, bolts: &HashMap<Bolt, BoltFrame>) -> Option<(Vec3, Vec3)> {
+fn world_state(p: &Particle, bolts: &HashMap<Bolt, TagPose>) -> Option<(Vec3, Vec3)> {
     match p.bolt {
         None => Some((p.pos, p.vel)),
         Some(id) => {
             let f = *bolts.get(&id)?;
-            Some((f.origin + f.rotate(p.pos), f.rotate(p.vel)))
+            Some((f.point(p.pos), f.rotate(p.vel)))
         }
     }
 }
@@ -2272,7 +2294,7 @@ fn push_ring(
     const FALLOFF: f32 = 80.0 / 90.0 / 1024.0;
     let dist = ((near + far) * 0.5).distance(cam_pos);
     let n = fguard::clamp((32.0 * (1.0 - dist * FALLOFF)).round(), 8.0, 32.0) as u32;
-    let (_, right, up) = tangent_basis((near - far).normalize_or_zero());
+    let [_, right, up] = tangent_basis((near - far).normalize_or_zero());
     let column = |k: u32| {
         let u = k as f32 / n as f32;
         let (s, c) = (u * std::f32::consts::TAU).sin_cos();
@@ -2306,9 +2328,11 @@ fn is_cloud(p: &Particle) -> bool {
     p.cod2.as_ref().is_some_and(|l| l.cloud_axis.is_some())
 }
 
+static DEFAULT: LazyLock<Arc<str>> = LazyLock::new(|| vcod_common::shader::DEFAULT_SHADER.into());
+
 fn push_quads<'a>(
     pool: impl IntoIterator<Item = &'a Particle>,
-    bolts: &HashMap<Bolt, BoltFrame>,
+    bolts: &HashMap<Bolt, TagPose>,
     cam_pos: Vec3,
     cam_right: Vec3,
     cam_up: Vec3,
@@ -2321,13 +2345,9 @@ fn push_quads<'a>(
         }
         // An element with no `shaders` list draws retail's `<default>` (grammar doc R4). CoD2's
         // without a material draws nothing.
-        let default;
         let shader = match (&*p.shader, &p.cod2) {
             ("", Some(_)) => continue,
-            ("", None) => {
-                default = Arc::from(vcod_common::shader::DEFAULT_SHADER);
-                &default
-            }
+            ("", None) => &DEFAULT,
             _ => &p.shader,
         };
         let Some((pos, vel)) = world_state(p, bolts) else {
@@ -2351,7 +2371,7 @@ fn push_quads<'a>(
         // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
         // 0x511010; CoD2's Mac 0xfe330, 0xfee96; CoD4's iw3mp.exe 0x496ef0).
         let lay = match p.bolt.and_then(|id| bolts.get(&id)) {
-            Some(f) => p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d)),
+            Some(f) => p.lay.map(|v| f.point(v), |d| f.rotate(d)),
             None => p.lay,
         };
         // Anchored at the head, trailing `length` back along travel,
@@ -2388,7 +2408,7 @@ fn push_quads<'a>(
             let height = shape.height;
             let (right, up) = match lay {
                 Lay::Across(normal) => {
-                    let (_, left, up) = tangent_basis(normal);
+                    let [_, left, up] = tangent_basis(normal);
                     (-left, up)
                 }
                 Lay::In(f) => {
@@ -2408,7 +2428,7 @@ fn push_quads<'a>(
 fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
     let dir = (impact - muzzle).normalize_or_zero();
     let travel = (impact - dir * len - muzzle).length();
-    (travel * 1000.0 / TRACER_SPEED).trunc() / 1000.0
+    (travel * 1000.0 / cod2_tracer::SPEED).trunc() / 1000.0
 }
 
 /// A tracer as a stretch particle: `head` leads, the tail trails `len` back
@@ -2416,18 +2436,9 @@ fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
 fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width: f32) -> Particle {
     Particle {
         spawn,
-        held: None,
-        lay: Lay::View,
         life,
         pos: head,
         vel,
-        accel: Vec3::ZERO,
-        vel_clamp: Vec3::ZERO,
-        clamped: BVec3::FALSE,
-        rot: 0.0,
-        rot_delta: 0.0,
-        rot_accel: 0.0,
-        rot_clamp: None,
         size0: width,
         size1: width,
         height0: width,
@@ -2438,31 +2449,10 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         alpha1: 1.0,
         rgb0: Vec3::ONE,
         rgb1: Vec3::ONE,
-        ramps: [LiveRamp::LINEAR; 5],
-        use_alpha: false,
-        depth_hack: false,
-        physics: false,
-        bbox: [Vec3::ZERO; 2],
-        impact_kills: false,
-        elasticity: 0.0,
-        impact_fx: None,
-        death_fx: None,
-        shader: TRACER_SHADER.into(),
-        is_light: false,
-        debris: None,
-        emit: None,
-        emit4: None,
-        depth: 0,
-        stop: f64::INFINITY,
-        bolt: None,
-        last_frame: None,
-        cod2: None,
-        cod4: false,
-        lit: Vec3::ONE,
-        order: Order::default(),
+        shader: cod2_tracer::MATERIAL.into(),
         slot: Some(NO_ELEMENT),
         played_at: head,
-        cluster: 0,
+        ..Particle::default()
     }
 }
 
@@ -2479,7 +2469,7 @@ pub struct FxSystem {
     chains: Vec<Chain>,
     /// The paths of the chained effects started so far.
     #[cfg(test)]
-    pub(crate) chained: Vec<String>,
+    pub(crate) chained: Vec<Arc<str>>,
     /// What the current top-level spawn may still create, see
     /// [`MAX_SPAWN_BUDGET`].
     budget: usize,
@@ -2497,7 +2487,7 @@ pub struct FxSystem {
     pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
     /// and [`Self::set_tag_bolts`].
-    bolts: HashMap<Bolt, BoltFrame>,
+    bolts: HashMap<Bolt, TagPose>,
     rng: Rng,
     /// `CameraShake` elements played since [`Self::take_shakes`].
     shakes: Vec<Shake>,
@@ -2521,12 +2511,12 @@ pub struct FxSystem {
 #[derive(Default)]
 pub struct LevelAssets {
     /// `Decal` elements' shaders.
-    pub marks: BTreeSet<String>,
-    pub sprites: BTreeSet<String>,
+    pub marks: BTreeSet<Arc<str>>,
+    pub sprites: BTreeSet<Arc<str>>,
     /// The xmodels their `Emitter` elements throw (brass, debris).
-    pub models: BTreeSet<String>,
+    pub models: BTreeSet<Arc<str>>,
     /// Every shader once, in registration order.
-    pub order: Vec<String>,
+    pub order: Vec<Arc<str>>,
 }
 
 /// Most CoD4 trails running at once; a new one past it ends the oldest.
@@ -2688,17 +2678,17 @@ impl FxSystem {
         paths: impl IntoIterator<Item = &'a str>,
     ) -> LevelAssets {
         let mut out = LevelAssets::default();
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<Arc<str>> = HashSet::new();
         for path in paths {
             // each open effect and its next element, the innermost last
-            let mut open = vec![(path.to_string(), 0)];
+            let mut open: Vec<(Arc<str>, usize)> = vec![(path.into(), 0)];
             while let Some((path, at)) = open.last_mut() {
                 if *at == 0 && !seen.insert(path.clone()) {
                     open.pop();
                     continue;
                 }
                 self.ensure_cached(fs, path);
-                let effect = self.cache.get(path).and_then(Option::as_ref);
+                let effect = self.cache.get(&**path).and_then(Option::as_ref);
                 let Some(em) = effect.and_then(|e| e.emitters.get(*at)) else {
                     open.pop();
                     continue;
@@ -2710,9 +2700,9 @@ impl FxSystem {
                     &mut out.sprites
                 };
                 for s in &em.shaders {
-                    set.insert(s.to_string());
-                    if !out.order.iter().any(|o| **o == **s) {
-                        out.order.push(s.to_string());
+                    set.insert(s.clone());
+                    if !out.order.contains(s) {
+                        out.order.push(s.clone());
                     }
                 }
                 out.models.extend(em.models.iter().cloned());
@@ -2722,7 +2712,7 @@ impl FxSystem {
                     None => [&em.play_fx, &em.emit_fx, &em.impact_fx, &em.death_fx],
                 };
                 let chained = lists.into_iter().flatten();
-                let mut chained: Vec<_> = chained.map(|fx| (efx::chained_path(fx), 0)).collect();
+                let mut chained: Vec<_> = chained.map(|fx| (fx.clone(), 0)).collect();
                 chained.reverse();
                 open.extend(chained);
             }
@@ -2737,7 +2727,7 @@ impl FxSystem {
     }
 
     /// An effect built elsewhere (CoD4's zone effects, `cod4_fx`), held
-    /// under `path` as [`Self::spawn`] and the chains look it up.
+    /// under `path` as [`Self::play`] and the chains look it up.
     pub fn insert(&mut self, path: &str, effect: Effect) {
         self.cache.insert(path.to_string(), Some(effect));
     }
@@ -2831,11 +2821,8 @@ impl FxSystem {
     /// effect played on one rides it, and dies with it.
     pub fn set_bolts(&mut self, bolts: &HashMap<u32, TagPose>) {
         self.bolts.retain(|b, _| !matches!(b, Bolt::Muzzle(_)));
-        self.bolts.extend(
-            bolts
-                .iter()
-                .map(|(&id, &pose)| (Bolt::Muzzle(id), BoltFrame::tag(pose))),
-        );
+        self.bolts
+            .extend(bolts.iter().map(|(&id, &pose)| (Bolt::Muzzle(id), pose)));
     }
 
     /// This frame's poses of the `playFxOnTag` tags [`Self::tag_bolts`]
@@ -2843,10 +2830,8 @@ impl FxSystem {
     /// that fails to pose does (R10).
     pub fn set_tag_bolts(&mut self, tags: &HashMap<TagBolt, TagPose>) {
         self.bolts.retain(|b, _| !matches!(b, Bolt::Tag(_)));
-        self.bolts.extend(
-            tags.iter()
-                .map(|(&t, &pose)| (Bolt::Tag(t), BoltFrame::tag(pose))),
-        );
+        self.bolts
+            .extend(tags.iter().map(|(&t, &pose)| (Bolt::Tag(t), pose)));
     }
 
     /// The `playFxOnTag` tags something still rides, which the caller poses for
@@ -2887,112 +2872,36 @@ impl FxSystem {
         self.tag_bolts().iter().map(|b| (*b, at(b))).collect()
     }
 
-    /// `CG_PlayFxOnTag` (cgame 0x3001db80): only the effect's `relative`
-    /// elements follow the tag after this frame (`PlayEffect` 0x493870, R10).
-    pub fn spawn_on_tag(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        tag: TagBolt,
-        pose: TagPose,
-        now: f64,
-    ) -> Vec<FxSound> {
-        self.spawn_on_tag_from(fs, path, tag, pose, now, None, Parent::default())
-    }
-
-    /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`, the
-    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10), and
-    /// under `parent` for the loop of a chained effect ([`ChainedLoops`]).
-    pub fn spawn_on_tag_from(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        tag: TagBolt,
-        pose: TagPose,
-        now: f64,
-        cull_from: Option<Vec3>,
-        parent: Parent,
-    ) -> Vec<FxSound> {
-        crate::frame_digest::effect(path, pose.origin);
-        self.bolts.insert(Bolt::Tag(tag), BoltFrame::tag(pose));
-        let at = SpawnAt::Oriented {
-            pos: pose.origin,
-            axis: pose.axis,
-        };
-        let first_chain = self.chains.len();
-        let bolt = Some(Bolt::Tag(tag));
-        self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
-        sounds.extend(self.drain_chains(fs, now, first_chain));
-        self.drop_oldest_pending();
-        sounds
-    }
-
     /// Missing or broken files warn once and no-op. Returns the `Sound`
     /// cues for the audio system.
-    pub fn spawn(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        at: SpawnAt,
-        now: f64,
-    ) -> Vec<FxSound> {
-        self.spawn_marked(fs, path, at, None, now, true)
-    }
-
-    /// [`Self::spawn`] on the tag `bolt` (a [`Self::set_bolts`] key) when set.
-    /// Without `marks` its `Decal` elements and those it starts at once place
-    /// nothing (`EV_ROCKET_EXPLODE_NOMARKS`).
-    pub fn spawn_marked(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        at: SpawnAt,
-        bolt: Option<u32>,
-        now: f64,
-        marks: bool,
-    ) -> Vec<FxSound> {
-        self.spawn_marked_from(fs, path, at, bolt, now, marks, None, Parent::default())
-    }
-
-    /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`: the
-    /// shooter's `lerpOrigin` or the view weapon's origin for a flash (cgame
-    /// 0x30036cf0), its last `tag_brass` for brass (0x30038a30).
-    pub fn spawn_marked_from(
-        &mut self,
-        fs: &dyn AssetSource,
-        path: &str,
-        at: SpawnAt,
-        bolt: Option<u32>,
-        now: f64,
-        marks: bool,
-        cull_from: Option<Vec3>,
-        parent: Parent,
-    ) -> Vec<FxSound> {
-        crate::frame_digest::effect(path, spawn_pos(at));
+    pub fn play(&mut self, fs: &dyn AssetSource, play: &Play, now: f64) -> Vec<FxSound> {
+        let (bolt, at) = match play.on {
+            On::At(at) => (None, at),
+            On::Muzzle(key, at) => (Some(Bolt::Muzzle(key)), at),
+            On::Tag(tag, pose) => {
+                self.bolts.insert(Bolt::Tag(tag), pose);
+                (Some(Bolt::Tag(tag)), pose.into())
+            }
+        };
+        crate::frame_digest::effect(play.path, spawn_pos(at));
+        // PlayEffect spawns on a posed bolt's whole pose (0x493912..0x49397d)
+        let posed = bolt.and_then(|b| self.bolts.get(&b));
+        let at = posed.map_or(at, |&pose| pose.into());
         let first_mark = self.marks.len();
         let first_chain = self.chains.len();
-        let bolt = bolt.map(Bolt::Muzzle);
-        // PlayEffect spawns on a posed bolt's whole pose (0x493912..0x49397d)
-        let at = match bolt.and_then(|b| self.bolts.get(&b)) {
-            Some(f) => SpawnAt::Oriented {
-                pos: f.origin,
-                axis: [f.axis.0, f.axis.1, f.axis.2],
-            },
-            None => at,
-        };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
+        let (from, parent) = (play.cull_from, play.parent);
+        let mut sounds = self.spawn_effect(fs, play.path, at, now, 0, bolt, from, parent);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
-        if !marks {
+        if !play.marks {
             self.marks.truncate(first_mark);
         }
         self.drop_oldest_pending();
         sounds
     }
 
-    /// What the last [`Self::spawn`] took of its [`MAX_SPAWN_BUDGET`].
+    /// What the last [`Self::play`] took of its [`MAX_SPAWN_BUDGET`].
     pub(crate) fn last_cost(&self) -> usize {
         MAX_SPAWN_BUDGET - self.budget
     }
@@ -3067,11 +2976,9 @@ impl FxSystem {
                 }
                 if em.kind == Kind::CameraShake {
                     let origin = spawn_pos(at);
-                    let culled = em.cullrange > 0.0
-                        && self.view.is_some_and(|v| {
-                            (cull_from.unwrap_or(origin) - v).length() > em.cullrange
-                        });
-                    if !culled && let Some(strength) = em.intensity.or(em.bounce) {
+                    if !cx.past_cullrange(em)
+                        && let Some(strength) = em.intensity.or(em.bounce)
+                    {
                         self.shakes.push(Shake {
                             scale: sample_r1(&mut self.rng, strength) * 0.05,
                             duration_ms: sample_r1(&mut self.rng, em.life),
@@ -3117,11 +3024,12 @@ impl FxSystem {
                     Some(Bolt::Tag(b)) => Some(b),
                     _ => None,
                 };
-                let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
+                let key = c.path.to_string();
+                c.path = one_shot.into();
                 self.chained_loops.push(ChainedLoops {
                     play: crate::cod4_fx::Play {
                         key,
-                        at,
+                        at: c.at,
                         bolt,
                         struck: None,
                     },
@@ -3153,24 +3061,23 @@ impl FxSystem {
         sounds
     }
 
-    /// One tracer from `muzzle` towards `impact` (grammar doc R8). `heavy` is a United Offensive
-    /// lmg, hmg or umg round, `roll` false a server-rolled one. The step that follows moves it by
-    /// `frame_dt`. False when the chance or a length gate drops it.
-    pub fn spawn_tracer(
-        &mut self,
-        (muzzle, impact): (Vec3, Vec3),
-        flesh: bool,
-        (heavy, roll): (bool, bool),
-        now: f64,
-        frame_dt: f32,
-    ) -> bool {
+    /// The step that follows moves it by `frame_dt`. False when the chance or a length gate drops
+    /// it.
+    pub fn spawn_tracer(&mut self, shot: &TracerShot, now: f64, frame_dt: f32) -> bool {
+        let &TracerShot {
+            muzzle,
+            impact,
+            flesh,
+            heavy,
+            roll,
+        } = shot;
         crate::frame_digest::effect("", muzzle);
         crate::frame_digest::effect("", impact);
         let flags = u32::from(flesh) | u32::from(heavy) << 1 | u32::from(roll) << 2;
         crate::frame_digest::u32(crate::frame_digest::Part::Fx, flags);
         let (chance, len, mut width) = match heavy {
             true => (TRACER_CHANCE_HEAVY, TRACER_LENGTH_HEAVY, TRACER_WIDTH_HEAVY),
-            false => (TRACER_CHANCE, TRACER_LENGTH, TRACER_WIDTH),
+            false => (cod2_tracer::CHANCE, cod2_tracer::LENGTH, cod2_tracer::WIDTH),
         };
         if roll && self.rng.next_f32() >= chance {
             return false;
@@ -3207,7 +3114,7 @@ impl FxSystem {
             } else {
                 ((self.rng.next_u64() % frame_ms) / 2) as f32 / 1000.0
             };
-            let vel = dir * TRACER_SPEED;
+            let vel = dir * cod2_tracer::SPEED;
             tracer_particle(
                 now - f64::from(back),
                 moving_tracer_life(muzzle, impact, len),
@@ -3219,41 +3126,6 @@ impl FxSystem {
         };
         self.particles.push_back(p);
         true
-    }
-
-    #[cfg(test)]
-    pub fn spawn_effect_for_test(&mut self, effect: Effect, at: SpawnAt, now: f64) -> Vec<FxSound> {
-        let mut sounds = Vec::new();
-        let cx = SpawnCx {
-            at,
-            now,
-            view: self.view,
-            cull_from: None,
-            frustum: self.frustum,
-            uo: self.uo_rules,
-            wind: self.wind,
-            light: self.light_on(&effect, at),
-            instance: 0,
-            owner: 0,
-            sort: None,
-            stop: f64::INFINITY,
-            struck: None,
-            depth: 0,
-            bolt: None,
-        };
-        let mut out = SpawnOut {
-            particles: &mut self.particles,
-            waiting: &mut self.waiting,
-            marks: &mut self.marks,
-            chains: &mut self.chains,
-            trails: &mut self.trails,
-            budget: &mut self.budget,
-        };
-        for em in &effect.emitters {
-            spawn_emitter(&mut self.rng, &mut out, em, &cx);
-            sounds.extend(spawn_sound_cues(&mut self.rng, em, at));
-        }
-        sounds
     }
 
     fn enter_pool(&mut self, now: f64) {
@@ -3283,11 +3155,7 @@ impl FxSystem {
         step_pool(&mut self.particles, &cx, &mut self.rng, &mut self.chains);
         drop_oldest(&mut self.chains, MAX_PENDING);
         for (id, t) in &mut self.trails {
-            let frame = self.bolts.get(id).map(|f| {
-                let (x, y, z) = f.axis;
-                (f.origin, [x, y, z])
-            });
-            t.advance(frame, now, &mut self.rng);
+            t.advance(self.bolts.get(id).copied(), now, &mut self.rng);
         }
         self.trails.retain(|(_, t)| !t.done(now));
         self.cod2_tracers.retain(|t| !due(t.end, now));
@@ -3505,7 +3373,7 @@ impl FxSystem {
                 p.rot,
                 axis,
                 [rgb.x, rgb.y, rgb.z, alpha],
-                &p.shader,
+                p.shader.clone(),
                 (cam_right, cam_up),
             );
             cloud.blast = blast(p, &places);
@@ -3593,7 +3461,7 @@ impl FxSystem {
                 let Some(f) = bolts.get(&id) else {
                     return false;
                 };
-                req.origin = f.origin + f.rotate(req.origin);
+                req.origin = f.point(req.origin);
                 req.dir = f.rotate(req.dir);
             }
             out.push(req);
@@ -3658,8 +3526,24 @@ mod tests {
 
     fn sys_with(e: Emitter, at: SpawnAt) -> FxSystem {
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(Effect { emitters: vec![e] }, at, 0.0);
+        play_effect(&mut s, Effect { emitters: vec![e] }, at, 0.0);
         s
+    }
+
+    fn play_effect(s: &mut FxSystem, effect: Effect, at: SpawnAt, now: f64) -> Vec<FxSound> {
+        s.insert("fx/test.efx", effect);
+        s.play(&Pk3Fs::empty(), &Play::at("fx/test.efx", at), now)
+    }
+
+    /// A rolled streak off the world's origin.
+    fn shot(impact: f32) -> TracerShot {
+        TracerShot {
+            muzzle: Vec3::ZERO,
+            impact: Vec3::X * impact,
+            flesh: false,
+            heavy: false,
+            roll: false,
+        }
     }
 
     /// `iw3mp.exe` 0x4a2b20: puffs 50 units wide at (200, 0, 0), alpha 0.7.
@@ -3676,7 +3560,7 @@ mod tests {
         let at = |emitters| {
             let mut s = FxSystem::new();
             let pos = Vec3::X * 200.0;
-            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos }, 0.0);
+            play_effect(&mut s, Effect { emitters }, SpawnAt::Point { pos }, 0.0);
             s
         };
         let smoke = attr::BLOCKS_SIGHT;
@@ -3726,7 +3610,7 @@ mod tests {
             let effect = Effect {
                 emitters: vec![simple_emitter()],
             };
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, base);
+            play_effect(&mut s, effect, SpawnAt::Point { pos: Vec3::ZERO }, base);
             (1..=70)
                 .map(|k| {
                     let now = base + f64::from(k) * 0.007;
@@ -3834,7 +3718,7 @@ mod tests {
         for _ in 0..20 {
             s.budget = MAX_SPAWN_BUDGET;
             let emitters = vec![e.clone()];
-            s.spawn_effect_for_test(Effect { emitters }, at, 0.0);
+            play_effect(&mut s, Effect { emitters }, at, 0.0);
         }
         assert_eq!(s.waiting.len(), MAX_WAITING);
     }
@@ -3855,7 +3739,7 @@ mod tests {
             em.spawn_flags |= spawn::CHEAP_ORG_CALC;
             let effect = Effect { emitters: vec![em] };
             let pos = Vec3::new(play, 0.0, 0.0);
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+            play_effect(&mut s, effect, SpawnAt::Point { pos }, 0.0);
         }
         s.spawn_chained(&fs, 0.0);
         let q = s.build_quads(Vec3::ZERO, Vec3::Y, Vec3::Z, 0.0);
@@ -3885,7 +3769,7 @@ mod tests {
                 e.delay = R1::fixed(delay);
                 let effect = Effect { emitters: vec![e] };
                 let pos = Vec3::new(x, 0.0, 0.0);
-                s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+                play_effect(&mut s, effect, SpawnAt::Point { pos }, 0.0);
             };
             (0..waiting).for_each(|_| spawn(-1.0, 500.0));
             (0..held + 10).for_each(|i| spawn(i as f32, 0.0));
@@ -3905,7 +3789,8 @@ mod tests {
     fn quads_sorted_far_to_near() {
         let mut s = FxSystem::new();
         for x in [10.0f32, 200.0, 50.0] {
-            s.spawn_effect_for_test(
+            play_effect(
+                &mut s,
                 Effect {
                     emitters: vec![simple_emitter()],
                 },
@@ -3936,7 +3821,8 @@ mod tests {
         em.delay = R1::fixed(250.0);
         let effect = Effect { emitters: vec![em] };
         let mut fx = FxSystem::new();
-        let cues = fx.spawn_effect_for_test(
+        let cues = play_effect(
+            &mut fx,
             effect,
             SpawnAt::Point {
                 pos: Vec3::new(1.0, 2.0, 3.0),
@@ -3991,7 +3877,12 @@ mod tests {
             let prim = vcod_cod2::efx::parse(efx.as_bytes()).unwrap().primitives;
             let e = crate::fx::cod2::to_emitter(prim[0].clone(), &|_| (1, 1));
             let emitters = vec![e; 64];
-            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            play_effect(
+                &mut s,
+                Effect { emitters },
+                SpawnAt::Point { pos: Vec3::ZERO },
+                0.0,
+            );
             let marks = s.take_marks(0.0);
             let ends = |(a, b): (f32, f32), m: &MarkRequest| (a.min(m.radius), b.max(m.radius));
             let (lo, hi) = marks.iter().fold((99.0, 0.0), ends);
@@ -4012,10 +3903,14 @@ mod tests {
         };
         let path = "fx/explosions/grenade2.efx";
         let mut s = FxSystem::new();
-        s.spawn_marked(&fs, path, at, None, 0.0, false);
+        let silent = Play {
+            marks: false,
+            ..Play::at(path, at)
+        };
+        s.play(&fs, &silent, 0.0);
         assert_eq!(s.counts().1, 0);
         assert!(s.counts().0 > 0);
-        s.spawn(&fs, path, at, 0.0);
+        s.play(&fs, &Play::at(path, at), 0.0);
         assert_eq!(s.take_marks(0.0).len(), 1);
     }
 
@@ -4025,7 +3920,8 @@ mod tests {
         let mut decal = simple_emitter();
         decal.kind = Kind::Decal;
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             Effect {
                 emitters: vec![simple_emitter(), decal],
             },
@@ -4050,7 +3946,8 @@ mod tests {
         e.cullrange = 100.0;
         let mut s = FxSystem::new();
         s.set_view(Vec3::new(0.0, 101.0, 0.0));
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             Effect { emitters: vec![e] },
             SpawnAt::Point { pos: Vec3::ZERO },
             0.0,
@@ -4100,7 +3997,8 @@ mod tests {
         e.kind = Kind::Light;
         let mut s = FxSystem::new();
         for x in [50.0f32, 5.0, 20.0] {
-            s.spawn_effect_for_test(
+            play_effect(
+                &mut s,
                 Effect {
                     emitters: vec![e.clone()],
                 },
@@ -4121,7 +4019,8 @@ mod tests {
         e.kind = Kind::Light;
         let mut s = FxSystem::new();
         for i in 0..40 {
-            s.spawn_effect_for_test(
+            play_effect(
+                &mut s,
                 Effect {
                     emitters: vec![e.clone()],
                 },
@@ -4139,17 +4038,17 @@ mod tests {
     /// Syscalls 0xe4 (`MakeNormalVectors`) and 0xe3.
     #[test]
     fn spawn_frames_are_retails_axes() {
-        let (f, r, u) = tangent_basis(Vec3::X);
+        let [f, r, u] = tangent_basis(Vec3::X);
         assert_eq!((f, r, u), (Vec3::X, Vec3::NEG_Y, Vec3::Z));
         let d = Vec3::new(0.6, 0.0, 0.8);
-        let (_, r, u) = tangent_basis(d);
+        let [_, r, u] = tangent_basis(d);
         // (z, -x, y) = (0.8, -0.6, 0) less its 0.48 along d, normalized.
         let want = (Vec3::new(0.8, -0.6, 0.0) - d * 0.48).normalize();
         assert!((r - want).length() < 1e-6, "{r:?}");
         assert!((u - r.cross(d)).length() < 1e-6);
         assert!(r.dot(d).abs() < 1e-6 && u.dot(d).abs() < 1e-6);
         let point = spawn_frame(SpawnAt::Point { pos: Vec3::ZERO });
-        assert_eq!(point, Some((Vec3::Z, Vec3::X, Vec3::Y)));
+        assert_eq!(point, [Vec3::Z, Vec3::X, Vec3::Y]);
     }
 
     /// The play's frame turns a velocity and an origin, but not under `absoluteVel` or
@@ -4253,7 +4152,7 @@ mod tests {
             e.life = R1::fixed(life);
             let effect = Effect { emitters: vec![e] };
             let pos = Vec3::new(0.0, y, 0.0);
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, now);
+            play_effect(s, effect, SpawnAt::Point { pos }, now);
         };
         let drawn = |s: &mut FxSystem, now: f64| {
             s.spawn_chained(&Pk3Fs::empty(), now);
@@ -4349,7 +4248,7 @@ mod tests {
                 peaks: uo,
                 ..UoRules::default()
             });
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            play_effect(&mut s, effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
             for (now, want) in [(0.25, at_quarter), (0.5, at_half), (1.0, at_end)] {
                 let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
                 let half = quad_half_x(&q[0]).abs();
@@ -4376,7 +4275,7 @@ mod tests {
     fn tracer_tail_leaves_the_muzzle_and_the_head_leads_by_its_length() {
         let mut s = FxSystem::new();
         let impact = Vec3::new(4000.0, 0.0, 0.0);
-        assert!(s.spawn_tracer((Vec3::ZERO, impact), false, (false, false), 0.0, 0.0));
+        assert!(s.spawn_tracer(&shot(impact.x), 0.0, 0.0));
         let (tail, head, width) = tracer_extent(&s, 0.0).unwrap();
         assert!(tail.abs() < 1e-3, "tail {tail} must sit on the muzzle");
         assert!((head - 160.0).abs() < 1e-3, "{head}");
@@ -4399,13 +4298,7 @@ mod tests {
     fn tracer_lives_until_its_tail_reaches_length_short_of_the_impact() {
         let mut s = FxSystem::new();
         // (4000 - 160) / 4500 s = 853.33 ms, truncated to 853.
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(4000.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(4000.0), 0.0, 0.0));
         s.step(0.853, 0.853, None);
         let (_, head, _) = tracer_extent(&s, 0.853).unwrap();
         assert!((head - (0.853 * 4500.0 + 160.0)).abs() < 1e-1, "{head}");
@@ -4420,7 +4313,7 @@ mod tests {
         for i in 0..200 {
             s.clear();
             let now = i as f64;
-            assert!(s.spawn_tracer((Vec3::ZERO, impact), false, (false, false), now, 0.016));
+            assert!(s.spawn_tracer(&shot(impact.x), now, 0.016));
             s.step(0.016, now, None);
             let (tail, head, _) = tracer_extent(&s, now).unwrap();
             // `(rand() % 16) / 2` ms, so at most 7 ms of travel.
@@ -4433,13 +4326,7 @@ mod tests {
     fn tracer_short_of_its_length_still_starts_at_the_muzzle() {
         // Retail's moving branch has no distance gate.
         let mut s = FxSystem::new();
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(80.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(80.0), 0.0, 0.0));
         let (tail, head, _) = tracer_extent(&s, 0.0).unwrap();
         assert!(
             tail.abs() < 1e-3 && (head - 160.0).abs() < 1e-3,
@@ -4455,32 +4342,22 @@ mod tests {
             min_length: true,
             ..UoRules::default()
         });
-        assert!(!s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(159.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(!s.spawn_tracer(&shot(159.0), 0.0, 0.0));
         assert_eq!(s.counts().0, 0);
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(160.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(160.0), 0.0, 0.0));
         assert!(!s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(219.0, 0.0, 0.0)),
-            false,
-            (true, false),
+            &TracerShot {
+                heavy: true,
+                ..shot(219.0)
+            },
             0.0,
             0.0
         ));
         assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(150.0, 0.0, 0.0)),
-            true,
-            (false, false),
+            &TracerShot {
+                flesh: true,
+                ..shot(150.0)
+            },
             0.0,
             0.0
         ));
@@ -4490,13 +4367,7 @@ mod tests {
             night: true,
             ..UoRules::default()
         });
-        assert!(s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(4000.0, 0.0, 0.0)),
-            false,
-            (false, false),
-            0.0,
-            0.0
-        ));
+        assert!(s.spawn_tracer(&shot(4000.0), 0.0, 0.0));
         let (_, _, width) = tracer_extent(&s, 0.0).unwrap();
         assert!((width - 8.0).abs() < 1e-3, "{width}");
     }
@@ -4508,9 +4379,10 @@ mod tests {
             s.clear();
             let now = i as f64;
             assert!(s.spawn_tracer(
-                (Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0)),
-                true,
-                (false, false),
+                &TracerShot {
+                    flesh: true,
+                    ..shot(1000.0)
+                },
                 now,
                 0.016
             ));
@@ -4530,9 +4402,10 @@ mod tests {
     fn flesh_tracer_is_skipped_for_short_shots() {
         let mut s = FxSystem::new();
         assert!(!s.spawn_tracer(
-            (Vec3::ZERO, Vec3::new(80.0, 0.0, 0.0)),
-            true,
-            (false, false),
+            &TracerShot {
+                flesh: true,
+                ..shot(80.0)
+            },
             0.0,
             0.0
         ));
@@ -4667,7 +4540,7 @@ mod tests {
             normal: Vec3::Z,
         };
         for (i, path) in paths.iter().enumerate() {
-            s.spawn(&empty, path, at, i as f64);
+            s.play(&empty, &Play::at(path, at), i as f64);
         }
         let mut now = paths.len() as f64;
         for _ in 0..200 {
@@ -4767,7 +4640,7 @@ mod tests {
         let spawn_seen_from = |view: Vec3, e: Emitter| {
             let mut s = FxSystem::new();
             s.set_view(view);
-            s.spawn_effect_for_test(Effect { emitters: vec![e] }, far, 0.0);
+            play_effect(&mut s, Effect { emitters: vec![e] }, far, 0.0);
             s
         };
         let s = spawn_seen_from(Vec3::ZERO, e.clone());
@@ -4843,7 +4716,7 @@ mod tests {
             (Cod4Frame::Effect, axis),
         ] {
             let mut s = FxSystem::new();
-            s.spawn_effect_for_test(cod4_model(run), at, 0.0);
+            play_effect(&mut s, cod4_model(run), at, 0.0);
             for t in [0.0, 0.25, 0.5] {
                 let m = s.models(f64::from(t));
                 assert_eq!(m.len(), 1);
@@ -4865,7 +4738,7 @@ mod tests {
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(cod4_model(efx::Cod4Frame::World), at, 0.0);
+        play_effect(&mut s, cod4_model(efx::Cod4Frame::World), at, 0.0);
         // no velocity: it rests on the first update, 100 ms in
         s.step(0.1, 0.1, None);
         let rest = f32::from(at_rest_fraction(100.0, 1000.0)) * 1000.0 / 255.0;
@@ -4910,7 +4783,8 @@ mod tests {
     fn brass_at(pos: Vec3, dir: Vec3) -> FxSystem {
         let mut s = FxSystem::new();
         s.set_view(pos);
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             efx::parse(PISTOL_BRASS.as_bytes()),
             SpawnAt::Directed { pos, dir },
             0.0,
@@ -4925,7 +4799,7 @@ mod tests {
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.0).is_empty());
         let models = s.models(0.0);
         assert_eq!(models.len(), 1);
-        assert_eq!(models[0].model, "xmodel/shellcasing");
+        assert_eq!(&*models[0].model, "xmodel/shellcasing");
         for a in models[0].axis {
             assert!((a.length() - 0.09).abs() < 1e-5, "{a:?}");
         }
@@ -4983,7 +4857,7 @@ mod tests {
         }
         assert_eq!(s.chains.len(), 1);
         let Chain { path, at, .. } = &s.chains[0];
-        assert_eq!(path, "fx/shellejects/shelleject_pistolsound.efx");
+        assert_eq!(&**path, "fx/shellejects/shelleject_pistolsound.efx");
         match at {
             SpawnAt::Surface { pos, normal } => {
                 assert!(pos.z.abs() < 0.5, "{pos:?}");
@@ -5002,7 +4876,8 @@ mod tests {
     fn brass_past_its_cullrange_from_the_view_spawns_nothing() {
         let mut s = FxSystem::new();
         s.set_view(Vec3::new(500.0, 0.0, 0.0));
-        s.spawn_effect_for_test(
+        play_effect(
+            &mut s,
             efx::parse(PISTOL_BRASS.as_bytes()),
             SpawnAt::Directed {
                 pos: Vec3::ZERO,
@@ -5055,7 +4930,7 @@ mod tests {
 
     #[test]
     fn runner_plays_its_playfx_count_times_at_its_origin_in_the_spawn_frame() {
-        let mut r = runner("fx/child");
+        let mut r = runner("fx/child.efx");
         r.count = R1::fixed(3.0);
         r.origin = R3::fixed([10.0, 0.0, 0.0]);
         let mut s = sys_with_files(&[
@@ -5066,7 +4941,7 @@ mod tests {
             pos: Vec3::new(1.0, 2.0, 3.0),
             dir: Vec3::Y,
         };
-        s.spawn(&Pk3Fs::empty(), "fx/parent.efx", at, 0.0);
+        s.play(&Pk3Fs::empty(), &Play::at("fx/parent.efx", at), 0.0);
         let c = centers(&s, 0.0);
         assert_eq!(c.len(), 3);
         for p in c {
@@ -5076,7 +4951,7 @@ mod tests {
 
     #[test]
     fn a_delay_holds_an_element_and_a_runners_effect_until_due() {
-        let [mut r, mut late] = [runner("fx/child"), still_particle()];
+        let [mut r, mut late] = [runner("fx/child.efx"), still_particle()];
         (r.delay, late.delay) = (R1::fixed(500.0), R1::fixed(500.0));
         let fs = Pk3Fs::empty();
         for at in clocks() {
@@ -5085,7 +4960,7 @@ mod tests {
                 ("fx/child.efx", vec![still_particle()]),
             ]);
             let pos = SpawnAt::Point { pos: Vec3::ZERO };
-            s.spawn(&fs, "fx/parent.efx", pos, at(0));
+            s.play(&fs, &Play::at("fx/parent.efx", pos), at(0));
             let mut shown = |ms: u64| {
                 s.step(0.05, at(ms), None);
                 s.spawn_chained(&fs, at(ms));
@@ -5098,32 +4973,25 @@ mod tests {
 
     #[test]
     fn a_runner_past_its_cullrange_starts_nothing() {
-        let mut r = runner("fx/child");
+        let mut r = runner("fx/child.efx");
         r.cullrange = 100.0;
         let mut s = sys_with_files(&[
             ("fx/parent.efx", vec![r]),
             ("fx/child.efx", vec![still_particle()]),
         ]);
         s.set_view(Vec3::new(0.0, 200.0, 0.0));
-        s.spawn(
-            &Pk3Fs::empty(),
-            "fx/parent.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
+        let at = SpawnAt::Point { pos: Vec3::ZERO };
+        s.play(&Pk3Fs::empty(), &Play::at("fx/parent.efx", at), 0.0);
         assert_eq!(s.counts().0, 0);
     }
 
     /// `fx/explosions/moltov_hit.efx` replays itself.
     #[test]
     fn a_self_playing_effect_stops_at_the_chain_depth() {
-        let mut s = sys_with_files(&[("fx/loop.efx", vec![runner("fx/loop"), still_particle()])]);
-        s.spawn(
-            &Pk3Fs::empty(),
-            "fx/loop.efx",
-            SpawnAt::Point { pos: Vec3::ZERO },
-            0.0,
-        );
+        let mut s =
+            sys_with_files(&[("fx/loop.efx", vec![runner("fx/loop.efx"), still_particle()])]);
+        let at = SpawnAt::Point { pos: Vec3::ZERO };
+        s.play(&Pk3Fs::empty(), &Play::at("fx/loop.efx", at), 0.0);
         assert_eq!(s.counts().0, MAX_CHAIN_DEPTH as usize + 1);
         assert!(s.chains.is_empty());
     }
@@ -5131,12 +4999,12 @@ mod tests {
     /// A runner playing itself 2048 times would be 2048^9 plays.
     #[test]
     fn a_wide_self_playing_runner_stops_at_the_spawn_budget() {
-        let mut r = runner("fx/loop");
+        let mut r = runner("fx/loop.efx");
         r.count = R1::fixed(2048.0);
         let mut s = sys_with_files(&[("fx/loop.efx", vec![r.clone(), still_particle()])]);
         let fs = Pk3Fs::empty();
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        s.spawn(&fs, "fx/loop.efx", at, 0.0);
+        s.play(&fs, &Play::at("fx/loop.efx", at), 0.0);
         assert!(s.chains.len() <= MAX_PENDING);
         assert!(s.counts().0 <= MAX_PARTICLES);
         s.spawn_chained(&fs, 0.0);
@@ -5146,7 +5014,7 @@ mod tests {
         r.delay = R1::fixed(1e30);
         let mut s = sys_with_files(&[("fx/far.efx", vec![r])]);
         for _ in 0..8 {
-            s.spawn(&fs, "fx/far.efx", at, 0.0);
+            s.play(&fs, &Play::at("fx/far.efx", at), 0.0);
         }
         assert_eq!(s.chains.len(), MAX_PENDING);
     }
@@ -5161,7 +5029,7 @@ mod tests {
         e.life = R1::fixed(100.0);
         e.velocity = R3::fixed([200.0, 0.0, 0.0]);
         e.density = R1::fixed(10.0);
-        e.emit_fx = vec!["fx/puff".into()];
+        e.emit_fx = vec!["fx/puff.efx".into()];
         // CoD2 plays on the step itself, along the velocity (Mac 0xa3f76).
         let mut fs = Pk3Fs::empty();
         let curve = |axis: &str, v: &str| {
@@ -5177,13 +5045,13 @@ mod tests {
                 pos: Vec3::ZERO,
                 dir: Vec3::X,
             };
-            s.spawn(&Pk3Fs::empty(), "fx/emit.efx", at, 0.0);
+            s.play(&Pk3Fs::empty(), &Play::at("fx/emit.efx", at), 0.0);
             let mut plays = Vec::new();
             for i in 1..=10 {
                 let now = i as f64 * 0.01;
                 s.step(0.01, now, None);
                 for c in s.chains.drain(..) {
-                    assert_eq!(c.path, "fx/puff.efx");
+                    assert_eq!(&*c.path, "fx/puff.efx");
                     assert_eq!(c.depth, 1);
                     let SpawnAt::Directed { pos, dir } = c.at else {
                         panic!("{game}");
@@ -5208,7 +5076,7 @@ mod tests {
         let mut e = simple_emitter();
         e.gravity = R1::fixed(0.0);
         e.velocity = R3::fixed([200.0, 0.0, 0.0]);
-        e.emit_fx = vec!["fx/puff".into()];
+        e.emit_fx = vec!["fx/puff.efx".into()];
         e.cod4_emit = Some(efx::Cod4Emit {
             dist: R1::fixed(10.0),
             variance_base: 0.0,
@@ -5221,7 +5089,7 @@ mod tests {
             let now = i as f64 * 0.007;
             s.step(0.007, now, None);
             for c in s.chains.drain(..) {
-                assert_eq!(c.path, "fx/puff.efx");
+                assert_eq!(&*c.path, "fx/puff.efx");
                 let SpawnAt::Oriented { pos, axis } = c.at else {
                     panic!("{:?}", c.at);
                 };
@@ -5244,7 +5112,7 @@ mod tests {
     fn deathfx_plays_where_the_particle_expires() {
         let mut e = simple_emitter();
         e.life = R1::fixed(100.0);
-        e.death_fx = vec!["fx/smoke/whitesmoke".into()];
+        e.death_fx = vec!["fx/smoke/whitesmoke.efx".into()];
         let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         s.step(0.1, 0.1, None);
         assert!(s.chains.is_empty());
@@ -5253,7 +5121,7 @@ mod tests {
         assert_eq!(s.counts().0, 0);
         assert_eq!(s.chains.len(), 1);
         let c = &s.chains[0];
-        assert_eq!(c.path, "fx/smoke/whitesmoke.efx");
+        assert_eq!(&*c.path, "fx/smoke/whitesmoke.efx");
         assert_eq!(spawn_pos(c.at), last);
         assert!(matches!(c.at, SpawnAt::Directed { dir, .. } if (dir.length() - 1.0).abs() < 1e-4));
     }
@@ -5264,7 +5132,7 @@ mod tests {
         let mut e = simple_emitter();
         e.velocity = R3::fixed([0.0, 0.0, -50.0]);
         e.flags |= attr::USE_PHYSICS | attr::IMPACT_KILLS;
-        e.death_fx = vec!["fx/x".into()];
+        e.death_fx = vec!["fx/x.efx".into()];
         let mut s = sys_with(
             e,
             SpawnAt::Point {
@@ -5290,7 +5158,11 @@ mod tests {
             pos: Vec3::ZERO,
             dir: Vec3::X,
         };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         assert_eq!(s.counts().0, 2);
         assert!(s.muzzle_bolts().any(|m| m == 7) && s.tag_bolts().is_empty());
         bolts.insert(7, TagPose::along(Vec3::new(100.0, 0.0, 0.0), Vec3::Y));
@@ -5324,7 +5196,11 @@ mod tests {
             pos: Vec3::ZERO,
             dir: Vec3::X,
         };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         for c in centers(&s, 0.0) {
             assert!((c - Vec3::new(0.0, 0.0, 5.0)).length() < 1e-4, "{c:?}");
         }
@@ -5357,7 +5233,11 @@ mod tests {
         let at = SpawnAt::Point {
             pos: Vec3::new(0.0, 0.0, 1.0),
         };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         s.step(0.1, 0.1, Some(&world));
         let c = centers(&s, 0.1);
         assert_eq!(c.len(), 1);
@@ -5383,7 +5263,7 @@ mod tests {
             let effect = Effect {
                 emitters: vec![e.clone()],
             };
-            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            play_effect(&mut s, effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
             let mut due: Vec<f64> = (s.particles.iter().chain(&s.waiting))
                 .map(|p| (p.spawn * 1000.0).round())
                 .collect();
@@ -5414,7 +5294,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis,
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/tag.efx", tag, pose, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/tag.efx", On::Tag(tag, pose)),
+            0.0,
+        );
         assert_eq!(s.tag_bolts(), HashSet::from([tag]));
         for c in centers(&s, 0.0) {
             assert!((c - Vec3::new(10.0, 5.0, 0.0)).length() < 1e-4, "{c:?}");
@@ -5449,7 +5333,11 @@ mod tests {
         };
         let pose = |origin: Vec3, axis| TagPose { origin, axis };
         let play = pose(Vec3::new(10.0, 0.0, 0.0), [Vec3::X, Vec3::Y, Vec3::Z]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         assert_eq!(s.tag_bolts(), HashSet::from([tag]));
         // Turned to face +y and moved before the element falls due.
         let due = pose(Vec3::new(0.0, 100.0, 0.0), [Vec3::Y, -Vec3::X, Vec3::Z]);
@@ -5464,14 +5352,18 @@ mod tests {
         assert!(s.tag_bolts().is_empty());
 
         // A delayed runner's effect plays where the tag is when due.
-        let mut run = runner("fx/child");
+        let mut run = runner("fx/child.efx");
         run.origin = R3::fixed([5.0, 0.0, 0.0]);
         run.delay = R1::fixed(100.0);
         let mut s = sys_with_files(&[
             ("fx/run.efx", vec![run]),
             ("fx/child.efx", vec![still_particle()]),
         ]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/run.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/run.efx", On::Tag(tag, play)),
+            0.0,
+        );
         s.set_tag_bolts(&HashMap::from([(tag, due)]));
         s.step(0.11, 0.11, None);
         s.spawn_chained(&Pk3Fs::empty(), 0.11);
@@ -5480,7 +5372,11 @@ mod tests {
         assert!((c[0] - Vec3::new(0.0, 105.0, 0.0)).length() < 1e-4, "{c:?}");
 
         let mut s = sys_with_files(&[("fx/late.efx", vec![late_clone])]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         assert_eq!(s.waiting.len(), 1);
         s.set_tag_bolts(&HashMap::new());
         s.step(0.2, 0.2, None);
@@ -5505,7 +5401,7 @@ mod tests {
                 pos: Vec3::ZERO,
                 axis: [Vec3::Y, -Vec3::X, Vec3::Z],
             };
-            s.spawn(&fs, "fx/a.efx", at, 0.0);
+            s.play(&fs, &Play::at("fx/a.efx", at), 0.0);
             s.step(0.5, 0.5, None);
             s.step(1.0, 1.5, None);
             let p = &s.particles[0];
@@ -5621,7 +5517,7 @@ mod tests {
                 axis,
             };
             let level = pose([Vec3::X, Vec3::Y, Vec3::Z]);
-            s.spawn_on_tag(&fs, "fx/a.efx", tag, level, 0.0);
+            s.play(&fs, &Play::new("fx/a.efx", On::Tag(tag, level)), 0.0);
             s.step(0.1, 0.1, None);
             s.set_wind(after);
             let turned = pose([Vec3::Y, -Vec3::X, Vec3::Z]);
@@ -5660,7 +5556,7 @@ mod tests {
     fn a_delayed_emitting_element_on_a_tag_walks_from_where_it_was_posed() {
         let mut late = still_particle();
         late.delay = R1::fixed(100.0);
-        late.emit_fx = vec!["fx/puff".into()];
+        late.emit_fx = vec!["fx/puff.efx".into()];
         late.cod4_emit = Some(efx::Cod4Emit {
             dist: R1::fixed(10.0),
             variance_base: 0.0,
@@ -5675,7 +5571,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         let due = TagPose {
             origin: Vec3::new(0.0, 100.0, 0.0),
             axis: [Vec3::Y, -Vec3::X, Vec3::Z],
@@ -5693,7 +5593,7 @@ mod tests {
         e.kind = Kind::Emitter;
         e.flags |= attr::RELATIVE;
         e.variance = R1::fixed(5.0);
-        e.emit_fx = vec!["fx/puff".into()];
+        e.emit_fx = vec!["fx/puff.efx".into()];
         let mut s = sys_with_files(&[("fx/trail.efx", vec![e])]);
         let tag = TagBolt {
             entity: 70,
@@ -5703,7 +5603,11 @@ mod tests {
             origin: Vec3::new(x, 0.0, 0.0),
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/trail.efx", tag, pose(0.0), 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/trail.efx", On::Tag(tag, pose(0.0))),
+            0.0,
+        );
         for (now, x, plays) in [(0.05, 50.0, 5), (0.1, 100.0, 4)] {
             s.set_tag_bolts(&HashMap::from([(tag, pose(x))]));
             s.step(0.05, now, None);
@@ -5718,7 +5622,7 @@ mod tests {
         let mut rel = still_particle();
         rel.flags |= attr::RELATIVE;
         rel.origin = R3::fixed([5.0, 0.0, 0.0]);
-        rel.death_fx = vec!["fx/x".into()];
+        rel.death_fx = vec!["fx/x.efx".into()];
         let mut s = sys_with_files(&[("fx/tag.efx", vec![rel])]);
         let tag = TagBolt {
             entity: 70,
@@ -5729,7 +5633,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis,
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/tag.efx", tag, pose, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/tag.efx", On::Tag(tag, pose)),
+            0.0,
+        );
         let moved = TagPose {
             origin: Vec3::new(0.0, 100.0, 0.0),
             axis,
@@ -5760,7 +5668,11 @@ mod tests {
             origin: Vec3::new(10.0, 0.0, 0.0),
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         assert!(s.take_marks(0.05).is_empty());
         assert_eq!(s.tag_bolts(), HashSet::from([tag]));
         let due = TagPose {
@@ -5778,7 +5690,11 @@ mod tests {
         assert!((m[0].dir - Vec3::Y).length() < 1e-4, "{:?}", m[0].dir);
 
         let mut s = sys_with_files(&[("fx/late.efx", vec![decal])]);
-        s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/late.efx", On::Tag(tag, play)),
+            0.0,
+        );
         s.set_tag_bolts(&HashMap::new());
         assert!(s.take_marks(0.2).is_empty());
     }
@@ -5800,17 +5716,14 @@ mod tests {
         let mut s = sys_with_files(&[("fx/tag.efx", vec![e])]);
         // The tag is 90 from the view, the entity's origin 150.
         s.set_view(Vec3::new(0.0, 0.0, 150.0));
-        s.spawn_on_tag_from(
-            &fs,
-            "fx/tag.efx",
-            tag,
-            pose,
-            0.0,
-            Some(Vec3::ZERO),
-            Parent::default(),
-        );
+        let play = Play::new("fx/tag.efx", On::Tag(tag, pose));
+        let from_entity = Play {
+            cull_from: Some(Vec3::ZERO),
+            ..play
+        };
+        s.play(&fs, &from_entity, 0.0);
         assert_eq!(s.counts().0, 0);
-        s.spawn_on_tag(&fs, "fx/tag.efx", tag, pose, 0.0);
+        s.play(&fs, &play, 0.0);
         assert_eq!(s.counts().0, 1);
     }
 
@@ -5820,7 +5733,11 @@ mod tests {
         rel.flags |= attr::RELATIVE;
         let mut s = sys_with_files(&[("fx/flash.efx", vec![rel, still_particle()])]);
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
+        s.play(
+            &Pk3Fs::empty(),
+            &Play::new("fx/flash.efx", On::Muzzle(7, at)),
+            0.0,
+        );
         assert_eq!(s.counts().0, 1);
     }
 
@@ -5835,14 +5752,15 @@ mod tests {
         };
         let mut alone = FxSystem::new();
         alone.set_view(Vec3::ZERO);
-        alone.spawn_effect_for_test(
+        play_effect(
+            &mut alone,
             efx::parse(&fs.read("fx/explosions/grenade2.efx").unwrap()),
             at,
             0.0,
         );
         let mut s = FxSystem::new();
         s.set_view(Vec3::ZERO);
-        s.spawn(&fs, "fx/explosions/grenade2.efx", at, 0.0);
+        s.play(&fs, &Play::at("fx/explosions/grenade2.efx", at), 0.0);
         assert!(s.counts().0 > alone.counts().0, "the runner's flash");
         let mut emitted = 0;
         for i in 1..=10 {
@@ -5866,7 +5784,7 @@ mod tests {
         let extents = |e: &Emitter| {
             let mut s = sys_with_files(&[("fx/flash.efx", vec![e.clone()])]);
             let at = SpawnAt::Point { pos: Vec3::ZERO };
-            s.spawn(&Pk3Fs::empty(), "fx/flash.efx", at, 0.0);
+            s.play(&Pk3Fs::empty(), &Play::at("fx/flash.efx", at), 0.0);
             let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.5)[0];
             let [a, _, c, _] = q.verts.map(Vec3::from);
             ((c.x - a.x).abs() / 2.0, (c.z - a.z).abs() / 2.0)
@@ -5949,7 +5867,11 @@ mod tests {
         );
         let mut fx = FxSystem::new();
         let pos = Vec3::new(1.0, 2.0, 3.0);
-        fx.spawn(&fs, "fx/test/shake.efx", SpawnAt::Point { pos }, 0.0);
+        fx.play(
+            &fs,
+            &Play::at("fx/test/shake.efx", SpawnAt::Point { pos }),
+            0.0,
+        );
         assert_eq!(
             fx.take_shakes(),
             [Shake {
@@ -5971,8 +5893,8 @@ mod tests {
             em.life = R1::fixed(5000.0);
             Effect { emitters: vec![em] }
         };
-        fx.spawn_effect_for_test(effect(), SpawnAt::Point { pos: Vec3::ZERO }, 1.0);
-        fx.spawn_effect_for_test(effect(), SpawnAt::Point { pos: Vec3::ZERO }, 2.5);
+        play_effect(&mut fx, effect(), SpawnAt::Point { pos: Vec3::ZERO }, 1.0);
+        play_effect(&mut fx, effect(), SpawnAt::Point { pos: Vec3::ZERO }, 2.5);
         fx.rewind(1000.0);
         fx.step(0.0, 3.0, None);
         assert_eq!(fx.particles.len(), 1);

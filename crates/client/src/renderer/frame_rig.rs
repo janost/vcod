@@ -91,7 +91,7 @@ pub(super) fn draw_frames(
         30.0,
         Vec3::Z,
         [1.0; 4],
-        "cloud_snowflake01",
+        "cloud_snowflake01".into(),
         (right, up),
     );
     let clouds = crate::fx::cod2_cloud::Clouds {

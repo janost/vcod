@@ -451,8 +451,8 @@ impl Renderer {
         let mut rest = &clouds.list[..];
         let mut capped = false;
         while let Some(first) = rest.first() {
-            let name = first.shader.as_str();
-            let same = |c: &&cod2_cloud::FxCloud| c.shader == name && c.blast == first.blast;
+            let name = &*first.shader;
+            let same = |c: &&cod2_cloud::FxCloud| &*c.shader == name && c.blast == first.blast;
             let len = rest.iter().take_while(same).count();
             let (group, tail) = rest.split_at(len);
             rest = tail;
@@ -757,7 +757,7 @@ mod tests {
             25.0,
             Vec3::new(1.0, 2.0, 3.0).normalize(),
             [0.9, 0.8, 0.7, 0.85],
-            "test",
+            "test".into(),
             (right, up),
         );
         assert_ne!(cloud.matrix[2], 0.0, "{:?}", cloud.matrix);

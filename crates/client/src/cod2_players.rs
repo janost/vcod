@@ -634,7 +634,8 @@ mod tests {
                 entity: 4,
                 slot: -1,
             };
-            fx.spawn_on_tag(&fs, &path, bolt, flash, 0.0);
+            let on = crate::fx::sim::On::Tag(bolt, flash);
+            fx.play(&fs, &crate::fx::sim::Play::new(&path, on), 0.0);
             fx.step(0.01, 0.01, None);
             let quads = fx.build_quads(Vec3::new(0.0, 0.0, 60.0), Vec3::X, Vec3::Z, 0.01);
             assert!(!quads.is_empty(), "{weapon}: {path} drew nothing");
