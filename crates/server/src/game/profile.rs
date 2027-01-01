@@ -13,7 +13,7 @@ use crate::game::builtins::math::{CloserRounding, MathRounding};
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::fields::{self, Route};
 use crate::game::netname::{DropColours, NameRules};
-use crate::game::trigger::{self, TriggerKind};
+use crate::game::trigger::{self, HINT_ACTIVATE, HINT_NOICON, TriggerKind};
 use crate::game::vote::VoteRules;
 
 /// When `delete()` frees its entity (cod4-combat.md 14).
@@ -371,6 +371,9 @@ pub struct SpawnRules {
     pub find_teams: bool,
     /// The spawn table has `trigger_mount` (UO's `SP_trigger_mount`).
     pub trigger_mount: bool,
+    /// The hint `SP_trigger_use` stores with no `cursorhint` key, which no stock map has: 2, 1.7's
+    /// (0x80989c0) 1 (cod4-gsc.md 9).
+    pub use_trigger_hint: i32,
     /// `SP_light` keeps a block with a `pl#` key (CoD4's,
     /// `game::cod4::light::spawn`); `None` frees every `light`.
     pub primary_light: Option<LightSpawn>,
@@ -521,6 +524,7 @@ const fn cod1(
             turret_weapon_and_player_sounds: false,
             find_teams: true,
             trigger_mount: uo,
+            use_trigger_hint: HINT_ACTIVATE,
             primary_light: None,
         },
         items: ItemRules {
@@ -670,6 +674,7 @@ pub static COD2: HostProfile = HostProfile {
         turret_weapon_and_player_sounds: true,
         find_teams: false,
         trigger_mount: false,
+        use_trigger_hint: HINT_ACTIVATE,
         primary_light: None,
     },
     items: ItemRules {
@@ -788,6 +793,7 @@ pub static COD4: HostProfile = HostProfile {
         turret_weapon_and_player_sounds: true,
         find_teams: false,
         trigger_mount: false,
+        use_trigger_hint: HINT_NOICON,
         primary_light: Some(crate::game::cod4::light::spawn),
     },
     items: ItemRules {

@@ -3820,7 +3820,14 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 - The bomb zones of `sd` and `sab` and `sd`'s `bombDefuseTrig` are
   `trigger_use_touch` (`createUseObject` reads the class name's `use` for
   `triggerType "use"`). VERIFIED (`_gameobjects.gsc` `createUseObject`,
-  `sd.gsc` `bombs`, `sab.gsc` `createBombZone`).
+  `sd.gsc` `bombs`, `sab.gsc` `createBombZone`). They are the only use
+  triggers a stock script gives a text.
+- `SP_trigger_use`, which `trigger_use` and `trigger_use_touch` share
+  (0x8098902), stores hint 1 (`HINT_NOICON`, 0x80989c0) and then reads a
+  `cursorhint` key. So the text at a bomb zone stands alone. VERIFIED (the
+  instructions, recordings off retail's server). No stock script calls
+  `setCursorHint` (the rawfiles of `common_mp`). CoD1's and CoD2's store 2
+  (`SpawnRules::use_trigger_hint`).
 - `useHoldThink` `linkTo`s the player to the trigger, gives and switches
   to the `useWeapon` (`briefcase_bomb_mp`, `briefcase_bomb_defuse_mp`),
   and counts the use time only while that weapon is in hand, waiting at
