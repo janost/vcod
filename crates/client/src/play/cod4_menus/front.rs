@@ -303,7 +303,6 @@ impl ScriptMenus {
     pub(crate) fn front_script(
         &mut self,
         name: &str,
-        args: &[String],
         gs: &Gamestate,
         out: &mut Vec<String>,
         depth: u32,
@@ -362,14 +361,6 @@ impl ScriptMenus {
                 self.ui
                     .dvars
                     .insert("com_errormessage".into(), String::new());
-            }
-            "closemenuondvar" | "closemenuondvarnot" => {
-                let [dvar, value, menu] =
-                    [0, 1, 2].map(|i| args.get(i).cloned().unwrap_or_default());
-                let is = self.dvar(&dvar).unwrap_or_default() == value;
-                if is == name.eq_ignore_ascii_case("closeMenuOnDvar") {
-                    self.close_named(&menu, gs, out, depth + 1);
-                }
             }
             // `iw3mp.exe` 0x545cdf, `CL_GetCDKey` 0x475ef0: the quarters show with 16 characters,
             // the check with 4.
@@ -676,22 +667,22 @@ mod tests {
         m.front.players_root = Some(r.to_path_buf());
         let gs = Gamestate::default();
         let mut out = Vec::new();
-        assert!(m.front_script("addPlayerProfiles", &[], &gs, &mut out, 0));
+        assert!(m.front_script("addPlayerProfiles", &gs, &mut out, 0));
         for bad in ["../x", abs.as_str(), "C:x"] {
             m.set_dvar("ui_playerProfileSelected", bad);
-            m.front_script("loadPlayerProfile", &[], &gs, &mut out, 0);
+            m.front_script("loadPlayerProfile", &gs, &mut out, 0);
             assert!(m.front.requests.is_empty(), "{bad}");
             assert_eq!(profile_dir(r, bad), None, "{bad}");
             assert!(!delete_profile(r, bad), "{bad}");
             m.set_dvar("ui_playerProfileNameNew", &format!("{bad}/new"));
-            m.front_script("createPlayerProfile", &[], &gs, &mut out, 0);
+            m.front_script("createPlayerProfile", &gs, &mut out, 0);
         }
         assert!(r.join("players/x").is_dir());
         assert!(outside.path().is_dir());
         assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
         assert_eq!(profile_list(r), ["Alpha"]);
         m.set_dvar("ui_playerProfileSelected", "alpha");
-        m.front_script("loadPlayerProfile", &[], &gs, &mut out, 0);
+        m.front_script("loadPlayerProfile", &gs, &mut out, 0);
         assert_eq!(m.front.requests, [Request::LoadProfile("Alpha".into())]);
     }
 }
