@@ -149,19 +149,7 @@ pub fn is_valid_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[V
 /// method (0x489fd) to one: `Scr_MakeGameMessage` with `g`, the bold
 /// centre print, where `iPrintLn` sends `f`.
 pub fn iprint_line_bold(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    let text = super::message::construct(host, cx, args)?;
-    let cmd = format!("g \"{}\"", text.replace('"', "'"));
-    match recv {
-        Some(_) => {
-            let slot = client_receiver(host, recv)?;
-            host.client_commands.push(slot, cmd);
-        }
-        None => {
-            for slot in host.client_slots() {
-                host.client_commands.push(slot, cmd.clone());
-            }
-        }
-    }
+    super::io::game_message(host, cx, recv, args, "g")?;
     Ok(Value::Undefined)
 }
 

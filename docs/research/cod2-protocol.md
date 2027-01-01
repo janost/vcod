@@ -3699,11 +3699,14 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   | `iprintlnbold(key, p)` | none | none |
   | `p iprintlnbold(key, p)` | none | `g` |
 
-  1.7 loads the `f` in two places, for one receiver (0x81251e0) and for all
-  (0x81252c6, `cod4_lnxded`). VERIFIED (the instructions). Its client logs
-  `Unknown client game command` for a line without the word and shows
-  nothing. VERIFIED live. So the stock lines that one player gets, such as
-  `MP_WAR_RADAR_ACQUIRED` and `MP_HELICOPTER_INBOUND`, do show.
+  1.7's function for all puts the word into `va`'s buffer as CoD2's does
+  (0x80c2ba4 `iPrintLn`, 0x80c2c2e `iPrintLnBold`, `cod4_lnxded`), its player
+  method into one of its own with `snprintf` (0x80aa2b1, 0x80aa21b).
+  VERIFIED (the instructions). 1.7's client logs `Unknown client game
+  command` for a line without the word and shows nothing. VERIFIED live. So
+  the stock lines that one player gets, such as `MP_WAR_RADAR_ACQUIRED` and
+  `MP_HELICOPTER_INBOUND`, do show. vcod keeps the `g` on CoD2
+  (`LostWord`).
 - CoD4's `G_Say` names the team by the dvars `g_TeamName_Allies` (0x80aeb6f)
   and `g_TeamName_Axis` (0x80aeba9), which `_scoreboard.gsc` sets to
   `MPUI_MARINES_SHORT` and the like. VERIFIED (the instructions, and live

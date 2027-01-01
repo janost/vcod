@@ -257,10 +257,19 @@ pub enum TriggerWire {
 
 /// The message builtins' rules.
 pub struct PrintRules {
-    /// `iPrintLn` with one player argument sends no command word (CoD2's,
-    /// cod2-protocol.md 15.5); else the word is `f`.
-    pub one_player_print_has_no_word: bool,
+    pub lost_word: LostWord,
     pub packer: Packer,
+}
+
+/// Which prints with one player argument go out without their command word (cod2-protocol.md
+/// 15.5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LostWord {
+    None,
+    /// CoD2's `iPrintLn`. Retail's `iPrintLnBold` loses it too, where vcod keeps the `g`.
+    PrintLn,
+    /// CoD4's `iPrintLn` and `iPrintLnBold` to everybody.
+    ToAll,
 }
 
 /// How `Scr_ConstructMessageString` marks a part that is no localized string.
@@ -531,7 +540,7 @@ const fn cod1(
             VoteRules::COD1_15
         },
         print: PrintRules {
-            one_player_print_has_no_word: false,
+            lost_word: LostWord::None,
             packer: Packer::Cod1,
         },
         color_dvars: &[],
@@ -676,7 +685,7 @@ pub static COD2: HostProfile = HostProfile {
     },
     votes: VoteRules::COD2,
     print: PrintRules {
-        one_player_print_has_no_word: true,
+        lost_word: LostWord::PrintLn,
         packer: Packer::Cod2,
     },
     color_dvars: crate::game::builtins::cvar::COD2_COLOR_DVARS,
@@ -794,7 +803,7 @@ pub static COD4: HostProfile = HostProfile {
     },
     votes: VoteRules::COD4,
     print: PrintRules {
-        one_player_print_has_no_word: true,
+        lost_word: LostWord::ToAll,
         packer: Packer::Cod4,
     },
     color_dvars: crate::game::builtins::cvar::COD4_COLOR_DVARS,
