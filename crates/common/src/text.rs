@@ -126,7 +126,8 @@ pub fn cmd_tokenize(game: Game, s: &str) -> Vec<String> {
 pub fn strip_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut rest = src;
-    while let Some(i) = rest.find("//").into_iter().chain(rest.find("/*")).min() {
+    let opens = |w: &[u8]| matches!(w, b"//" | b"/*");
+    while let Some(i) = rest.as_bytes().windows(2).position(opens) {
         out.push_str(&rest[..i]);
         // From the second byte, as an opening `*` may close the comment.
         let body = &rest[i + 1..];
@@ -628,6 +629,17 @@ mod tests {
         assert_eq!(atoi_msvc("2147483648"), i32::MIN);
         assert_eq!(atoi_msvc("-2147483648"), i32::MIN);
         assert_eq!(atoi_msvc("4294967297"), 1);
+    }
+
+    #[test]
+    fn comments_come_out_in_one_pass() {
+        assert_eq!(
+            strip_comments("a/b /*/ c\n*/d // e /*\nf"),
+            "a/b  c\n*/d \nf"
+        );
+        let start = std::time::Instant::now();
+        let many = strip_comments(&"//\n".repeat(1 << 20));
+        assert!(many.len() == 1 << 20 && start.elapsed().as_secs() < 5);
     }
 
     #[test]
