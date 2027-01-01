@@ -1,8 +1,8 @@
 //! The weapon half of 1.7's `PmoveSingle`: the hip spread, the sight, `PM_Weapon`, the offhand and
 //! the melee (docs/research/cod4-combat.md 2, 10). The melee charge's lunge is [`super::charge`].
 //!
-//! Not here: detonation (state 21), `ViewModelOverride` and the anim script's events. A state this
-//! module does not run holds until the server's cmds move it on.
+//! Not here: `ViewModelOverride` and the anim script's events. A state this module does not run
+//! holds until the server's cmds move it on.
 //!
 //! A retail name marked "unverified on 1.7" is the step vcod takes the function for; no address or
 //! doc section backs it.
@@ -35,6 +35,7 @@ pub mod state {
     pub const GRENADE_HELD: i32 = 18;
     pub const GRENADE_GONE: i32 = 19;
     pub const OFFHAND_RAISE: i32 = 20;
+    pub const DETONATE: i32 = 21;
     pub const SPRINT_IN: i32 = 22;
     pub const SPRINT_HOLD: i32 = 23;
     pub const SPRINT_OUT: i32 = 24;
@@ -72,6 +73,7 @@ pub mod ev {
     pub const MELEE_BLOOD: u32 = 37;
     pub const SWITCH_OFFHAND: u32 = 34;
     pub const GRENADE_SUICIDE: u32 = 62;
+    pub const DETONATE: u32 = 63;
     pub const NIGHTVISION_WEAR: u32 = 64;
     pub const NIGHTVISION_REMOVE: u32 = 65;
     pub const NO_FRAG_GRENADE_HINT: u32 = 67;
@@ -199,6 +201,9 @@ pub struct WeaponDef {
     /// `altWeaponIndex`, set at the level's registration.
     pub alt_weapon: u32,
     pub has_detonator: bool,
+    /// `detonateDelay` (+872) and `detonateTime` (+892).
+    pub detonate_delay: i32,
+    pub detonate_time: i32,
     pub hold_button_to_throw: bool,
     pub freeze_movement_when_firing: bool,
     pub ads_gun_kick_reduced_kick_bullets: i32,
@@ -337,6 +342,8 @@ impl WeaponDef {
             reload_start_add: i(1336),
             alt_weapon: 0,
             has_detonator: b(1448),
+            detonate_delay: i(872),
+            detonate_time: i(892),
             hold_button_to_throw: b(1460),
             freeze_movement_when_firing: b(1464),
             ads_gun_kick_reduced_kick_bullets: i(1752),
@@ -1649,6 +1656,14 @@ fn on_expiry(st: i32) -> Expiry {
         state::GRENADE_HELD => |pm, _| cooked_throw(pm),
         state::GRENADE_GONE => |pm, _| throw_stage(pm, state::OFFHAND_RAISE),
         state::SPRINT_IN => |pm, _| sprint_lowered(pm.ps),
+        // 0x8063ab8
+        state::DETONATE => |pm, delay_done| {
+            if delay_done && pm.ps.weapon != 0 {
+                pm.ps.add_event(ev::DETONATE, 0);
+            } else {
+                settle_ready(pm.ps);
+            }
+        },
         _ => |_, _| {},
     }
 }
@@ -1709,6 +1724,7 @@ fn take_requests(pm: &mut Pmove, delay_done: bool) {
     reload_request(pm);
     reload_anim(pm, seq);
     melee_request(pm, delay_done);
+    detonate_request(pm);
     throw_cancel(pm);
 }
 
@@ -1958,6 +1974,24 @@ fn cooked_throw(pm: &mut Pmove) {
         pm.ps.weapon_delay = 1;
     } else {
         throw_stage(pm, state::GRENADE_THROW);
+    }
+}
+
+/// The attack key with a detonator in hand, from a gun at rest or lowered for a sprint (0x80643b6,
+/// cod4-combat.md 2): a level, not an edge, and with nothing thrown too.
+fn detonate_request(pm: &mut Pmove) {
+    let Some(d) = held(pm).filter(|d| d.weap_type == WEAPTYPE_GRENADE && d.has_detonator) else {
+        return;
+    };
+    let ps = &mut *pm.ps;
+    let free = matches!(
+        ps.weapon_state,
+        state::READY | state::SPRINT_IN..=state::SPRINT_OUT
+    );
+    if free && pm.cmd.buttons & button::ATTACK != 0 {
+        ps.weapon_state = state::DETONATE;
+        (ps.weapon_time, ps.weapon_delay) = (d.detonate_time, d.detonate_delay);
+        ps.start_weapon_anim(27);
     }
 }
 
