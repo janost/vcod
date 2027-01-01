@@ -698,6 +698,7 @@ mod flow {
     use super::super::*;
     use crate::console::shell::{Effect, Shell};
     use vcod_common::localize::Localized;
+    use vcod_common::menu::Script;
     use vcod_common::ui_menu::{
         ITEM_TYPE_BIND, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO,
     };
@@ -952,7 +953,7 @@ mod flow {
         let Some((mut ui, mut shell)) = ui() else {
             return;
         };
-        let script = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let script = |s: &str| Script::of(s.split(' '));
         let m = ui.find("main").unwrap();
         let mut out = Vec::new();
         shell.execute("set g_reloading 0");
@@ -1120,7 +1121,7 @@ mod flow {
             "{open:?}"
         );
         shell.execute("set ui_playerProfileNameNew Tester");
-        let script = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let script = |s: &str| Script::of(s.split(' '));
         let m = ui.find("player_profile").unwrap();
         let mut out = Vec::new();
         ui.run(

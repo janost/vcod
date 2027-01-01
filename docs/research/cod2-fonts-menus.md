@@ -215,6 +215,12 @@ without a message. VERIFIED (decompile). The stock lists bring 59 menus off 51 f
 the most items are 89 (`weapon_british`), 102 in a demon mod's `officer_russian`.
 VERIFIED (a count of the iwds). vcod drops the menus past 128 and plays on.
 
+A script or a `showDvar` list is one text of at most 1023 characters
+(`PC_Script_Parse`, 0x1a8272, a 0x400 byte buffer), a `dvarStrList` or `dvarFloatList`
+(0x1a8888, 0x1ab46a) has 32 entries, as in CoD1 (cod11-front-end.md 3). VERIFIED (decompile).
+The longest stock script is 990 (`ui/mission_select/mission_select.menu`, `onOpen`),
+no longer one is in the demon mod. VERIFIED (a count of the iwds).
+
 ### Keywords
 
 `Item_Parse` (0x1a92d4) and `Menu_Parse` refuse a keyword missing from

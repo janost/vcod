@@ -2789,6 +2789,13 @@ and the same 128/32/64/2000 defaults.
   entries load through `0x30022420`, `0x30022350` and `0x30022260`, which
   falls back to `ui_mp/testhud.menu`. INFERRED (call shape). Stock
   `hud.txt` names only `ui_mp/hud.menu`. VERIFIED (`pak0.pk3`).
+- The list is read as the UI reads its own (`cod11-front-end.md` 1): tokens to
+  the first bare `}`, every name of a `loadMenu { ... }` block a file
+  (`0x30022505`.., `0x30022350`); one of 4096 bytes or more is not read. The
+  cgame holds as many menus and items as the UI: 64 of 128 on 1.1 (`0x3004a670`,
+  the count at `0x300eeee8`; `cmp [esi+0xc0], 0x80` at `0x3004a335`) and 1.5
+  (`0x3004c984`, `0x3004c655`), 100 of 192 on UO (`0x3005ad54`, `0x3005aa45`).
+  VERIFIED (asm).
 - `0x3004a6f0` paints every loaded menu whose window flags carry 4
   (`WINDOW_VISIBLE`) and whose owner-draw-flag test passes: the menu's
   window, then each item through `0x30047fb0`. INFERRED (RTCW's

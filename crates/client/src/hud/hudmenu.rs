@@ -8,7 +8,8 @@ use super::hudelem::{Anchor, Virtual};
 use crate::frontend::{Painter, Ui};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::localize::Localized;
-use vcod_common::ui_menu::{ITEM_TYPE_OWNERDRAW, MenuFile, UiItem};
+use vcod_common::pk3::Pk3Fs;
+use vcod_common::ui_menu::{ITEM_TYPE_OWNERDRAW, Limits, MenuFile, UiItem, UiMenu, menu_list};
 
 /// `cg_hudFiles`' default; CoD2 loads it by name (`CG_LoadHudMenu`, Mac 0x144100).
 const HUD_FILES: &str = "ui_mp/hud.txt";
@@ -83,26 +84,27 @@ impl OwnerDraw {
     }
 }
 
-/// The menu files the list names, `ui_mp/hud.menu` without a list.
-pub fn load_files(fs: &dyn AssetSource) -> Vec<MenuFile> {
+/// The menus of the files the list names, of `ui_mp/hud.menu` without a list.
+pub fn load_menus(fs: &dyn AssetSource, limits: Limits) -> Vec<UiMenu> {
     let list = fs
         .read(HUD_FILES)
-        .map(|b| menu_files(&vcod_common::text::latin1(&b)))
+        .map(|b| menu_list(HUD_FILES, &vcod_common::text::latin1(&b)))
         .filter(|files| !files.is_empty())
         .unwrap_or_else(|| vec!["ui_mp/hud.menu".to_string()]);
-    list.iter()
-        .filter_map(|f| MenuFile::find(fs, f).ok())
-        .collect()
+    let mut menus = Vec::new();
+    for file in list.iter().filter_map(|f| MenuFile::find(fs, f).ok()) {
+        limits.add(&mut menus, file.menus);
+    }
+    menus
 }
 
 /// Draws an owner draw's item on the grid of its window edge.
 type DrawOwner<'a> = dyn FnMut(OwnerDraw, &UiItem, Virtual, &mut Vec<HudQuad>) + 'a;
 
 impl HudMenu {
-    pub fn load(fs: &dyn AssetSource) -> HudMenu {
-        let items = load_files(fs)
+    pub fn load(fs: &Pk3Fs) -> HudMenu {
+        let items = load_menus(fs, Limits::of(fs))
             .into_iter()
-            .flat_map(|file| file.menus)
             .filter(|m| m.visible)
             .flat_map(|m| m.items)
             .filter(|i| i.visible)
@@ -163,22 +165,11 @@ impl HudMenu {
     }
 }
 
-/// The quoted `.menu` paths of a `loadMenu` list.
-fn menu_files(text: &str) -> Vec<String> {
-    text.split('"')
-        .skip(1)
-        .step_by(2)
-        .filter(|s| s.to_ascii_lowercase().ends_with(".menu"))
-        .map(str::to_string)
-        .collect()
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use crate::hud::font::tests::named;
     use crate::hud::hudelem::tests::test_fonts;
-    use vcod_common::pk3::Pk3Fs;
 
     /// The owner draws at the rects of 1.1's stock file, or of UO's.
     pub(crate) fn stock_menu(uo: bool) -> HudMenu {
@@ -285,10 +276,21 @@ pub(crate) mod tests {
 
     #[test]
     fn hud_txt_names_the_files() {
-        assert_eq!(
-            menu_files("{\n\tloadMenu { \"ui_mp/hud.menu\" \"ui_mp/mod.MENU\" }\n}"),
-            ["ui_mp/hud.menu", "ui_mp/mod.MENU"]
-        );
+        let mut fs = Pk3Fs::empty();
+        let item = "itemDef { visible 1 } ";
+        for (name, items) in [("hud", 1), ("mod", 2), ("big", 200)] {
+            let menu = format!("menuDef {{ visible 1 {} }}", item.repeat(items));
+            fs.overlay(&format!("ui_mp/{name}.menu"), menu.into_bytes());
+        }
+        let often = "\"ui_mp/big.menu\" ".repeat(1000);
+        for (list, items) in [
+            ("\"ui_mp/hud.menu\" \"ui_mp/mod.MENU\"", 3),
+            (&often, 64 * 128),
+        ] {
+            let list = format!("{{\n\tloadMenu {{ {list} }}\n}}");
+            fs.overlay(HUD_FILES, list.into_bytes());
+            assert_eq!(HudMenu::load(&fs).items.len(), items);
+        }
     }
 
     /// An owner draw vcod lacks leaves a hole in the stock HUD.

@@ -375,6 +375,7 @@ pub(crate) mod tests {
     use super::*;
 
     use vcod_common::localize::Localized;
+    use vcod_common::menu::Script;
     use vcod_common::pk3::Pk3Fs;
     use vcod_common::ui_menu::{FEEDER_ALLMAPS, ITEM_TYPE_TEXT, UiItem};
     use winit::keyboard::KeyCode;
@@ -436,7 +437,7 @@ pub(crate) mod tests {
         ui.mouse_move(0.0, 479.0, 640.0, 480.0, shell);
         let item = &mut ui.menus[m].items[start];
         item.kind = ITEM_TYPE_TEXT;
-        item.action = vec!["play".into(), "start".into()];
+        item.action = Script::of(["play", "start"]);
         assert_eq!(ui.text_rect(m, start), None, "never painted");
         ui.build(640.0, 480.0, &Localized::default(), shell);
         (m, start)

@@ -44,9 +44,10 @@ const EF_VOTED: u32 = 0x10_0000;
 /// `CG_Draw2D` hands `Con_DrawNotify` x 6 and the `Compass` menu's y, -140 from the bottom in the
 /// stock file, plus 12 (cod2-hud.md 14; `CoD2MP_s.exe` 0x4c0ab0, 0x4cad60).
 fn game_messages(fs: &dyn AssetSource) -> (f32, f32) {
-    let files = crate::hud::hudmenu::load_files(fs);
-    let mut menus = files.iter().flat_map(|f| &f.menus);
-    let compass = menus.find(|m| m.name.eq_ignore_ascii_case("Compass"));
+    let menus = crate::hud::hudmenu::load_menus(fs, vcod_common::ui_menu::Limits::COD2);
+    let compass = menus
+        .iter()
+        .find(|m| m.name.eq_ignore_ascii_case("Compass"));
     let y = compass.map_or(0.0, |m| m.rect[1]);
     (6.0, 480.0 + (y + 12.5).floor())
 }
