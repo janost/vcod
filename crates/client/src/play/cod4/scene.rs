@@ -18,7 +18,9 @@ use vcod_cod4::pmove::{self as pm, Cmd, WeaponMove};
 use vcod_cod4::{es_word, ps_word};
 use vcod_common::net::Msec;
 
-use super::events::{Fired, LastFrame, force_stance, origin_of, source_client};
+use super::events::{
+    Fired, LastFrame, angles_at, force_stance, origin_of, position_at, source_client,
+};
 use super::{
     CS_MODELS, CS_TAGS, Cod4Session, Dry, EF_FIRING, EF_TELEPORT, ET_GENERAL, ET_HELICOPTER,
     ET_ITEM, ET_MG42, ET_MISSILE, ET_PLANE, ET_PLAYER, ET_PLAYER_CORPSE, ET_SCRIPTMOVER,
@@ -234,11 +236,7 @@ impl Cod4Session {
         let pair = CgSnaps::at(&c.snapshots, time)?;
         let CgSnaps { old, new, reset } = pair;
         let time = time.max(old.server_time.raw());
-        // `CG_SetFrameInterpolation`.
-        let frac = match new.server_time - old.server_time {
-            0 => 0.0,
-            span => ((Msec::from_raw(time) - old.server_time) as f32 / span as f32).max(0.0),
-        };
+        let frac = frame_fraction(old, new, time);
         let old_ps = pair.ps();
         // Our own view is the newest cmd's over the next snapshot's `delta_angles`
         // (`PM_UpdateViewAngles`, unlerped); one we follow lerps its own.
@@ -260,19 +258,6 @@ impl Cod4Session {
         if let Some(w) = &self.world {
             self.physics.advance(w, render_time, &mut self.crt_rand);
         }
-        // The state `e` is drawn from (`cent->currentState`). One new to the snapshots, or whose
-        // teleport bit toggled, starts from its new state (`CG_ResetEntity`).
-        let older = |e: &EntityState| {
-            old.entities
-                .iter()
-                .find(|p| p.number() == e.number() && p.etype() == e.etype())
-                .filter(|p| {
-                    (p.0[es_word!(ET_GENERAL, "lerp.eFlags")]
-                        ^ e.0[es_word!(ET_GENERAL, "lerp.eFlags")])
-                        & EF_TELEPORT
-                        == 0
-                })
-        };
         let mut entities = Vec::new();
         for e in &new.entities {
             let Some(mut visual) = visual(gs, new, &weapons, e) else {
@@ -281,14 +266,7 @@ impl Cod4Session {
             if e.0[es_word!(ET_GENERAL, "lerp.eFlags")] & EF_NODRAW != 0 {
                 visual = Visual::Hidden;
             }
-            let place = |e: &EntityState| {
-                (
-                    origin_of(e),
-                    Vec3::from(es_word!(ET_GENERAL, 3 "lerp.apos.trBase").map(|w| ent_f32(e, w))),
-                )
-            };
-            let (o1, a1) = place(e);
-            let prev = older(e);
+            let prev = older(old, e);
             // A `physicsLaunch`ed part flies on this client alone, from the first frame its current
             // state reads `TR_PHYSICS` (cod4-gsc.md 3.6).
             let flown = match (&visual, &self.world) {
@@ -300,23 +278,7 @@ impl Cod4Session {
             let (origin, angles) = if let Some(f) = flown {
                 f
             } else {
-                match prev {
-                    Some(p) if interpolates(p, e) => {
-                        let (o0, a0) = place(p);
-                        (o0.lerp(o1, frac), lerp_angles(a0, a1, frac))
-                    }
-                    // `BG_EvaluateTrajectory` on the older state at the drawn
-                    // time (`CG_CalcEntityLerpPositions`).
-                    Some(p) => (
-                        trajectory(p, &POS).evaluate_f32(render_time),
-                        trajectory(p, &APOS).evaluate_f32(render_time),
-                    ),
-                    None if interpolates(e, e) => (o1, a1),
-                    None => (
-                        trajectory(e, &POS).evaluate_f32(render_time),
-                        trajectory(e, &APOS).evaluate_f32(render_time),
-                    ),
-                }
+                lerp_position(prev.unwrap_or(e), e, frac, render_time)
             };
             let mut body = (visual != Visual::Hidden)
                 .then(|| body_view(gs, new, &weapons, e, origin, angles))
@@ -462,7 +424,7 @@ impl Cod4Session {
                     paths: (new.entities.iter())
                         .filter(|e| matches!(e.etype(), ET_SCRIPTMOVER | ET_PLANE))
                         .map(|e| {
-                            let cur = older(e).unwrap_or(e);
+                            let cur = older(old, e).unwrap_or(e);
                             (e.number(), trajectory(cur, &POS), trajectory(cur, &APOS))
                         })
                         .collect(),
@@ -1012,23 +974,51 @@ pub(super) fn light_slots(
             let index = e.0[es_word!(ET_GENERAL, "index")];
             let base = lights.get(index as usize)?;
             let to = state(e);
-            let from = old
-                .entities
-                .iter()
-                .find(|p| p.number() == e.number() && p.etype() == e.etype())
-                .filter(|p| {
-                    (p.0[es_word!(ET_GENERAL, "lerp.eFlags")]
-                        ^ e.0[es_word!(ET_GENERAL, "lerp.eFlags")])
-                        & EF_TELEPORT
-                        == 0
-                })
-                .map_or(to, state);
+            let from = older(old, e).map_or(to, state);
             let angles = trajectory(e, &APOS).evaluate_f32(time).to_array();
             let origin = trajectory(e, &POS).evaluate_f32(time).to_array();
             let slot = client_slot(base, &from, &to, frac, angles, origin);
             Some((u8::try_from(index).ok()?, slot))
         })
         .collect()
+}
+
+/// `cg.frameInterpolation` (0x433910).
+pub(super) fn frame_fraction(old: &Snapshot, new: &Snapshot, time: i32) -> f32 {
+    match new.server_time - old.server_time {
+        0 => 0.0,
+        span => ((Msec::from_raw(time) - old.server_time) as f32 / span as f32).max(0.0),
+    }
+}
+
+/// The state `e` is drawn from (`cent->currentState`): none for one new to the snapshots or whose
+/// teleport bit toggled, which starts from its new state (`CG_ResetEntity`).
+pub(super) fn older<'a>(old: &'a Snapshot, e: &EntityState) -> Option<&'a EntityState> {
+    let flags = |e: &EntityState| e.0[es_word!(ET_GENERAL, "lerp.eFlags")];
+    old.entities
+        .iter()
+        .find(|p| p.number() == e.number() && p.etype() == e.etype())
+        .filter(|p| (flags(p) ^ flags(e)) & EF_TELEPORT == 0)
+}
+
+/// `CG_CalcEntityLerpPositions` (0x434fe0): the origin and angles at `time` of an entity whose
+/// older state is `p`.
+pub(super) fn lerp_position(
+    p: &EntityState,
+    e: &EntityState,
+    frac: f32,
+    time: i32,
+) -> (Vec3, Vec3) {
+    if !interpolates(p, e) {
+        return (position_at(p, time), angles_at(p, time));
+    }
+    let angles = |e: &EntityState| {
+        Vec3::from(es_word!(ET_GENERAL, 3 "lerp.apos.trBase").map(|w| ent_f32(e, w)))
+    };
+    (
+        origin_of(p).lerp(origin_of(e), frac),
+        lerp_angles(angles(p), angles(e), frac),
+    )
 }
 
 /// The older state is `TR_INTERPOLATE` (the newer not `TR_PHYSICS`), or a client is on

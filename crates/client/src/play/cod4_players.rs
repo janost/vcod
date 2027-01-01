@@ -622,6 +622,13 @@ impl Cod4Players {
         any
     }
 
+    /// Body `n`'s `tag_flash` in its own frame, as the last [`Self::posed_where`] left the anims.
+    pub fn flash_in_body(&mut self, src: &BodySource, n: u32) -> Option<Vec3> {
+        self.finish(src, [n]);
+        let (_, [flash, ..]) = self.bodies.get(&n)?.rig.as_ref()?.1.as_ref()?;
+        Some(self.placed.get(&n)?.worlds.get((*flash)?)?.0)
+    }
+
     /// The bodies the last [`Self::posed_where`] held unposed.
     pub fn held(&self) -> impl Iterator<Item = u32> + '_ {
         self.held.keys().copied()
