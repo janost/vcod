@@ -3710,7 +3710,8 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
 - CoD4's `G_Say` names the team by the dvars `g_TeamName_Allies` (0x80aeb6f)
   and `g_TeamName_Axis` (0x80aeba9), which `_scoreboard.gsc` sets to
   `MPUI_MARINES_SHORT` and the like. VERIFIED (the instructions, and live
-  on `mp_crash`). CoD2's sends `GAME_ALLIES` and `GAME_AXIS`. VERIFIED live.
+  on `mp_crash`). It takes the string as it stands, so an empty dvar gives
+  `(\x14\x15)`. VERIFIED (the instructions). CoD2's sends `GAME_ALLIES` and `GAME_AXIS`. VERIFIED live.
 - `giveWeapon` (0x80f9b8c) sends `I "1"` after `G_GivePlayerWeapon`
   (0x8120b26) returns 1, which it does for a weapon the player lacked (not
   class 7 or 8); a first offhand inside it sends `C <index>` (0x8120e44)
