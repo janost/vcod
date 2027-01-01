@@ -65,7 +65,7 @@ impl AudioSystem {
                     row.file
                 );
             }
-            if row.channel.is_spatial() {
+            if row.channel.spatial {
                 log::warn!(
                     "audio: alias {} sound {} played as an ambient / music track uses a 3D channel",
                     row.name,

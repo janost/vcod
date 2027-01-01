@@ -1130,16 +1130,12 @@ impl ScriptMenus {
                     self.browser.stop();
                     self.build_display();
                 } else {
-                    let cmds = [
-                        vcod_cod4::scriptmenu::Cmd::Close("joinserver".into()),
-                        vcod_cod4::scriptmenu::Cmd::Open("main".into()),
-                    ];
                     let own = super::Script {
                         menu: JOIN_MENU.into(),
                         servers: false,
                         picked: true,
                     };
-                    self.run(own, &cmds, gs, out, 1);
+                    self.run(own, "close joinserver; open main", gs, out, 1);
                 }
             }
             "setpbclstatus" => {

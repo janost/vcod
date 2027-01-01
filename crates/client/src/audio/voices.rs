@@ -7,10 +7,10 @@ use vcod_common::fguard;
 
 use glam::{Mat3, Vec3};
 
-use crate::audio::alias::{Channel, ChannelVolumes, MasterSlave};
+use crate::audio::alias::{ChannelRow, ChannelVolumes, MasterSlave};
 use crate::audio::cod2::VfCurve;
 use crate::audio::cues::Source;
-use crate::audio::spatial::{Listener, falloff, pan};
+use crate::audio::spatial::{Listener, Toward, falloff, toward};
 
 pub type VoiceId = u64;
 
@@ -34,7 +34,7 @@ enum Pool {
 fn pool_of(v: &NewVoice) -> Pool {
     if v.streamed {
         Pool::Stream
-    } else if v.channel.is_spatial() {
+    } else if v.channel.spatial {
         Pool::Spatial
     } else {
         Pool::Flat
@@ -55,9 +55,7 @@ pub struct Admitted {
 #[derive(Debug)]
 pub struct NewVoice {
     pub source: Source,
-    pub channel: Channel,
-    /// Its place in [`ChannelVolumes`].
-    pub volume_row: usize,
+    pub channel: ChannelRow,
     /// Linear, already sampled from the row's `vol` range.
     pub volume: f32,
     pub dist: (f32, f32),
@@ -84,14 +82,19 @@ struct Voice {
     /// A `Source::Tag`'s start in its entity's drawn frame (forward, left,
     /// up), taken on the first update that knows the entity.
     offset: Option<Vec3>,
+    /// The file's, known once it is open; mono before.
+    stereo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VoiceUpdate {
     pub id: VoiceId,
-    /// Linear gain, may exceed 1.0 (alias volumes go to 1.5).
+    /// The volume handed to Miles, may exceed 1.0 (alias volumes go to 1.5).
     pub gain: f32,
-    pub pan: f32,
+    /// `None` for a 2D voice.
+    pub toward: Option<Toward>,
+    pub streamed: bool,
+    pub stereo: bool,
 }
 
 #[derive(Default)]
@@ -119,21 +122,20 @@ impl VoiceTable {
         VoiceTable::default()
     }
 
-    /// Ends the same (entity, channel) voice first (CoDMP.exe 0x44c7e0), then
-    /// steals from a full pool (0x44c350; research doc, section 2).
-    /// `is_finished` reports voices that stopped but are not reaped yet.
+    /// The voices a new one of a restricted row ends: those of its row on its entity
+    /// (CoDMP.exe 0x44c7e0, research doc, section 2; iw3mp.exe 0x5c3050, cod4-sound.md 3.1).
+    pub fn ended_by(&self, source: &Source, row: ChannelRow) -> Vec<VoiceId> {
+        let ent = entity_of(source);
+        let same = |x: &&Voice| x.new.channel.index == row.index && entity_of(&x.new.source) == ent;
+        let voices = self.voices.iter().filter(|_| row.restricted);
+        voices.filter(same).map(|x| x.id).collect()
+    }
+
+    /// Ends what [`Self::ended_by`] names, then steals from a full pool (0x44c350; research
+    /// doc, section 2). `is_finished` reports voices that stopped but are not reaped yet.
     pub fn add(&mut self, v: NewVoice, is_finished: impl Fn(VoiceId) -> bool) -> Option<Admitted> {
-        let mut replaced = Vec::new();
-        if !matches!(v.channel, Channel::Auto | Channel::Auto2d) {
-            let ent = entity_of(&v.source);
-            self.voices.retain(|x| {
-                let same = x.new.channel == v.channel && entity_of(&x.new.source) == ent;
-                if same {
-                    replaced.push(x.id);
-                }
-                !same
-            });
-        }
+        let replaced = self.ended_by(&v.source, v.channel);
+        self.voices.retain(|x| !replaced.contains(&x.id));
         let pool = pool_of(&v);
         let cap = match pool {
             Pool::Spatial => SPATIAL_POOL,
@@ -143,13 +145,13 @@ impl VoiceTable {
         let in_pool = |x: &Voice| pool_of(&x.new) == pool;
         let count = self.voices.iter().filter(|x| in_pool(x)).count();
         let stolen = if count >= cap {
-            let ch = v.channel as u8;
+            let priority = v.channel.priority;
             let ent = entity_of(&v.source);
-            let eligible = |x: &Voice| !x.new.protected && x.new.channel as u8 <= ch;
+            let eligible = |x: &Voice| !x.new.protected && x.new.channel.priority <= priority;
             let rank = |x: &Voice| {
                 (
                     entity_of(&x.new.source) != ent,
-                    x.new.channel as u8,
+                    x.new.channel.priority,
                     x.ends_at.is_none(),
                     x.ends_at,
                 )
@@ -186,6 +188,7 @@ impl VoiceTable {
             new: v,
             ends_at,
             offset: None,
+            stereo: false,
         });
         Some(Admitted {
             id,
@@ -249,6 +252,12 @@ impl VoiceTable {
     pub fn set_volume(&mut self, id: VoiceId, volume: f32) {
         if let Some(v) = self.voice_mut(id) {
             v.new.volume = volume;
+        }
+    }
+
+    pub fn set_stereo(&mut self, id: VoiceId, stereo: bool) {
+        if let Some(v) = self.voice_mut(id) {
+            v.stereo = stereo;
         }
     }
 
@@ -386,18 +395,18 @@ struct Mix<'a> {
 impl Mix<'_> {
     fn gain(&self, v: &Voice) -> VoiceUpdate {
         let listener = self.listener;
-        let id = v.id;
+        let (id, stereo) = (v.id, v.stereo);
         let v = &v.new;
-        let (spatial_scale, pan_v) = if v.channel.is_spatial() {
+        let (spatial_scale, toward) = if v.channel.spatial {
             let p = v.source.pos();
             let d = p.distance(listener.pos);
             let fall = match &v.curve {
                 Some(c) => c.attenuate(d, v.dist.0, v.dist.1),
                 None => falloff(d, v.dist.0, v.dist.1),
             };
-            (fall, pan(listener, p))
+            (fall, Some(toward(listener, p)))
         } else {
-            (1.0, 0.0)
+            (1.0, None)
         };
         let scaled = v.volume * spatial_scale;
         let capped = match (v.master_slave, self.slave_lerp) {
@@ -408,13 +417,15 @@ impl Mix<'_> {
             (MasterSlave::Slave(level), None) if self.master_live => scaled.min(level),
             _ => scaled,
         };
-        let channel = self
-            .channel_volume
-            .map_or(1.0, |c| c.get(v.volume_row).copied().unwrap_or(1.0));
+        let channel = self.channel_volume.map_or(1.0, |c| {
+            c.get(usize::from(v.channel.index)).copied().unwrap_or(1.0)
+        });
         VoiceUpdate {
             id,
             gain: capped * self.master_volume * channel,
-            pan: pan_v,
+            toward,
+            streamed: v.streamed,
+            stereo,
         }
     }
 }
@@ -422,13 +433,13 @@ impl Mix<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::alias::Channel;
     use std::collections::HashMap;
 
     fn nv(source: Source, channel: Channel) -> NewVoice {
         NewVoice {
             source,
-            channel,
-            volume_row: channel as usize,
+            channel: channel.row(),
             volume: 1.0,
             dist: (100.0, 1100.0),
             curve: None,
@@ -442,7 +453,7 @@ mod tests {
 
     /// A 2D voice; the source is a placeholder.
     fn nv2d(channel: Channel) -> NewVoice {
-        assert!(!channel.is_spatial(), "{channel:?}");
+        assert!(!channel.row().spatial, "{channel:?}");
         nv(Source::Point(Vec3::ZERO), channel)
     }
 
@@ -508,13 +519,14 @@ mod tests {
         let ups = t.update(&l, &|n| pos.get(&n).copied(), &|_| None, 1.0);
         let get = |id| ups.iter().find(|u| u.id == id).unwrap();
         assert!((get(p).gain - 0.5).abs() < 1e-5); // 600 into a 100..1100 range
-        assert!((get(p).pan - 1.0).abs() < 1e-5);
+        let right = |u: &VoiceUpdate| u.toward.unwrap().right;
+        assert!((right(get(p)) - 1.0).abs() < 1e-5);
         assert_eq!(get(e).gain, 1.0);
-        assert!((get(e).pan + 1.0).abs() < 1e-5);
-        assert_eq!((get(loc).gain, get(loc).pan), (1.0, 0.0));
+        assert!((right(get(e)) + 1.0).abs() < 1e-5);
+        assert_eq!((get(loc).gain, get(loc).toward), (1.0, None));
         // Entity gone from the map: keeps its last position.
         let ups = t.update(&l, &|_| None, &|_| None, 1.0);
-        assert!((get_from(&ups, e).pan + 1.0).abs() < 1e-5);
+        assert!((right(get_from(&ups, e)) + 1.0).abs() < 1e-5);
     }
 
     #[test]

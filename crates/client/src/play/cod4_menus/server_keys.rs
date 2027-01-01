@@ -107,7 +107,7 @@ mod tests {
     use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Host, Join, ScriptMenus};
     use std::sync::Arc;
     use vcod_cod4::net::parse::Gamestate;
-    use vcod_cod4::scriptmenu::{Cmd, Layout, ScriptMenu};
+    use vcod_cod4::scriptmenu::{Layout, ScriptMenu};
 
     const PRESS: &str = "openscriptmenu y essentials_menu";
     static FIXTURES: vcod_common::manifest::ManifestPath =
@@ -137,10 +137,7 @@ mod tests {
         let menu = ScriptMenu {
             name: "clientcmd".into(),
             layout: Some(Arc::new(Layout {
-                on_open: vec![
-                    Cmd::Exec("vstr clientcmd".into()),
-                    Cmd::Close("clientcmd".into()),
-                ],
+                on_open: r#"exec "vstr clientcmd"; close clientcmd"#.into(),
                 ..Layout::default()
             })),
             ..ScriptMenu::default()

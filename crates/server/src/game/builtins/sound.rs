@@ -15,6 +15,7 @@ use crate::game::builtins::entity::entity_receiver;
 use crate::game::host::{GameHost, SimOp};
 use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Scope, TempEntity};
+use vcod_common::game::Game;
 use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -271,11 +272,17 @@ fn broadcast(host: &mut GameHost, cmd: String) {
     }
 }
 
-/// `musicPlay(alias)` (`0x5eb5c`): `o <alias>`
-/// (docs/research/cod11-sound-system.md, "Per gsc call").
+/// `musicPlay(alias)` (`0x5eb5c`): `o <alias>` (docs/research/cod11-sound-system.md, "Per gsc
+/// call"). CoD4's ends in a 1 (lnxded 0x80bbe0c): the track follows the time scale
+/// (cod4-sound.md 3.2).
 pub fn music_play(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let alias = super::args::string(cx, args.first(), "musicPlay needs an alias")?;
-    let cmd = format!("o {alias}");
+    let scaled = if host.profile.game == Game::Cod4 {
+        " 1"
+    } else {
+        ""
+    };
+    let cmd = format!("o {alias}{scaled}");
     broadcast(host, cmd);
     Ok(Value::Undefined)
 }
@@ -514,6 +521,10 @@ mod tests {
             assert_eq!(host.client_commands.len(), 10);
             assert!(music_stop(&mut host, cx, None, &[Value::Float(-1.0)]).is_err());
             assert!(music_stop(&mut host, cx, None, &[Value::Int(1), Value::Int(2)]).is_err());
+            host.set_profile(&crate::game::profile::COD4);
+            music_play(&mut host, cx, None, &[a]).unwrap();
+            let last = host.client_commands.iter().last().map(|(_, c)| c.as_str());
+            assert_eq!(last, Some("o music_victory 1"), "CoD4");
         });
     }
 

@@ -890,10 +890,12 @@ pub(crate) mod tests {
     fn pick(f: &mut Cod4Front, pick: impl Fn(&Cmd) -> bool) {
         let open = f.menus.open().unwrap();
         let layout = open.layout.as_ref().unwrap();
-        let at = layout
-            .items
-            .iter()
-            .position(|it| f.menus.item_visible(it) && it.action.iter().any(&pick));
+        let at = layout.items.iter().position(|it| {
+            f.menus.item_visible(it)
+                && vcod_cod4::scriptmenu::Cmd::parse(&it.action)
+                    .iter()
+                    .any(&pick)
+        });
         let Some(at) = at else {
             panic!("no such visible item in {}", open.name);
         };
@@ -1422,14 +1424,14 @@ pub(crate) mod tests {
             names(&f)
         );
         let opens_popup = |it: &vcod_cod4::scriptmenu::LayoutItem| {
-            it.action.iter().any(
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action).iter().any(
                 |c| matches!(c, vcod_cod4::scriptmenu::Cmd::Open(m) if m == "vid_restart_popmenu"),
             )
         };
         click_item(&mut f, opens_popup);
         assert_eq!(f.menus.open().unwrap().name, "vid_restart_popmenu");
         click_item(&mut f, |it| {
-            it.action
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action)
                 .iter()
                 .any(|c| matches!(c, vcod_cod4::scriptmenu::Cmd::Exec(l) if l == "vid_restart"))
         });
@@ -1488,12 +1490,12 @@ pub(crate) mod tests {
             Some("standard")
         );
         click_item(&mut f, |it| {
-            it.action.iter().any(
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action).iter().any(
                 |c| matches!(c, vcod_cod4::scriptmenu::Cmd::Open(m) if m == "vid_restart_popmenu"),
             )
         });
         click_item(&mut f, |it| {
-            it.action
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action)
                 .iter()
                 .any(|c| matches!(c, vcod_cod4::scriptmenu::Cmd::Exec(l) if l == "vid_restart"))
         });
@@ -1519,7 +1521,7 @@ pub(crate) mod tests {
         click(&mut f, "Options");
         click(&mut f, "Graphics...");
         click_item(&mut f, |it| {
-            it.action.iter().any(
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action).iter().any(
                 |c| matches!(c, vcod_cod4::scriptmenu::Cmd::Open(m) if m == "options_graphics_texture"),
             )
         });
@@ -1542,7 +1544,7 @@ pub(crate) mod tests {
         assert_eq!(f.menus.dvar("ui_r_picmip").as_deref(), Some("3"));
         assert_eq!(shell.cvar("r_picmip"), Some("0"), "a copy until applied");
         click_item(&mut f, |it| {
-            it.action.iter().any(
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action).iter().any(
                 |c| matches!(c, vcod_cod4::scriptmenu::Cmd::Open(m) if m == "apply_picmip_popmenu"),
             )
         });
@@ -1931,7 +1933,7 @@ pub(crate) mod tests {
     fn click_script(f: &mut Cod4Front, script: &str) {
         use vcod_cod4::scriptmenu::Cmd;
         click_item(f, |it| {
-            it.action
+            vcod_cod4::scriptmenu::Cmd::parse(&it.action)
                 .iter()
                 .any(|c| matches!(c, Cmd::UiScript(n, _) if n.eq_ignore_ascii_case(script)))
         });

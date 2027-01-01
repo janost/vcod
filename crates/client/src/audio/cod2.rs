@@ -447,8 +447,7 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
         vol,
         pitch,
         dist: (dist_min, dist_max),
-        channel,
-        volume_row: channel as usize,
+        channel: channel.row(),
         streamed,
         looping,
         probability: fguard::clamp(
@@ -673,7 +672,7 @@ mod tests {
         assert!(close(r.vol.0, 0.6 * 1.02) && close(r.vol.1, 0.65 * 1.02));
         assert_eq!(r.pitch, (0.96, 1.32));
         assert_eq!(r.dist, (35.0, 8400.0));
-        assert_eq!(r.channel, Channel::Weapon);
+        assert_eq!(r.channel, Channel::Weapon.row());
         assert_eq!(r.probability, 300);
         assert_eq!(r.master_slave, MasterSlave::Slave(0.7));
         assert_eq!(r.secondary.as_deref(), Some("whizby"));
@@ -690,8 +689,8 @@ mod tests {
         assert_eq!(t.errors.len(), 4, "{:?}", t.errors);
         assert_eq!(t.len(), 1);
         let r = &t.get("flat").unwrap()[0];
-        assert_eq!(r.channel, Channel::Auto2d);
-        assert!(!r.channel.is_spatial());
+        assert_eq!(r.channel, Channel::Auto2d.row());
+        assert!(!r.channel.spatial);
         // Blank dist_max: five times dist_min.
         assert_eq!(r.dist, (120.0, 600.0));
         // A row with no name ends the file.
@@ -749,7 +748,7 @@ mod tests {
         let t = all.for_map("mp_toujane");
         let fire = &t.get("weap_kar98k_fire").unwrap()[0];
         assert_eq!(fire.curve.as_ref().unwrap().name, "weapon2");
-        assert_eq!(fire.channel, Channel::Weapon);
+        assert_eq!(fire.channel, Channel::Weapon.row());
         assert!(t.get("step_run_dirt").is_some() && t.get("grenade_explode_default").is_some());
         // Every file a row names, and the ones a row some MP map loads names.
         let missing = |t: &AliasTable| {

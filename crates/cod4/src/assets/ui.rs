@@ -100,7 +100,7 @@ pub fn menu_list<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Opti
 }
 
 /// `menuDef_t`, 0x11C.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Menu {
     pub window: Window,
     pub font: Option<String>,
@@ -122,7 +122,7 @@ pub struct Menu {
 }
 
 /// `windowDef_t`, 0x9C, embedded in menus and items.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Window {
     pub name: Option<String>,
     pub group: Option<String>,
@@ -130,7 +130,7 @@ pub struct Window {
 }
 
 /// `itemDef_s`, 0x174.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Item {
     pub window: Window,
     pub kind: i32,
