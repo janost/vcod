@@ -182,10 +182,10 @@ pub struct HostProfile {
 /// `G_Say`'s rules (`game::say`).
 pub struct SayRules {
     /// A say's status colours the name by side and reads death off the
-    /// session state, not the health (1.5b, cod15-protocol-diff.md 13).
+    /// session state, not the health (1.5b, cod15-protocol-diff.md 13; CoD2, cod11-chat.md 2.3).
     pub side_status: bool,
     /// `g_deadChat` lets the dead and the spectators reach everyone
-    /// (1.5b's).
+    /// (not 1.1).
     pub dead_chat: bool,
 }
 
@@ -691,10 +691,9 @@ pub static COD2: HostProfile = HostProfile {
         max: 31,
         drop: DropColours::Black,
     },
-    // 1.1's say and log rules, unmeasured (cod2-gsc-diff.md 5.1).
     say: SayRules {
-        side_status: false,
-        dead_chat: false,
+        side_status: true,
+        dead_chat: true,
     },
     combat: COD2_COMBAT,
     missiles: MissileRules {
