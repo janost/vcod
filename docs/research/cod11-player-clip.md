@@ -412,7 +412,8 @@ one unit below the feet (section 5).
 1.5b (`cod_lnxded` 0x8098ea4) and UO (`coduo_lnxded` 0x8099dee) pack `1 -
 mins.z`, and their cgames decode `mins.z = 1 - zd` (1.5's beside its test of
 contents 0x2000000, UO's 0x300350d0), so there the floor is the feet's.
-INFERRED (decompile) but for 1.5b's server, VERIFIED (the instructions).
+1.5b's server is VERIFIED (the instructions). The other three are INFERRED
+(decompile).
 
 VERIFIED, the bump capture (`mp_carentan-dm-bump-walker.txt`, first at
 lines 27, 2644 and 4815): the target's `solid` reads 6684943 standing,
