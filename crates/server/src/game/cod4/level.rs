@@ -1638,6 +1638,7 @@ impl Cod4Level {
         if state == SessionState::Playing {
             self.rt.host.cod4_mut().clients[slot].corpse_source = Some(source);
             self.update_cursor_hints(slot);
+            self.stuck_in_client(slot);
             if shock_pmf == Some(true) {
                 self.shellshock_anim(slot);
             }
@@ -1651,6 +1652,67 @@ impl Cod4Level {
             p.turret_entity = None;
         }
         self.turret_end_frame(slot);
+    }
+
+    /// `StuckInClient` (0x80a559e; cod4-combat.md 17): a living player and the first one he
+    /// overlaps take the push as x/y velocity. Unlike CoD2's it leaves his contents alone.
+    fn stuck_in_client(&mut self, slot: usize) {
+        use crate::game::stuck::{StuckRules, StuckView, stuck_in_client};
+        let bodies: Vec<_> = (0..self.players.len()).map(|i| self.body(i)).collect();
+        let Some(mine) = bodies[slot] else { return };
+        // The sessions are script fields, so they are read beside another body only.
+        let beside = |b: &Body4| {
+            let d = (b.origin - mine.origin).truncate().abs();
+            b.entity != mine.entity && d.max_element() <= 32.0
+        };
+        if !bodies.iter().flatten().any(beside) {
+            return;
+        }
+        let playing: Vec<bool> = (0..bodies.len())
+            .map(|i| {
+                let session = self.rt.client_session(i);
+                session.is_some_and(|s| s.state == SessionState::Playing)
+            })
+            .collect();
+        let host = &self.rt.host;
+        if host.clients[slot].vitals.health <= 0 {
+            return;
+        }
+        let views: Vec<Option<StuckView>> = (bodies.iter().enumerate())
+            .map(|(i, body)| {
+                let body = body.as_ref()?;
+                let ps = &self.players[i].as_ref()?.ps;
+                let [vx, vy, _] = ps!(3 "velocity").map(|w| f32::from_bits(ps.word(w)));
+                Some(StuckView {
+                    own_view: true,
+                    playing: playing[i],
+                    health: host.clients[i].vitals.health,
+                    contents: body.contents,
+                    origin: body.origin,
+                    mins: body.mins,
+                    maxs: body.maxs,
+                    vel_xy: glam::Vec2::new(vx, vy),
+                    speed: ps.word(ps!("speed")) as i32 as f32,
+                    seated: false,
+                })
+            })
+            .collect();
+        let rules = StuckRules::Cod4 {
+            eject: host.cvars.int("g_playerCollisionEjectSpeed") as f32,
+        };
+        let c4 = self.rt.host.cod4_mut();
+        let Some(push) = stuck_in_client(slot, &views, rules, || c4.rand() as u32) else {
+            return;
+        };
+        for (i, v) in [(push.other, push.other_vel), (slot, push.self_vel)] {
+            let ps = &mut self.players[i].as_mut().expect("an overlapping player").ps;
+            let [x, y, _] = ps!(3 "velocity");
+            ps.setf(x, v.x);
+            ps.setf(y, v.y);
+            ps.set(ps!("pm_time"), 300);
+            let flags = ps.word(ps!("pm_flags")) | pmove::pmf::TIME_LAND;
+            ps.set(ps!("pm_flags"), flags);
+        }
     }
 
     /// `GScr_ShellShock`'s `BG_AnimScriptEvent(ps, ANIM_ET_SHELLSHOCK, 0, 1)` (0x80c4bab;

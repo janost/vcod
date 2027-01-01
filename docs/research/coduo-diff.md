@@ -954,9 +954,9 @@ replays the probe.
   `exec`, `isValidPlayer`, `getFullClipAmmo`. The stock UO MP scripts call
   about 45 builtins no 1.1 table has (VERIFIED, `dump_builtins.py` on 1.1
   against the scripts' call sites).
-- New engine notifies: `activated`, `deactivated`, `turret_fire`,
-  `turret_alt_fire`, `turret_gunner_fire`, `overheating`,
-  `vehicle_collision` on vehicles; `vehicle_activated`,
+- New engine notifies: `activated`, `deactivated` and `overheating` on
+  vehicles and turrets (21.3.2), `turret_fire`, `turret_alt_fire`,
+  `turret_gunner_fire`, `vehicle_collision` on vehicles; `vehicle_activated`,
   `vehicle_deactivated`, `artillery` on players (INFERRED from the scripts'
   `waittill`s and the notifying code).
 - Fields (VERIFIED): entity `vehicletype`, `capturing`, `vehicle_owner`;
@@ -3976,6 +3976,39 @@ ours handed the struck player the blast point 4 units off the face.
   capture's 301 lines, every printed digit, with ours holding the trigger
   as many frames as retail's heat rose. 1.1 and 1.5 do not compile these
   methods, so the probe is UO's alone.
+
+#### 21.3.2 A manned gun's notifies
+
+- `turret_use` (0x6c919) ends in `Scr_Notify(gun, activated, 1)` with its
+  third argument, the activator, as the one argument, and
+  `G_ClientStopUsingTurret` (0x6bcc8) in `Scr_Notify(gun, deactivated, 0)`
+  (INFERRED (decompile)). A vehicle's `activated` has the seat ahead of the
+  player (`coduo-vehicles.md` 11.1). `_turret_gmi.gsc` waits for both on
+  every gun, `_flak_gmi.gsc` only on its `script_vehicle`.
+- VERIFIED, live (retail 1.51b and its recorded demo, `tdm` on mp_carentan):
+  a gunner who mounts at 91000 ms, fires from 92500 to 93500 and lets go at
+  95000 is sent the bar at (502, 450) 128 by 4 from 91150, 126 by 5 from
+  91250, 122 at 92650 and 99 at 93550, white turning red with it, both
+  elements gone at 95100. vcod's 26 rows over the same script are the same in
+  every field and ms.
+
+#### 21.3.3 A flesh hit names the gun
+
+- `finishPlayerDamage` copies the attacker's `s.weapon` (`+0xcc`) into both
+  events of a `weaponType` 0 hit, 178 (0x478e0) and 179 or 180 (0x47993); 1.1's
+  and 1.5's leave the field 0 (VERIFIED (the instructions)).
+- The others' cgame takes 178's effect row and its sound off that weapon's
+  `ammoType` (19.1), so a rifle hit sent with weapon 0 is an
+  smg's to them (INFERRED (decompile), 0x30048e60). The victim's 179 and 180
+  (0x30049060) read no weapon (INFERRED (decompile)).
+- VERIFIED, films of 1.51's client on two recorded demos: two rifle hits with
+  weapon 0 and with 20 show the victim the same pictures.
+- A killcam that reaches back to a smoke grenade while it smoked starts its
+  smoke anew in 1.51's client, and the cloud stands after it unless a later
+  entity is sent under the grenade's number. VERIFIED, films of four recorded
+  demos: off retail's server it stood when 16 script origins held the free
+  numbers and not when the health of a dead player took number 177; off vcod's
+  the same two outcomes, whatever weapon the hits named.
 
 ### 21.4 Flamethrower
 

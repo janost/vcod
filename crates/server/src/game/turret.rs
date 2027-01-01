@@ -384,6 +384,11 @@ pub fn use_by(
     };
     let view = mount(rec, slot, origin, stance, [aim[0], aim[1], 0.0], angles);
     let stance = rec.def.stance;
+    if host.defs.proto.is_uo() {
+        let activated = cx.intern_exact("activated");
+        let gunner = vec![vcod_gsc::Value::Entity(user)];
+        cx.notify(vcod_gsc::Target::Entity(id), activated, gunner);
+    }
     let field = cx.intern_folded("angles");
     let _ = host.write_field(cx, user, field, vcod_gsc::Value::Vector(view));
     host.client_sim_ops.push((
