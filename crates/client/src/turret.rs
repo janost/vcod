@@ -48,7 +48,11 @@ impl<A: Copy + PartialEq> GunClock<A> {
     /// The clips to pose at `now_ms`, each with its start and weight, the
     /// left one first while the goal fades in over `blend_ms`.
     pub fn layers(&self, now_ms: i32, blend_ms: i32) -> impl Iterator<Item = (A, i32, f32)> {
-        let w = fguard::clamp((now_ms - self.since_ms) as f32 / blend_ms as f32, 0.0, 1.0);
+        let w = fguard::clamp(
+            now_ms.wrapping_sub(self.since_ms) as f32 / blend_ms as f32,
+            0.0,
+            1.0,
+        );
         let from = self.from.filter(|_| w < 1.0);
         let goal_w = if from.is_some() { w } else { 1.0 };
         from.map(|(a, start)| (a, start, 1.0)).into_iter().chain([(
@@ -290,6 +294,11 @@ mod tests {
             [(GunAnim::Idle, 1000, 1.0), (GunAnim::Fire, 2000, 0.5)]
         );
         assert_eq!(layers(&c, 2100), [(GunAnim::Fire, 2000, 1.0)]);
+        let edge = i32::MAX - 20;
+        let mut c = GunClock::new(GunAnim::Idle, edge.wrapping_sub(1000));
+        c.set(GunAnim::Fire, edge);
+        let half = layers(&c, edge.wrapping_add(50));
+        assert_eq!(half[1], (GunAnim::Fire, edge, 0.5), "across the wrap");
     }
 
     #[test]

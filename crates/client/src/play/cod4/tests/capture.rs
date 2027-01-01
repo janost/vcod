@@ -2,6 +2,7 @@
 //! effects and muzzle flashes.
 
 use std::collections::BTreeMap;
+use vcod_cod4::net::events::Event;
 
 use super::*;
 use crate::play::cod4::cmd::out_of_ammo_pick;
@@ -80,7 +81,7 @@ fn replay(name: &str) -> (Cod4Session, Counts) {
         ms += 1000.0 / 60.0;
         s.step(ms).unwrap();
         for f in s.take_fired() {
-            *n.fired.entry(f.name).or_default() += 1;
+            *n.fired.entry(f.event.name()).or_default() += 1;
         }
         n.lines.extend(s.take_lines());
         let Some(scene) = s.scene() else { continue };
@@ -397,7 +398,7 @@ fn spectator_capture_flashes_follow_the_tag() {
         let gs = s.gamestate().unwrap();
         let weapons = weapon_list(gs);
         let cs = |k: u16| gs.text(k);
-        for f in fired.iter().filter(|f| f.name == "EV_FIRE_WEAPON") {
+        for f in fired.iter().filter(|f| f.event == Event::FireWeapon) {
             walker = f.entity;
             let body = scene.entities.iter().find(|d| Some(d.number) == f.entity);
             for p in effects.plays(f, &weapons, &cs, &players.tags, None) {

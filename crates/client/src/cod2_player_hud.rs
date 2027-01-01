@@ -234,11 +234,11 @@ fn low_clip(ps: &PlayerView, w: &LevelWeapon) -> bool {
 /// `CG_FadeColor` (Mac 0x1a1b0e)'s alpha: 1 for `total - fade` ms past
 /// `start`, then down to 0 at `total`; `None` once over or unset.
 pub(crate) fn fade(start: i32, now: i32, total: i32, fade: i32) -> Option<f32> {
-    let t = now - start;
+    let t = now.wrapping_sub(start);
     if start == 0 || t >= total {
         return None;
     }
-    let left = total - t;
+    let left = total.wrapping_sub(t);
     Some(if left < fade {
         left as f32 / fade as f32
     } else {
@@ -288,7 +288,12 @@ impl Pulse {
             self.index = 0;
         }
         self.last_frac = frac;
-        if self.phase_start + self.phase_ms > now {
+        if self
+            .phase_start
+            .wrapping_add(self.phase_ms)
+            .wrapping_sub(now)
+            > 0
+        {
             return;
         }
         if frac < PULSE_START {
@@ -322,7 +327,7 @@ impl Pulse {
                 self.phase_ms = PULSE_MS[2];
                 self.phase = 0;
                 let cycle: i32 = PULSE_MS.iter().sum();
-                if self.hurt_time + PULSE_REGEN_PAUSE_MS - 3 * cycle <= now {
+                if now.wrapping_sub(self.hurt_time) >= PULSE_REGEN_PAUSE_MS - 3 * cycle {
                     self.index += 1;
                 }
             }
@@ -331,7 +336,7 @@ impl Pulse {
 
     /// `CG_OwnerDraw` 0x6d.
     fn alpha(&self, now: i32) -> f32 {
-        let t = (now - self.phase_start).max(0);
+        let t = now.wrapping_sub(self.phase_start).max(0);
         if self.phase_ms < 1 || self.phase_ms <= t {
             self.alpha_to
         } else {
@@ -369,7 +374,7 @@ impl CompassSpring {
     /// In 5 ms steps; a clock gone back or 500 ms unseen snaps to `target`.
     fn step(&mut self, target: f32, now: i32) -> f32 {
         let mut dt = now.wrapping_sub(self.last);
-        if now < self.last || dt as f32 > 500.0 {
+        if dt < 0 || dt as f32 > 500.0 {
             *self = CompassSpring {
                 last: now,
                 angle: target,
@@ -1004,7 +1009,7 @@ impl PlayerHud {
                 if gunner.is_none_or(|g| g.etype != 1) || ev.entity as i32 == ridden {
                     continue;
                 }
-                (ev.parm, now + MG42_PING_MS)
+                (ev.parm, now.wrapping_add(MG42_PING_MS))
             } else if ev.is_player_shot() {
                 (ev.entity as i32, now)
             } else {
@@ -1137,7 +1142,7 @@ impl PlayerHud {
             .any(|&gun| eflags & gun == gun);
         if button || manned {
             self.stance_shown_at = now;
-        } else if now < self.stance_shown_at {
+        } else if now.wrapping_sub(self.stance_shown_at) < 0 {
             // Another level's clock: a fresh `cg` starts at 0.
             self.stance_shown_at = 0;
         }
@@ -1194,8 +1199,8 @@ impl PlayerHud {
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
         self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw), now);
-        if ps.pm_flags & PMF_REFUSED != 0 && self.prone_blocked_until < now {
-            self.prone_blocked_until = now + 1500;
+        if ps.pm_flags & PMF_REFUSED != 0 && now.wrapping_sub(self.prone_blocked_until) > 0 {
+            self.prone_blocked_until = now.wrapping_add(1500);
         }
         // `CG_DrawPlayerStance` (Mac 0x18bbbc): the hints' clock.
         let held = ps.pm_flags & 3;
@@ -1326,8 +1331,9 @@ impl PlayerHud {
                 cx.pic(item.rect, al, rgba(item.fore, a), m, out);
                 // `stance_flash` in `cg_hudStanceFlash` over the icon for 1 s after a change, from
                 // 0.8.
-                if input.stance_keys.is_some() && now < self.stance_hint_at + 1000 {
-                    let f = (self.stance_hint_at - now + 1000) as f32 / 1000.0 * 0.8;
+                let flash_left = self.stance_hint_at.wrapping_add(1000).wrapping_sub(now);
+                if input.stance_keys.is_some() && flash_left > 0 {
+                    let f = flash_left as f32 / 1000.0 * 0.8;
                     cx.pic(
                         item.rect,
                         al,
@@ -1338,14 +1344,14 @@ impl PlayerHud {
                 }
                 // `CGAME_PRONE_BLOCKED` at `cg_hudProneY`, pulsing `|sin|` one and a half times
                 // over its 1.5 s.
-                if now < self.prone_blocked_until {
+                let left = self.prone_blocked_until.wrapping_sub(now);
+                if left > 0 {
                     let s = cx
                         .loc
                         .get("CGAME_PRONE_BLOCKED")
                         .unwrap_or("CGAME_PRONE_BLOCKED");
                     let tw = cx.width(s, item.text_scale);
-                    let left = (self.prone_blocked_until - now) as f32;
-                    let a = (left / 1500.0 * 540.0).to_radians().sin().abs();
+                    let a = (left as f32 / 1500.0 * 540.0).to_radians().sin().abs();
                     let c = rgba(item.fore, a);
                     cx.text(
                         s,
@@ -1635,7 +1641,8 @@ impl PlayerHud {
             return;
         };
         let (at, now) = (self.stance_hint_at, cx.now);
-        if now >= at + 3000 {
+        let since = now.wrapping_sub(at);
+        if since >= 3000 {
             return;
         }
         let row = if self.hint_stance & PMF_PRONE != 0 {
@@ -1655,10 +1662,10 @@ impl PlayerHud {
                 Some(s.replace("&&1", &key))
             })
             .collect();
-        let a = if now < at + 2000 {
+        let a = if since < 2000 {
             1.0
         } else {
-            (at - now + 3000) as f32 / 1000.0
+            (3000 - since) as f32 / 1000.0
         };
         let c = rgba(item.fore, a.min(fade));
         let [x, y, w, h] = item.rect;
@@ -1887,10 +1894,11 @@ impl PlayerHud {
             ]
         };
         let ping_alpha = |p: &Ping| {
-            if p.until == 0 || now as f32 > p.until as f32 + PING_FADE_MS {
+            let past = now.wrapping_sub(p.until);
+            if p.until == 0 || past as f32 > PING_FADE_MS {
                 None
-            } else if p.until < now {
-                Some((now - p.until) as f32 / -PING_FADE_MS + 1.0)
+            } else if past > 0 {
+                Some(past as f32 / -PING_FADE_MS + 1.0)
             } else {
                 Some(1.0)
             }
@@ -2081,7 +2089,7 @@ impl PlayerHud {
         let far = DAMAGE_ICON_OFFSET + DAMAGE_ICON_H;
         let quad = [[hw, far], [-hw, far], [-hw, near], [hw, near]];
         for d in &self.damage {
-            let t = cx.now - d.start;
+            let t = cx.now.wrapping_sub(d.start);
             if t < 1 || t >= d.ms {
                 continue;
             }
@@ -2212,6 +2220,9 @@ pub(crate) mod tests {
         assert_eq!(fade(1000, 1500, 1700, 700), Some(1.0));
         assert_eq!(fade(1000, 2350, 1700, 700), Some(0.5));
         assert_eq!(fade(1000, 2700, 1700, 700), None);
+        let start = i32::MAX - 999;
+        let now = start.wrapping_add(1350);
+        assert_eq!(fade(start, now, 1700, 700), Some(0.5), "across the wrap");
     }
 
     #[test]
@@ -2233,6 +2244,17 @@ pub(crate) mod tests {
             t2 += 10;
         }
         assert_eq!(p.alpha(t2), 0.0, "cleared after the pulses");
+        let run = |from: i32| {
+            let mut p = Pulse::default();
+            p.reset();
+            let times = (0..7000).step_by(10).map(|k| from.wrapping_add(k));
+            let alphas = times.map(|t| {
+                p.step(0.2, t);
+                p.alpha(t)
+            });
+            alphas.collect::<Vec<_>>()
+        };
+        assert_eq!(run(i32::MAX - 2000), run(1000), "across the wrap");
     }
 
     #[test]
@@ -2256,6 +2278,17 @@ pub(crate) mod tests {
         assert!(hud.prone_blocked_until < 1500, "the prone notice ends");
         hud.pulse.step(1.0, 1510);
         assert_eq!(hud.pulse.alpha(1600), 0.0, "full health stays clear");
+        let edge = i32::MAX - 100;
+        hud.damage[0] = DamageIcon {
+            start: edge,
+            ms: DAMAGE_ICON_MS,
+            yaw: 90.0,
+        };
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let icons = draw(edge.wrapping_add(500), |cx, out| {
+            hud.damage_icons(&input(&none, None, &voice), cx, out)
+        });
+        assert_eq!(icons.len(), 1, "an icon across the wrap");
     }
 
     /// With `cg_drawGun 0` it stays up, a second centre growing past the crosshair fraction, alone
@@ -2751,6 +2784,28 @@ pub(crate) mod tests {
         assert_eq!(alpha(3000, 0.25, Some(keys)), Some(0.25));
         assert_eq!(alpha(5000, 1.0, Some(keys)), None);
         assert_eq!(alpha(3000, 1.0, None), None);
+        // Across the wrap: the notice, the flash over the icon and the hints.
+        let edge = i32::MAX - 100;
+        set_ps(&mut ps, "pm_flags", (PMF_CROUCH | PMF_REFUSED) as u32);
+        let s = snap(&ps, edge, &[2]);
+        let mut hud = PlayerHud::default();
+        hud.track(&frame(&s, &cs), edge, &input(&none, Some(keys), &voice));
+        assert_eq!(hud.prone_blocked_until, edge.wrapping_add(1500));
+        hud.time_stance(0, true, edge);
+        hud.stance_hint_at = edge;
+        let later = edge.wrapping_add(200);
+        let q = draw(later, |cx, out| {
+            let input = input(&none, Some(keys), &voice);
+            hud.owner_draw(&item(od::STANCE), &frame(&s, &cs), cx, &input, out)
+        });
+        let flash = q.iter().find(|q| *q.texture == *"stance_flash").unwrap();
+        assert!((flash.rgba[3] - 0.64).abs() < 1e-3, "{}", flash.rgba[3]);
+        assert!(q.len() > 3, "the prone notice's text: {}", q.len());
+        let hints = draw(edge.wrapping_add(2500), |cx, out| {
+            let input = input(&none, Some(keys), &voice);
+            hud.stance_hints(&item(od::STANCE), 1.0, cx, &input, out)
+        });
+        assert_eq!(hints[0].rgba[3], 0.5, "the hints across the wrap");
     }
 
     /// `CG_OwnerDraw` 0x51: `CG_Respawn` and `CG_SelectWeaponIndex` stamp its clock alone.
@@ -2905,6 +2960,21 @@ pub(crate) mod tests {
         assert_eq!(enemy(1000), Some(1.0));
         assert_eq!(enemy(2000), Some(0.5));
         assert_eq!(enemy(3001), None);
+        let edge = i32::MAX - 10;
+        let mut hud = PlayerHud::default();
+        hud.on_events(&[fire(9, EV_FIRE_WEAPON_MG42, 2, at)], &f, edge);
+        let until = edge.wrapping_add(MG42_PING_MS);
+        assert_eq!(hud.pings[2].until, until, "across the wrap");
+        let q = draw(until.wrapping_add(500), |cx, out| {
+            let view = (glam::Vec3::ZERO, [0.0; 3]);
+            hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
+        });
+        let ping = q.iter().find(|q| *q.texture == *"compassping_enemyfiring");
+        assert_eq!(
+            ping.map(|q| q.rgba[3]),
+            Some(0.75),
+            "fading across the wrap"
+        );
     }
 
     /// Packed as the server packs it (`G_GetNonPVSFriendlyInfo`, Mac 0x192a7e).

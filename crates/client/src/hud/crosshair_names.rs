@@ -69,11 +69,11 @@ impl CrosshairNames {
         client: impl Fn(u32) -> Option<(i32, String)>,
     ) -> Option<(String, [f32; 4])> {
         let (found, time) = self.0?;
-        let since = now - time;
+        let since = now.wrapping_sub(time);
         if since >= SHOW_MS {
             return None;
         }
-        let fade = ((SHOW_MS - since) as f32 / FADE_MS as f32).min(1.0);
+        let fade = (SHOW_MS.wrapping_sub(since) as f32 / FADE_MS as f32).min(1.0);
         let (viewer, _) = client(own)?;
         let (team, name) = client(found)?;
         if viewer == 0 || viewer != TEAM_SPECTATOR && viewer != team {

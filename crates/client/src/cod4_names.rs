@@ -74,11 +74,11 @@ impl Default for Dvars {
 /// `iw3mp.exe` 0x42de60: 0 once `fade_out` has passed since `last` or while the sighting from
 /// `start` to `last` is under `fade_in`.
 pub(crate) fn alpha(now: i32, start: i32, last: i32, fade_in: i32, fade_out: i32) -> f32 {
-    let since = now - last;
-    if since >= fade_out || last - start < fade_in {
+    let since = now.wrapping_sub(last);
+    if since >= fade_out || last.wrapping_sub(start) < fade_in {
         return 0.0;
     }
-    (fade_out - since) as f32 / fade_out as f32
+    fade_out.wrapping_sub(since) as f32 / fade_out as f32
 }
 
 /// `iw3mp.exe` 0x7439d0 + 12 a client: when he was last seen, when this sighting began, and whether
@@ -412,6 +412,9 @@ mod tests {
         assert_eq!(alpha(1250, 1000, 1250, 250, 250), 1.0);
         assert_eq!(alpha(1350, 1000, 1250, 250, 250), 0.6);
         assert_eq!(alpha(1500, 1000, 1250, 250, 250), 0.0);
+        let at = |ms: i32| (i32::MAX - 1300).wrapping_add(ms);
+        let faded = alpha(at(1350), at(1000), at(1250), 250, 250);
+        assert_eq!(faded, 0.6, "across the wrap");
     }
 
     /// 0x42d8cb..0x42d952: full size inside 256, 0.6 past 1024.

@@ -319,7 +319,7 @@ fn footstep_surfaces_match_the_clip_map() {
             ms += 1000.0 / 60.0;
             s.step(ms).unwrap();
             for f in s.take_fired() {
-                if !f.name.starts_with("EV_FOOTSTEP") {
+                if !f.event.name().starts_with("EV_FOOTSTEP") {
                     continue;
                 }
                 let o = f.origin;
