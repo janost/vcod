@@ -841,6 +841,8 @@ mod tests {
         assert_eq!(bank.failures, 0);
         assert!(n > 700, "{n}");
         let amb = SoundBank::read_stream(&fs, "ambient/amb_middle_east1v7_lr.mp3").unwrap();
+        let opened = bank.open_stream(&fs, "ambient/amb_middle_east1v7_lr.mp3");
+        assert!(opened.is_some_and(|d| d.stereo()));
         let d = kira::sound::static_sound::StaticSoundData::from_cursor(std::io::Cursor::new(amb));
         assert!(
             d.is_ok_and(|d| d.frames.len() > 44100),

@@ -42,7 +42,7 @@ use crate::audio::alias::{AliasRow, AliasTable, Pick};
 use crate::audio::bank::SoundBank;
 use crate::audio::cues::{Cue, CueCtx, Source};
 use crate::audio::handle::{Handle, Waiting, start_sound};
-use crate::audio::spatial::{Listener, amplitude_db};
+use crate::audio::spatial::{Listener, Miles};
 use crate::audio::voices::{NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
 use crate::fx::sim::{FxSound, Rng, TagPose};
@@ -220,6 +220,7 @@ pub(crate) enum AmbientRule {
 pub(crate) struct AudioProfile {
     pub(crate) aliases: AliasSource,
     pub(crate) volume_scale: f32,
+    pub(crate) miles: Miles,
     /// CoD2's slave fade, which CoD4 keeps (docs/research/cod2-sound.md 5.1).
     pub(crate) slave_lerp: bool,
     /// CoD4: a secondary alias starts its own in turn (iw3mp.exe 0x5c3b5f;
@@ -236,6 +237,7 @@ impl AudioProfile {
     pub(crate) const COD1: AudioProfile = AudioProfile {
         aliases: AliasSource::Cod1Csv,
         volume_scale: VOLUME_SCALE,
+        miles: Miles::Cod1,
         slave_lerp: false,
         chain_secondaries: false,
         ambient: AmbientRule::Crossfade,
@@ -252,6 +254,7 @@ impl AudioProfile {
     pub(crate) const COD2: AudioProfile = AudioProfile {
         aliases: AliasSource::Cod2Csv,
         volume_scale: COD2_VOLUME_SCALE,
+        miles: Miles::Cod2,
         slave_lerp: true,
         ..AudioProfile::COD1
     };
@@ -261,6 +264,7 @@ impl AudioProfile {
     pub(crate) const COD4: AudioProfile = AudioProfile {
         aliases: AliasSource::Zones,
         volume_scale: COD4_VOLUME_SCALE,
+        miles: Miles::Cod4,
         slave_lerp: true,
         chain_secondaries: true,
         ambient: AmbientRule::CrossfadeBoth,
@@ -1207,38 +1211,41 @@ impl AudioSystem {
             self.handles.insert(id, Handle::Waiting(waiting));
             return self.start_waiting(id).then_some(id);
         }
-        let (db, pan) = self.first_place(id);
         // The bank already counted and warned about a failure, here too.
         let decoder = self.bank.open_stream(fs, &row.file);
+        let stereo = decoder.as_ref().is_some_and(|d| d.stereo());
+        self.table.set_stereo(id, stereo);
+        let sides = self.first_sides(id);
         let started = decoder.zip(self.manager.as_mut()).map(|(decoder, m)| {
             let data = StreamingSoundData::from_decoder(decoder);
-            start_sound!(m, data, Stream, db, pan, pitch, start, from_s, row.looping)
+            start_sound!(m, data, Stream, sides, pitch, start, from_s, row.looping)
         });
         self.keep_started(id, started).then_some(id)
     }
 
-    /// The gain in dB and the pan a voice's first audio chunk plays at.
-    fn first_place(&self, id: VoiceId) -> (f32, f32) {
+    /// The gains a voice's first audio chunk plays at.
+    fn first_sides(&self, id: VoiceId) -> (f32, f32) {
         self.table
             .update_one(id, &self.listener, self.master())
-            .map(|u| (amplitude_db(u.gain), u.pan))
             // Unreachable; silence if it ever is.
-            .unwrap_or((-60.0, 0.0))
+            .map_or((0.0, 0.0), |u| self.profile.miles.sides(&u))
     }
 
     /// Puts a voice whose file is decoded by now on the mixer, where it stands; one whose file
     /// still decodes waits on. `false` ends one that cannot play.
     fn start_waiting(&mut self, id: VoiceId) -> bool {
-        let (db, pan) = self.first_place(id);
         let Some(Handle::Waiting(w)) = self.handles.get(&id) else {
             return true;
         };
-        let Poll::Ready(data) = self.bank.decoded(&w.file) else {
+        let Poll::Ready(file) = self.bank.decoded(&w.file) else {
             return true;
         };
-        let started = data.cloned().zip(self.manager.as_mut()).map(|(data, m)| {
+        self.table.set_stereo(id, file.is_some_and(|d| d.stereo));
+        let data = file.map(|d| d.data.clone());
+        let sides = self.first_sides(id);
+        let started = data.zip(self.manager.as_mut()).map(|(data, m)| {
             start_sound!(
-                m, data, Static, db, pan, w.pitch, w.start, w.from_s, w.looping
+                m, data, Static, sides, w.pitch, w.start, w.from_s, w.looping
             )
         });
         self.keep_started(id, started)
@@ -1422,7 +1429,7 @@ impl AudioSystem {
         for id in self.handles.iter().filter_map(waiting).collect::<Vec<_>>() {
             self.start_waiting(id);
         }
-        let master = self.master();
+        let (master, miles) = (self.master(), self.profile.miles);
         let handles = &mut self.handles;
         self.table.retain(|id| {
             handles
@@ -1463,8 +1470,7 @@ impl AudioSystem {
             };
             for u in self.table.update(&self.listener, &positions, &axes, master) {
                 if let Some(h) = handles.get_mut(&u.id) {
-                    h.set_volume(amplitude_db(u.gain));
-                    h.set_panning(u.pan);
+                    h.set_sides(miles.sides(&u));
                 }
             }
         }
@@ -1757,7 +1763,9 @@ mod tests {
             for x in 0..4 {
                 if x == 2 {
                     assert_eq!(a.stats.plays, 0, "it waits");
-                    decode.send(Some(bank::tests::silence(2205))).unwrap();
+                    let mut file = bank::tests::silence(2205);
+                    file.stereo = true;
+                    decode.send(Some(file)).unwrap();
                     a.bank.get(&fs, "a.wav");
                 }
                 a.step(&HashMap::from([(5, Vec3::X * x as f32)]), &none);
@@ -1765,6 +1773,8 @@ mod tests {
                 assert_eq!(at, Some(Vec3::new(x as f32, 0.0, 32.0)), "{profile:?}");
             }
             assert_eq!(a.stats.plays, 1, "{profile:?}");
+            let update = a.table.update_one(a.loops.entity[&5].id, &a.listener, 1.0);
+            assert!(update.unwrap().stereo, "{profile:?}: the file's channels");
         }
     }
 
@@ -2247,8 +2257,7 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// The dB kira gets stops at the ceiling; a UO blend of -1e9 packs a pitch
-    /// of 1e7.
+    /// A UO blend of -1e9 packs a pitch of 1e7.
     #[test]
     fn hostile_fade_and_pitch_stay_bounded() {
         let (fs, mut a) = system(ROWS, "mp_carentan");
@@ -2260,14 +2269,11 @@ mod tests {
         a.on_server_command(&fs, &cmd(&["q", "1000", "0"]), &[]);
         a.advance_fades(16.0);
         assert_eq!(a.master(), 1000.0);
-        assert_eq!(spatial::amplitude_db(a.master()), handle::MAX_DB);
 
         let (_, pitch) = blend::split(-1e9);
         assert_eq!(handle::playback_rate(f64::from(pitch)), handle::MAX_RATE);
         assert_eq!(handle::playback_rate(f64::NAN), 1.0);
         assert_eq!(handle::playback_rate(-3.0), 0.0);
-        assert_eq!(handle::gain_db(f32::INFINITY), handle::MAX_DB);
-        assert_eq!(handle::gain_db(f32::NAN), -60.0);
     }
 
     /// CoDMP.exe 0x450029, 0x4510f0, 0x451330.

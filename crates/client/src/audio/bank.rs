@@ -36,8 +36,14 @@ pub struct Loaded {
     /// As the file's head says until the decode is done; `None` when it does not.
     pub length: Option<Duration>,
     /// The decode, until [`SoundBank::finish`] takes what it made.
-    job: Option<JoinHandle<Option<StaticSoundData>>>,
-    data: Option<StaticSoundData>,
+    job: Option<JoinHandle<Option<Decoded>>>,
+    data: Option<Decoded>,
+}
+
+pub struct Decoded {
+    pub data: StaticSoundData,
+    /// The file's: kira's frames are always pairs.
+    pub stereo: bool,
 }
 
 /// `mss_khz` as the Miles start-up reads it (CoDMP.exe 0x44ba30); any other
@@ -75,7 +81,7 @@ fn head_length(head: Vec<u8>, rate: u32) -> Option<Duration> {
 /// The whole file, taken down to `rate` (0 keeps it); `Err` past `max` frames of the file's own.
 /// Retail mixes at the output rate, so a file above it loses what that rate cannot carry; kira
 /// mixes at the device's. One linear pass stands in: Miles' interpolation is not in CoDMP.exe.
-fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<StaticSoundData, String> {
+fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<Decoded, String> {
     let failed = |e| format!("decode failed: {e}");
     let mut d = stream::open(bytes, 0).map_err(failed)?;
     let mut frames = Vec::new();
@@ -97,11 +103,15 @@ fn decode(bytes: Vec<u8>, rate: u32, max: u64) -> Result<StaticSoundData, String
         r.finish(&mut down);
         (frames, sample_rate) = (down, rate);
     }
-    Ok(StaticSoundData {
+    let data = StaticSoundData {
         sample_rate,
         frames: frames.into(),
         settings: Default::default(),
         slice: None,
+    };
+    Ok(Decoded {
+        data,
+        stereo: d.stereo(),
     })
 }
 
@@ -173,7 +183,7 @@ impl SoundBank {
 
     /// The samples of a `file` that [`Self::load`] took: pending while it decodes, `None` when
     /// it is broken.
-    pub fn decoded(&mut self, file: &str) -> Poll<Option<&StaticSoundData>> {
+    pub fn decoded(&mut self, file: &str) -> Poll<Option<&Decoded>> {
         let loaded = self.cache.get(&file.to_ascii_lowercase());
         let job = loaded.and_then(|l| l.job.as_ref());
         if job.is_some_and(|j| !j.is_finished()) {
@@ -183,12 +193,12 @@ impl SoundBank {
     }
 
     /// [`Self::decoded`], waiting for a decode that still runs.
-    fn finish(&mut self, file: &str) -> Option<&StaticSoundData> {
+    fn finish(&mut self, file: &str) -> Option<&Decoded> {
         let loaded = self.cache.get_mut(&file.to_ascii_lowercase())?;
         if let Some(job) = loaded.job.take() {
             loaded.data = job.join().unwrap_or_else(|p| std::panic::resume_unwind(p));
             match &loaded.data {
-                Some(d) => loaded.length = Some(d.duration()),
+                Some(d) => loaded.length = Some(d.data.duration()),
                 None => self.failures += 1,
             }
         }
@@ -199,12 +209,12 @@ impl SoundBank {
     #[cfg(test)]
     pub fn get(&mut self, fs: &dyn AssetSource, file: &str) -> Option<&StaticSoundData> {
         self.load(fs, file)?;
-        self.finish(file)
+        self.finish(file).map(|d| &d.data)
     }
 
     /// `file` as one that decodes until the sender gives its samples.
     #[cfg(test)]
-    pub fn hold(&mut self, file: &str) -> std::sync::mpsc::Sender<Option<StaticSoundData>> {
+    pub fn hold(&mut self, file: &str) -> std::sync::mpsc::Sender<Option<Decoded>> {
         let (tx, rx) = std::sync::mpsc::channel();
         let loaded = Loaded {
             length: None,
@@ -313,30 +323,34 @@ pub(crate) mod tests {
     }
 
     /// [`wav`], decoded.
-    pub(crate) fn silence(frames: u32) -> StaticSoundData {
+    pub(crate) fn silence(frames: u32) -> Decoded {
         decode(wav(frames), 0, frames.into()).unwrap()
     }
 
     #[test]
     fn a_sound_past_the_frame_budget_is_refused() {
-        assert_eq!(decode(wav(5000), 0, 5000).unwrap().frames.len(), 5000);
+        assert_eq!(decode(wav(5000), 0, 5000).unwrap().data.frames.len(), 5000);
         assert!(decode(wav(5001), 0, 5000).is_err());
         assert!(decode(b"not a sound".to_vec(), 0, 5000).is_err());
     }
 
     #[test]
     fn files_above_the_mixer_rate_come_down_to_it() {
-        let d = decode(pcm8(22050, &[0x80, 0xff, 0x80, 0, 0x80]), 11025, 8).unwrap();
+        let d = decode(pcm8(22050, &[0x80, 0xff, 0x80, 0, 0x80]), 11025, 8)
+            .unwrap()
+            .data;
         assert_eq!(d.sample_rate, 11025);
         let left: Vec<f32> = d.frames.iter().map(|f| f.left).collect();
         assert_eq!(left, vec![0.0, 0.0, 0.0]);
         // 2.5 source frames a step: frame 1 lerps halfway between 2 and 3
-        let d = decode(pcm8(27563, &[0x80, 0x80, 0xff, 0x80, 0x80]), 11025, 8).unwrap();
+        let d = decode(pcm8(27563, &[0x80, 0x80, 0xff, 0x80, 0x80]), 11025, 8)
+            .unwrap()
+            .data;
         assert_eq!(d.frames.len(), 2);
         assert!((d.frames[1].left - 0.5).abs() < 0.01);
         // at or below the rate, untouched
         for rate in [22050, 0] {
-            let same = decode(pcm8(11025, &[0xc0; 4]), rate, 8).unwrap();
+            let same = decode(pcm8(11025, &[0xc0; 4]), rate, 8).unwrap().data;
             assert_eq!((same.sample_rate, same.frames.len()), (11025, 4));
         }
     }

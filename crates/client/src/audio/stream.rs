@@ -94,6 +94,12 @@ impl<D: Decoder> Resampled<D> {
     }
 }
 
+impl Resampled<FileDecoder> {
+    pub fn stereo(&self) -> bool {
+        self.inner.stereo
+    }
+}
+
 impl<D: Decoder> Decoder for Resampled<D> {
     type Error = D::Error;
 
@@ -148,6 +154,7 @@ pub struct FileDecoder {
     decoder: Box<dyn AudioDecoder>,
     sample_rate: u32,
     num_frames: usize,
+    stereo: bool,
     track_id: u32,
 }
 
@@ -169,6 +176,7 @@ impl FileDecoder {
         let sample_rate = params.sample_rate.ok_or(FromFileError::UnknownSampleRate)?;
         // 0 when the container does not say: a whole decode does not ask, a stream is refused.
         let num_frames = track.num_frames.unwrap_or(0) as usize;
+        let stereo = params.channels.as_ref().is_some_and(|c| c.count() == 2);
         let decoder =
             symphonia::default::get_codecs().make_audio_decoder(params, &Default::default())?;
         let track_id = track.id;
@@ -177,6 +185,7 @@ impl FileDecoder {
             decoder,
             sample_rate,
             num_frames,
+            stereo,
             track_id,
         })
     }
