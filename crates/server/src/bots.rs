@@ -795,6 +795,7 @@ pub struct Bot {
     ahead_rest: u32,
     /// Boarding, driving and leaving a vehicle (`vehicle`).
     rider: vehicle::Rider,
+    ride_counts: vehicle::RideCounts,
     /// The last cmd held the trigger.
     fired: bool,
     /// The last think's target stood behind a teammate in its line of fire.
@@ -1289,6 +1290,7 @@ impl Bot {
         self.view_owned = false;
         self.handing_back = false;
         self.cover.end_life();
+        self.rider = Default::default();
     }
 
     /// The live frags the bot remembers ([`Self::keep_frags`]).
@@ -1717,7 +1719,6 @@ impl Bot {
             self.disengage();
             self.recall = None;
             self.end_life();
-            self.vehicle_life_over();
             // The stock death flow polls the use key only after its own `wait 2` (dm.gsc,
             // `waitRespawnButton`): a one-shot press lands before any poll, so press each second.
             let since_death = self.respawn_ticks.saturating_sub(RESPAWN_DELAY);
