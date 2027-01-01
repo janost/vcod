@@ -885,6 +885,12 @@ conditions.
 INFERRED: `pm_flags 0x1000` is the melee button's edge latch, and it is the
 only edge latch in the weapon machine.
 
+VERIFIED, live (retail 1.1d with retail's 1.1 client): the latch is on the
+wire. The server sends `pm_flags` 0x1000 in every snapshot from the swing until
+the key is up, and a key held for 3.5 s is one swing. The client predicts from
+the snapshot's flags, so a server that leaves the bit out makes it start
+another swing with each snapshot.
+
 What the retail melee capture read off this path is in 1.14.
 
 ### 1.11 Grenades in the same machine
