@@ -399,10 +399,8 @@ fn a_lost_frame_is_followed_by_a_no_delta_move_and_a_full_frame() {
     assert_eq!(kinds, [false, true, true, true]);
 }
 
-/// `client-probes/<probe>` on ours, mp_carentan, the install's protocol.
-/// `None` without paks.
-fn probe_server(probe: &str) -> Option<Server> {
-    let fs = vcod_common::testing::game_fs()?;
+/// `client-probes/<probe>` on ours, mp_carentan, on `fs`'s game.
+fn probe_server(fs: vcod_common::pk3::Pk3Fs, probe: &str) -> Server {
     let proto = vcod_server::server::install_protocol(&fs);
     let fs = Rc::new(fs);
     let src = std::fs::read_to_string(format!(
@@ -415,7 +413,7 @@ fn probe_server(probe: &str) -> Option<Server> {
         ..common::Boot::new("mp_carentan", probe)
     }
     .start(fs);
-    Some(sv)
+    sv
 }
 
 /// Steps `sv` and `cl` 50 ms at a time for `ms`, the client sending a cmd
@@ -443,128 +441,131 @@ fn run_for(
 /// keeps `"`, `;` and `\`, the serverinfo drops them, and a value left empty drops its key.
 #[test]
 fn a_quote_in_a_serverinfo_value_is_stripped_like_retail() {
-    let Some(mut sv) = probe_server("probe_svinfoquote") else {
-        return;
-    };
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut now = Instant::now();
-    let mut cl = connect(&mut sv, &q, &mut now);
-    let query = |sv: &mut Server, now: Instant| {
-        let at: std::net::SocketAddr = "127.0.0.1:27999".parse().unwrap();
-        let mut got = Vec::new();
-        for (ask, key) in [("getinfo xxx", "hostname"), ("getstatus", "sv_hostname")] {
-            sv.handle_packet(at, &vcod_common::net::connectionless::build_oob(ask), now);
-            for (_, p) in sv.take_outgoing().into_iter().filter(|(to, _)| *to == at) {
-                let (_, rest) = vcod_common::net::connectionless::parse_oob(&p).unwrap();
-                let text = vcod_common::text::latin1(rest);
-                let info = text.lines().next().unwrap_or("").to_string();
-                got.push(info_value_for_key(&info, key).map(str::to_string));
+    for fs in common::each_game() {
+        let game = vcod_server::server::install_protocol(&fs).transport.version;
+        let mut sv = probe_server(fs, "probe_svinfoquote");
+        let q = Rc::new(RefCell::new(Queues::default()));
+        let mut now = Instant::now();
+        let mut cl = connect(&mut sv, &q, &mut now);
+        let query = |sv: &mut Server, now: Instant| {
+            let at: std::net::SocketAddr = "127.0.0.1:27999".parse().unwrap();
+            let mut got = Vec::new();
+            for (ask, key) in [("getinfo xxx", "hostname"), ("getstatus", "sv_hostname")] {
+                sv.handle_packet(at, &vcod_common::net::connectionless::build_oob(ask), now);
+                for (_, p) in sv.take_outgoing().into_iter().filter(|(to, _)| *to == at) {
+                    let (_, rest) = vcod_common::net::connectionless::parse_oob(&p).unwrap();
+                    let text = vcod_common::text::latin1(rest);
+                    let info = text.lines().next().unwrap_or("").to_string();
+                    got.push(info_value_for_key(&info, key).map(str::to_string));
+                }
             }
-        }
-        got
-    };
-    let mut seen = vec![info_value_for_key(cl.configstring(0), "sv_hostname").map(str::to_string)];
-    let mut replies = vec![query(&mut sv, now)];
-    // The probe's hostnames change at 8, 11 and 14 s; sample between.
-    for until in [9500u64, 3000, 3000, 3000] {
-        for e in run_for(&mut sv, &q, &mut cl, &mut now, until, true) {
-            if e == NetEvent::ConfigstringChanged(0) {
-                seen.push(
-                    info_value_for_key(cl.configstring(0), "sv_hostname").map(str::to_string),
-                );
+            got
+        };
+        let mut seen =
+            vec![info_value_for_key(cl.configstring(0), "sv_hostname").map(str::to_string)];
+        let mut replies = vec![query(&mut sv, now)];
+        // The probe's hostnames change at 8, 11 and 14 s; sample between.
+        for until in [9500u64, 3000, 3000, 3000] {
+            for e in run_for(&mut sv, &q, &mut cl, &mut now, until, true) {
+                if e == NetEvent::ConfigstringChanged(0) {
+                    seen.push(
+                        info_value_for_key(cl.configstring(0), "sv_hostname").map(str::to_string),
+                    );
+                }
             }
+            replies.push(query(&mut sv, now));
         }
-        replies.push(query(&mut sv, now));
+        let host = |s: Option<&str>| s.map(str::to_string);
+        assert_eq!(
+            seen,
+            [
+                host(Some("qhsb e")),
+                host(Some("lead")),
+                None,
+                host(Some("tail"))
+            ],
+            "protocol {game}: configstring 0"
+        );
+        let replies: Vec<Option<String>> = replies
+            .into_iter()
+            .map(|r| {
+                assert_eq!(r.len(), 2, "one getinfo and one getstatus reply");
+                assert_eq!(r[0], r[1]);
+                r[0].clone()
+            })
+            .collect();
+        assert_eq!(
+            replies,
+            [
+                host(Some("qhsb e")),
+                host(Some("lead")),
+                None,
+                host(Some("tail")),
+                host(Some("tail"))
+            ],
+            "protocol {game}: getinfo and getstatus"
+        );
+        let log: Vec<&str> = sv
+            .script_log()
+            .iter()
+            .filter_map(|l| l.trim().strip_prefix("PROBE "))
+            .filter_map(|l| l.split_once(' ').map(|(_, r)| r))
+            .filter(|l| l.starts_with("hostname"))
+            .collect();
+        assert_eq!(
+            log,
+            [
+                "hostname [q\"h;s\\b e]",
+                "hostname [\"lead]",
+                "hostname [\"]",
+                "hostname [tail\"]"
+            ],
+            "protocol {game}: the cvar itself"
+        );
     }
-    let host = |s: Option<&str>| s.map(str::to_string);
-    assert_eq!(
-        seen,
-        [
-            host(Some("qhsb e")),
-            host(Some("lead")),
-            None,
-            host(Some("tail"))
-        ],
-        "configstring 0"
-    );
-    let replies: Vec<Option<String>> = replies
-        .into_iter()
-        .map(|r| {
-            assert_eq!(r.len(), 2, "one getinfo and one getstatus reply");
-            assert_eq!(r[0], r[1]);
-            r[0].clone()
-        })
-        .collect();
-    assert_eq!(
-        replies,
-        [
-            host(Some("qhsb e")),
-            host(Some("lead")),
-            None,
-            host(Some("tail")),
-            host(Some("tail"))
-        ],
-        "getinfo and getstatus"
-    );
-    let log: Vec<&str> = sv
-        .script_log()
-        .iter()
-        .filter_map(|l| l.trim().strip_prefix("PROBE "))
-        .filter_map(|l| l.split_once(' ').map(|(_, r)| r))
-        .filter(|l| l.starts_with("hostname"))
-        .collect();
-    assert_eq!(
-        log,
-        [
-            "hostname [q\"h;s\\b e]",
-            "hostname [\"lead]",
-            "hostname [\"]",
-            "hostname [tail\"]"
-        ],
-        "the cvar itself"
-    );
 }
 
 /// protocol-1.1.md, "The server command queue"
 /// (`client-probes/probe_primedprint`, `fixtures/handshake/primed-print.txt`).
 #[test]
 fn prints_sent_while_primed_are_dropped_and_cvars_kept() {
-    let Some(mut sv) = probe_server("probe_primedprint") else {
-        return;
-    };
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut now = Instant::now();
-    let mut cl = NetClient::start(ClientEnd(q.clone()), now);
-    let mut events = Vec::new();
-    while !events.contains(&NetEvent::GamestateReady) {
-        assert!(events.len() < 10_000 && cl.state() != NetState::Disconnected);
-        events.extend(run_for(&mut sv, &q, &mut cl, &mut now, 50, false));
+    for fs in common::each_game() {
+        let game = vcod_server::server::install_protocol(&fs).transport.version;
+        let mut sv = probe_server(fs, "probe_primedprint");
+        let q = Rc::new(RefCell::new(Queues::default()));
+        let mut now = Instant::now();
+        let mut cl = NetClient::start(ClientEnd(q.clone()), now);
+        let mut events = Vec::new();
+        while !events.contains(&NetEvent::GamestateReady) {
+            assert!(events.len() < 10_000 && cl.state() != NetState::Disconnected);
+            events.extend(run_for(&mut sv, &q, &mut cl, &mut now, 50, false));
+        }
+        // Primed: the client acks nothing and sends no cmd.
+        events.extend(run_for(&mut sv, &q, &mut cl, &mut now, 3000, false));
+        events.extend(run_for(&mut sv, &q, &mut cl, &mut now, 2000, true));
+        let got: Vec<String> = events
+            .iter()
+            .filter_map(|e| match e {
+                NetEvent::GamestateReady => Some("gamestate".to_string()),
+                NetEvent::ServerCommand(t) if t[0] == "v" && t[1].starts_with("pp_") => {
+                    Some(format!("v {}", t[1]))
+                }
+                // `iPrintLn` is `f`, type 0; the client cvar `v`, type 1.
+                NetEvent::ServerCommand(t) if t[0] == "f" && t[1].starts_with("pp ") => {
+                    Some(format!("print {}", t[1]))
+                }
+                _ => None,
+            })
+            .collect();
+        let sent = sv
+            .script_log()
+            .iter()
+            .filter(|l| l.contains(" sent "))
+            .count();
+        assert!(sent > 4, "the probe sent {sent}");
+        let mut want = vec!["v pp_0".to_string(), "gamestate".to_string()];
+        want.extend((1..sent).map(|n| format!("v pp_{n}")));
+        want.push("print pp entered".to_string());
+        assert_eq!(got, want, "protocol {game}");
     }
-    // Primed: the client acks nothing and sends no cmd.
-    events.extend(run_for(&mut sv, &q, &mut cl, &mut now, 3000, false));
-    events.extend(run_for(&mut sv, &q, &mut cl, &mut now, 2000, true));
-    let got: Vec<String> = events
-        .iter()
-        .filter_map(|e| match e {
-            NetEvent::GamestateReady => Some("gamestate".to_string()),
-            NetEvent::ServerCommand(t) if t[0] == "v" && t[1].starts_with("pp_") => {
-                Some(format!("v {}", t[1]))
-            }
-            // `iPrintLn` is `f`, type 0; the client cvar `v`, type 1.
-            NetEvent::ServerCommand(t) if t[0] == "f" && t[1].starts_with("pp ") => {
-                Some(format!("print {}", t[1]))
-            }
-            _ => None,
-        })
-        .collect();
-    let sent = sv
-        .script_log()
-        .iter()
-        .filter(|l| l.contains(" sent "))
-        .count();
-    assert!(sent > 4, "the probe sent {sent}");
-    let mut want = vec!["v pp_0".to_string(), "gamestate".to_string()];
-    want.extend((1..sent).map(|n| format!("v pp_{n}")));
-    want.push("print pp entered".to_string());
-    assert_eq!(got, want);
 }

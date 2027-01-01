@@ -1968,6 +1968,9 @@ fn hit_gate(
     let Some((script, log, mut rows)) = hit_replay(tag, fs, p, cvars) else {
         return;
     };
+    for key in ["PROBE hitfine ", "PROBE hitgrid "] {
+        assert!(script.contains(key), "no {key}line in retail's log");
+    }
     rows.extend(hitfine_rows(script.lines(), log.iter().map(String::as_str)));
     rows.extend(hitgrid_rows(script.lines(), log.iter().map(String::as_str)));
     finish(rows, gaps);
@@ -2133,7 +2136,9 @@ fn hitgrid_rows<'a>(
     };
     let (rt, ot) = (rows_of(&mut theirs.clone()), rows_of(&mut mine.clone()));
     let (ra, oa) = (along(&mut theirs.clone()), along(&mut mine.clone()));
-    let mut rows = Vec::new();
+    let mut rows: Vec<String> = (ot.keys().filter(|k| !rt.contains_key(k)))
+        .map(|(t, row)| format!("[grid] t={t} row {row}: ours only"))
+        .collect();
     for ((t, row), cells) in &rt {
         let Some(mine) = ot.get(&(*t, *row)) else {
             rows.push(format!("[grid] t={t} row {row}: retail only"));

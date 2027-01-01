@@ -26,6 +26,16 @@ pub fn vectors(line: &str) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// The times retail sent and ours `missed` between the first and the last of `seen`, which both
+/// sides sent.
+pub fn holes(seen: &[i32], missed: &[i32]) -> Vec<i32> {
+    let (Some(first), Some(last)) = (seen.iter().min(), seen.iter().max()) else {
+        panic!("nothing of retail's is on ours");
+    };
+    let inside = |t: &&i32| (*first..=*last).contains(*t);
+    missed.iter().filter(inside).copied().collect()
+}
+
 /// A placement line's `getTime` and yaw.
 pub struct Placed {
     pub t: i32,

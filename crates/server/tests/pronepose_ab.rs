@@ -172,11 +172,9 @@ fn retail_dir(fixture: &str) -> Option<f32> {
 }
 
 fn check(fs: Option<vcod_common::pk3::Pk3Fs>, map: &str, spot: &str, yaw: f32, fixture: &str) {
-    check_spawn(fs, map, spot, yaw, None, fixture, true);
+    check_spawn(fs, map, spot, yaw, None, fixture);
 }
 
-/// `bones` false leaves the bones out, for a run whose clip timing ours
-/// still misses (named at the caller).
 fn check_spawn(
     fs: Option<vcod_common::pk3::Pk3Fs>,
     map: &str,
@@ -184,7 +182,6 @@ fn check_spawn(
     yaw: f32,
     spawn_yaw: Option<f32>,
     fixture: &str,
-    bones: bool,
 ) {
     let Some(fs) = fs else { return };
     let retail: Vec<String> = fixture
@@ -210,7 +207,7 @@ fn check_spawn(
         (0..3).all(|i| (ro[i] - oo[i]).abs() <= ORIGIN_NEAR),
         "{spot}: retail settled at {ro:?}, ours at {oo:?}"
     );
-    for (f, (r, o)) in rf.iter().zip(&of).enumerate().filter(|_| bones) {
+    for (f, (r, o)) in rf.iter().zip(&of).enumerate() {
         assert_eq!(r.len(), o.len());
         for ((tag, a), (otag, b)) in r.iter().zip(o) {
             assert_eq!(tag, otag);
@@ -334,7 +331,6 @@ fn a_spawn_lies_down_on_its_own_yaw_like_retail() {
         270.0,
         Some(315.0),
         include_str!("fixtures/pronebones/mp_brecourt-spawn315.txt"),
-        true,
     );
 }
 
@@ -347,7 +343,6 @@ fn a_spawn_lies_down_on_its_own_yaw_like_15() {
         270.0,
         Some(315.0),
         include_str!("fixtures/pronebones/mp_brecourt-spawn315-1.5.txt"),
-        true,
     );
 }
 
@@ -360,7 +355,6 @@ fn a_spawn_lies_down_on_its_own_yaw_like_uo() {
         270.0,
         Some(315.0),
         include_str!("fixtures/pronebones/mp_brecourt-spawn315-uo.txt"),
-        true,
     );
 }
 
@@ -458,6 +452,8 @@ fn check_rays(
                 r.origin, o.origin
             ));
         }
+        let tags = |f: &RayFrame| f.bones.iter().map(|b| b.0.clone()).collect::<Vec<_>>();
+        assert_eq!(tags(o), tags(r), "frame {f}: the bones logged");
         for ((tag, a), (_, b)) in r.bones.iter().zip(&o.bones) {
             if !near(*a, *b) {
                 off.push(format!(

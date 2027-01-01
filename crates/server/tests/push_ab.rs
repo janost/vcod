@@ -35,26 +35,12 @@ fn within(retail: [f32; 3], ours: [f32; 3], item: bool) -> bool {
     across <= PRINT_TOL && up <= if item { TOL } else { PRINT_TOL }
 }
 
-/// After the `rotateyaw` pair retail's slab keeps a yaw residual, so a rider
-/// carried from `push_y` on creeps +x about 0.021 a frame (movers doc 12). Ours
-/// has none: `a`'s tolerance grows by this much a frame.
-const YAW_RESIDUAL_PER_FRAME: f32 = 0.022;
-
-/// How far `a` may sit from retail at retail level time `t`.
-fn rider_tol(t: i32, push_y: i32) -> f32 {
-    TOL + YAW_RESIDUAL_PER_FRAME * ((t - push_y).max(0) / FRAME_MS as i32) as f32
-}
-
 /// The level time of `PROBE at ride_up`, the first verb.
 fn ride_up<'a>(mut lines: impl Iterator<Item = &'a str>) -> i32 {
     lines
         .find_map(|l| l.split("PROBE at ride_up ").nth(1))
         .and_then(|t| t.trim().parse().ok())
         .expect("a ride_up start")
-}
-
-fn diff(a: [f32; 3], b: [f32; 3]) -> f32 {
-    (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max)
 }
 
 /// An item entity as one snapshot carried it: its ground and `pos.trBase`.
@@ -128,7 +114,6 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
     let retail_text = std::fs::read_to_string(FIXTURE).unwrap();
     let retail = common::phases::<4>(retail_text.lines());
     let ours_phases = common::phases::<4>(ours.log.iter().map(String::as_str));
-    let push_y = retail["push_y"].start.expect("a push_y start");
     // A brush model's `.model` reads "": the BSP's `*N` goes to `s.index`,
     // not to the model byte the field reads (movers doc, section 11).
     let bm = |lines: &mut dyn Iterator<Item = &str>| -> Vec<String> {
@@ -147,13 +132,8 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
             .unwrap_or_else(|| panic!("ours never ran {name}"));
         assert_eq!(r.frames.len(), o.frames.len(), "{name}: sample count");
         for (k, (rf, of)) in r.frames.iter().zip(&o.frames).enumerate() {
-            let t = r.start.unwrap() + k as i32 * FRAME_MS as i32;
             for (what, i) in [("a", 0), ("b", 1), ("c", 2), ("mover", 3)] {
-                let ok = match i {
-                    0 => diff(rf[i], of[i]) <= rider_tol(t, push_y),
-                    _ => within(rf[i], of[i], i != 3),
-                };
-                if !ok {
+                if !within(rf[i], of[i], i != 3) {
                     bad.push(format!(
                         "{name} frame {k}: {what} retail {:?} ours {:?}",
                         rf[i], of[i]
@@ -192,12 +172,7 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
             continue;
         };
         compared += 1;
-        let ok = if num == probe_items[0] {
-            diff(*ob, base) <= rider_tol(t, push_y)
-        } else {
-            within(base, *ob, true)
-        };
-        if *og != ground || !ok {
+        if *og != ground || !within(base, *ob, true) {
             bad.push(format!(
                 "item {num} t={t}: retail ground {ground} base {base:?} ours {og} {ob:?}"
             ));
