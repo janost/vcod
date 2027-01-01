@@ -424,9 +424,13 @@ impl ScriptRuntime {
                         (vm, loader, g)
                     }
                 };
-                loader
-                    .load(&mut vm, &entry)
-                    .map_err(|e| anyhow::anyhow!("loading {entry}: script compile error: {e}"))?;
+                // A map may come without a script of its own (cod11-gsc-language.md, "Bootstrap
+                // order").
+                if loader.has(&entry) {
+                    loader.load(&mut vm, &entry).map_err(|e| {
+                        anyhow::anyhow!("loading {entry}: script compile error: {e}")
+                    })?;
+                }
                 // CoD2's engine binds `codescripts/struct`'s pair for the
                 // spawn pass's `script_struct` (cod2-gsc-diff.md 2.4).
                 if profile.script_structs {
@@ -654,8 +658,12 @@ impl ScriptRuntime {
         let gametype_entry = self.gametype_entry.clone();
         self.start(&gametype_entry, "main", level)?;
 
+        // `Scr_LoadLevel` (1.1 0x5c5e0) runs nothing without one.
         let entry = self.entry.clone();
-        self.start(&entry, "main", level)?;
+        let main = self.vm.func_ref(&entry, "main");
+        if self.vm.has_function(main) {
+            self.start(&entry, "main", level)?;
+        }
 
         // Defined in `_callbacksetup`; it calls `level.callbackStartGameType`.
         self.start(CALLBACK_SETUP, "CodeCallback_StartGameType", level)?;

@@ -1111,8 +1111,8 @@ Map commands:
   `maps/mp/%s.bsp`, `maps/%s.bsp` for an `mp/` argument, `maps/mp/.bsp` for
   none. VERIFIED. So the 33 single-player maps of `maps/` are missing too,
   `ship` at the end of the stock `server.cfg`'s rotation among them. vcod
-  looks there with `Pk3Fs::resolve_mp_map`, and keeps the running level as
-  well when `maps/mp/<map>.gsc` is not in the paks.
+  looks there with `Pk3Fs::resolve_mp_map`. A map without a
+  `maps/mp/<map>.gsc` loads (cod11-gsc-language.md, "Bootstrap order").
 - `sv_cheats` is set after the load (0x8083dac..0x8083dd1): `"1"` for
   `devmap`, `"0"` (0x80d392c) for `map`. VERIFIED (probe: after `devmap
   mp/mp_carentan` then `map mp_harbor` both gamestates carried `sv_cheats\1`,

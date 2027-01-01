@@ -278,19 +278,15 @@ impl Cod2Server {
         }
     }
 
-    /// [`Self::map_command`]'s test: the map and its script.
+    /// [`Self::map_command`]'s test.
     pub(super) fn map_exists(&self, name: &str) -> bool {
         let map = name.to_ascii_lowercase();
-        (self.game.fs.as_ref()).is_some_and(|fs| {
-            ["d3dbsp", "gsc"]
-                .iter()
-                .all(|ext| fs.contains(&format!("maps/mp/{map}.{ext}")))
-        })
+        (self.game.fs.as_ref()).is_some_and(|fs| fs.contains(&format!("maps/mp/{map}.d3dbsp")))
     }
 
     /// `map` / `devmap` (`SV_Map_f` 0x808bd46, Mac 0x172038): the lowered name's `.d3dbsp`
     /// must be there, then `SV_SpawnServer`, then `sv_cheats` 1 for `devmap`, 0
-    /// for `map`. vcod asks for the map's script too.
+    /// for `map`.
     pub(super) fn map_command(
         &mut self,
         name: &str,
