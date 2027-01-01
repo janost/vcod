@@ -157,6 +157,28 @@ INFERRED (arithmetic on the rows above): the segments cover 16, 64 and 16 units;
 INFERRED: a mover is `eType` 8 (`ET_SCRIPTMOVER`) throughout; starting or stopping
 changes nothing about the entity kind.
 
+### 9.1 The group a verb leaves alone
+
+A move verb writes `pos` only and a rotate verb `apos` only. VERIFIED (the
+instructions): the setups get `ent+0xc` or `ent+0x30` and the mover's own
+fields, 1.1d 0x60b5c, CoD2 1.3 0x8119572, CoD4 1.7 0x809b804. So a mover that
+only turns goes out with `pos` as `G_SetOrigin` left it: `trType` 0, `trBase`
+its origin. VERIFIED (live, UO 1.51b): mp_kursk's two windmills, which their
+script only turns, read `trBase` `(4356, -8724, 1162)` and
+`(-3028, -10758, 1334)`.
+
+VERIFIED (live, 1.1d on mp_carentan, 1.5b on mp_harbor, UO 1.51b on mp_kursk,
+the same words on all three), a `script_model` under `rotateyaw(360, 20)`:
+
+| The script then | On the wire |
+|---|---|
+| writes `.origin` | `pos` `trType` 0 at the new origin, `apos` runs on |
+| `movex(40, 1)` | `pos` `trType` 3 from there, `apos` runs on |
+| writes `.angles` | `apos` `trType`, `trTime`, `trDuration`, `trDelta` 0, `trBase` the written angles: the turn ends, with no `rotatedone` |
+| writes `.origin` during a `movex` | `pos` the same way: the move ends, with no `movedone` |
+
+vcod does the first two. A write to the group that moves does not stop it.
+
 ## 10. What is not measured here
 
 - A rotation on more than one axis at once (section 23 reads a three-axis
