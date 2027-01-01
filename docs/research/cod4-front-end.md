@@ -91,6 +91,9 @@ confirmed on 1.7.
   `tableLookup` expression. VERIFIED (the same dump: the handlers' calls
   to the word readers 0x54b510, 0x571400 and 0x558f40). vcod skips the
   commands it does not run by those counts (`scriptmenu::COMMANDS`).
+  `main_text`'s
+  scripts run commands with no `;` between them (`"uiScript" "closeJoin"
+  "close" "self"` in `pc_join_unranked`'s `onEsc`). VERIFIED (the walk).
 - The four `MenuOnDvar` scripts share one test (0x545a60): the dvar's string
   against the value without case, turned round by `Not`. A dvar that does not
   exist prints `%s: cannot find dvar %s` and passes none of the four. Then
@@ -104,9 +107,6 @@ confirmed on 1.7.
   `vid_restart`); in the two PunkBuster popups `setPbClStatus` (turns
   PunkBuster on or off); in `pregame_loaderror_mp` `clearLoadErrorsSummary`,
   which does nothing in 1.7 (0x546d86). VERIFIED (the walk, 0x546b4f..0x546da9).
-  `main_text`'s
-  scripts run commands with no `;` between them (`"uiScript" "closeJoin"
-  "close" "self"` in `pc_join_unranked`'s `onEsc`). VERIFIED (the walk).
 
 ### 2.1 How much of a script runs
 
