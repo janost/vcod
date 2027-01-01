@@ -265,10 +265,10 @@ fn fake_rand() -> i32 {
 /// lightmapped BSP under 32 MiB; anything past this is a corrupt or hostile pak.
 pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
 
-/// How much of `path` a read takes: text costs its reader up to 56 times the file. The largest
-/// stock files are a CoD2 alias csv of 2.5 MB and, of the other small kinds, a UO anim of 1.2 MB.
+/// How much of `path` a read takes: text costs its reader up to 56 times the file, and many names
+/// may lead to one. Behind each limit under 64 MB, the largest file of an install, a mod or a map.
 pub fn entry_limit(path: &str) -> u64 {
-    const LIMITS: [(&str, u64); 9] = [
+    const LIMITS: [(&str, u64); 21] = [
         (".bsp", MAX_ENTRY_BYTES),
         (".d3dbsp", MAX_ENTRY_BYTES),
         (".dds", MAX_ENTRY_BYTES),
@@ -277,13 +277,30 @@ pub fn entry_limit(path: &str) -> u64 {
         (".iwi", MAX_ENTRY_BYTES),
         (".wav", MAX_ENTRY_BYTES),
         (".mp3", MAX_ENTRY_BYTES),
-        (".csv", 16 << 20),
+        (".csv", 16 << 20),     // 2.5 MB
+        (".atr", 1 << 20),      // 116,497 bytes
+        (".script", 512 << 10), // 41,196
+        (".efx", 512 << 10),    // 44,967
+        (".arena", 64 << 10),   // 3,595
+        (".shock", 64 << 10),   // 1,976
+        (".techset", 64 << 10), // 1,288
+        (".vision", 64 << 10),  // 928
+        (".sm", 64 << 10),      // 859
+        (".sun", 64 << 10),     // 648
+        (".tech", 64 << 10),    // 601
+        (".vfcurve", 64 << 10), // 90
+        (".stype", 16 << 10),   // 522
     ];
-    let path = path.as_bytes();
+    let path = path.trim_start_matches(['/', '\\']).as_bytes();
+    // 9,666 bytes
+    if (path.get(..8)).is_some_and(|p| p.eq_ignore_ascii_case(b"weapons/")) {
+        return 64 << 10;
+    }
     let limit = LIMITS.iter().find(|(ext, _)| {
         let at = path.len().saturating_sub(ext.len());
         path[at..].eq_ignore_ascii_case(ext.as_bytes())
     });
+    // a UO anim of 1.2 MB
     limit.map_or(8 << 20, |&(_, limit)| limit)
 }
 
@@ -2089,13 +2106,14 @@ mod tests {
         assert!(fs.read_limited("big.txt", 99).is_none());
         assert!(fs.read("big.txt").is_some());
         let body = vec![b' '; (8 << 20) + 1];
-        let names = ["a.menu", "xmodelsurfs/a", "A.CSV", "a.wav"];
+        let names = ["a.menu", "a", "A.CSV", "a.wav"];
         make_pk3(dir.path(), "pak1.pk3", &names.map(|n| (n, &body)));
         let fs = Pk3Fs::open(dir.path()).unwrap();
         assert_eq!(
             names.map(|n| fs.read(n).is_some()),
             [false, false, true, true]
         );
+        assert!(entry_limit("Weapons/mp/a") < entry_limit("x/weapons/mp/a"));
     }
 
     #[test]
