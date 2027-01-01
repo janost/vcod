@@ -57,7 +57,10 @@ impl Cod4Hud {
 
     /// `UpdateScores`: while the board draws, a `score` every 2 s.
     pub(crate) fn score_request(&mut self, now: i32) -> bool {
-        if self.scores_asked.is_some_and(|t| t + 2000 >= now) {
+        if self
+            .scores_asked
+            .is_some_and(|t| now.wrapping_sub(t) <= 2000)
+        {
             return false;
         }
         self.scores_asked = Some(now);
@@ -70,7 +73,7 @@ impl Cod4Hud {
         if self.show_scores || snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION {
             return Some(1.0);
         }
-        let t = now - self.score_fade_at?;
+        let t = now.wrapping_sub(self.score_fade_at?);
         (0..100).contains(&t).then_some(1.0 - t as f32 / 100.0)
     }
 }
@@ -236,6 +239,19 @@ mod tests {
         assert!(hud.scoreboard_key("MWHEELUP", 4));
         assert_eq!(hud.scores_top.get(), 1, "the first line");
         assert!(!hud.scoreboard_key("TAB", 4));
+        let edge = i32::MAX - 10;
+        assert!(hud.score_request(edge));
+        assert!(
+            !hud.score_request(edge.wrapping_add(1000)),
+            "across the wrap"
+        );
+        assert!(hud.score_request(edge.wrapping_add(2001)));
+        hud.show_scores = false;
+        hud.score_fade_at = Some(edge);
+        let mut snap = crate::cod4_scoreboard::tests::snapshot(Vec::new());
+        snap.ps.words.resize(vcod_cod4::ps_word!("pm_type") + 1, 0);
+        let fade = hud.scoreboard_fade(&snap, edge.wrapping_add(50));
+        assert_eq!(fade, Some(0.5));
     }
 
     /// As a live server that has not answered `score` leaves it; the bars hide under the board's

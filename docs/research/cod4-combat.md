@@ -111,8 +111,19 @@ live.
   gasp and recovery, plus the sight's raise and blocks, hip spread,
   offhand throws and melee swings no capture covers.
 - Offhand (15..20) and melee (12..14, with its charge): section 10; the
-  night vision press, which enters no state: 10.2.3.1. Not run:
-  detonation.
+  night vision press, which enters no state: 10.2.3.1.
+- The detonator's press, after the melee's check (0x806353d..0x806354b, 0x80643b6..
+  0x806448d): a weapon of type 1 with `hasDetonator` (+0x5a8), `weaponstate` 0, 22, 23
+  or 24 and `buttons` 1 down (a level, no edge) store state 21, `weaponTime`
+  `detonateTime` (+0x37c), `weaponDelay` `detonateDelay` (+0x368) and anim 27. VERIFIED
+  (the instructions). It asks for nothing thrown, `PM_SetProneMovementOverride` is not
+  called, and no anim script event runs. The sprint and, once the delay reads 0, a weapon
+  change cut it short: their lists leave 21 out (0x80630ec..0x806312d, 0x8063333..
+  0x806339c). Both run ahead of the timer switch, so a change asked for during the delay
+  takes the event with it, INFERRED. Slot 21 of the timer switch (0x8063ab8) raises `EV_DETONATE` (63) on the
+  cmd the delay runs out on and is ready with both clocks out (0x8063a22). VERIFIED (the
+  instructions). `c4_mp` starts at 230 and 830. VERIFIED (a recording off retail).
+  `claymore_mp` has no detonator.
 - A mantle on a row whose over clip is not the low one puts the weapon
   away as the ladder does (`Mantle_IsWeaponInactive` at both of
   `PM_Weapon`'s calls); the first change after it is quick
@@ -148,6 +159,7 @@ resynced. VERIFIED (the gate).
 | 18 | 0x8063c2a | the pin's timer ran out, the fuse is set; held while both cmds hold the offhand keys |
 | 19 | 0x8063ce3 | after `EV_USE_OFFHAND` |
 | 20 | 0x8063a9e | after 19 |
+| 21 | 0x806444e | the detonator's press |
 | 22, 23 | 0x806313f, 0x8063d52 | the sprint |
 | 24 | 0x8064d1b | the sprint's way out |
 
@@ -3039,8 +3051,7 @@ What the gates once listed, each closed:
   both 0x80a5ab5) and `detonate` on `EV_DETONATE` (63, 0x80a58e5), each
   through `Scr_Notify` (0x80c7604). VERIFIED (the instructions). vcod
   raised none of the first three; with them the second rocket takes 317.
-  VERIFIED (the gate). vcod's pmove raises no `EV_DETONATE`, so that arm
-  is not ported. INFERRED (the code).
+  VERIFIED (the gate).
 - The wobble's `trDelta`. 1.7's `AngleVectors` (0x818ea3a) turns each
   angle into radians through the double `M_PI / 180` (0x820a288), stores
   them, and calls `sinf` and `cosf` (plt 0x804a9fc, 0x804a6cc), the

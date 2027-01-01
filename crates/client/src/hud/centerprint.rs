@@ -55,7 +55,7 @@ impl CenterPrint {
     pub fn print(&mut self, text: &str, y: i32, now_ms: i32) {
         self.text = wrap(text);
         self.lines = line_count(&self.text);
-        self.start = now_ms + HOLD_MS;
+        self.start = now_ms.wrapping_add(HOLD_MS);
         self.y = y;
     }
 
@@ -104,11 +104,11 @@ impl CenterPrint {
             return None;
         }
         let total = CENTER_TIME_S * 1000;
-        let t = now_ms - self.start;
+        let t = now_ms.wrapping_sub(self.start);
         if t >= total {
             return None;
         }
-        let left = total - t;
+        let left = total.wrapping_sub(t);
         Some(if left < FADE_MS {
             left as f32 * 0.01
         } else {
@@ -167,6 +167,11 @@ mod tests {
         assert_eq!(cp.alpha(7900), Some(1.0));
         assert!((cp.alpha(7950).unwrap() - 0.5).abs() < 1e-6);
         assert_eq!(cp.alpha(8000), None);
+        let edge = i32::MAX - 500;
+        cp.print("You killed Bob^7", OBITUARY_Y, edge);
+        assert_eq!(cp.alpha(edge.wrapping_add(1000)), Some(1.0), "the wrap");
+        let late = cp.alpha(edge.wrapping_add(6950)).unwrap();
+        assert!((late - 0.5).abs() < 1e-6);
     }
 
     #[test]

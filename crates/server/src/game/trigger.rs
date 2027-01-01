@@ -165,8 +165,9 @@ const HURT_ONCE: i32 = 0x20;
 const HURT_INTERVAL_MS: i32 = 100;
 const HURT_SLOW_INTERVAL_MS: i32 = 1000;
 
-/// `HINT_ACTIVATE`: what `SP_trigger_use` (0x5742c) stores without a `cursorhint` key, which no
-/// stock map has (object model doc 20, `serverCursorHint`).
+/// `HINT_NOICON` and `HINT_ACTIVATE` (1.1's `SP_trigger_use` 0x5742c; object model doc 20,
+/// `serverCursorHint`).
+pub const HINT_NOICON: i32 = 1;
 pub const HINT_ACTIVATE: i32 = 2;
 
 /// The mod `hurt_touch` damages with (the same doc section).

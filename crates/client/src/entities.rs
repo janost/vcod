@@ -1665,7 +1665,7 @@ pub fn build_instances(
         drop_departed(states, listed, snap);
     }
     let last_ms = last_render_ms.replace(render_time).unwrap_or(render_time);
-    let frametime_ms = (render_time - last_ms).max(0);
+    let frametime_ms = render_time.wrapping_sub(last_ms).max(0);
     let anims = anims.get_or_insert_with(|| load_anims(fs)).as_ref();
 
     let ps_int = |name: PsField| b.snap.ps.get(p, name);
@@ -1732,8 +1732,9 @@ pub fn build_instances(
         draw_entity(&fr, &mut c, &mut out, &mounts, num, ent);
     }
     // `abs` so a render clock that jumps backwards prunes instead of keeping everything.
-    c.turret_anims
-        .retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
+    c.turret_anims.retain(|_, s| {
+        render_time.wrapping_sub(s.last_seen_ms).unsigned_abs() < STATE_TTL_MS as u32
+    });
     out
 }
 
@@ -2623,7 +2624,7 @@ fn draw_turret(
             .bindings
             .entry(name.to_string())
             .or_insert_with(|| rig.skeleton.bind(&clip));
-        let t = (render_time - start).max(0) as f32 / 1000.0;
+        let t = render_time.wrapping_sub(start).max(0) as f32 / 1000.0;
         pose.apply_weighted(&clip, binding, clip.frame_pos(t, clip.looping), w);
     }
 

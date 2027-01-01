@@ -11,6 +11,7 @@ use vcod_cod4::assets::fx::{Fx, FxVisual};
 use vcod_cod4::es_word;
 use vcod_cod4::fx::{ElemDef, ElemType, Range, Role, flags, roles};
 use vcod_cod4::map::stub_name;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_common::net::events::byte_to_dir;
@@ -1338,8 +1339,8 @@ pub fn event_effects(
     let state_u32 = |w: usize| f.state.as_ref().map_or(0, |e| e.0[w]);
     let normal = Vec3::from(byte_to_dir(f.parm as i32));
     let mut out = Vec::new();
-    match f.name {
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" => {
+    match f.event {
+        Event::FireWeapon | Event::FireWeaponLastshot | Event::FireWeaponMg42 => {
             let yaw = f
                 .state
                 .as_ref()
@@ -1386,7 +1387,7 @@ pub fn event_effects(
             }
             // `CG_EjectWeaponBrass`: the last shot's own eject when the
             // weapon has one.
-            let last = f.name == "EV_FIRE_WEAPON_LASTSHOT"
+            let last = f.event == Event::FireWeaponLastshot
                 && weapon.is_some_and(|w| w.effects.contains_key(last_shell));
             let eject = if last { last_shell } else { shell };
             if let (Some(n), Some(tag)) = (
@@ -1396,7 +1397,7 @@ pub fn event_effects(
                 out.push((n.clone(), on_tag(tag), bolt(slot::BRASS)));
             }
         }
-        "EV_BULLET_HIT" => {
+        Event::BulletHit => {
             if let Some(n) = weapon.and_then(|w| {
                 impact_effect(
                     impacts,
@@ -1408,19 +1409,14 @@ pub fn event_effects(
                 out.push((n, directed(f.origin, normal), None));
             }
         }
-        "EV_GRENADE_BOUNCE" => {
+        Event::GrenadeBounce => {
             let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(n)) = impacts.nonflesh.get(8).and_then(|r| r.get(surf)) {
                 out.push((n.clone(), on_normal(f.origin, normal), None));
             }
         }
-        "EV_GRENADE_EXPLODE"
-        | "EV_ROCKET_EXPLODE"
-        | "EV_ROCKET_EXPLODE_NOMARKS"
-        | "EV_CUSTOM_EXPLODE"
-        | "EV_CUSTOM_EXPLODE_NOMARKS"
-        | "EV_FLASHBANG_EXPLODE" => {
-            if f.name != "EV_FLASHBANG_EXPLODE"
+        e if e.is_blast() || e == Event::FlashbangExplode => {
+            if e != Event::FlashbangExplode
                 && let Some(n) = weapon.and_then(|w| {
                     impact_effect(
                         impacts,
@@ -1436,7 +1432,7 @@ pub fn event_effects(
                 out.push((n.clone(), on_normal(f.origin, normal), None));
             }
         }
-        "EV_PLAY_FX" => {
+        Event::PlayFx => {
             let name = configstring(CS_EFFECT_NAMES + f.parm as u16);
             if !name.is_empty() {
                 let angles = f.state.as_ref().map_or([0.0; 3], angles_of);
@@ -1929,9 +1925,7 @@ impl LastFlash {
         tags: &HashMap<u32, WeaponTags>,
     ) -> LastFlash {
         let mut out = LastFlash::default();
-        let shots = fired
-            .iter()
-            .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"));
+        let shots = fired.iter().filter(|f| f.event.is_shot());
         for n in shots.filter_map(|f| f.entity) {
             let body = src.and_then(|src| players.flash_in_body(src, n));
             out.bodies.extend(body.map(|at| (n, at)));
@@ -2035,10 +2029,7 @@ pub fn client_bullets(
     own: Option<&OwnView>,
     world: ShotWorld,
 ) -> Vec<BulletHit> {
-    if !matches!(
-        f.name,
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42"
-    ) {
+    if !f.event.is_shot() {
         return Vec::new();
     }
     let Some(w) = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w))
@@ -2187,9 +2178,9 @@ pub fn server_round<'a>(
     client_side: bool,
     shooter_state: &dyn Fn(u32) -> Option<&'a vcod_cod4::net::delta::EntityState>,
 ) -> Option<ServerRound> {
-    let exit_flag = match f.name {
-        "EV_BULLET_HIT" => 4,
-        "EV_BULLET_HIT_CLIENT_SMALL" | "EV_BULLET_HIT_CLIENT_LARGE" => 0,
+    let exit_flag = match f.event {
+        Event::BulletHit => 4,
+        Event::BulletHitClientSmall | Event::BulletHitClientLarge => 0,
         _ => return None,
     };
     let e = f.state.as_ref()?;
@@ -2422,7 +2413,7 @@ pub fn drawn_lights(
 /// `CG_StartShakeCamera`: `lerp.u.earthquake` is float scale, float radius, int duration ms
 /// (cod4-effects.md 7).
 pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
-    if f.name != "EV_EARTHQUAKE" {
+    if f.event != Event::Earthquake {
         return None;
     }
     let e = f.state.as_ref()?;
@@ -3402,8 +3393,7 @@ pub(crate) mod tests {
     #[test]
     fn server_rounds_leave_the_shooters_muzzle() {
         let f = |shooter: u32| Fired {
-            id: 41,
-            name: "EV_BULLET_HIT",
+            event: Event::BulletHit,
             entity: Some(300),
             server_time: 0,
             parm: 0,
@@ -3496,11 +3486,10 @@ pub(crate) mod tests {
             ..WeaponAv::default()
         };
         e.weapons = Arc::new(HashMap::from([("w".to_string(), bullet)]));
-        let mut axes = |name: &'static str| {
+        let mut axes = |event: Event| {
             let yaw = 110f32.to_bits();
             let f = Fired {
-                id: 0,
-                name,
+                event,
                 entity: Some(70),
                 server_time: 0,
                 parm: 5,
@@ -3513,19 +3502,19 @@ pub(crate) mod tests {
             };
             let p = e.plays(&f, &["w".into()], &|_| "t".into(), &HashMap::new(), None);
             let SpawnAt::Oriented { axis, .. } = p[0].at else {
-                panic!("{name}: {:?}", p[0].at);
+                panic!("{event:?}: {:?}", p[0].at);
             };
             axis
         };
-        let [_, left, up] = axes("EV_PLAY_FX");
+        let [_, left, up] = axes(Event::PlayFx);
         assert!(left.abs_diff_eq(Vec3::new(-0.9397, -0.342, 0.0), 1e-3) && up == Vec3::Z);
-        for name in ["EV_GRENADE_BOUNCE", "EV_GRENADE_EXPLODE"] {
+        for event in [Event::GrenadeBounce, Event::GrenadeExplode] {
             for _ in 0..2 {
                 // the frame a retail client had for a frag on the ground
-                assert_eq!(axes(name), [Vec3::Z, -Vec3::Y, Vec3::X], "{name}");
+                assert_eq!(axes(event), [Vec3::Z, -Vec3::Y, Vec3::X], "{event:?}");
             }
         }
-        let hits = [0; 8].map(|_| axes("EV_BULLET_HIT"));
+        let hits = [0; 8].map(|_| axes(Event::BulletHit));
         for [f, l, u] in hits {
             assert!(
                 f == hits[0][0] && f.cross(l).abs_diff_eq(u, 1e-5),

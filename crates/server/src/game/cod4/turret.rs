@@ -21,7 +21,7 @@ use vcod_common::x87::F80;
 const FRAME_MS: i32 = 50;
 /// `ET_MG42`.
 pub const ET_MG42: u32 = 11;
-const ET_PLAYER: u32 = 1;
+pub(super) const ET_PLAYER: u32 = 1;
 /// `EV_FIRE_WEAPON_MG42` in 1.7's numbering (`net::events`; the capture's
 /// gun rings 38 a round).
 const EV_FIRE_WEAPON_MG42: u32 = 38;
