@@ -757,7 +757,7 @@ pub(crate) fn launch_weapon(
         let world = crate::game::cod4::clip::Cod4Clip {
             clip,
             bodies: &[],
-            brushes: &host.cod4().trace_brushes,
+            brushes: &host.cod4().brushes,
         };
         let tr = vcod_cod4::pmove::PmWorld::trace(
             &world,

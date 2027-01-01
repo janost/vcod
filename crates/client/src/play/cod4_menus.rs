@@ -167,6 +167,8 @@ pub struct Host {
     /// The enum cvars' entries (`r_mode`, `r_displayRefresh`), by
     /// lowercased name.
     pub enums: HashMap<String, Vec<String>>,
+    /// [`Shell::cod4_recommended`](crate::console::shell::Shell::cod4_recommended).
+    pub recommended: Vec<(&'static str, String)>,
     pub binds: Vec<(String, String)>,
     pub players: Vec<(u32, String)>,
     /// The [`Shell::generation`](crate::console::shell::Shell::generation)
@@ -185,6 +187,10 @@ impl Host {
             enums: shell
                 .enum_domains()
                 .map(|(k, v)| (k.to_string(), v.to_vec()))
+                .collect(),
+            recommended: shell
+                .cod4_recommended()
+                .map(|(k, v)| (k, v.to_string()))
                 .collect(),
             binds: shell
                 .binds()
@@ -1064,6 +1070,10 @@ impl ScriptMenus {
         let menu = &*from.menu;
         let outer = self.script.replace(from.clone());
         for c in &Cmd::parse(script) {
+            let c = match c {
+                Cmd::OnDvar { test, then } if test.passes(self.dvar(&test.dvar).as_deref()) => then,
+                c => c,
+            };
             match c {
                 Cmd::Response(r) => {
                     if let (Some(sid), Some(open)) = (gs.systeminfo("sv_serverid"), &self.open) {
@@ -1080,16 +1090,6 @@ impl ScriptMenus {
                 }
                 Cmd::Open(m) if self.keeps_menu(menu, m) => {}
                 Cmd::Open(m) => self.push_menu(m, gs, out, depth + 1),
-                Cmd::OpenMenuOnDvar {
-                    dvar,
-                    value,
-                    menu: m,
-                    not,
-                } => {
-                    if (self.dvar(dvar).unwrap_or_default() == *value) != *not {
-                        self.push_menu(m, gs, out, depth + 1);
-                    }
-                }
                 Cmd::SetFocus(name) => {
                     let at = self.open.as_ref().and_then(|o| {
                         o.layout
@@ -1119,8 +1119,11 @@ impl ScriptMenus {
                     let show = matches!(c, Cmd::Show(_));
                     self.show_item(menu, name, show);
                 }
+                Cmd::UiScript(name, _) if name.eq_ignore_ascii_case("setRecommended") => {
+                    self.set_recommended(gs, out, depth + 1);
+                }
                 Cmd::UiScript(name, args) => {
-                    if !(self.is_front && self.front_script(name, args, gs, out, depth))
+                    if !(self.is_front && self.front_script(name, gs, out, depth))
                         && !self.browser_script(name, args, gs, out)
                     {
                         self.ui_script(name, args);
@@ -1152,7 +1155,7 @@ impl ScriptMenus {
                 } => self.stat_set_using_table(index, table, column, value, ret),
                 Cmd::StatClearBitMask { index, mask } => self.stat_clear_bit_mask(index, mask),
                 Cmd::StatClearPerkNew(perk) => self.stat_clear_perk_new(perk),
-                Cmd::Other(_) => {}
+                Cmd::OnDvar { .. } | Cmd::Other(_) => {}
             }
         }
         self.script = outer;

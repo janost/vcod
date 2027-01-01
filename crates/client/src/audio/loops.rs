@@ -7,14 +7,20 @@ use super::*;
 pub type LoopSounds = BTreeMap<u32, (i32, Option<String>, Vec3)>;
 
 /// One live `es.loopSound` or `projectileSound`; `idx` is the `CS_SOUNDS` index
-/// or the weapon. Only a `looping` row's voice is restarted when it is lost.
-#[derive(Clone, Debug)]
+/// or the weapon.
+#[derive(Debug)]
 pub(super) struct LoopVoice {
     pub(super) idx: i32,
+    /// The alias's own voice and its secondaries', each in range by itself.
+    pub(super) links: Vec<Link>,
+}
+
+/// One alias of a loop. Only a `looping` row's voice is restarted when it is lost.
+#[derive(Debug)]
+pub(super) struct Link {
+    alias: String,
     pub(super) id: VoiceId,
     pub(super) looping: bool,
-    /// The voices the row's secondary aliases started, which end with it.
-    pub(super) secondary: Vec<VoiceId>,
 }
 
 /// A sound blend entity's voice: its alias pair and the pitch it started
@@ -145,27 +151,68 @@ impl AudioSystem {
         }
     }
 
-    /// CoD 1's refresh of a playing loop (1.1 CoDMP.exe 0x44d250, UO's 0x4523c0): volume to
-    /// `vol_min`, a fixed pitch set again, stopped past `dist_max` (cod11-sound-system.md 2).
     fn refresh_loop(&mut self, id: VoiceId, alias: &str, source: Source) {
-        let cue = Cue::new(alias, source);
-        let Some(r) = self.pick_row(&cue, false) else {
-            return;
-        };
+        if let Some(r) = self.pick_row(&Cue::new(alias, source), false) {
+            self.refresh(id, &r, source);
+        }
+    }
+
+    /// Retail's refresh of a playing loop: volume to `vol_min`, stopped past `dist_max`. CoD1 sets
+    /// a fixed pitch again (0x44d250, UO's 0x4523c0; cod11-sound-system.md 2), CoD2 none
+    /// (cod2-sound.md 5.4), CoD4 `pitch_min` (cod4-sound.md 4). Whether it plays on.
+    fn refresh(&mut self, id: VoiceId, r: &AliasRow, source: Source) -> bool {
         if r.channel.spatial
             && source.pos().distance_squared(self.listener.pos) > r.dist.1 * r.dist.1
         {
             self.stop_voice(id);
-            return;
+            return false;
         }
         self.table
             .set_volume(id, r.vol.0 * self.profile.volume_scale);
-        if r.pitch.0 == r.pitch.1
-            && r.pitch.0 != 1.0
-            && let Some(h) = self.handles.get_mut(&id)
-        {
+        let pitched = match self.profile.aliases {
+            AliasSource::Cod1Csv => r.pitch.0 == r.pitch.1 && r.pitch.0 != 1.0,
+            AliasSource::Cod2Csv => false,
+            AliasSource::Zones => true,
+        };
+        if pitched && let Some(h) = self.handles.get_mut(&id) {
             h.set_playback_rate(f64::from(r.pitch.0));
         }
+        true
+    }
+
+    /// A frame of a loop: every alias of its chain plays by itself, its voice refreshed or, lost,
+    /// started again. `held` are the last frame's.
+    fn play_loop(&mut self, fs: &dyn AssetSource, cue: Cue, mut held: Vec<Link>) -> Vec<Link> {
+        let rows = self.pick_chain(cue, false);
+        if rows.is_empty() {
+            return held;
+        }
+        let mut links = Vec::with_capacity(rows.len());
+        for (row, cue, _) in rows {
+            let old = held
+                .iter()
+                .position(|l| l.alias.eq_ignore_ascii_case(&row.name));
+            if let Some(l) = old.map(|i| held.swap_remove(i)) {
+                if !l.looping {
+                    links.push(l);
+                    continue;
+                }
+                if self.table.looping(l.id).is_some() {
+                    if self.refresh(l.id, &row, cue.source) {
+                        links.push(l);
+                    }
+                    continue;
+                }
+            }
+            let (alias, looping) = (row.name.clone(), row.looping);
+            if let Some(id) = self.start_picked(fs, row, cue, false, 0.0) {
+                links.push(Link { alias, id, looping });
+            }
+        }
+        for l in held {
+            self.stop_voice(l.id);
+        }
+        links
     }
 
     /// This frame's sound blend entities and shells in flight on a United
@@ -303,15 +350,14 @@ impl AudioSystem {
     /// Keeps `alias` going on entity `ent` while called each frame: started
     /// when it is not playing, restarted when its row ran out.
     pub fn hold(&mut self, fs: &dyn AssetSource, ent: u32, alias: &str, pos: Vec3) {
-        if self
-            .loops
-            .held
-            .get(&ent)
-            .is_some_and(|&id| self.table.looping(id).is_some())
-        {
+        let cue = Cue::on(alias, ent, pos);
+        let held = self.loops.held.get(&ent).copied();
+        if let Some((id, looping)) = held.and_then(|id| Some((id, self.table.looping(id)?))) {
+            if looping {
+                self.refresh_loop(id, alias, cue.source);
+            }
             return;
         }
-        let cue = Cue::on(alias, ent, pos);
         match self.play(fs, cue) {
             Some(id) => {
                 self.loops.held.insert(ent, id);
@@ -394,7 +440,7 @@ impl AudioSystem {
     }
 
     /// Brings `voices` to `wanted`, per entity `(key, alias, origin)`. The
-    /// engine's looping dedupe keeps one voice (research doc, section 2), so
+    /// engine's looping dedupe keeps one voice an alias (research doc, section 2), so
     /// only a looping row is restarted once it ends.
     fn reconcile_loops(
         &mut self,
@@ -408,31 +454,17 @@ impl AudioSystem {
             let keep = matches!(wanted.get(ent), Some((key, _, _)) if *key == v.idx);
             if !keep {
                 log::debug!("audio: {what} off entity {ent}");
-                self.stop_loop_voice(v);
+                for l in &v.links {
+                    self.stop_voice(l.id);
+                }
             }
             keep
         });
 
         for (&ent, (idx, alias, pos)) in wanted {
-            let (idx, pos) = (*idx, *pos);
-            let Some(alias) = alias else {
+            let Some(alias) = alias.as_ref().filter(|_| pos.is_finite()) else {
                 continue;
             };
-            if let Some(&LoopVoice { id, looping, .. }) = voices.get(&ent) {
-                // Still live, or a non-looping row already played once.
-                if looping
-                    && self.profile.aliases == AliasSource::Cod1Csv
-                    && self.table.looping(id).is_some()
-                {
-                    self.refresh_loop(id, alias, Source::Entity { num: ent, pos });
-                }
-                if !looping || self.table.looping(id).is_some() {
-                    continue;
-                }
-                if let Some(v) = voices.remove(&ent) {
-                    self.stop_loop_voice(&v);
-                }
-            }
             // Dropped here rather than counted as a miss every snapshot.
             if self.aliases.get(alias).is_none() {
                 if self.warned_loops.insert(alias.to_ascii_lowercase()) {
@@ -440,33 +472,22 @@ impl AudioSystem {
                 }
                 continue;
             }
-            let cue = Cue::new(alias.clone(), Source::Tag { num: ent, pos });
-            // A start rides its last voice's end and the picks' draws, so the digest
-            // takes `wanted` instead; the next snapshot retries a failed one.
-            let (started, secondary) =
-                crate::frame_digest::unfed(|| self.play_pair(fs, cue, false, false, false));
-            let Some(id) = started else {
-                // Nothing would ever stop it: the next snapshot retries
-                // both.
-                for s in secondary {
-                    self.stop_voice(s);
-                }
-                continue;
-            };
-            log::debug!("audio: {what} {alias:?} on entity {ent} at {pos}");
-            let looping = self.table.looping(id).unwrap_or(false);
-            if !looping && self.warned_loops.insert(alias.to_ascii_lowercase()) {
-                log::warn!("audio: {what} alias {alias:?} is not a looping row; playing it once");
-            }
-            voices.insert(
-                ent,
-                LoopVoice {
-                    idx,
-                    id,
-                    looping,
-                    secondary,
+            let cue = Cue::new(
+                alias.clone(),
+                Source::Tag {
+                    num: ent,
+                    pos: *pos,
                 },
             );
+            let held = voices.remove(&ent).map_or_else(Vec::new, |v| v.links);
+            let links = self.play_loop(fs, cue, held);
+            let once = |l: &Link| !l.looping && l.alias.eq_ignore_ascii_case(alias);
+            if links.iter().any(once) && self.warned_loops.insert(alias.to_ascii_lowercase()) {
+                log::warn!("audio: {what} alias {alias:?} is not a looping row; playing it once");
+            }
+            if !links.is_empty() {
+                voices.insert(ent, LoopVoice { idx: *idx, links });
+            }
         }
     }
 
@@ -478,21 +499,13 @@ impl AudioSystem {
             .entity
             .values()
             .chain(self.loops.projectiles.values())
-            .flat_map(|v| std::iter::once(v.id).chain(v.secondary.iter().copied()))
+            .flat_map(|v| v.links.iter().map(|l| l.id))
             .collect();
         ids.extend(self.loops.held.values().copied());
         ids.extend(self.loops.blends.values().map(|b| b.id));
         ids.extend(self.loops.fire.values().filter_map(|f| f.voice));
         ids.extend(self.shock_loop.map(|s| s.0));
         ids
-    }
-
-    /// A loop's voice and its secondary's.
-    fn stop_loop_voice(&mut self, v: &LoopVoice) {
-        self.stop_voice(v.id);
-        for &s in &v.secondary {
-            self.stop_voice(s);
-        }
     }
 }
 

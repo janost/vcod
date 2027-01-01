@@ -1,10 +1,11 @@
 //! CoD4 1.7 effects in the client (docs/research/cod4-effects.md): each `FxEffectDef` of the zones
 //! as CoD2 primitives (`vcod_cod2::efx::Primitive`), and `CG_EntityEvent`'s effect arms.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod2::efx::{Channel, ChannelDef, Curve, Kind, Primitive, attr, spawn};
+use vcod_cod4::anim::BodySource;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::fx::{Fx, FxVisual};
 use vcod_cod4::es_word;
@@ -23,7 +24,7 @@ use crate::fx::sim::{
 };
 use crate::fx::tags::axis_of;
 use crate::play::cod4::{ET_EVENTS, ET_FX, ET_GENERAL, ET_LOOP_FX, Fired, ent_f32, origin_of};
-use crate::play::cod4_players::WeaponTags;
+use crate::play::cod4_players::{Cod4Players, WeaponTags};
 use vcod_common::asset_source::AssetSource;
 use vcod_common::vis::Frustum;
 
@@ -1899,6 +1900,41 @@ pub struct Aim {
     /// An own shot's eye and gun pitch and yaw, the server's for the cmd that fired; `None` leaves
     /// the view's.
     pub from: Option<crate::play::cod4_predict::ShotAim>,
+    /// Another's origin and angles as the event lerps them (0x4375f6); `None` when his body starts
+    /// over at the event's snapshot, which plays him no event in 1.7 (0x44d343).
+    pub body: Option<(Vec3, Vec3)>,
+}
+
+/// The shooters' `tag_flash` as the last frame's anims left it, which another's round leaves from:
+/// 1.7 plays an event before the frame steps them (0x4a4be0; cod4-effects.md 12.2.1).
+#[derive(Default)]
+pub struct LastFlash {
+    /// A player's, in his body's frame.
+    bodies: HashMap<u32, Vec3>,
+    /// A mounted gun's, in the world.
+    pub guns: HashMap<u32, (Vec3, Quat)>,
+}
+
+impl LastFlash {
+    /// The shooters' of `fired`, `tags` the guns'. Runs before the frame poses anything.
+    pub fn of(
+        fired: &[Fired],
+        players: &mut Cod4Players,
+        src: Option<&BodySource>,
+        tags: &HashMap<u32, WeaponTags>,
+    ) -> LastFlash {
+        let mut out = LastFlash::default();
+        let shots = fired
+            .iter()
+            .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"));
+        for n in shots.filter_map(|f| f.entity) {
+            let body = src.and_then(|src| players.flash_in_body(src, n));
+            out.bodies.extend(body.map(|at| (n, at)));
+            out.guns
+                .extend(tags.get(&n).and_then(|t| Some((n, t.flash?))));
+        }
+        out
+    }
 }
 
 impl Aim {
@@ -1909,6 +1945,7 @@ impl Aim {
         shots: 1,
         range: BULLET_RANGE,
         from: None,
+        body: None,
     };
 
     /// The drawn view's own shot (iw3mp.exe 0x456659..0x4566cc, cod4-effects.md 12.2). `seed` is
@@ -1935,6 +1972,7 @@ impl Aim {
             shots,
             range,
             from: None,
+            body: None,
         }
     }
 
@@ -1962,6 +2000,7 @@ impl Aim {
             shots,
             range,
             from: None,
+            body: None,
         }
     }
 
@@ -1975,6 +2014,7 @@ impl Aim {
             shots,
             range,
             from: None,
+            body: None,
         }
     }
 }
@@ -1986,7 +2026,7 @@ pub fn client_bullets(
     f: &Fired,
     weapons: &[String],
     defs: &HashMap<String, WeaponAv>,
-    tags: &HashMap<u32, WeaponTags>,
+    flash: &LastFlash,
     own: Option<&OwnView>,
     world: ShotWorld,
 ) -> Vec<BulletHit> {
@@ -2026,7 +2066,7 @@ pub fn client_bullets(
             (start, axis, own_muzzle(v, start, axis[0]))
         }
         None if gun => {
-            let Some((pos, q)) = f.entity.and_then(|n| tags.get(&n)?.flash) else {
+            let Some(&(pos, q)) = f.entity.and_then(|n| flash.guns.get(&n)) else {
                 return Vec::new();
             };
             (pos, axis_of(q), pos)
@@ -2038,15 +2078,14 @@ pub fn client_bullets(
             if e.etype() != crate::play::cod4::ET_PLAYER {
                 return Vec::new();
             }
-            let Some(flash) = f.entity.and_then(|n| tags.get(&n)?.flash) else {
+            let (Some(&at), Some((origin, angles))) = (
+                f.entity.and_then(|n| flash.bodies.get(&n)),
+                f.aim.and_then(|a| a.body),
+            ) else {
                 return Vec::new();
             };
-            let angles = Vec3::new(
-                ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[0]")),
-                ent_f32(e, es_word!(ET_GENERAL, "lerp.apos.trBase[1]")),
-                0.0,
-            );
-            (flash.0, vcod_common::x87::angle_vectors(angles), flash.0)
+            let start = origin + Quat::from_rotation_z(angles.y.to_radians()) * at;
+            (start, vcod_common::x87::angle_vectors(angles), start)
         }
     };
     let aim = f.aim.unwrap_or(Aim::STRAIGHT);
@@ -2091,6 +2130,7 @@ pub fn frame_rounds(
     weapons: &[String],
     defs: &HashMap<String, WeaponAv>,
     tags: &HashMap<u32, WeaponTags>,
+    flash: &LastFlash,
     own: Option<&OwnView>,
     world: ShotWorld,
     client_side: bool,
@@ -2100,7 +2140,7 @@ pub fn frame_rounds(
         .iter()
         .map(|f| {
             let hits = if client_side {
-                client_bullets(f, weapons, defs, tags, own, world)
+                client_bullets(f, weapons, defs, flash, own, world)
             } else {
                 Vec::new()
             };

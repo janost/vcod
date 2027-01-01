@@ -359,6 +359,14 @@ pub fn float(statement: &[ExpEntry], env: &dyn Env) -> f32 {
     eval(statement, env).map_or(0.0, |v| v.float())
 }
 
+/// The longest text a value holds, in bytes: a statement may join one 2048 times, in each frame.
+/// The longest string of the stock zones has 441.
+const MAX_TEXT: usize = 4096;
+
+fn cut(s: &str) -> &str {
+    &s[..s.floor_char_boundary(MAX_TEXT)]
+}
+
 /// The two stacks a statement runs on: operators waiting their turn, and
 /// operand lists (one value each until a comma joins two).
 struct Stacks<'a> {
@@ -372,7 +380,7 @@ impl Stacks<'_> {
         let value = match entry {
             ExpEntry::Int(i) => Value::Int(*i),
             ExpEntry::Float(f) => Value::Float(*f),
-            ExpEntry::Str(s) => Value::Str(s.clone()),
+            ExpEntry::Str(s) => Value::Str(cut(s).to_string()),
             ExpEntry::Op(incoming) => {
                 // `(` goes straight on (0x53f6df); anything else first
                 // lets the stacked operators that bind tighter run.
@@ -390,7 +398,7 @@ impl Stacks<'_> {
             }
             ExpEntry::Unknown => unreachable!("eval refuses an unread entry"),
         };
-        self.lists.push(vec![value]);
+        self.put(value);
     }
 
     fn take_one(&mut self) -> Value {
@@ -408,7 +416,10 @@ impl Stacks<'_> {
         self.lists.pop().unwrap_or_else(|| vec![Value::Int(0)])
     }
 
-    fn put(&mut self, v: Value) {
+    fn put(&mut self, mut v: Value) {
+        if let Value::Str(s) = &mut v {
+            s.truncate(cut(s).len());
+        }
         self.lists.push(vec![v]);
     }
 
@@ -1133,6 +1144,16 @@ pub(crate) mod tests {
             })
             .collect();
         eval(&entries, &E).is_some()
+    }
+
+    #[test]
+    fn joined_text_stops_growing() {
+        let word = ExpEntry::Str("x".repeat(50_000));
+        let mut joined = vec![word.clone()];
+        for _ in 0..2000 {
+            joined.extend([Op(op::ADD), word.clone()]);
+        }
+        assert_eq!(string(&joined, &E).len(), MAX_TEXT);
     }
 
     #[test]

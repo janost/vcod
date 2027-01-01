@@ -401,10 +401,6 @@ fn a_script_spawned_trigger_damage_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let proto = vcod_server::server::install_protocol(&fs);
-    if proto.transport.version == vcod_common::net::protocol::PROTOCOL_V22.transport.version {
-        return;
-    }
     assert_eq!(spawned_run(fs), RETAIL_SPAWNED);
 }
 
@@ -433,31 +429,20 @@ const RETAIL_SPAWNED_SHOT: &[&str] = &[
     "PROBE done",
 ];
 
-/// 1.5b logs the same lines.
-#[test]
-fn a_round_on_a_script_spawned_trigger_damage_matches_retail() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let proto = vcod_server::server::install_protocol(&fs);
-    if proto.transport.version == vcod_common::net::protocol::PROTOCOL_V22.transport.version {
-        return;
+/// `client-probes/probe_dmgspawnshot` with `cvars` on ours, each game at `COD_DIR` against
+/// `retail`.
+fn spawned_shot_matches(cvars: &[(&str, &str)], retail: &[&str]) {
+    for fs in common::each_game() {
+        let proto = vcod_server::server::install_protocol(&fs);
+        let ours = direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, cvars);
+        assert_eq!(ours, retail, "protocol {}", proto.transport.version);
     }
-    let ours = direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &[]);
-    let ours: Vec<&str> = ours.iter().map(String::as_str).collect();
-    assert_eq!(ours, RETAIL_SPAWNED_SHOT);
 }
 
-/// UO logs the same lines (cod11-combat.md 14.8).
+/// 1.5b and UO log the same lines (cod11-combat.md 14.8).
 #[test]
-fn a_round_on_a_script_spawned_trigger_damage_matches_retail_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let proto = vcod_server::server::install_protocol(&fs);
-    let ours = direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &[]);
-    let ours: Vec<&str> = ours.iter().map(String::as_str).collect();
-    assert_eq!(ours, RETAIL_SPAWNED_SHOT);
+fn a_round_on_a_script_spawned_trigger_damage_matches_retail() {
+    spawned_shot_matches(&[], RETAIL_SPAWNED_SHOT);
 }
 
 /// With `probe_fine 1`: the copy moves by sixteenths about the round's end,
@@ -483,9 +468,6 @@ fn a_round_on_a_world_copy_a_sixteenth_off_matches_retail() {
         return;
     };
     let proto = vcod_server::server::install_protocol(&fs);
-    if proto.transport.version == vcod_common::net::protocol::PROTOCOL_V22.transport.version {
-        return;
-    }
     let fine = [("probe_fine", "1")];
     // A `rand()` seed whose sight spread (0.1) keeps each round's end on
     // the side of the sixteenth retail's took: 4 of 12 seeds tip one over.
@@ -519,31 +501,9 @@ const RETAIL_SPAWNED_WALL: &[&str] = &[
     "PROBE done",
 ];
 
-/// Ours' `probe_dmgspawnshot` lines with `probe_fine 2` on `fs`.
-fn wall_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
-    let proto = vcod_server::server::install_protocol(&fs);
-    let fine = [("probe_fine", "2")];
-    direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &fine)
-}
-
 #[test]
 fn a_round_on_a_world_copys_wall_matches_retail() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let proto = vcod_server::server::install_protocol(&fs);
-    if proto.transport.version == vcod_common::net::protocol::PROTOCOL_V22.transport.version {
-        return;
-    }
-    assert_eq!(wall_run(fs), RETAIL_SPAWNED_WALL);
-}
-
-#[test]
-fn a_round_on_a_world_copys_wall_matches_retail_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    assert_eq!(wall_run(fs), RETAIL_SPAWNED_WALL);
+    spawned_shot_matches(&[("probe_fine", "2")], RETAIL_SPAWNED_WALL);
 }
 
 /// `probe_fine 3`, the same on 1.1d, 1.5b and UO: a floor patch's copy. The
@@ -567,71 +527,47 @@ const RETAIL_SPAWNED_PATCH: &[&str] = &[
     "PROBE done",
 ];
 
-/// Ours' `probe_dmgspawnshot` lines with `probe_fine 3` on `fs`.
-fn patch_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
-    let proto = vcod_server::server::install_protocol(&fs);
-    let fine = [("probe_fine", "3")];
-    direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &fine)
-}
-
 #[test]
 fn a_round_on_a_world_copys_patch_matches_retail() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let proto = vcod_server::server::install_protocol(&fs);
-    if proto.transport.version == vcod_common::net::protocol::PROTOCOL_V22.transport.version {
-        return;
-    }
-    assert_eq!(patch_run(fs), RETAIL_SPAWNED_PATCH);
+    spawned_shot_matches(&[("probe_fine", "3")], RETAIL_SPAWNED_PATCH);
 }
 
-#[test]
-fn a_round_on_a_world_copys_patch_matches_retail_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    assert_eq!(patch_run(fs), RETAIL_SPAWNED_PATCH);
-}
-
-/// `client-probes/probe_dmguse` (cod11-combat.md 14.8.2) on whichever install
-/// `COD_DIR` names.
+/// `client-probes/probe_dmguse` (cod11-combat.md 14.8.2), the same on all three games.
 #[test]
 fn use_by_on_trigger_damage_counts_accumulate_plus_one_like_retail() {
-    let Some(mut fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let path = fs.resolve_map("mp_carentan").expect("mp_carentan");
-    let bytes = fs.read(&path).unwrap();
-    fs.overlay(
-        &path,
-        vcod_common::testing::bsp_replacing_models(
-            &bytes,
-            include_str!("fixtures/triggers/mp_carentan-dmguse.ent"),
-        ),
-    );
-    let proto = vcod_server::server::install_protocol(&fs);
     let src =
         std::fs::read_to_string("../gsc/tests/fixtures/semantics/client-probes/probe_dmguse.gsc")
             .expect("the probe");
-    let (mut sv, mut now) = common::Boot {
-        proto: Some(proto),
-        script: Some(&src),
-        ..common::Boot::new("mp_carentan", "probe_dmguse")
-    }
-    .start(std::rc::Rc::new(fs));
-    common::run_alone(&mut sv, &mut now, 11000);
-    let ours: Vec<&str> = sv
-        .script_log()
-        .iter()
-        .map(|l| l.trim())
-        .filter(|l| l.starts_with("PROBE"))
-        .collect();
     let retail: Vec<&str> = include_str!("fixtures/triggers/mp_carentan-dmguse.txt")
         .lines()
         .filter(|l| l.starts_with("PROBE"))
         .collect();
-    assert_eq!(ours, retail);
+    for mut fs in common::each_game() {
+        let path = fs.resolve_map("mp_carentan").expect("mp_carentan");
+        let bytes = fs.read(&path).unwrap();
+        fs.overlay(
+            &path,
+            vcod_common::testing::bsp_replacing_models(
+                &bytes,
+                include_str!("fixtures/triggers/mp_carentan-dmguse.ent"),
+            ),
+        );
+        let proto = vcod_server::server::install_protocol(&fs);
+        let (mut sv, mut now) = common::Boot {
+            proto: Some(proto),
+            script: Some(&src),
+            ..common::Boot::new("mp_carentan", "probe_dmguse")
+        }
+        .start(std::rc::Rc::new(fs));
+        common::run_alone(&mut sv, &mut now, 11000);
+        let ours: Vec<&str> = sv
+            .script_log()
+            .iter()
+            .map(|l| l.trim())
+            .filter(|l| l.starts_with("PROBE"))
+            .collect();
+        assert_eq!(ours, retail, "protocol {}", proto.transport.version);
+    }
 }
 
 /// `client-probes/probe_dmgshot` under `tools/re/gdb_muzzle.py`: handed retail's landing velocity

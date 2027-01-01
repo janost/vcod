@@ -11,7 +11,7 @@ pub use crate::mapworld::{
     LinkClusters, MapWorld, Material, Model, NO_LIGHTMAP, Node, Occluder, Partition, PatchPart,
     Plane, Portal, Pvs, TerrainPart, TriangleSoup, Visibility,
 };
-use crate::treecheck::{RUN_FOLD, check_runs};
+use crate::treecheck::{RUN_FOLD, check_drawn_indices, check_runs};
 
 const LUMP_COUNT: usize = 33;
 const LUMP_MATERIALS: usize = 0;
@@ -197,6 +197,8 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
     let indices = records(lump(data, &dir, LUMP_DRAWINDICES)?, 2, "index", |c| {
         u16_at(c, 0)
     })?;
+
+    check_drawn_indices(soups.iter().map(|s| s.index_count.into()))?;
 
     // CoD2's surfaces share their batch's vertices, so the map check leaves
     // this one out.

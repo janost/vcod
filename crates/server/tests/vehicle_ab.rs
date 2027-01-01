@@ -249,7 +249,30 @@ fn board_with(
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
     let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = common::connect(&mut sv, &q, &mut now);
+    let (cl, join, last_sent) = take_seat(&mut sv, &q, &mut now);
+    Some(Boarded {
+        sv,
+        q,
+        cl,
+        now,
+        join,
+        last_sent,
+    })
+}
+
+/// An axis client connected in slot 0 or 1, which the probe puts beside its vehicle, seated by
+/// the use key: the client, its join and the last cmd's `serverTime`.
+fn take_seat(
+    sv: &mut vcod_server::Server,
+    q: &Rc<RefCell<Queues>>,
+    now: &mut Instant,
+) -> (NetClient<ClientEnd>, Join, i32) {
+    let places = |sv: &vcod_server::Server| {
+        let log = sv.script_log().iter();
+        log.filter(|l| l.contains("PROBE place")).count()
+    };
+    let before = places(sv);
+    let mut cl = common::connect(sv, q, now);
     let mut join = Join::new("axis", "kar98k_mp");
     let frame = Duration::from_millis(common::FRAME_MS as u64);
     let mut placed_at = None;
@@ -259,7 +282,7 @@ fn board_with(
     // The probe settles 2 s from the placed snapshot and its use lands a frame
     // later: `PROBE activated` is 2050 past `PROBE place`.
     for i in 0..2000i64 {
-        now += frame;
+        *now += frame;
         let tap = placed_at.is_some_and(|at| {
             (i - at) * common::FRAME_MS >= 2050 && (i - at) * common::FRAME_MS < 2200
         });
@@ -271,27 +294,20 @@ fn board_with(
         } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
             last_sent = c.server_time;
         }
-        for e in step(&mut sv, &q, &mut cl, now) {
+        for e in step(sv, q, &mut cl, *now) {
             if let NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, &mut cl, now);
+                join.on_server_command(&tokens, &mut cl, *now);
             }
         }
-        if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
+        if placed_at.is_none() && places(sv) > before {
             placed_at = Some(i);
         }
         if seated(&cl) {
             break;
         }
     }
-    assert!(seated(&cl), "never got into the {vehicletype}");
-    Some(Boarded {
-        sv,
-        q,
-        cl,
-        now,
-        join,
-        last_sent,
-    })
+    assert!(seated(&cl), "never got into the vehicle");
+    (cl, join, last_sent)
 }
 
 fn replay(map: &str, vehicletype: &str, cvars: &[(&str, &str)], lines: &[Line]) -> Option<Replay> {
@@ -840,11 +856,18 @@ fn the_jeep_drive_under_closespeed_replays_on_ours() {
     let Some(ours) = ours("mp_peaks", "willyjeep_mp", &cvars, &lines) else {
         return;
     };
-    tally(&lines, &ours).assert_within(&[Gap {
-        field: "",
-        snaps: 419..=usize::MAX,
-        why: "coduo-vehicles.md 17.1: the fall off the exit spot runs 3 u/s slow from its first frame",
-    }]);
+    let why = "coduo-vehicles.md 17.1: the exit spot is 7e-5 low, and the fall off it 3 u/s slow";
+    let end = usize::MAX;
+    let gaps = [
+        ("origin[0]", 424..=end),
+        ("origin[1]", 424..=end),
+        ("origin[2]", 419..=end),
+        ("velocity[0]", 424..=424),
+        ("velocity[1]", 424..=424),
+        ("velocity[2]", 419..=424),
+        ("legsAnim", 424..=424),
+    ];
+    tally(&lines, &ours).assert_within(&gaps.map(|(field, snaps)| Gap { field, snaps, why }));
 }
 
 const TANK_CLOSESPEED: &str =
@@ -1225,6 +1248,28 @@ fn a_tank_driver_boarded_by_use_sits_in_the_area_tree_at_his_link() {
         (back + 1.0).abs() < 1e-3,
         "back in the driver's seat: {back}"
     );
+}
+
+/// `ClientDisconnect` lets go of a vehicle seat first (0x45433).
+#[test]
+fn a_driver_who_leaves_the_server_frees_his_seat() {
+    let Some(mut b) = board("mp_cassino", "panzeriv_mp", &[]) else {
+        return;
+    };
+    b.cl.disconnect();
+    // Past `sv_zombietime`, or the next one from this address gets slot 0 back, where the
+    // leaver's seat would be his own.
+    for _ in 0..50 {
+        b.now += Duration::from_millis(common::FRAME_MS as u64);
+        step(&mut b.sv, &b.q, &mut b.cl, b.now);
+    }
+    b.sv.set_cvar("sv_privateClients", "1");
+    b.sv.set_cvar("sv_privatePassword", "x");
+    let q = Rc::new(RefCell::new(Queues::default()));
+    let (cl, ..) = take_seat(&mut b.sv, &q, &mut b.now);
+    let ps = &cl.snapshots().newest().unwrap().ps;
+    let [slot, seat] = ["clientNum", "vehPos"].map(|n| ps.field_i32(&PROTOCOL_V22, n));
+    assert_eq!((slot, seat), (1, 1), "his slot and his seat");
 }
 
 const TANK_RESPAWN: &str =

@@ -3,7 +3,7 @@
 
 use crate::common;
 
-use common::{ADDR, ADDR_B, Lobby, Queues};
+use common::{Lobby, Queues};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -19,6 +19,15 @@ fn cfg() -> vcod_server::ServerConfig {
 }
 
 const CARBINE: (&str, &str) = ("allies", "m1carbine_mp");
+
+/// Two clients joined, each on his pinned spawn.
+fn pinned_pair(fs: vcod_common::pk3::Pk3Fs) -> Lobby {
+    let boot = common::Boot {
+        prep: Some(&common::pin_carentan_pair),
+        ..common::Boot::on(cfg())
+    };
+    Lobby::pair(boot.start(fs), CARBINE, CARBINE)
+}
 
 /// Both clients joined, spawned and stepped far enough that each has a
 /// snapshot describing the other.
@@ -41,11 +50,6 @@ fn two_joined() -> Option<(EntityState, EntityState, [f32; 3], [f32; 3])> {
     let sb = l.snap(1);
     let (na, nb) = (na as u32, nb as u32);
     assert_ne!(na, nb, "both clients took the same slot");
-    assert_eq!(
-        (ADDR.port() != ADDR_B.port()) as u8,
-        1,
-        "the harness gave both clients one address"
-    );
 
     // What each is told about the other, and where the other actually is.
     let of_b = sa
@@ -106,8 +110,14 @@ fn the_scripts_can_find_both_players_by_classname() {
         return;
     };
 
-    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
+    let mut l = pinned_pair(fs);
     l.hold(20, &[NULL_USERCMD; 2]);
+    // In the air off his spawn, so that he moves on each frame.
+    let p = &PROTOCOL_V1;
+    let spawn = l.snap(1).ps.origin(p);
+    let nb = l.peers[1].num();
+    l.sv.place_client(nb, [spawn[0], spawn[1] + 100.0, spawn[2] + 60.0], 90.0);
+    l.hold(2, &[NULL_USERCMD; 2]);
 
     let found = l.sv.script_players();
     assert_eq!(
@@ -118,12 +128,9 @@ fn the_scripts_can_find_both_players_by_classname() {
     );
     // And each carries where its sim put it, not where it spawned: with only
     // `spawn` writing the field, `positionWouldTelefrag` tested a stale spot.
-    for (slot, origin) in &found {
-        assert!(
-            origin.iter().any(|v| *v != 0.0),
-            "client {slot} is at the origin, so nothing is syncing it"
-        );
-    }
+    let ps = [0, 1].map(|i| (l.peers[i].num(), l.snap(i).ps.origin(p)));
+    assert_eq!(found, ps, "the script's origins and the clients' own");
+    assert!(ps[1].1[1] - spawn[1] > 99.0, "B is still at his spawn");
 }
 
 /// A field's family: `pos.trDelta[2]` and `pos.trDelta[0]` are one thing, and
@@ -195,15 +202,7 @@ fn a_player_entity_carries_the_fields_retail_sets() {
 fn a_moving_player() -> Option<Vec<EntityState>> {
     let fs = vcod_common::testing::game_fs_11()?;
 
-    let mut l = Lobby::pair(
-        common::Boot {
-            prep: Some(&common::pin_carentan_pair),
-            ..common::Boot::on(cfg())
-        }
-        .start(fs),
-        CARBINE,
-        CARBINE,
-    );
+    let mut l = pinned_pair(fs);
 
     let p = &PROTOCOL_V1;
     let nb = l.peers[1].num();
@@ -402,25 +401,23 @@ fn a_client_is_told_where_the_other_is_this_frame() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
+    let mut l = pinned_pair(fs);
     let p = &PROTOCOL_V1;
     let nb = l.peers[1].num();
     l.together(0.0);
     l.hold(20, &[NULL_USERCMD; 2]);
-    // B runs for ten ticks; on each, A's copy of B must match B's own ps
+    let from = l.snap(1).ps.origin(p);
+    // B runs for twenty ticks; on each, A's copy of B must match B's own ps
     // from the same server frame.
     let run = vcod_common::net::msg::UserCmd {
         forward: 127,
         ..vcod_common::net::msg::NULL_USERCMD
     };
-    let mut checked = 0;
-    for _ in 0..10 {
+    for _ in 0..20 {
         l.echo(&[NULL_USERCMD, run]);
         let sa = l.snap(0);
         let sb = l.snap(1);
-        if sa.server_time != sb.server_time {
-            continue;
-        }
+        assert_eq!(sa.server_time, sb.server_time);
         let told = sa.entities[&(nb as u32)].origin(p);
         // Truncated to whole units on the wire.
         let actual = sb.ps.origin(p);
@@ -431,9 +428,10 @@ fn a_client_is_told_where_the_other_is_this_frame() {
                 sa.server_time
             );
         }
-        checked += 1;
     }
-    assert!(checked >= 5, "only {checked} comparable frames");
+    let to = l.snap(1).ps.origin(p);
+    let ran = (to[0] - from[0]).hypot(to[1] - from[1]);
+    assert!(ran >= 100.0, "B only went {ran}, from {from:?} to {to:?}");
 }
 
 /// A switch the weapon machine made is written back to the script host, or the host's copy

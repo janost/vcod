@@ -1265,9 +1265,9 @@ const DAMAGE_ICON_MS: i32 = 2000;
 const FLASH_MS: i32 = 500;
 
 impl DamageIndicators {
-    /// A changed `event` with a count is a hit. The first playerstate is only
-    /// the baseline; a follow switch is not (`0x3002fc37`). `view` is last
-    /// frame's (wire degrees), `now` `cg.time`, `kick_ms` the kick's stamp.
+    /// A changed `event` with a count is a hit. The first playerstate after
+    /// [`Self::clear`] is only the baseline. `view` is last frame's (wire
+    /// degrees), `now` `cg.time`, `kick_ms` the kick's stamp.
     pub fn feed(&mut self, fb: DamageFeedback, view: [f32; 3], now: i32, kick_ms: i32) -> bool {
         let last = self.last.replace(fb);
         if last.is_none_or(|l| l.event == fb.event) || fb.count == 0 {
@@ -1289,15 +1289,13 @@ impl DamageIndicators {
         true
     }
 
-    /// The respawn reset (`0x30028a70`) and `CG_MapRestart` (0x3002ca60) zero
-    /// the icons and the kick, the restart the flash too. The feedback baseline
-    /// goes on.
-    pub fn clear(&mut self, flash: bool) {
-        self.slots = Default::default();
-        self.kick = DamageKick::default();
-        if flash {
-            self.flash = None;
-        }
+    /// The respawn reset (`0x30028a70`) and `CG_MapRestart` (0x3002ca60): no
+    /// icon, and no kick for the flash to scale by.
+    pub fn clear(&mut self) {
+        *self = DamageIndicators {
+            seed: self.seed,
+            ..Default::default()
+        };
     }
 
     /// The last hit's kick on `cg.time`, for tests.
@@ -2522,10 +2520,9 @@ pub(crate) mod tests {
         let q = out.pop().expect("a flash quad");
         assert_eq!(&*q.texture, "white");
         assert_eq!(&q.rgba[..3], &[0.2, 0.0, 0.0]);
-        d.clear(false);
-        assert!(d.flash_alpha(2_100).is_some());
-        d.clear(true);
+        d.clear();
         assert_eq!(d.flash_alpha(2_100), None);
+        d.hit(ahead(3), [0.0; 3], 2_000);
 
         // From the side (yaw 64 of 255, about 90 degrees) along a view
         // looking down x: no kick along it.

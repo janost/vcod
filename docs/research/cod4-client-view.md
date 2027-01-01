@@ -607,9 +607,7 @@ weapon scales (`cod4_fly::load` builds them for a watched session).
 
 - The cmds. Retail stamps a cmd with `cl.serverTime` every frame, at most 5 s
   past the newest snapshot (cod4-netfields.md 13), and keeps every frame's
-  cmd. vcod's live cmds are stamped the same, but go out every 33 ms, and the
-  frame's own cmd on top of the replay is not kept: the next frame builds its
-  own off the same kept cmds. INFERRED (vcod's design).
+  cmd. vcod does the same live. INFERRED (the code).
 - A capture's cmds came every 33 to 100 ms stamped with the newest snapshot's
   time plus its age, which leads the drawn time by about a snapshot interval,
   so a capture's prediction keeps that clock.
@@ -952,6 +950,14 @@ cod4-effects.md and cod4-sound.md.
   goal weight 1.0 over a 0.2 s blend at rate 1.5 (the floats at 0x70b198
   and 0x70b4e0). VERIFIED (the constants). That the clip then runs on
   the client's clock from the DObj's creation is INFERRED.
+- A snapshot without the helicopter or the mounted gun does not start its clips
+  again. `CG_SetNextSnap` frees no DObj of an entity that leaves (0x44df7e..
+  0x44e0ca: its marks, its bolted effects), and `CG_ResetEntity` keeps the one
+  there is (the gun's arm 0x44d490, the helicopter's 0x44d4ff). The DObj goes (0x423a60) with a change of model or `eType`
+  (0x435180..0x4351da), a client that left the server (0x44d7b6) and the level
+  (0x4405b5, 0x4405c9). VERIFIED (the instructions). vcod's `Cod4Vehicles`
+  forgets its clocks once an entity is not drawn for a frame, and a gap inside
+  one frame changes nothing, as in retail.
 - The pose controllers lerps `lerp.u.vehicle`'s `bodyPitch`,
   `bodyRoll`, `gunPitch` and `gunYaw` between the two snapshots, and
   `CG_VehPoseControllers` turns `tag_body` by the body's pitch and roll,

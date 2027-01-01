@@ -751,10 +751,11 @@ fn melee_check(
     if uo && (ps.deployed() || ps.weaponstate == WEAPON_BREAKDOWN) {
         return false;
     }
-    // The clear is unconditional (section 1.10): a bit that came back up
-    // re-arms the latch whatever the rest of the check would have said.
-    if !input.melee {
-        ps.melee_latched = false;
+    // Nor a grenade whose pin is out (0x37041..0x3706e).
+    if uo
+        && def.weapon_type == WEAPON_TYPE_GRENADE
+        && (input.attack || ps.weaponstate == WEAPON_FIRING)
+    {
         return false;
     }
     if def.melee_damage == 0 || delay_expired {
@@ -762,6 +763,11 @@ fn melee_check(
     }
     // A reload is the one busy state a swing interrupts.
     if ps.weapon_delay_ms != 0 && !matches!(ps.weaponstate, WEAPON_RELOADING..=WEAPON_RELOAD_END) {
+        return false;
+    }
+    // Past the delay alone (1.1 0x38f8b..0x38fc5): a key let go in the windup stays latched.
+    if !input.melee {
+        ps.melee_latched = false;
         return false;
     }
     if ps.melee_latched || uo && ps.sprinting {
@@ -1883,21 +1889,45 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 15);
     }
 
+    /// UO's grenade rows are 0x37041..0x3706e; 1.1 (0x38f68) and 1.5 (0x301a4) have no such test.
     #[test]
-    fn a_weapon_without_melee_damage_ignores_the_bit() {
-        let (mut ps, w) = armed(&carbine());
-        let ev = step(
-            &mut ps,
-            &w,
-            &PmInput {
-                weapon: 1,
-                melee: true,
-                ..Default::default()
-            },
-            3,
-        );
-        assert_eq!(ev, Vec::<i32>::new());
-        assert_eq!(ps.weaponstate, WEAPON_READY);
+    fn a_swing_needs_melee_damage_and_on_uo_the_grenades_pin_in() {
+        use MoveRules::{Uo, V1_1, V1_5};
+        let grenade = with_melee(frag());
+        for (what, def, attack, state, swings_on) in [
+            ("no melee damage", carbine(), false, WEAPON_READY, &[][..]),
+            (
+                "pin in",
+                grenade.clone(),
+                false,
+                WEAPON_READY,
+                &[V1_1, V1_5, Uo],
+            ),
+            (
+                "trigger down",
+                grenade.clone(),
+                true,
+                WEAPON_READY,
+                &[V1_1, V1_5],
+            ),
+            ("pin out", grenade, false, WEAPON_FIRING, &[V1_1, V1_5]),
+        ] {
+            for rules in [V1_1, V1_5, Uo] {
+                let (mut ps, w) = armed(&def);
+                ps.rules = rules;
+                ps.weaponstate = state;
+                let input = PmInput {
+                    weapon: 1,
+                    melee: true,
+                    attack,
+                    ..Default::default()
+                };
+                let ev = step(&mut ps, &w, &input, 1);
+                let swung = ev.contains(&EV_MELEE_SWIPE);
+                assert_eq!(swung, swings_on.contains(&rules), "{what}, {rules:?}");
+                assert_eq!(ps.melee_latched, swung, "{what}, {rules:?}, the latch");
+            }
+        }
     }
 
     /// Held down, the carbine fires once: the latch pins `weaponTime` at 1 and

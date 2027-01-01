@@ -374,6 +374,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
         let ps = vcod_cod2::pmove::PlayerState::spawn(moved.into(), angles[1], 0);
         let c = &mut c2.clients[slot];
         c.flags = crate::game::cod2_cmds::FL_SPAWN;
+        c.offhand = 0;
         c.view_angles = angles;
         c.body = (mode == SpawnMode::Player).then(|| crate::game::cod2_blast::BlastBody::of(&ps));
     }
@@ -498,29 +499,19 @@ fn spawn_think(
     (at, view[1], sim, touched)
 }
 
-/// `spawn(classname, origin [, spawnflags])` (0x5d268): a live entity with
-/// the fields set, numbered after everything already in the table. An item
-/// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
+/// `spawn(classname, origin [, spawnflags [, radius, height]])` (0x5d268): a live entity with the
+/// fields set, numbered after everything already in the table. An item classname makes an item
+/// (`dm.gsc`'s `dropHealth` spawns `item_health`).
 fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     const USAGE: &str = "spawn takes a classname, an origin and optional spawnflags";
-    let num = |v: &Value| cx.as_float(*v);
-    // CoD4's `spawn("trigger_radius", origin, flags, radius, height)`, the claymore and C4
-    // detection triggers (cod4-hud.md 16.2).
-    let mut round = None;
-    let (cls, at, flags) = match args {
-        [cls, Value::Vector(at)] => (cls, *at, 0),
-        [cls, Value::Vector(at), flags] => (cls, *at, super::args::int(cx, Some(flags), USAGE)?),
-        [cls, Value::Vector(at), Value::Int(flags), r, h]
-            if host.profile.game == vcod_common::game::Game::Cod4
-                && num(r).is_some()
-                && num(h).is_some() =>
-        {
-            round = num(r).zip(num(h));
-            (cls, *at, *flags)
-        }
-        _ => {
-            return Err(ErrorKind::BadType(USAGE));
-        }
+    // Retail reads no argument past the flags but a `trigger_radius`'s two.
+    let [cls, Value::Vector(at), more @ ..] = args else {
+        return Err(ErrorKind::BadType(USAGE));
+    };
+    let at = *at;
+    let flags = match more.first() {
+        Some(flags) => super::args::int(cx, Some(flags), USAGE)?,
+        None => 0,
     };
     let name = super::args::string(cx, Some(cls), USAGE)?.into_owned();
     let cls = cx.intern_exact(&name);
@@ -559,22 +550,22 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
         crate::game::spawn::link_script_model(host, cx, id);
     } else if name == "script_brushmodel" {
         crate::game::spawn::link_script_entity(host, cx, &[], id, &name);
-    } else if let Some((r, h)) = round.filter(|_| name == "trigger_radius") {
+    } else if name == "trigger_radius" {
         use crate::game::trigger::{MULTIPLE_DEFAULT_WAIT_MS, Round, TriggerShape};
+        const USAGE: &str =
+            "USAGE: spawn( \"trigger_radius\", <origin>, <spawnflags>, <radius>, <height> )";
+        let [_, r, h, ..] = more else {
+            return Err(ErrorKind::BadType(USAGE));
+        };
+        let r = super::args::float(cx, Some(r), USAGE)?;
+        let h = super::args::float(cx, Some(h), USAGE)?;
         let shape = TriggerShape::boxed([-r, -r, 0.0], [r, r, h]);
         host.triggers
             .register_round(id, shape, MULTIPLE_DEFAULT_WAIT_MS, Round { radius: r });
         crate::game::trigger::link(host, cx, id, flags);
-    } else if name == "trigger_damage" {
-        crate::game::damage_trigger::spawn_scripted(host, cx, id, flags);
-    } else if name == "trigger_hurt" {
-        crate::game::trigger::spawn_scripted_hurt(host, cx, id, flags);
-    } else if let Some(
-        kind @ (crate::game::trigger::TriggerKind::Multiple
-        | crate::game::trigger::TriggerKind::Once),
-    ) = crate::game::trigger::kind_of(&name)
-    {
-        crate::game::trigger::spawn_scripted_multi(host, cx, id, kind, flags);
+    } else if let Some(kind) = (host.profile.trigger_kind)(&name) {
+        let pairs = [("spawnflags".to_string(), flags.to_string())];
+        crate::game::spawn::spawn_trigger(host, cx, &pairs, id, &name, kind)?;
     } else if !crate::game::mover::door::spawn(host, cx, id, &name, &[]) {
         crate::game::mover::spawn_sine(host, cx, id, &name, None);
     }
@@ -1607,6 +1598,87 @@ mod tests {
                 "116 clears the zone's 100 reach plus the player's own 15"
             );
         });
+    }
+
+    /// Retail CoD2's and CoD4's rows (cod2-gsc-diff.md 5.2.0): a standing player at nine offsets.
+    #[test]
+    fn a_script_spawns_a_radius_trigger() {
+        use crate::game::profile::{COD1_11, COD2, COD4};
+        let offsets = [
+            [0.0, 0.0, 0.0],
+            [40.0, 0.0, 0.0],
+            [40.0, 40.0, 0.0],
+            [57.0, 57.0, 0.0],
+            [78.9, 0.0, 0.0],
+            [79.1, 0.0, 0.0],
+            [0.0, 0.0, 40.0],
+            [0.0, 0.0, 75.0],
+            [0.0, 0.0, 69.9],
+        ];
+        // The radius, the height, where it is touched and whether the touch notifies.
+        let rows = [
+            (64.0, 64.0, [1, 1, 1, 0, 1, 0, 1, 0, 1], true),
+            (30.5, 64.0, [1, 1, 0, 0, 0, 0, 1, 0, 1], true),
+            (0.0, 64.0, [1, 0, 0, 0, 0, 0, 1, 0, 1], true),
+            (-64.0, 64.0, [1, 1, 0, 0, 0, 0, 1, 0, 1], false),
+            (64.0, 0.0, [0, 0, 0, 0, 0, 0, 1, 0, 1], true),
+            (64.0, -64.0, [0, 0, 0, 0, 0, 0, 0, 0, 1], true),
+        ];
+        for profile in [&COD2, &COD4, &COD1_11] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+            vm.with_cx(|cx| {
+                let player = host.ents.spawn_client(cx, 0, None).unwrap();
+                let class = |cx: &mut Cx, name| Value::String(cx.intern_exact(name));
+                let (round, plain) = (class(cx, "trigger_radius"), class(cx, "script_origin"));
+                let (zero, sixty) = (Value::Int(0), Value::Int(64));
+                let at = Value::Vector([0.0; 3]);
+                let args = [plain, at, zero, sixty, sixty];
+                assert!(spawn(&mut host, cx, None, &args).is_ok(), "two unread");
+                if std::ptr::eq(profile, &COD1_11) {
+                    let refused = spawn(&mut host, cx, None, &[round, at, zero, sixty, sixty]);
+                    let text = "unable to spawn \"trigger_radius\" entity";
+                    assert_eq!(refused, Err(ErrorKind::Custom(text.into())));
+                    return;
+                }
+                let args = [round, at, zero, sixty, sixty];
+                for n in 2..5 {
+                    let refused = spawn(&mut host, cx, None, &args[..n]);
+                    assert!(
+                        matches!(refused, Err(ErrorKind::BadType(u)) if u.contains("<radius>"))
+                    );
+                }
+                for (r, h, touches, notifies) in rows {
+                    for (at, touch) in offsets.into_iter().zip(touches) {
+                        let args = [
+                            round,
+                            Value::Vector(at),
+                            zero,
+                            Value::Float(r),
+                            Value::Float(h),
+                        ];
+                        let Ok(Value::Entity(id)) = spawn(&mut host, cx, None, &args) else {
+                            panic!("{r} by {h}");
+                        };
+                        for (a, b) in [(player, id), (id, player)] {
+                            let of = Some(Target::Entity(a));
+                            let got = is_touching(&mut host, cx, of, &[Value::Entity(b)]);
+                            assert_eq!(got, Ok(Value::Int(touch)), "{r} by {h} at {at:?}");
+                        }
+                        let fires = crate::game::trigger::touched(&mut host, cx, 0, [0.0; 3]);
+                        // 1.7 alone looks past 52 over his origin.
+                        let listed = at[2] < 52.0 || std::ptr::eq(profile, &COD4);
+                        let want = touch == 1 && notifies && listed;
+                        assert_eq!(
+                            fires.contains(&id),
+                            want,
+                            "{r} by {h} at {at:?}, the notify"
+                        );
+                        host.free_entity(id);
+                    }
+                }
+            });
+        }
     }
 
     /// mp_hurtgen's minefield `*2` is an L of brushes.

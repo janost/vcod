@@ -123,6 +123,12 @@ front end; 13 Esc in a game; 14 options screens; 15 error popup text;
   and the 19 script menus it precaches. VERIFIED (a count of the paks). vcod
   drops what retail drops (`ui_menu::Limits`); its own popup and the two rows
   it adds to the server page come on top. It reads 256 files of a list.
+- `GetMenuBuffer` (0x40007c30, 1.5 the same) reads no list of 0x8000 bytes or more:
+  `^1menu file too large: %s is %i, max allowed is %i`. CoD2's (Mac 0x14f276)
+  has the same limit. VERIFIED (decompile). The game type names (section 6.1) go
+  through it too. The longest list has 1986 bytes, and the files of one list
+  538 KB of text and expanded words, both in a UO mod. VERIFIED (a count of the
+  paks). vcod takes the limit, and the files of a list up to 16 MB.
 - `_UI_Init` (0x4000d310, `vmMain` case 1 at `0x400076be`) sets
   `ui_menuFiles` back to `ui_mp/menus.txt` (`trap_Cvar_Set` at
   `0x4000d324`) before reading it at `0x4000d624`, so the UI always starts

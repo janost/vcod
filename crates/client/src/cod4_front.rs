@@ -1457,6 +1457,59 @@ pub(crate) mod tests {
         assert_eq!(shell.cvar("r_zFeather"), Some("0"));
     }
 
+    /// cod4-front-end.md 9.5: Yes on the page's defaults tab.
+    #[test]
+    fn cod4_restore_defaults_puts_the_graphics_dvars_back() {
+        use vcod_cod4::scriptmenu::{Cmd, LayoutItem};
+        let Some((mut f, mut shell, _players)) = front() else {
+            return;
+        };
+        shell.register_aa_samples();
+        let runs = |it: &LayoutItem, want: &Cmd| Cmd::parse(&it.action).contains(want);
+        let yes = Cmd::UiScript("setRecommended".into(), Vec::new());
+        let mut restore = |shell: &mut Shell, sets: &str| {
+            shell.execute(sets);
+            shell.apply_latched_video();
+            f.open_main(shell, None);
+            click(&mut f, "Options");
+            click(&mut f, "Graphics...");
+            let tab = Cmd::Open("options_graphics_defaults".into());
+            click_item(&mut f, |it| runs(it, &tab));
+            click_item(&mut f, |it| runs(it, &yes));
+            let now = stack(&f);
+            let restart = now.last().is_some_and(|m| m == "vid_restart_popmenu");
+            if restart {
+                let restart = Cmd::Exec("vid_restart".into());
+                click_item(&mut f, |it| runs(it, &restart));
+            }
+            for l in f.menus.take_console() {
+                shell.execute(&l);
+            }
+            (now, f.menus.dvar("ui_r_aasamples"))
+        };
+        let live =
+            "r_gamma 2; r_specular 0; cg_marks 0; r_picmip_manual 1; sensitivity 9; r_mode 1";
+        let (now, _) = restore(&mut shell, live);
+        assert_eq!(now.last().unwrap(), "options_graphics", "nothing waits");
+        for (d, want) in [
+            ("r_gamma", "1.0"),
+            ("r_specular", "1"),
+            ("cg_marks", "1"),
+            ("r_picmip_manual", "0"),
+            ("sensitivity", "9"),
+            ("r_mode", "1"),
+        ] {
+            assert_eq!(shell.cvar(d), Some(want), "{d}");
+        }
+        let (now, shown) = restore(&mut shell, "r_aaSamples 4; r_aspectRatio standard");
+        assert!(now.ends_with(&["options_graphics".into(), "vid_restart_popmenu".into()]));
+        assert_eq!(shown.as_deref(), Some("1"), "on the page");
+        assert_eq!(shell.cvar("r_aaSamples"), Some("4"), "until the restart");
+        shell.apply_latched_video();
+        assert_eq!(shell.cvar("r_aaSamples"), Some("1"));
+        assert_eq!(shell.cvar("r_aspectRatio"), Some("auto"));
+    }
+
     /// Number of Corpses is single player's (`!ui_multiplayer`) and Dual Video Cards stays greyed.
     #[test]
     fn cod4_graphics_pages_apply_the_aspect_and_the_picmip() {

@@ -248,6 +248,8 @@ pub(crate) struct Level {
     packet_due: bool,
     /// A live session's cmds as sent, oldest first, at most `CMD_BACKUP`.
     pub(crate) sent_cmds: VecDeque<Cmd>,
+    /// When the first live cmd was stamped, those before the clock starts (0) left out.
+    first_cmd: Option<i32>,
     /// The newest cmd's angles: a snapshot leaves the view out unless it is locked
     /// (cod4-netfields.md 7).
     cmd_angles: Option<[u16; 3]>,
@@ -269,7 +271,7 @@ pub(crate) struct Level {
     temps: HashSet<u32>,
     /// Entities the snapshots stopped naming, with the first that did (0x44dfeb).
     gone: Vec<(u32, i32)>,
-    fired: Vec<Fired>,
+    pub(crate) fired: Vec<Fired>,
     /// The recoil and the landing dip, and how many of [`Self::fired`] they have taken.
     kick: cod4_kick::Cod4Kick,
     kick_seen: usize,
@@ -422,21 +424,17 @@ impl Cod4Session {
         Some(out)
     }
 
-    /// `CG_DrawDisconnect` (`iw3mp.exe` 0x42f930): the server has not run the oldest of the 128
-    /// kept cmds though its time has come, `cg.snap->ps.commandTime < serverTime <= cg.time`. False
-    /// until 128 cmds were sent, and in a demo or a capture.
+    /// `CG_DrawDisconnect` (`iw3mp.exe` 0x42f930, cod4-hud.md 14) off `cg.nextSnap`, never in a demo
+    /// or a capture, which make no cmd.
     pub fn interrupted(&self) -> bool {
-        if !self.is_live() || self.level.sent_cmds.len() < cod4_predict::CMD_BACKUP {
-            return false;
-        }
-        let (Some(time), Some(oldest)) = (self.level.cg_time, self.level.sent_cmds.front()) else {
+        let (Some(time), Some(first)) = (self.level.cg_time, self.level.first_cmd) else {
             return false;
         };
-        let Some(ps) = self.cg_snap_ps() else {
+        let Some(ps) = self.cg_next_snap_ps() else {
             return false;
         };
-        let command_time = ps.word(vcod_cod4::ps_word!("commandTime")) as i32;
-        command_time < oldest.server_time && oldest.server_time <= time
+        let ran = ps.word(vcod_cod4::ps_word!("commandTime")) as i32;
+        crate::play::cmds::interrupted(cod4_predict::CMD_BACKUP as i32, first, ran, time)
     }
 
     /// The F3 overlay's link lines, none off a live server.

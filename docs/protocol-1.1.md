@@ -25,7 +25,7 @@ Both key sets are stable:
 - `SVC_Info` (`0x808c1ac`) builds its own string, in this order: `challenge`, `protocol`, `hostname`, `mapname`, `clients`, `sv_maxclients`, `gametype`, `pure`, `sv_allowAnonymous`, `pswrd`. `minPing`, `maxPing` and `game` are appended only when `sv_minPing`/`sv_maxPing`/`fs_game` are set. `challenge` is `Cmd_Argv(1)` of the query line as `MSG_ReadStringLine` read it, and a bare query sends no `challenge` key (`docs/research/cod11-server-handshake.md`, "The challenge key"). vcod tokenizes the line the same way (`oob_argv`, `crates/server/src/server/connectionless.rs`).
 - `SVC_Status` (`0x808bd50`) sends the serverinfo cvar string, configstring 0 byte for byte, with `challenge` and `pswrd` appended, a newline, then one `<score> <ping> "<name>"` line per connected client. Keys are in ascending **case-insensitive** order, as `Cvar_InfoString` walks the cvar list: the capture reads `\sv_maxclients\8\sv_maxPing\0\sv_maxRate\0`, which case-sensitive ASCII order would reverse.
 
-Both replies, captured verbatim on two maps, are in `docs/research/cod11-server-handshake.md`, with `challengeResponse` (one integer, freely negative, no Q3 second field).
+Both replies, captured verbatim on two maps, are in `docs/research/cod11-server-handshake.md`, with `challengeResponse` (one integer, freely negative; a second one only with `sv_onlyVisibleClients`, `docs/research/cod11-sound-system.md` 11c).
 
 Handshake:
 
@@ -1092,6 +1092,17 @@ VERIFIED, those runs. The debug server's ticks took 3.5-6 ms (`--trace`) and its
 `CL_ReadyToSendPacket` (CoDMP.exe `0x40b940`) sends a packet every frame when `0x464be0` passes the server address, and otherwise one per `1000 / cl_maxpackets` ms. `cl_maxpackets` is clamped to 15..100, default `"30"`, archived. VERIFIED, the clamp strings at `0x568564`/`0x568550` and the registration in `CL_Init` (`0x411e60`). `0x464be0` is `Sys_IsLANAddress`: it passes loopback, `127.0.0.1` and addresses matching the table at `0x8e3c78`, the host's interfaces. INFERRED off control flow and Q3's function.
 
 Cmds are still built every frame. A packet carries every cmd since the one sent `cl_packetdup` packets before the last (`CL_WritePacket`, `0x40ba50`: `cl.cmdNumber - outPackets[(outgoingSequence - cl_packetdup - 1) & 31].p_cmdNumber`, at most 32 with the `MAX_PACKET_USERCMDS` print). `cl_packetdup` is clamped to 0..5, default `"1"`, archived. VERIFIED. So one lost packet loses nothing, and two in a row lose the first one's new cmds.
+
+### The retail client on a bad link
+
+Retail's 1.1 `CoDMP.exe` at `com_maxfps` 85, played live on the 1.1d server over
+an off-LAN link, its state read from its memory once a frame:
+
+- It makes 91 cmds a second (11 ms a frame) and sends 30 packets, each with 6 cmds, 3 new and 3 repeated. An idle one is 26 bytes, one on the move 45: the cmds are deltas. VERIFIED live.
+- It draws the other players 65, 115 and 166 ms behind the server at a ping of 0, 100 and 200 ms. VERIFIED live. Past the newest snapshot they stand still until the next one. VERIFIED live.
+- While the link is dead its own view runs on for the 64 cmds it keeps (0.7 s). Then the oldest cmd runs the whole gap and the view drifts, up to twice the running speed. VERIFIED live.
+- The first answer after a second of silence moved the predicted place more than 200 units. The view slid there in 90 ms. VERIFIED live. `CG_PredictPlayerState` has no upper bound on a correction and tests no teleport bit, in 1.1, 1.5 (cgame `0x3002a860`) and UO (`0x30035800`). INFERRED (the decompiles).
+- At a ping of 450 ms it shows no Connection Interrupted. VERIFIED live (screenshots).
 
 ### Simulating a bad link
 

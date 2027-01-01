@@ -43,20 +43,15 @@ fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -
         log::warn!("ui: no menus in {list}");
     }
     let mut assets = Assets::default();
-    for path in &files {
-        let file = ui_menu::localized_menu_path(path, language)
+    let find = |path: &str| {
+        ui_menu::localized_menu_path(path, language)
             .and_then(|p| MenuFile::find(fs, &p).ok())
-            .or_else(|| MenuFile::find(fs, path).ok());
-        match file {
-            Some(file) => {
-                limits.add(menus, file.menus);
-                assets.item_focus_sound = file.item_focus_sound.or(assets.item_focus_sound);
-                assets.cursor = file.cursor.or(assets.cursor);
-            }
-            // Stock lists name files no pak ships; `UI_ParseMenuInternal` (Mac
-            // 0x1acac4) skips one without a warning.
-            None => log::trace!("ui: no {path}, skipped"),
-        }
+            .or_else(|| MenuFile::find(fs, path).ok())
+    };
+    for file in ui_menu::load_list(files, find) {
+        limits.add(menus, file.menus);
+        assets.item_focus_sound = file.item_focus_sound.or(assets.item_focus_sound);
+        assets.cursor = file.cursor.or(assets.cursor);
     }
     assets
 }

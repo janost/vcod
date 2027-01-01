@@ -9,8 +9,8 @@ use crate::movetrace::MoveWorld;
 use crate::net::flags::{
     EF_CROUCH, EF_IN_VEHICLE_V22, EF_MOUNTED, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND,
     EF_PRONE, PM_DEAD, PM_DEAD_LINKED, PM_INTERMISSION, PM_NORMAL, PM_NORMAL_LINKED, PM_SPECTATOR,
-    PMF_BACKWARDS_RUN, PMF_DUCKED, PMF_JUMP_HELD, PMF_JUMP_PENALTY, PMF_LADDER, PMF_PRONE,
-    PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_RESPAWNED, PMF_SPRINT_V22, PMF_WINDED_V22,
+    PMF_BACKWARDS_RUN, PMF_DUCKED, PMF_JUMP_HELD, PMF_JUMP_PENALTY, PMF_LADDER, PMF_MELEE_HELD,
+    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_RESPAWNED, PMF_SPRINT_V22, PMF_WINDED_V22,
 };
 use crate::net::msg::{self, PsField, UserCmd};
 use crate::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
@@ -125,6 +125,7 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     ps.prone_dive = pm_flags & PMF_PRONE_DIVE != 0;
     ps.prone_blocked = pm_flags & PMF_PRONE_BLOCKED != 0;
     ps.jump_latched = pm_flags & PMF_JUMP_HELD != 0;
+    ps.melee_latched = pm_flags & PMF_MELEE_HELD != 0;
     ps.since_jump_ms = command_time.wrapping_sub(int(PsField::JumpTime)) as f32;
     ps.jump_origin_z = float(PsField::FJumpPeak);
     ps.backwards_run = pm_flags & PMF_BACKWARDS_RUN != 0;
@@ -182,7 +183,6 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
 
     if let Some(cmd) = last_cmd {
         cmd::keep_cmd(&mut ps, cmd);
-        ps.melee_latched = cmd.buttons & msg::BUTTON_MELEE != 0;
     }
 
     // `pml.previous_origin`.
@@ -426,7 +426,7 @@ mod tests {
         let w = standing(5000);
         let last = UserCmd {
             server_time: 5000,
-            buttons: msg::BUTTON_ADS | msg::BUTTON_MELEE,
+            buttons: msg::BUTTON_ADS,
             weapon: 6,
             angles: [10, 20, 30],
             ..Default::default()
@@ -434,7 +434,6 @@ mod tests {
         let pred = from_wire(&PROTOCOL_V1, &w, Some(&last));
         assert_eq!(pred.ps.last_cmd_angles, [10, 20]);
         assert!(pred.ps.last_cmd_ads);
-        assert!(pred.ps.melee_latched);
     }
 
     #[test]

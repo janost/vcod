@@ -576,6 +576,13 @@ playing client before the push test. VERIFIED. The living pmove mask
 0x2810011 meets 0x2000000, so a body that is not mid-push stops other
 players' moves. VERIFIED, the mask.
 
+`solid` follows at the next link: with contents 0x4000000 `SV_LinkEntity`
+stores 0 (0x809c67c, 0x809c79e), and the box again once an end frame found
+the two apart. VERIFIED, the instructions and recordings off retail's server:
+about 1 s of `solid` 0 for two players set into each other. So the clients'
+own moves pass through the other man too. `player_die` links him the same
+way (0x8101a45, 0x8101ac4). 1.7 keeps the box (recordings).
+
 vcod: `game::stuck::stuck_in_client` under `StuckRules::Cod2`, run from the CoD2 server's end
 frame per slot for a client with health; `Cod2Player::contents` holds
 `r.contents`, and every cmd's move clips the other clients whose
@@ -604,6 +611,18 @@ snapshot's, which the server's trace already set. INFERRED, that the two
 traces agree. `cod2_players`' `a_remote_gunner_stands_where_retail_placed_him`
 puts each mounted snapshot of the section 10 capture within 0.05 of
 retail's origin in the plane.
+
+Aiming and firing play a turret group each (`standMG42_aim`, `standMG42_fire`;
+7.1), and the legs node fades one out as the other comes in, over 150 ms.
+`CG_Player` clears and sets the children of the group that `legsAnim` names, with
+`cg.frametime` in place of the server's frame, and touches no other group's. So
+the group he leaves fades out on the rows and columns it was last given. VERIFIED
+(the decompilation, Mac 0x1e6834). vcod: `PlayerBody::place_turret` keeps them in
+`turret_left`, at their goals. 7.1's first steps of a weight are left out of a
+drawn body. VERIFIED (pictures, 50 ms apart, of a gunner who stops firing, seen
+from beside): his hand is off retail's in the first two pictures of the fade by
+about as much as the barrel, and on it from the third, where one clip for the
+old group left it beside the grip.
 
 VERIFIED (a demo of the release seen from beside, in the Windows client): the
 snapshot of the release has the new origin, the flipped teleport bit, `eFlags`

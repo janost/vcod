@@ -271,6 +271,30 @@ Bevel planes, `0x4e19b0`: with `r_portalbevels > 0`, the clipped portal polygon'
 - vcod's walk (`common/src/vis.rs`, `WorldVis::walk`) opens the portals retail's recursion opens, breadth first, and ends after 1,024 visits. Retail's order without an end takes up to 84,440 visits a view on UO's mp_arnhem, 4,915 on 1.5's mp_neuville, 2,939 on mp_tigertown and 1,812 on 1.1's mp_carentan, all from eyes within a unit of a portal; from spawn points it takes at most 815 on the maps counted. Breadth first, and with the two passes below, the visits past 1,024 add no cell a ray reaches through the portals. VERIFIED (counted over eyes at the spawns, the cell middles and 0 to 5 units before every portal's middle, 8 yaws, on mp_carentan, mp_neuville, mp_tigertown, mp_rhinevalley and mp_arnhem). A visit marks only surfaces whose bounds the camera's frustum holds too: a portal's frustum alone also touches boxes beside the screen, which draw nothing (356,778 marks over 45,264 views on mp_arnhem). An eye on a portal's plane and inside its winding always enters it; retail drops the portal when its clip leaves only the eye's point. INFERRED (from the clip above).
 - vcod's walk (`WorldVis::visible`) also marks more than retail's on CoD1 maps; CoD2 and CoD4 (`walk_queued`) do not run these passes. After the portal walk, every cell whose top sits under the eye is tested against the camera frustum alone, and then, to a fixpoint, every unvisited, unsealed cell sharing a portal with a visited cell whose box meets the camera frustum is marked under the camera frustum. They were added for sightlines over low geometry, mp_ship's deck over the ocean and a high flight over mp_brecourt (`mp_ship_ocean_visible_from_the_deck`, `high_flight_over_mp_brecourt_does_not_pop`, `a_cell_below_the_eye_is_seen_from_above`). Their cost in soups marked, summed over 16 yaws at 60 units over every spawn of six 1.1 maps (2026-11-19, 15,000 views), the walk alone, then with the below-eye pass, then with the flood: mp_carentan 687k, 702k, 832k (+21%); mp_harbor 362k, 380k, 885k (+145%); mp_brecourt 317k, 344k, 398k (+26%); mp_depot 1020k, 1030k, 1481k (+45%); mp_ship 475k, 489k, 656k (+38%); mp_pavlov 1444k, 1473k, 1687k (+17%). The flood is most of it. VERIFIED (the sweep; vcod's numbers, not retail's).
 
+### How large a map is
+
+The work of a load or a frame goes through cells for each portal, through
+placements for each surface and the like, so vcod refuses a map past these counts
+(`mapcheck.rs`). The largest of 358 maps of CoD1 and UO, 54 of CoD2 and 22 of
+CoD4, the single-player and the third-party ones of the first two counted
+(VERIFIED, a load of each):
+
+| What | Most | Map | vcod takes |
+|---|---|---|---|
+| materials | 675 | noville | 8192 |
+| surfaces | 49,882 (CoD1: 8,222) | CoD4 mp_creek, its static models counted | 524,288 |
+| cull groups | 22,311 (CoD1: 384) | CoD4 mp_creek | 262,144 |
+| cells | 147 | ponyri | 1024 |
+| portals | 868 | mp_arnhem | 8192 |
+| occluders | 49 | mp_uo_depot | 512 |
+| brushes | 22,700 | mp_kharkov | 262,144 |
+| models | 497 | kursk | 4096, CoD2's own limit is 1023 |
+| entity bytes | 3.2 million (CoD1: 964,476) | CoD2 duhoc_assault | 24 MB |
+| drawn indices, CoD1 and CoD2 | 966,138 (CoD1: 469,563) | CoD2 newvillers | 8 million |
+
+No limit of CoD1's own is known for them: its load has no message for one.
+INFERRED (the strings of CoDMP.exe I looked for).
+
 ## Content flags
 
 From the materials lump, per brush via `brush.material`:

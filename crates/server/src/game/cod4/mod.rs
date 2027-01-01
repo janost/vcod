@@ -670,10 +670,11 @@ pub struct Cod4HostState {
     /// The missile attractors and repulsors' 32 slots (0x8361a80,
     /// `missile::Attractor`).
     pub attractors: [Option<missile::Attractor>; missile::MAX_ATTRACTORS],
-    /// The bodies and brush entities the level's last frame linked, what
-    /// the script traces cut (`clip::Body4`, `clip::Brush4`).
+    /// The bodies the level's last frame linked, what the script traces cut.
     pub trace_bodies: Vec<clip::Body4>,
-    pub trace_brushes: Vec<clip::Brush4>,
+    /// The linked brush entities, ascending by number: each frame collects them and
+    /// [`GameHost::pose_clip`] moves one.
+    pub brushes: Rc<Vec<clip::Brush4>>,
     /// Each model and attachment set's box (`entity_damage::shot_boxes`):
     /// its surfaces and tags never change.
     pub(crate) box_bounds: entity_damage::BoxBounds,
@@ -1042,7 +1043,7 @@ impl Default for Cod4HostState {
             attractors: [None; missile::MAX_ATTRACTORS],
             trace_bodies: Vec::new(),
             posed_bodies: Vec::new(),
-            trace_brushes: Vec::new(),
+            brushes: Rc::default(),
             box_bounds: Default::default(),
         }
     }

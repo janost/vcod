@@ -759,14 +759,7 @@ mod tests {
         super::super::tests::ui_with_menu("{ }").start_server(&mut out);
         assert_eq!(out, [UiEffect::Tell(NO_MAP.into())]);
         let mut m = crate::play::cod4_menus::ScriptMenus::front_end();
-        let args = Vec::new();
-        assert!(m.front_script(
-            "StartServer",
-            &args,
-            &Default::default(),
-            &mut Vec::new(),
-            0
-        ));
+        assert!(m.front_script("StartServer", &Default::default(), &mut Vec::new(), 0));
         use crate::play::cod4_menus::front::Request;
         assert_eq!(m.front.requests, [Request::Tell(NO_MAP.into())]);
     }

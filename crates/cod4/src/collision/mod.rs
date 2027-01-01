@@ -19,7 +19,7 @@ use vcod_common::collision::{BoxTree, WorldClip};
 use vcod_common::treecheck::{RUN_FOLD, check_runs};
 
 use crate::assets::Assets;
-use crate::assets::model::XModelCollSurf;
+use crate::assets::model::{XModel, XModelCollSurf};
 use crate::assets::world;
 use crate::walk::{f32_at, i16_at, i32_at, u16_at, u32_at};
 use crate::zone::Pointer;
@@ -1031,6 +1031,7 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
             leaf: leaf_at(&m[28..]),
         })
         .collect();
+    let mut whole: HashMap<&str, Option<&XModel>> = HashMap::new();
     let static_models = c
         .static_models
         .iter()
@@ -1039,9 +1040,10 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
             let id = m.with_context(|| format!("static model {i} has no xmodel"))?;
             let mut x = &a.xmodels[id.index()];
             if let Some(name) = x.name.strip_prefix(',')
-                && let Some(r) = refs
-                    .iter()
-                    .find_map(|r| r.xmodels.iter().find(|m| m.name == name))
+                && let Some(r) = *whole.entry(name).or_insert_with(|| {
+                    refs.iter()
+                        .find_map(|r| r.xmodels.iter().find(|m| m.name == name))
+                })
             {
                 x = r;
             }

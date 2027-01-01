@@ -1827,9 +1827,22 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   opaque on both branches of a world surface, lightmapped and vertex-lit: no
   alphaFunc and no blend, so nothing reads the image's alpha. VERIFIED, a
   census of every stock MP `.bsp`: no such material has an image with alpha
-  under 128. mp_berlin's `textures/notexture` has no file: retail draws the
-  default image there opaque and unlit (32, 32, 32), vcod times the lightmap.
-  VERIFIED (live).
+  under 128.
+- VERIFIED (the decompile), 0x4fc5c0: a name without an image file ends in the
+  `<default>` shader (0x4fd780), with an `@` or without. The no-`@` branch
+  sets the default flag (1 at `+0x4c`, 0x4fc8b0) and the world loader swaps
+  such a shader for `<default>`; the type path returns 0 when `$texturename`
+  does not load. So does a name whose type has no `.stype`, or a script that
+  0x4fa950 refuses (flags 3). `<default>` is one opaque stage of the
+  default image, with no lightmap, and it fogs. 1.5 (0x4fd45a, 0x4fcf6c,
+  0x4fe351) and UO (0x503265, 0x502d59, 0x504301) do the same. VERIFIED (the
+  instructions).
+- VERIFIED, a census of the stock MP `.bsp`s: `textures/notexture` (mp_berlin),
+  `glass@window2a` (the window frames of mp_depot and mp_uo_depot) and
+  `decal_clamp@grunge16` (mp_cassino) have no image file. No stock surface has a
+  type without a `.stype`, or a script without its image. VERIFIED (live):
+  vcod's pictures of the first two are retail's, in a 300 unit fog too. The
+  decal lies in its wall with no offset, so on retail the two fight for depth.
 - VERIFIED, pak4 `shadertypes/world/metal_objective.stype`, the one world type
   with stages past the lightmap: a white image added at `rgbGen constLighting
   ( 0.10 0.079 0.031 )`, then once more with `alphaGen wave sin -0.1 1.1 0 .5`

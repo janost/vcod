@@ -104,6 +104,7 @@ fn ours_pinned(
     let mut join = Join::new("allies", rifle);
     let mut hold = common::ProbeHold {
         aim: true,
+        framed: true,
         ..Default::default()
     };
     let frame = Duration::from_millis(common::FRAME_MS as u64);
@@ -257,24 +258,13 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
 }
 
-/// Each frame's step and height over the first `frames` frames. The launch
-/// draws its spread off each server's own RNG, so the rounds part sideways; the
-/// climb does not.
-fn same_climb(r: &[(i32, [f32; 3])], o: &[(i32, [f32; 3])], frames: usize, skip: &[usize]) {
-    assert!(
-        r.len() >= frames && o.len() >= frames,
-        "retail {r:?}\nours {o:?}"
-    );
-    let (r, o) = (&r[..frames], &o[..frames]);
-    for k in (1..frames).filter(|k| !skip.contains(k)) {
-        let step = |v: &[(i32, [f32; 3])]| dist(v[k].1, v[k - 1].1);
+/// The two flights, frame by frame from the launch.
+fn same_flight(r: &[(i32, [f32; 3])], o: &[(i32, [f32; 3])]) {
+    assert_eq!(o.len(), r.len(), "retail {r:?}\nours {o:?}");
+    for (k, (rk, ok)) in r.iter().zip(o).enumerate() {
         assert!(
-            (step(r) - step(o)).abs() < 0.5,
-            "frame {k}: retail {r:?}\nours {o:?}"
-        );
-        assert!(
-            (r[k].1[2] - o[k].1[2]).abs() < 5.0,
-            "frame {k}: retail {r:?}\nours {o:?}"
+            ok.0 - o[0].0 == rk.0 - r[0].0 && dist(rk.1, ok.1) < 0.01,
+            "frame {k}: retail {rk:?}, ours {ok:?}"
         );
     }
 }
@@ -310,8 +300,7 @@ fn a_rocket_at_the_sky_is_freed_silently() {
         vec![frame_delta(&r)],
     );
     let o = first_rocket(&log);
-    assert_eq!(o.len(), r.len(), "retail {r:?}\nours {o:?}");
-    same_climb(&r, &o, r.len(), &[]);
+    same_flight(&r, &o);
     assert!(
         !log.iter()
             .any(|l| l.contains(" missile ") && l.contains("etype 0")),
@@ -342,23 +331,7 @@ fn a_uo_rocket_flies_on_through_the_sky() {
         vec![frame_delta(&r)],
     );
     let o = first_rocket(&log);
-    let through = |v: &[(i32, [f32; 3])]| v.iter().position(|p| p.1[2] > 2304.0);
-    assert_eq!(
-        through(&o),
-        through(&r),
-        "retail {:?}\nours {:?}",
-        &r[..24],
-        &o[..24]
-    );
-    let at = through(&r).expect("retail's rocket went through");
-    assert!(
-        (o[at].1[2] - r[at].1[2]).abs() < 0.01,
-        "pushed 2 in: retail {:?}, ours {:?}",
-        r[at],
-        o[at]
-    );
-    // The contact frame's step is cut where the spread met the sky.
-    same_climb(&r, &o, 24, &[at, at + 1]);
+    same_flight(&r, &o);
     let explode = |lines: &[String], launched: i32| {
         lines
             .iter()
@@ -376,14 +349,7 @@ fn a_uo_rocket_flies_on_through_the_sky() {
             .unwrap_or_else(|| panic!("no explode in {lines:?}"))
     };
     let (rx, ox) = (explode(&fixture, r[0].0), explode(&log, o[0].0));
-    assert_eq!((&ox.2, &ox.3), (&rx.2, &rx.3), "retail {rx:?}, ours {ox:?}");
-    assert!((ox.0 - rx.0).abs() <= 50, "retail {rx:?}, ours {ox:?}");
-    // Out past the map on the line: the spread swings where, not how far.
-    let (rd, od) = (dist(rx.1, r[0].1), dist(ox.1, o[0].1));
-    assert!(
-        (rd - od).abs() < rd * 0.005,
-        "retail {rx:?} {rd}, ours {ox:?} {od}"
-    );
+    assert_eq!(ox, rx, "retail {rx:?}, ours {ox:?}");
 }
 
 /// `PROBE mdamage` lines: (amount, mod, point).
@@ -719,14 +685,10 @@ fn a_rocket_into_water_splashes() {
     }
 }
 
-/// The integer `trDelta` whose `vectoangles` is the `apos` on retail's missile
-/// line, near `speed` along it; `None` unless one fits. UO sends `apos` in
+/// The integer `trDelta` whose `vectoangles` is the launch angles `apos`,
+/// near `speed` along them; `None` unless one fits. UO sends `apos` in
 /// 65536ths of a turn, which several deltas can fit: the nearest is taken.
-fn delta_for_apos(lines: &[String], speed: f32) -> Option<[f32; 3]> {
-    let l = lines.iter().find(|l| l.contains(" missile "))?;
-    let t: Vec<&str> = l.split(' ').collect();
-    let at = t.iter().position(|w| *w == "apos")? + 1;
-    let apos = [t[at].parse::<f32>().ok()?, t[at + 1].parse::<f32>().ok()?];
+fn delta_for_apos(apos: [f32; 3], speed: f32) -> Option<[f32; 3]> {
     let (p, y) = (apos[0].to_radians(), apos[1].to_radians());
     let near = glam::Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin()) * speed;
     let (mut fits, mut shorts) = (Vec::new(), Vec::new());
@@ -790,7 +752,8 @@ fn a_rocket_fired_inside_a_kerb_brush_goes_off_at_once() {
             continue;
         };
         let fixture = retail(fixture);
-        let delta = delta_for_apos(&fixture, 2800.0).expect("one delta fits retail's apos");
+        let delta =
+            delta_for_apos(launch_angles(&fixture), 2800.0).expect("one delta fits retail's apos");
         let log = ours_pinned(
             fs,
             "mp_carentan",
@@ -819,21 +782,23 @@ fn a_rocket_fired_inside_a_kerb_brush_goes_off_at_once() {
                 .collect::<Vec<_>>()
         };
         assert_eq!(at(&o), at(&r), "retail {r:?}\nours {o:?}");
-        // From `ev` on: event, parm, apos and the rest.
         let line = |lines: &[String]| {
             let l = lines
                 .iter()
                 .find(|l| l.contains(" missile "))
                 .unwrap_or_else(|| panic!("no missile on the wire: {lines:?}"));
             let t: Vec<String> = l.split(' ').map(str::to_string).collect();
-            let ev = t.iter().position(|w| w == "ev").unwrap();
-            let base = t.iter().position(|w| w == "base").unwrap();
-            let time: i32 = t[1].parse().unwrap();
-            (time, t[base..base + 4].to_vec(), t[ev..ev + 4].to_vec())
+            // The two sides order their keys differently.
+            let words = ["base", "ev", "parm", "apos"].map(|key| {
+                let at = t.iter().position(|w| w == key).unwrap();
+                let n = if matches!(key, "base" | "apos") { 3 } else { 1 };
+                t[at + 1..=at + n].to_vec()
+            });
+            (t[1].parse::<i32>().unwrap(), words)
         };
         let (rl, ol) = (line(&fixture), line(&log));
         assert_eq!(ol.0 - o[0].0, rl.0 - r[0].0, "retail {rl:?}, ours {ol:?}");
-        assert_eq!((&ol.1, &ol.2), (&rl.1, &rl.2), "retail {rl:?}, ours {ol:?}");
+        assert_eq!(ol.1, rl.1, "retail {rl:?}, ours {ol:?}");
     }
 }
 
@@ -847,7 +812,8 @@ fn a_hip_panzerfaust_pull_fires_once_the_sight_is_up() {
     let fixture = retail(include_str!(
         "fixtures/missiles/mp_carentan-hippull-rocket.txt"
     ));
-    let delta = delta_for_apos(&fixture, 2800.0).expect("one delta fits retail's apos");
+    let delta =
+        delta_for_apos(launch_angles(&fixture), 2800.0).expect("one delta fits retail's apos");
     let log = ours_pinned(
         fs,
         "mp_carentan",
@@ -938,12 +904,12 @@ fn retail_launch_angles(tag: &str) -> [f32; 3] {
         .expect("a missile in the capture")
 }
 
-/// Our first missile line's `apos`.
-fn our_launch_angles(log: &[String]) -> [f32; 3] {
+/// The first missile line's `apos`.
+fn launch_angles(log: &[String]) -> [f32; 3] {
     let l = log
         .iter()
         .find(|l| l.contains(" missile "))
-        .expect("a missile on our wire");
+        .expect("a missile on the wire");
     let v: Vec<f32> = l[l.find(" apos ").unwrap() + 6..]
         .split(' ')
         .take(3)
@@ -952,8 +918,7 @@ fn our_launch_angles(log: &[String]) -> [f32; 3] {
     [v[0], v[1], v[2]]
 }
 
-/// `vectoangles` (0x3de94), pitch down positive and in [0, 360) (combat doc 13.6). A frag's
-/// angles match to the bit (11.2), the rocket's within its `adsSpread` of 3.5 degrees.
+/// `vectoangles` (0x3de94), pitch down positive and in [0, 360) (combat doc 13.6).
 #[test]
 fn launch_angles_match_retail_on_1_1() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -963,7 +928,13 @@ fn launch_angles_match_retail_on_1_1() {
         ("skyrocket", "panzerfaust_mp", Script::Aim),
         ("skyfrag", "fraggrenade_mp", Script::Throw),
     ] {
-        let log = ours(
+        let r = retail_launch_angles(tag);
+        // Only the rocket's launch is drawn: its spread.
+        let deltas = match weapon {
+            "panzerfaust_mp" => vec![delta_for_apos(r, 2800.0).expect("one delta fits retail's")],
+            _ => Vec::new(),
+        };
+        let log = ours_pinned(
             vcod_common::testing::game_fs_11().unwrap(),
             "mp_carentan",
             "probe_skyshot",
@@ -971,22 +942,10 @@ fn launch_angles_match_retail_on_1_1() {
             &[("probe_part", "sky"), ("probe_weapon", weapon)],
             run,
             15_000,
+            Vec::new(),
+            deltas,
         );
-        let (r, o) = (retail_launch_angles(tag), our_launch_angles(&log));
-        if tag == "skyfrag" {
-            assert_eq!(o, r, "{tag}");
-            continue;
-        }
-        assert!((r[0] - 280.1).abs() < 0.05, "retail {r:?}");
-        let forward = |a: [f32; 3]| {
-            let (p, y) = (a[0].to_radians(), a[1].to_radians());
-            glam::Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin())
-        };
-        let off = forward(r).angle_between(forward(o)).to_degrees();
-        assert!(
-            (0.0..360.0).contains(&o[0]) && off < 3.5,
-            "{tag}: retail {r:?}, ours {o:?}, {off} degrees apart"
-        );
+        assert_eq!(launch_angles(&log), r, "{tag}");
     }
 }
 

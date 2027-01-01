@@ -885,6 +885,23 @@ conditions.
 INFERRED: `pm_flags 0x1000` is the melee button's edge latch, and it is the
 only edge latch in the weapon machine.
 
+VERIFIED, live (retail 1.1d with retail's 1.1 client): the latch is on the
+wire. The server sends `pm_flags` 0x1000 in every snapshot from the swing until
+the key is up, and a key held for 3.5 s is one swing. The client predicts from
+the snapshot's flags, so a server that leaves the bit out makes it start
+another swing with each snapshot.
+
+VERIFIED (disassembly): the clear sits behind the same gates as the swing, so
+a key that comes up while `weaponDelay` runs stays latched until the delay is
+over. 1.1d tests `meleeDamage`, the expired flag and `weaponDelay` with the
+reload states (0x38f74..0x38fb7), then the key (0x38fbd), and clears at
+0x38fc5 or sets at 0x38fde. 1.5b has the same order and the same bit (0x301a4:
+clear 0x30278, test 0x30292, set 0x302b7). So does UO (0x36fb7: 0x3711c,
+0x37136, 0x37176), with its own gates ahead (`coduo-movement.md` 6) and the
+sprint's between the test and the set. The 1.1 melee capture shows it: the key
+is up at command time 12282, 34 ms before the delay ends, and `pm_flags` still
+reads 0x41000.
+
 What the retail melee capture read off this path is in 1.14.
 
 ### 1.11 Grenades in the same machine
@@ -950,8 +967,8 @@ tests the same mask before taking its turret branch and the fire path skips the
 clip decrement when it is set.
 
 `pm_flags` 0x800 is `PMF_RESPAWNED` (16.5; `cod11-mantle.md`, State
-reference) and 0x4000 has its own section in `cod11-mantle.md`; what 0x400
-means is open (section 10). VERIFIED: `BG_GetMinSpreadForWeapon` tests
+reference) and 0x4000 has its own section in `cod11-mantle.md`; 0x400 is
+in section 10. VERIFIED: `BG_GetMinSpreadForWeapon` tests
 `pm_flags & 1` and
 `pm_flags & 2` and loads `hipSpreadProneMin`, `hipSpreadDuckedMin` and
 `hipSpreadStandMin` off those tests, and the weapon-change check tests
@@ -5802,13 +5819,17 @@ server ran.
 - Settled, INFERRED: retail labels `head` at 47 to 51 units above the origin
   on a victim hit 200 to 400 ms earlier, though his `legsAnim` is back at
   634, because the knockback's run is still fading out of his legs (3.4).
-- UNVERIFIED: what `pm_flags 0x400` means. (0x800, which stops `PM_Weapon`
-  outright, is `PMF_RESPAWNED`: 16.5 and `cod11-mantle.md`'s State
-  reference give its set and clear; 0x4000 is `cod11-mantle.md`,
-  "`pm_flags` 0x4000".) INFERRED for `0x400`: set
-  whenever a fire, a melee finish or a weapon change happens while
-  `pm_flags & 1`, and ORed in by the ADS flag update's prone arm (1.13), so
-  it is prone-specific.
+- Settled, VERIFIED (the instructions): `pm_flags` 0x400 holds a prone body still.
+  `PM_SetProneMovementOverride` (1.1d 0x34460, 1.5b 0x271e1) sets it with 0x1.
+  1.1d calls it at 0x37b51 and 0x37c4f (`weaponstate` 2), 0x37ea7 and 0x37ec2 (1),
+  0x38bab (3), 0x38f09 (11), 0x39093 (10) and 0x390d3 (11, no `meleeDelay`);
+  1.5b and UO at seven places each, for 1, 2, 3, 10 and 11. `PmoveSingle` then
+  zeroes both move keys (1.1d 0x34191, 1.5b 0x285c6, UO 0x2dcb7) and clears it
+  with no sight in `weaponstate` 0, 1, 2 or 5 (1.1d 0x33f00..0x33f22). So a prone
+  player does not crawl while he fires or swings. vcod zeroes the keys under the
+  sight alone. (0x800, which stops `PM_Weapon` outright, is `PMF_RESPAWNED`: 16.5
+  and `cod11-mantle.md`'s State reference give its set and clear; 0x4000 is
+  `cod11-mantle.md`, "`pm_flags` 0x4000".)
 - UNVERIFIED: the meaning of bit `0x10` of the trace word at offset 32, which
   makes a bullet continue through a surface at full damage.
 - UNVERIFIED: which 1.1d function calls `Bullet_Endpos` (`0x69624`). Its
@@ -7176,8 +7197,9 @@ floats into `apos.trBase` and `r.currentAngles` with no wrap). VERIFIED,
 skyrocket`): a rocket fired 80 degrees up with `trDelta` (344, 350, 2756)
 went out with `apos.trBase` (280.09662, 45.49534, 0): `vectoangles`' pitch,
 down positive and wrapped into [0, 360), not Q3's -79.9.
-`missile_edge_ab::launch_angles_match_retail_on_1_1` holds ours within the panzerfaust's 3.5 degree `adsSpread` of it (each server
-draws the spread off its own RNG). VERIFIED, `game.mp.uo.i386.so`: UO's
+`missile_edge_ab::launch_angles_match_retail_on_1_1` pins that `trDelta`, since
+each server draws the spread off its own RNG, and gets the same angles.
+VERIFIED, `game.mp.uo.i386.so`: UO's
 `fire_rocket` calls `vectoangles` (0x5ff25) on `s.pos.trDelta` after the
 three `fistp`s that truncate it (0x5fe8c..0x5fecc), then `G_SetAngle`
 (0x5ff3c). VERIFIED, `net/snapshots-uo-bazooka.bin`: `trDelta` (2799, 22,
@@ -8656,7 +8678,7 @@ INFERRED: `G_CheckHitTriggerDamage`'s `trap_SightTraceToEntity(start, 0,
 0, end, ent, -1)` clips the segment against the copy alone, and a round's
 end, backed off the world's face, does not reach the same face in a copy
 at the same place. VERIFIED, the same probe on retail UO, 2026-11-14:
-the same lines (`a_round_on_a_script_spawned_trigger_damage_matches_retail_uo`).
+the same lines (`a_round_on_a_script_spawned_trigger_damage_matches_retail`).
 
 **Left open** (not captured): none of the walks. The tank shell on the
 belltower was captured on 2026-11-28 (14.8.3). A grenade blast's charges were open until the 2026-11-28 retake
@@ -8739,7 +8761,7 @@ in the stream shows.
 VERIFIED, `client-probes/probe_dmgspawnshot.gsc` with `probe_fine` on
 mp_carentan, the kar98k client of 14.8's sixth test, 2026-11-26
 (`dmgtrig_ab.rs`, `a_round_on_a_world_copy_a_sixteenth_off_matches_retail`
-and `a_round_on_a_world_copys_wall_matches_retail{,_uo}`). A round's end
+and `a_round_on_a_world_copys_wall_matches_retail`). A round's end
 sits 0.125 off the world face it strikes (the trace's
 `SURFACE_CLIP_EPSILON` back-off), and the spawned trigger's world copy is
 moved by sixteenths of a unit about it:

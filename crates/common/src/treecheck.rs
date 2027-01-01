@@ -26,6 +26,17 @@ pub const MAX_LEAF_AREA: i32 = 255;
 /// with its edge records: 80,008 on the largest map of the three engines.
 pub const MAX_TERRAIN_TRIS: u64 = 1 << 20;
 
+/// The most indices a CoD1 or CoD2 map's surfaces may list, each triangle of them kept several
+/// times: 966,138 on the largest map. CoD4's maps bake their static models and have their own.
+pub const MAX_DRAWN_INDICES: u64 = 8 << 20;
+
+/// Refuses surfaces that list more than [`MAX_DRAWN_INDICES`].
+pub fn check_drawn_indices(counts: impl Iterator<Item = u64>) -> Result<()> {
+    let n: u64 = counts.sum();
+    ensure!(n <= MAX_DRAWN_INDICES, "{n} indices drawn");
+    Ok(())
+}
+
 /// Refuses records whose runs, `counts` long, add up to more than `fold`
 /// times the `len` entries they list.
 pub fn check_runs(

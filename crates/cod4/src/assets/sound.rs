@@ -64,6 +64,8 @@ pub fn sound<R: BufRead>(
             Follow::At(a) => w.recall("sound aliases", a)?.unwrap_or_default(),
             Follow::Null => Vec::new(),
         };
+        // An alias is several times the bytes it was read from, and its readers copy it again.
+        w.charge(size_of_val(&aliases[..]) as u64)?;
         // An alias without a name goes by its list's.
         let unnamed = aliases.iter().filter(|a| a.name.is_none()).count();
         w.charge(unnamed as u64 * name.len() as u64)?;

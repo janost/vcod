@@ -95,6 +95,10 @@ impl<D: Decoder> Resampled<D> {
 }
 
 impl Resampled<FileDecoder> {
+    pub fn secs(&self) -> f64 {
+        self.num_frames() as f64 / f64::from(self.sample_rate())
+    }
+
     pub fn stereo(&self) -> bool {
         self.inner.stereo
     }

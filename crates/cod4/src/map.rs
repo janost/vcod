@@ -5,20 +5,24 @@
 //! reads.
 
 use crate::assets::material::Image;
-use crate::assets::model::XModel;
+use crate::assets::model::{XModel, XSurface};
 use crate::assets::world::{ClipMap, GfxCell, GfxWorld};
 use crate::assets::{Assets, Id};
 use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
 use crate::techset::{TechClass, classify};
 use crate::walk::{
-    Keep, WalkedFile, f32_at, i16_at, i32_at, u16_at, u16s, u32_at, vec3_at, walk_file,
+    Keep, WalkedFile, f32_at, i16_at, i32_at, limit, u16_at, u16s, u32_at, vec3_at, walk_file,
 };
 use crate::zone::Pointer;
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vcod_common::material::{Clamp, TexFilter};
-use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
+use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs, spend};
+
+/// The most vertices the static models' meshes may hold, each LOD counted. All models of
+/// common_mp, the zone with the most, have 1.4 million.
+const MAX_MODEL_VERTS: u64 = 10 << 20;
 
 /// `GfxWorldVertex` decoded (0x2C: xyz, binormal sign, colour, texture
 /// and lightmap coordinates, packed normal and tangent).
@@ -451,6 +455,8 @@ pub struct Map {
     pub entities: Vec<Vec<(String, String)>>,
     /// The light grid the static models are lit from.
     pub light_grid: Option<crate::lightgrid::LightGrid>,
+    /// [`Map::materials`]' places by name, of the first `.1` of them.
+    pub(crate) places: (HashMap<String, u32>, usize),
 }
 
 /// What a server reads of a map zone beside its clip map.
@@ -555,6 +561,7 @@ impl Map {
     /// geometry of the first of `zones` (highest priority first) that holds it.
     pub fn resolve_static_models(&mut self, zones: &[&Assets]) -> Result<()> {
         let mut mesh_of: HashMap<String, Option<usize>> = HashMap::new();
+        let mut left = MAX_MODEL_VERTS;
         for i in 0..self.static_models.len() {
             let sm = &self.static_models[i];
             let Some(name) = sm.model.as_deref().and_then(|m| m.strip_prefix(',')) else {
@@ -565,7 +572,9 @@ impl Map {
                 None => {
                     let name = name.to_owned();
                     let mesh = match whole_xmodel(zones, &name) {
-                        Some((z, x)) => model_mesh(x, &mut |id| self.add_material(z, id))?,
+                        Some((z, x)) => {
+                            model_mesh(x, &mut left, &mut |id| self.add_material(z, id))?
+                        }
                         None => None,
                     };
                     let mesh = mesh.map(|m| {
@@ -636,14 +645,17 @@ impl Map {
         a: &Assets,
         id: crate::assets::Id<crate::assets::material::Material>,
     ) -> u32 {
-        let name = &a.materials[id.index()].name;
-        match self.materials.iter().position(|m| &m.name == name) {
-            Some(i) => i as u32,
-            None => {
-                self.materials.push(map_material(a, id));
-                self.materials.len() as u32 - 1
-            }
+        let (places, known) = &mut self.places;
+        for (i, m) in self.materials.iter().enumerate().skip(*known) {
+            places.entry(m.name.clone()).or_insert(i as u32);
         }
+        *known = self.materials.len();
+        let name = &a.materials[id.index()].name;
+        if let Some(&place) = places.get(name) {
+            return place;
+        }
+        self.materials.push(map_material(a, id));
+        self.materials.len() as u32 - 1
     }
 
     /// A surface's triangles as vertex indices into [`Map::vertices`].
@@ -741,6 +753,22 @@ pub fn map_material(
     }
 }
 
+/// Refuses more than `max` of `images`, and one named twice: each is decoded for itself
+/// (cod4-fastfile.md 11.2).
+fn check_images(
+    a: &Assets,
+    what: &str,
+    images: impl Iterator<Item = Option<Id<Image>>>,
+    max: usize,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    for id in images.flatten() {
+        let name = stub_name(&a.images[id.index()].name);
+        ensure!(seen.insert(name), "two {what}s name {name}");
+    }
+    limit(what, seen.len(), max).map(|_| ())
+}
+
 fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
     // Each keeps its technique set's constants, up to 5 KB.
     ensure!(
@@ -771,6 +799,11 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
     for id in g.materials.iter().flatten() {
         add(*id);
     }
+    let lightmaps = g.lightmaps.as_flattened().iter().copied();
+    // A surface names its probe in a byte.
+    check_images(a, "lightmap image", lightmaps, 2 * usize::from(NO_LIGHTMAP))?;
+    let probes = g.reflection_probes.iter().copied();
+    check_images(a, "reflection probe", probes, 256)?;
     let lightmap_count = g.lightmaps.len();
     let runs = g.surfaces.iter().map(|(_, s)| 3 * u64::from(u16_at(s, 10)));
     check_runs("surface indices", runs, indices.len(), RUN_FOLD)?;
@@ -826,13 +859,14 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
     let mut models = Vec::new();
     let mut mesh_of = HashMap::new();
     let insts = g.smodel_insts.as_deref().unwrap_or_default();
+    let mut left = MAX_MODEL_VERTS;
     for (smi, (m, b)) in g.static_models.iter().enumerate() {
         let inst = insts.get(0x1C * smi..0x1C * (smi + 1));
         let mesh = match m {
             Some(id) => match mesh_of.get(id) {
                 Some(&i) => i,
                 None => {
-                    let mesh = model_mesh(&a.xmodels[id.index()], &mut add)?;
+                    let mesh = model_mesh(&a.xmodels[id.index()], &mut left, &mut add)?;
                     let i = mesh.map(|m| {
                         models.push(m);
                         models.len() - 1
@@ -994,6 +1028,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         entity_string: String::new(),
         entities: Vec::new(),
         light_grid: crate::lightgrid::LightGrid::from_world(&g.light_grid)?,
+        places: Default::default(),
     })
 }
 
@@ -1009,8 +1044,19 @@ fn lod_dists(x: &XModel) -> Vec<f32> {
 /// `x`'s geometry; `None` when its first LOD keeps none, as a stub's.
 fn model_mesh(
     x: &XModel,
+    left: &mut u64,
     add: &mut impl FnMut(crate::assets::Id<crate::assets::material::Material>) -> u32,
 ) -> Result<Option<ModelMesh>> {
+    let listed = x.lods.iter().take(x.num_lods.into()).map(|l| {
+        let surfaces = x.surfaces.iter().skip(l.surf_index.into());
+        let verts = |s: &XSurface| s.verts.as_deref().map_or(0, |v| v.len() as u64 / 0x20);
+        surfaces.take(l.num_surfs.into()).map(verts).sum::<u64>()
+    });
+    ensure!(
+        spend(left, listed.sum()),
+        "the static models' meshes pass {MAX_MODEL_VERTS} vertices at {}",
+        x.name
+    );
     let surfaces = model_surfaces(x, 0, add)?;
     if surfaces.is_empty() {
         return Ok(None);
@@ -1384,6 +1430,67 @@ pub fn check_clip(c: &ClipMap) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_of_shared_vertices_is_counted_before_it_is_decoded() {
+        let surface = XSurface {
+            tile_mode: 0,
+            deformed: false,
+            vert_count: u16::MAX,
+            tri_count: 0,
+            base_tri_index: 0,
+            base_vert_index: 0,
+            blend_counts: [0; 4],
+            verts_blend: None,
+            verts: Some(vec![0; 0x20 * usize::from(u16::MAX)].into()),
+            tris: Some(Vec::new().into()),
+            rigid: Vec::new(),
+            part_bits: [0; 4],
+        };
+        let lod = |num_surfs| crate::assets::model::XModelLod {
+            dist: 0.0,
+            num_surfs,
+            surf_index: 0,
+            part_bits: [0; 4],
+        };
+        let x = XModel {
+            surfaces: vec![surface; 255],
+            materials: vec![Some(Id::new(0)); 255],
+            num_lods: 1,
+            lods: vec![lod(1), lod(255), lod(255), lod(255)],
+            ..XModel::default()
+        };
+        let mesh = |x: &XModel| model_mesh(x, &mut { MAX_MODEL_VERTS }, &mut |_| 0);
+        assert!(mesh(&x).unwrap().is_some());
+        let e = mesh(&XModel { num_lods: 4, ..x }).unwrap_err();
+        assert!(e.to_string().contains("vertices"), "{e}");
+    }
+
+    #[test]
+    fn a_map_names_each_of_its_images_once() {
+        let image = |name: &str| Image {
+            name: name.into(),
+            map_type: 3,
+            semantic: 0,
+            width: 1,
+            height: 1,
+            depth: 1,
+            category: 0,
+            delay_load_pixels: false,
+            load_def: None,
+        };
+        let a = Assets {
+            images: ["a", "b", "a"].map(image).into(),
+            ..Assets::default()
+        };
+        let check = |ids: &[usize], max| {
+            let ids = ids.iter().map(|&i| Some(Id::new(i)));
+            check_images(&a, "probe", ids, max)
+        };
+        assert!(check(&[0, 1], 2).is_ok());
+        assert!(check(&[0, 1], 1).is_err(), "too many");
+        assert!(check(&[0, 1, 2], 4).is_err(), "two of one name");
+    }
 
     #[test]
     fn unpacks_unit_vectors() {

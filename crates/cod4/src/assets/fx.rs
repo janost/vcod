@@ -3,7 +3,7 @@
 use super::material::{Material, material};
 use super::model::{XModel, xmodel};
 use super::{Id, asset, push};
-use crate::walk::{Handle, Keep, S, W};
+use crate::walk::{Handle, Keep, S, W, limit};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
@@ -99,7 +99,7 @@ pub fn fx<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id<F
             .max(0) as usize;
         let mut elems = Vec::new();
         if w.inline_only(s.ptr(28), 4)? {
-            let a = w.load(0xFC * n)?;
+            let a = w.load(0xFC * limit("effect elements", n, 256)?)?;
             for i in 0..n {
                 elems.push(elem(w, a.elem(i, 0xFC))?);
             }

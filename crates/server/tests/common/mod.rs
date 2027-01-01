@@ -21,7 +21,7 @@ pub use cmds::*;
 pub use combat::*;
 pub use join::*;
 pub use lobby::{DirectInput, Lobby, Peer, exchange};
-pub use log::{bones, kv, phases, placed, vec3, vectors};
+pub use log::{bones, holes, kv, phases, placed, vec3, vectors};
 pub use netchan::*;
 pub use probe::*;
 pub use sd::*;

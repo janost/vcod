@@ -30,10 +30,9 @@ fn every_stock_maps_spawns_stay_in_one_component() {
     };
     let mut lost = Vec::new();
     for (map, floor, total) in FLOORS {
-        let Some(entry) = fs.resolve_map(map) else {
-            eprintln!("{map}: not in the paks, skipped");
-            continue;
-        };
+        let entry = fs
+            .resolve_map(map)
+            .unwrap_or_else(|| panic!("{map}: not in the paks"));
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
         let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
         assert_eq!(world.spawn_points.len(), total, "{map}: spawn count");
@@ -72,6 +71,10 @@ const UO_FLOORS: [(&str, usize, usize, usize); 19] = [
     ("mp_uo_powcamp", 226, 258, 258),
 ];
 
+/// The first maps of [`UO_FLOORS`] are the game's own; the rest come with the patch's
+/// `uomappack00`, which an install can lack.
+const OWN_MAPS: usize = 11;
+
 const BAS_MAPS: [&str; 5] = [
     "mp_foy",
     "mp_italy",
@@ -87,12 +90,19 @@ fn every_uo_maps_spawns_reach_the_fight() {
         eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
+    let missing: Vec<&str> = (UO_FLOORS.iter().map(|m| m.0))
+        .filter(|m| fs.resolve_map(m).is_none())
+        .collect();
+    let pack: Vec<&str> = UO_FLOORS[OWN_MAPS..].iter().map(|m| m.0).collect();
+    assert!(
+        missing.is_empty() || missing == pack,
+        "not in the paks: {missing:?}"
+    );
     let mut lost = Vec::new();
     let mut off = Vec::new();
     let mut shut = Vec::new();
     for (map, one, reach, total) in UO_FLOORS {
         let Some(entry) = fs.resolve_map(map) else {
-            eprintln!("{map}: not in the paks, skipped");
             continue;
         };
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();

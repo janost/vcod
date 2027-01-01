@@ -2694,6 +2694,8 @@ impl Cod2Level {
         if !was_dead {
             p.ps.view_angles = [0.0, p.ps.view_angles[1], 0.0];
             p.contents = vcod_common::movetrace::CONTENTS_CORPSE;
+            // `player_die`'s relink (0x8101ac4).
+            p.solid = 0;
         }
         p.dead_yaw = dead_yaw;
         p.died_at = now;

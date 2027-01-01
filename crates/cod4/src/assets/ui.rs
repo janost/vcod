@@ -3,7 +3,7 @@
 use super::material::{Material, material};
 use super::sound::sound;
 use super::{Id, asset, push};
-use crate::walk::{Follow, Handle, S, W};
+use crate::walk::{Follow, Handle, S, W, limit};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
@@ -259,7 +259,7 @@ pub fn menu<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
         let rect_exps = [statement(w, &s, 264)?, statement(w, &s, 272)?];
         let mut items = Vec::new();
         if w.inline_only(s.ptr(280), 4)? {
-            let n = s.i32(164).max(0) as usize;
+            let n = limit("menu items", s.i32(164).max(0) as usize, 2048)?;
             let a = w.load(4 * n)?;
             for i in 0..n {
                 items.push(if w.inline_only(a.ptr(4 * i), 4)? {
