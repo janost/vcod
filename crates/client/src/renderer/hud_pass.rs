@@ -11,7 +11,7 @@ use vcod_common::material::{Blend2d, TexFilter};
 /// Debug-HUD glyph budget per frame; lines past it are cut.
 pub(super) const MAX_HUD_GLYPHS: usize = 1024;
 
-pub(super) const MAX_HUD_QUADS: usize = 16384;
+pub(crate) const MAX_HUD_QUADS: usize = 16384;
 
 /// Debug-HUD text over an embedded font atlas; drawn last, ignoring depth, by
 /// [`HudPass`]'s indices.

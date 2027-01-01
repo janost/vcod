@@ -361,11 +361,11 @@ pub fn refuse_zip_bomb<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> anyhow::
     Ok(())
 }
 
-/// The zip at `path`, opened and past [`refuse_zip_bomb`].
+/// The zip at `path`, its directory within bounds, opened and past [`refuse_zip_bomb`].
 pub fn check_archive(path: &Path) -> anyhow::Result<()> {
-    refuse_zip_bomb(&mut zip::ZipArchive::new(std::io::BufReader::new(
-        File::open(path)?,
-    ))?)
+    let open = || File::open(path).map(std::io::BufReader::new);
+    crate::pak_checksum::entry_crcs(open()?)?;
+    refuse_zip_bomb(&mut zip::ZipArchive::new(open()?)?)
 }
 
 /// The block a 16-bit wire number names: the one nearest `due`. Below 0 is the www redirect's -1.
@@ -955,7 +955,15 @@ mod tests {
         for at in crate::testing::central_entries(&huge) {
             huge[at + 24..at + 28].copy_from_slice(&0x9000_0000u32.to_le_bytes());
         }
+        let plain = crate::testing::pk3_bytes();
+        let end = plain.len() - 22;
+        let mut long = plain.clone();
+        long[end + 12..end + 16].copy_from_slice(&0x0200_0000u32.to_le_bytes());
+        let mut zip64 = plain[..end].to_vec();
+        zip64.extend([b"PK\x06\x07".as_slice(), &[0; 16], &plain[end..]].concat());
         for (bomb, why) in [
+            (long, "its directory has 33554432 bytes"),
+            (zip64, "a zip64 archive"),
             (
                 crate::testing::zip_bomb(),
                 "share the same compressed bytes",

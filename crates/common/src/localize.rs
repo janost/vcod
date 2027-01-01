@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::asset_source::{Asset, AssetSource, Cached};
+use crate::asset_source::{Asset, AssetSource, Cached, read_within};
 use crate::game::Game;
 
 #[derive(Default)]
@@ -22,6 +22,9 @@ impl Asset for Localized {
         Ok(Localized::load(src, language))
     }
 }
+
+/// The bytes a language's tables may have in all. Those of a stock install have 0.5 MB.
+const MAX_TABLES: usize = 8 << 20;
 
 /// The longest file name a table takes, `MAX_QPATH`.
 const MAX_STEM: usize = 64;
@@ -50,12 +53,14 @@ impl Localized {
         // `SE_R_ListFiles` (Mac 0x000bc8ec): folders in folders, their files first; a key takes the
         // file's name without its folders (0x000484c4)
         files.sort_by_key(|p| std::cmp::Reverse(p.matches('/').count()));
+        let mut left = MAX_TABLES;
         for path in files {
             let Some(stem) = path.strip_suffix(".str").and_then(|p| p.rsplit('/').next()) else {
                 continue;
             };
-            if let Some(bytes) = fs.read(&path) {
-                l.parse_into(stem, &crate::text::utf8_or_latin1(bytes), language);
+            match read_within(fs, &path, 0, &mut left) {
+                Ok(bytes) => l.parse_into(stem, &crate::text::utf8_or_latin1(bytes), language),
+                Err(e) => log::warn!("{e}"),
             }
         }
         l
@@ -397,6 +402,13 @@ pub(crate) mod tests {
         );
         let english = Localized::load(&fs, crate::ui_menu::language_of("0"));
         assert_eq!(english.get("MPMENU_BACK"), Some("Back"));
+        let long = " ".repeat(MAX_TABLES / 2) + "\nREFERENCE A\nLANG_ENGLISH \"a\"\n";
+        for stem in ["x1", "x2"] {
+            fs.overlay(&format!("localizedstrings/english/{stem}.str"), file(&long));
+        }
+        let full = Localized::load(&fs, "english");
+        let read = ["MPMENU_BACK", "X1_A", "X2_A"].map(|k| full.get(k).is_some());
+        assert_eq!(read, [true, true, false]);
         // CoD2 names no language: a file without English lines still reads
         let mut cod2 = Localized::default();
         cod2.parse_into("m", "REFERENCE A\nLANG_GERMAN \"Ja\"\n", "english");

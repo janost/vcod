@@ -93,6 +93,7 @@ pub(crate) mod gpu_fault;
 pub(crate) mod gpu_util;
 pub(crate) mod headless;
 mod hud_pass;
+pub(crate) use hud_pass::MAX_HUD_QUADS;
 pub(crate) mod image_buckets;
 mod mark_pass;
 #[cfg(all(feature = "testing", not(test)))]

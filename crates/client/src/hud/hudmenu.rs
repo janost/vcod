@@ -6,6 +6,7 @@ use super::HudQuad;
 use super::font::UiFonts;
 use super::hudelem::{Anchor, Virtual};
 use crate::frontend::{Painter, Ui};
+use crate::renderer::MAX_HUD_QUADS;
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
@@ -132,6 +133,10 @@ impl HudMenu {
     ) {
         for item in &self.items {
             let gate = item.gate.as_ref();
+            // the HUD pass draws no more
+            if out.len() > MAX_HUD_QUADS {
+                return;
+            }
             if !gate.is_none_or(|g| g.passes(cvar(&g.cvar).as_deref())) {
                 continue;
             }
@@ -352,5 +357,16 @@ pub(crate) mod tests {
         assert!(boxed[..4].iter().all(|q| q.rgba == [1.0, 0.0, 0.0, 1.0]));
         assert_ne!(plain[0].texture, boxed[4].texture, "`textfont` 5");
         assert_eq!(boxed[0].verts[0], [6.0, 81.0], "its size in from the rect");
+        let item = format!(
+            r#"itemDef {{ visible 1 textscale 1 text "{}" }}"#,
+            "a".repeat(1000)
+        );
+        let mut out = Vec::new();
+        let (v, owner) = (
+            Virtual::new((640.0, 480.0)),
+            &mut |_, _: &_, _, _: &mut _| {},
+        );
+        menu(&item.repeat(20)).build(false, &fonts, &v, &loc, &|_| None, owner, &mut out);
+        assert_eq!(out.len(), 17_000, "no more than the HUD pass draws");
     }
 }

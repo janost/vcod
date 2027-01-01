@@ -85,6 +85,21 @@ impl Pk3Fs {
     }
 }
 
+/// `path`'s bytes, of a kind whose files may take `left` more in memory: a line takes `a_line`
+/// beside its text. Else what went wrong.
+pub fn read_within(
+    src: &(impl AssetSource + ?Sized),
+    path: &str,
+    a_line: usize,
+    left: &mut usize,
+) -> Result<Vec<u8>, String> {
+    let bytes = (src.read(path)).ok_or_else(|| format!("{path}: listed but unreadable"))?;
+    let lines = bytes.iter().filter(|&&b| b == b'\n').count();
+    *left = (left.checked_sub(bytes.len() + a_line * lines))
+        .ok_or_else(|| format!("{path}: not read, too much text with the files before it"))?;
+    Ok(bytes)
+}
+
 /// A type an [`AssetSource`] loads by name.
 pub trait Asset: Any + Send + Sync + Sized {
     /// Builds the asset `name` from `src`, uncached.

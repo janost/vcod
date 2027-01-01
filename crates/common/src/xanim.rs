@@ -392,6 +392,10 @@ impl Track {
     }
 }
 
+/// The most keys a clip cache holds, 400 MB. Every clip of CoD2's player tree, the most, is 4.4 MB
+/// of files at three bytes a key or more.
+const MAX_CACHED_KEYS: usize = 8 << 20;
+
 /// [`load`] through a cache by name that keeps hits and failures; a
 /// failure is warned once, as `<what> '<name>': <error>`.
 pub fn load_cached(
@@ -403,7 +407,13 @@ pub fn load_cached(
     if let Some(c) = cache.get(name) {
         return c.clone();
     }
-    let clip = match load(fs, name) {
+    let tracks = cache.values().flatten().flat_map(|c| &c.tracks);
+    let keys: usize = tracks.map(|t| t.rot_keys.len() + t.trans_keys.len()).sum();
+    let loaded = match keys < MAX_CACHED_KEYS {
+        true => load(fs, name),
+        false => Err(anyhow!("the clips loaded pass {MAX_CACHED_KEYS} keys")),
+    };
+    let clip = match loaded {
         Ok(a) => Some(Arc::new(a)),
         Err(e) => {
             log::warn!("{what} '{name}': {e:#}, skipping that clip");
@@ -437,6 +447,25 @@ pub fn load(fs: &dyn AssetSource, name: &str) -> Result<XAnim> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_clip_cache_loads_no_more() {
+        let mut fs = crate::pk3::Pk3Fs::empty();
+        fs.overlay("xanim/a", vec![14, 0, 1, 0, 0, 0, 0, 30, 0, 0]);
+        let a = load_cached(&mut HashMap::new(), &fs, "a", "test").unwrap();
+        let track = Track {
+            bone: String::new(),
+            rot_keys: Vec::new(),
+            trans_keys: vec![(0, Vec3::ZERO); MAX_CACHED_KEYS],
+            rot_raw: Vec::new(),
+        };
+        let big = XAnim {
+            tracks: vec![track],
+            ..XAnim::clone(&a)
+        };
+        let mut full = HashMap::from([("big".to_string(), Some(Arc::new(big)))]);
+        assert!(load_cached(&mut full, &fs, "a", "test").is_none());
+    }
 
     #[test]
     fn a_clip_length_truncates_as_the_engine_stores_it() {
