@@ -314,6 +314,7 @@ pub fn vibrate(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
 mod tests {
     use super::*;
     use crate::game::testing::fixture;
+    use vcod_common::net::trajectory::Trajectory;
     use vcod_gsc::Target;
 
     /// A `script_origin` at a known spot, the shape every test here starts
@@ -395,13 +396,67 @@ mod tests {
             }
             let (pos, _) = host.movers.wire(e, host.level_time_ms).unwrap();
             assert_eq!(pos.base, Vec3::from(b));
+
+            // Written during the move: the written group rests, the other runs to its notify.
+            let secs = Value::Int(2);
+            let half = Value::Float(0.5);
+            let ramps = [Value::Int(90), secs, half, half];
+            let spin = [Value::Vector([0.0, 45.0, 0.0]), secs];
+            let fall = [Value::Vector([20.0, 0.0, 300.0]), secs];
+            let sway = [
+                Value::Vector([1.0, 1.0, 0.0]),
+                Value::Int(5),
+                half,
+                Value::Int(1),
+            ];
+            let writes: [(&str, Builtin, &[Value], &str, i32); 8] = [
+                ("moveX", move_x, &ramps[..2], "origin", 1000),
+                ("moveX speeding up", move_x, &ramps, "origin", 250),
+                ("moveX slowing down", move_x, &ramps, "origin", 1750),
+                ("moveGravity", move_gravity, &fall, "origin", 1000),
+                ("rotateYaw", rotate_yaw, &ramps[..2], "angles", 1000),
+                ("rotateYaw slowing down", rotate_yaw, &ramps, "angles", 1750),
+                ("rotateVelocity", rotate_velocity, &spin, "angles", 1000),
+                ("vibrate", vibrate, &sway, "angles", 500),
+            ];
+            for (name, verb, args, field, at) in writes {
+                let e = mover(&mut host, cx, [100.0, 0.0, 100.0]);
+                let t = Some(Target::Entity(e));
+                let start = host.level_time_ms;
+                verb(&mut host, cx, t, args).unwrap();
+                let moves = field == "origin";
+                let (other, done): (Builtin, _) = match moves {
+                    true => (rotate_yaw, "rotatedone"),
+                    false => (move_x, "movedone"),
+                };
+                other(&mut host, cx, t, &ramps[..2]).unwrap();
+                let mut notifies = Vec::new();
+                while host.level_time_ms < start + 2200 {
+                    host.level_time_ms += 50;
+                    notifies.extend(crate::game::mover::run(&mut host, cx));
+                    if host.level_time_ms == start + at {
+                        let field = cx.intern_folded(field);
+                        host.set_field(cx, e, field, Value::Vector(b)).unwrap();
+                        let (pos, apos) = host.movers.wire(e, start + at).unwrap();
+                        let (group, runs) = if moves { (pos, apos) } else { (apos, pos) };
+                        let rest = Trajectory {
+                            base: b.into(),
+                            ..Trajectory::default()
+                        };
+                        assert_eq!(group, rest, "{name}: the written group");
+                        assert_eq!(runs.tr_type, 3, "{name}: the other group");
+                    }
+                }
+                assert_eq!(host.vec_field(cx, e, field), Vec3::from(b), "{name}");
+                assert_eq!(notifies, [done], "{name}");
+            }
         });
     }
 
     /// UO's windmills (movers doc 9.1).
     #[test]
     fn a_mover_that_only_turns_is_sent_and_pushes_at_its_origin() {
-        use vcod_common::net::{protocol::PROTOCOL_V1, trajectory::Trajectory};
+        use vcod_common::net::protocol::PROTOCOL_V1;
         let (mut vm, mut host) = fixture();
         host.world = Some(std::rc::Rc::new(crate::world::World::bare(
             vcod_common::collision::ramp_test_world(10.0, 0.0, 512.0),
@@ -465,6 +520,18 @@ mod tests {
                     (3, b.into()),
                     "{name}, then a move"
                 );
+
+                // Rolled upright by an `.angles` write, its clip leaves the spot beside it.
+                let world = host.world.clone().unwrap();
+                let angles = cx.intern_folded("angles");
+                for (roll, stands) in [(0.0, true), (90.0, false)] {
+                    host.set_field(cx, e, angles, Value::Vector([0.0, 0.0, roll]))
+                        .unwrap();
+                    let at = Vec3::from(b) + Vec3::Y * 300.0;
+                    let [from, to] = [at + Vec3::Z * 8.0, at - Vec3::Z * 4.0];
+                    let hit = (world.collision).entity_trace(from, to, u32::MAX, 1.0, None);
+                    assert_eq!(hit.is_some(), stands, "{name}, then rolled {roll}");
+                }
             }
         });
     }

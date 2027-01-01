@@ -177,7 +177,43 @@ the same words on all three), a `script_model` under `rotateyaw(360, 20)`:
 | writes `.angles` | `apos` `trType`, `trTime`, `trDuration`, `trDelta` 0, `trBase` the written angles: the turn ends, with no `rotatedone` |
 | writes `.origin` during a `movex` | `pos` the same way: the move ends, with no `movedone` |
 
-vcod does the first two. A write to the group that moves does not stop it.
+`G_SetOrigin` and `G_SetAngle` write `trBase`, zero `trType`, `trTime`,
+`trDuration` and `trDelta`, and copy the value to `r.currentOrigin` or
+`r.currentAngles`. VERIFIED (the instructions): CoD2 1.3 0x811f3c6 and
+0x811f426, CoD4 1.7 0x80ca218 and 0x80ca276.
+
+VERIFIED (live, script reads every frame and both notifies, a `script_origin`
+on 1.1d, 1.5b, UO 1.51b, CoD2 1.3 and CoD4 1.7, the same numbers on all five;
+the probe is not kept):
+
+| The script writes | What follows |
+|---|---|
+| `.origin` in a `movex`, at once, halfway or on the last frame before its end | it stands at the written origin, no `movedone` |
+| `.origin` in the speed-up, cruise or slow-down of `movex(100, 2, 0.5, 0.5)` | the same, no later segment starts |
+| `.origin = .origin` or `.angles = .angles`, the value it has | the same, it stops there |
+| `.origin` in a `movegravity` | the same |
+| `.angles` in a `rotateyaw`, with and without ramps, or a `rotatevelocity` | it stands at the written angles, no `rotatedone` |
+| `.angles` in CoD4's `vibrate` | the same |
+| `.origin` in a turn or a `vibrate`, `.angles` in a move | the other group runs on to its end and its notify |
+| and then waits for `movedone` or `rotatedone` | the wait never ends |
+| and calls a verb in the same frame | it starts from the written value and raises its own notify |
+| `.origin` or `.angles` of a `linkTo` parent | the child is put by the parent's new place a frame later |
+| `.origin` of a `linkTo` child | the next frame's link puts it back, the parent moves on |
+
+VERIFIED (live, the same five; 1.1d, 1.5b and UO on mp_carentan's `*5`, CoD2 on
+mp_toujane's `*10`, CoD4 on mp_countdown's `*1`), a player who stands on the
+brush model: the write moves the brushes and not him. A write of its own value
+leaves him standing where he is, 20 down lets him fall on it, 2 down and a
+`movez` in the same frame has him land on it and ride on.
+
+VERIFIED (live, CoD2 `physicsTrace`, CoD4 `bulletTrace`): a trace in the frame
+of an `.angles` write meets the brushes at the written angles, a turn running
+or not. No link follows that write (section 22). On CoD2 a brush turned out of
+the box of its last link is not met there, 6 units at its edge; INFERRED from
+the missing link.
+
+vcod does all of these (`Movers::set_origin`, `Movers::set_angles`), but on
+CoD4 a script's trace meets a written brush model a frame late.
 
 ## 10. What is not measured here
 

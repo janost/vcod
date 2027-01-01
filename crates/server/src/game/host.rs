@@ -1453,31 +1453,33 @@ impl GameHost {
             }
         };
         self.area.link(id.0, &link);
-        // A brush model's clip goes where it is linked: `bas.gsc` lifts a base's `rubble` with a
-        // bare `origin` write. A mover has posed it already.
+        // What a round reads as the contents of a hit on its brushes.
         if let (Some(n), Some(world)) = (
-            self.ents
-                .get(id)
-                .and_then(|e| e.brush_model)
-                .filter(|n| *n != 0),
+            self.ents.get(id).and_then(|e| e.brush_model),
             self.world.as_ref(),
-        ) {
+        ) && n != 0
+            && matches!(shape.kind, LinkKind::Brush | LinkKind::ScriptBrush)
+        {
             world
                 .collision
-                .set_model_pose(n as usize, origin.into(), angles.into());
-            // What a round reads as the contents of a hit on its brushes.
-            if matches!(shape.kind, LinkKind::Brush | LinkKind::ScriptBrush) {
-                world
-                    .collision
-                    .set_model_contents(n as usize, shape.contents);
-            }
+                .set_model_contents(n as usize, shape.contents);
         }
-        if let Some(world) = self.world_copy_of(id) {
-            let pose = (
-                glam::Vec3::from(origin),
-                glam::Vec3::from(angles),
-                shape.contents,
-            );
+        // `bas.gsc` lifts a base's `rubble` with a bare `origin` write. A mover has posed it
+        // already.
+        self.pose_clip(id, origin.into(), angles.into());
+    }
+
+    /// Puts a brush entity's clip at `origin` and `angles`: a trace reads `r.currentOrigin` and
+    /// `r.currentAngles` as it finds them, linked or not (movers doc 22).
+    pub fn pose_clip(&self, id: EntId, origin: glam::Vec3, angles: glam::Vec3) {
+        let Some(e) = self.ents.get(id) else {
+            return;
+        };
+        if let (Some(n), Some(world)) = (e.brush_model.filter(|n| *n != 0), &self.world) {
+            world.collision.set_model_pose(n as usize, origin, angles);
+        }
+        if let (Some(world), Some(shape)) = (self.world_copy_of(id), e.link) {
+            let pose = (origin, angles, shape.contents);
             world.collision.set_world_copy(id.0, Some(pose));
         }
     }
@@ -3186,6 +3188,10 @@ impl Host for GameHost {
             }
             if let Value::Vector(v) = value {
                 self.movers.set_angles(ent, glam::Vec3::from_array(v));
+                if self.ents.get(ent).is_some_and(|e| e.link.is_some()) {
+                    let origin = self.vec_field(cx, ent, "origin");
+                    self.pose_clip(ent, origin, v.into());
+                }
                 if let Some(it) = self.item4_mut(ent) {
                     it.angles = v.into();
                 }

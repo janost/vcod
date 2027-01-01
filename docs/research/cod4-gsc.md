@@ -4787,8 +4787,9 @@ the other mover verbs take. VERIFIED (the instructions):
 notified. `vibrate((1, 1, 0), 5, 0.5, 1)` on a model at yaw 30: ten frames a
 period of 0, 2.83878, 4.59325, 4.59325, 2.83878 in pitch and 0, -0.76065,
 -1.23076, -1.23076, -0.76065 in roll, then their negatives, 30 frames in all;
-`rotatedone` comes on the first frame at rest. VERIFIED live (mp_crash). The
-client evaluates the same trajectory (`iw3mp.exe` 0x40bdea). VERIFIED (the
+`rotatedone` comes on the first frame at rest. VERIFIED live (mp_crash). A
+`.angles` write ends it without one (`cod11-movers.md` 9.1). The client
+evaluates the same trajectory (`iw3mp.exe` 0x40bdea). VERIFIED (the
 instructions).
 
 A brush model pushes under it as under any turn, and a player who fits nowhere
