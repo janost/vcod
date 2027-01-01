@@ -2268,6 +2268,8 @@ fn a_world_type_draws_opaque_without_an_alpha_test_or_a_first_blend() {
     assert!(!stype_draws_opaque(foliage));
     assert!(!stype_draws_opaque(decal));
     assert!(!stype_draws_opaque(""));
+    let plain = "textures/windows/broken_pane";
+    assert!(scriptless_draws_opaque(&Pk3Fs::empty(), plain), "no type");
 }
 
 #[test]
@@ -2348,10 +2350,10 @@ fn chateaus_door_draws_opaque() {
     let name = "textures/austria/doors/wood@chateau_exteriordoor";
     let mut img = assets::load_material_image(&fs, &ShaderLib::load(&fs).materials(), name);
     assert!(assets::has_cutout_alpha(&img));
-    assert!(world_type_draws_opaque(&fs, name));
+    assert!(scriptless_draws_opaque(&fs, name));
     assets::force_opaque(&mut img);
     assert!(!assets::has_cutout_alpha(&img));
-    assert!(!world_type_draws_opaque(
+    assert!(!scriptless_draws_opaque(
         &fs,
         "textures/austria/background/foliage_clamp@truck_single"
     ));

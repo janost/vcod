@@ -1823,6 +1823,13 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   0x4fc732); with one it builds the shader from its type (0x4fc0c0, called
   at 0x4fc748) and never reads a script (0x4fbde0 runs only on the no-`@`
   branch at 0x4fc775).
+- VERIFIED (the instructions), 0x4fc440: a name with no script and no `@` is
+  opaque on both branches of a world surface, lightmapped and vertex-lit: no
+  alphaFunc and no blend, so nothing reads the image's alpha. VERIFIED, a
+  census of every stock MP `.bsp`: no such material has an image with alpha
+  under 128. mp_berlin's `textures/notexture` has no file: retail draws the
+  default image there opaque and unlit (32, 32, 32), vcod times the lightmap.
+  VERIFIED (live).
 - VERIFIED, pak4 `shadertypes/world/` and UO's `pakuo01`: `cloth_blend`,
   `glass_blend_in`, `glass_blend_out`, `foliage_blend` and UO's
   `dirt_blend` are one stage, `map $texturename`, `rgbGen exactVertex`,
