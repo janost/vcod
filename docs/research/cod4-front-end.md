@@ -94,6 +94,19 @@ confirmed on 1.7.
   `main_text`'s
   scripts run commands with no `;` between them (`"uiScript" "closeJoin"
   "close" "self"` in `pc_join_unranked`'s `onEsc`). VERIFIED (the walk).
+- The four `MenuOnDvar` scripts share one test (0x545a60): the dvar's string
+  against the value without case, turned round by `Not`. A dvar that does not
+  exist prints `%s: cannot find dvar %s` and passes none of the four. Then
+  the open pair opens the menu (0x545ae0) and the close pair closes it with
+  its `onClose` (0x545b60, through 0x54c420). VERIFIED (the instructions).
+  The dispatcher runs them in the front end and in a game alike (0x546ccb).
+- `uiScript`s of the stock menus that vcod reads and does not run: in the
+  options `setRecommended` (3), `getLanguage` (`ui_language` from
+  `loc_language`), `verifyLanguage` (sets `ui_languagechanged` by the two)
+  and `updateLanguage` (`loc_language` from `ui_language`, then
+  `vid_restart`); in the two PunkBuster popups `setPbClStatus` (turns
+  PunkBuster on or off); in `pregame_loaderror_mp` `clearLoadErrorsSummary`,
+  which does nothing in 1.7 (0x546d86). VERIFIED (the walk, 0x546b4f..0x546da9).
 
 ### 2.1 How much of a script runs
 

@@ -16,7 +16,7 @@ use vcod_common::net::msg::{
     WBUTTON_CROUCH, WBUTTON_LEAN_LEFT, WBUTTON_PRONE, WBUTTON_RELOAD,
 };
 use vcod_common::net::netsim::{NetSim, NetSimConfig};
-use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, install_protocol};
+use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, install_protocol};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
@@ -24,7 +24,7 @@ use vcod_common::weapon::WeaponDef;
 
 use super::bad_link::{self, Run};
 use super::clock::{Rules, ServerClock, SnapTimes};
-use super::cmds::{CmdClock, CmdRing};
+use super::cmds::{CMD_MS, CmdClock, CmdRing};
 use super::events::{self, PredictedEvents};
 use super::predict::{Predictor, solid_bodies};
 use super::recoil::{self, Recoil};
@@ -466,20 +466,116 @@ struct Joined {
 }
 
 fn joined(weapon: &str) -> Option<Joined> {
-    let (fs, p) = setup()?;
+    Some(joined_in(setup()?, weapon))
+}
+
+fn joined_in((fs, p): (Pk3Fs, &'static Cod1Wire), weapon: &str) -> Joined {
     let fs = Rc::new(fs);
     let (mut sv, mut now) = boot(&fs, p, "dm");
     let q = Rc::new(RefCell::new(common::Queues::default()));
     let (net, _) = common::join(&mut sv, &q, &mut now, "axis", weapon);
     let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
-    Some(Joined {
+    Joined {
         p,
         sv,
         q,
         net,
         now,
         weapons,
-    })
+    }
+}
+
+/// The ping is one retail shows nothing at (its screen, 1.1 at 450 ms) and a look back over our own
+/// cmds would.
+#[test]
+fn interrupted_when_a_retail_player_sees_it() {
+    let Some((fs, p)) = setup() else {
+        return;
+    };
+    let v6 = vcod_common::testing::game_fs_15().filter(|_| p.is_uo());
+    for (fs, p) in [Some((fs, p)), v6.map(|fs| (fs, &PROTOCOL_V6))]
+        .into_iter()
+        .flatten()
+    {
+        let Joined {
+            mut sv,
+            q,
+            mut net,
+            mut now,
+            ..
+        } = joined_in((fs, p), "mp44_mp");
+        let (ping, kept) = if p.is_v1() {
+            (450.0, 64)
+        } else {
+            (1150.0, 128)
+        };
+        let t0 = now;
+        let mut tick = now;
+        let mut clock = ServerClock::new(Rules::cod1(p));
+        let (mut cmd_clock, mut ring) = (CmdClock::default(), CmdRing::default());
+        // A frame every 8 ms on `link` for `ms`: when the first with the message came.
+        let mut frames = |link: &mut NetSim, ms: i32| -> Option<i32> {
+            let mut first = None;
+            for at in (0..ms).step_by(CMD_MS as usize) {
+                now += Duration::from_millis(CMD_MS as u64);
+                for pkt in q.borrow_mut().to_server.drain(..) {
+                    link.depart(now, &pkt);
+                }
+                while tick <= now {
+                    while let Some(pkt) = link.take_outgoing(tick) {
+                        let read = vcod_server::engine::Arrival {
+                            now: tick,
+                            arrived: tick,
+                            read: tick,
+                        };
+                        sv.packet_read(common::ADDR, &pkt, read);
+                    }
+                    sv.tick(tick);
+                    for (_, pkt) in sv.take_outgoing() {
+                        link.arrive(tick, &pkt);
+                    }
+                    sv.frame_sent(tick);
+                    tick += Duration::from_secs_f64(SERVER_FRAME_MS / 1000.0);
+                }
+                while let Some(pkt) = link.take_incoming(now) {
+                    q.borrow_mut().to_client.push_back(pkt);
+                }
+                net.pump_at(now);
+                let snap = net.snapshots().newest().unwrap();
+                let newest = snap.server_time.raw();
+                let times = SnapTimes {
+                    newest,
+                    prev: None,
+                    num: snap.message_num,
+                };
+                let realtime = now.duration_since(t0).as_millis() as i32;
+                clock.update(realtime, times, 0);
+                for server_time in cmd_clock.due(clock.cmd_time(newest)) {
+                    ring.push(UserCmd {
+                        server_time,
+                        ..NULL_USERCMD
+                    });
+                }
+                let t = clock.server_time();
+                let (cg_snap, _) = net.snapshots().two_for_time(t).unwrap();
+                if ring.interrupted(p, cg_snap.ps.field_i32(p, "commandTime"), t) {
+                    first.get_or_insert(at);
+                }
+                if ring.packet_due(realtime, false, 30) {
+                    net.send_cmds(&ring.packet(realtime, 1));
+                }
+            }
+            first
+        };
+        let version = p.transport.version;
+        let mut slow = bad_link::delay(ping);
+        frames(&mut slow, 5000);
+        assert_eq!(frames(&mut slow, 5000), None, "{version}: {ping} ms");
+        let mut fast = bad_link::delay(0.0);
+        frames(&mut fast, 5000);
+        let ms = frames(&mut bad_link::dead(), 3000).expect("a dead link");
+        bad_link::check_interrupted(&format!("protocol {version}"), kept, ms);
+    }
 }
 
 /// Joins mp_carentan dm as axis, then presses each of `binds` a second apart, gated on

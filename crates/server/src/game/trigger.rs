@@ -2,7 +2,7 @@
 //! pass runs against them: a box query, then a contact against the trigger's
 //! own brushes.
 
-use crate::game::host::GameHost;
+use crate::game::host::{GameHost, HostExt};
 pub(crate) use crate::game::hulls::box_contacts_hulls;
 pub use crate::game::hulls::{BrushHull, model_brush_hulls};
 use crate::game::slot::ClientSlot;
@@ -346,46 +346,6 @@ pub const SPENT_FREE_MS: i32 = 100;
 pub const MULTIPLE_DEFAULT_WAIT_MS: i32 = 500;
 pub const ONCE_WAIT_MS: i32 = -1000;
 
-/// `SP_trigger_hurt` for a script `spawn`: no `model` key, so its brush is inline model 0, a copy
-/// of the whole world at the origin (combat doc 14.8), and the default alias and `dmg` 5 (5.9).
-pub fn spawn_scripted_hurt(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
-    let (mins, maxs) = host.model_bounds.first().copied().unwrap_or_default();
-    let shape = TriggerShape {
-        mins,
-        maxs,
-        model: Some(0),
-    };
-    let sound = hurt_sound_index(host, "world_hurt_me");
-    host.triggers
-        .register_hurt(id, shape, sound, spawnflags, 0.0);
-    default_hurt_dmg(host, cx, id);
-    link(host, cx, id, spawnflags);
-}
-
-/// `SP_trigger_multiple` and `SP_trigger_once` for a script `spawn` (combat doc 5.9.3): `wait` 0.5,
-/// always -1 for a `trigger_once`, and inline model 0 as [`spawn_scripted_hurt`]'s.
-pub fn spawn_scripted_multi(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    id: EntId,
-    kind: TriggerKind,
-    spawnflags: i32,
-) {
-    let (mins, maxs) = host.model_bounds.first().copied().unwrap_or_default();
-    let shape = TriggerShape {
-        mins,
-        maxs,
-        model: Some(0),
-    };
-    let wait = if kind == TriggerKind::Once {
-        ONCE_WAIT_MS
-    } else {
-        MULTIPLE_DEFAULT_WAIT_MS
-    };
-    host.triggers.register(id, kind, shape, wait);
-    link(host, cx, id, spawnflags);
-}
-
 /// The `wait` arm `Touch_Multi` and `Use_Multi` share (1.1d 0x65ad1). Takes one `rand()` for the
 /// `random` key vcod does not read, so the stream stays in step (map-cycle doc 4.8.1).
 pub fn arm_multi_wait(host: &mut GameHost, id: EntId, wait_ms: i32) {
@@ -620,19 +580,25 @@ pub fn contacts(
         return round.contacts(t_origin, exact.0, exact.1);
     }
     // The world's clip at the trigger's origin (combat doc 5.9).
-    if t.shape.model == Some(0)
-        && let Some(w) = host.world.as_ref()
-    {
-        let tr = w.collision.pusher_trace(
-            vcod_common::collision::Pusher::Copy(id.0),
-            centre,
-            centre,
-            -half,
-            half,
-            u32::MAX,
-            true,
-        );
-        return tr.startsolid || tr.allsolid;
+    if t.shape.model == Some(0) {
+        let at = centre - Vec3::from_array(t_origin);
+        let solid = match &host.ext {
+            HostExt::Cod1 => host.world.as_ref().map(|w| {
+                let copy = vcod_common::collision::Pusher::Copy(id.0);
+                let (w, boxed) = (&w.collision, !capsule);
+                let tr = w.pusher_trace(copy, centre, centre, -half, half, u32::MAX, boxed);
+                tr.startsolid || tr.allsolid
+            }),
+            HostExt::Cod2(c) => {
+                (c.clip.as_ref()).map(|c| c.trace(at, at, -half, half, !0).startsolid)
+            }
+            HostExt::Cod4(c) => {
+                (c.clip.as_ref()).map(|c| c.trace(at, at, -half, half, !0).startsolid)
+            }
+        };
+        if let Some(solid) = solid {
+            return solid;
+        }
     }
     match t
         .shape
@@ -866,8 +832,8 @@ pub fn aim_trace(
     }
 }
 
-/// The lookat trigger the segment enters first and where, through its
-/// brushes, or its box when it has none.
+/// The lookat trigger the segment enters first and where, through its brushes, the world's brushes
+/// at its origin (movers doc 19.1), or its box when it has none.
 pub fn lookat_on(host: &mut GameHost, cx: &mut Cx, start: Vec3, end: Vec3) -> Option<(f32, EntId)> {
     let rows: Vec<(EntId, Trigger)> = host
         .triggers
@@ -879,12 +845,16 @@ pub fn lookat_on(host: &mut GameHost, cx: &mut Cx, start: Vec3, end: Vec3) -> Op
     let mut best: Option<(f32, EntId)> = None;
     for (id, t) in rows {
         let origin = host.vec_field_at(cx, id, origin_atom).to_array();
-        let f = match t
-            .shape
-            .model
-            .and_then(|m| host.model_brushes.get(m as usize))
-        {
-            Some(hulls) if !hulls.is_empty() => {
+        let world = host.world.as_ref().filter(|_| t.shape.model == Some(0));
+        let hulls = (t.shape.model).and_then(|m| host.model_brushes.get(m as usize));
+        let f = match (world, hulls) {
+            (Some(w), _) => {
+                let copy = vcod_common::collision::Pusher::Copy(id.0);
+                let (point, mask) = (Vec3::ZERO, LOOKAT_MASK);
+                let tr = (w.collision).pusher_trace(copy, start, end, point, point, mask, true);
+                (tr.fraction < 1.0 || tr.startsolid).then_some(tr.fraction)
+            }
+            (_, Some(hulls)) if !hulls.is_empty() => {
                 segment_enters_hulls(start, end, Vec3::from(origin), hulls)
             }
             _ => {
@@ -901,6 +871,8 @@ pub fn lookat_on(host: &mut GameHost, cx: &mut Cx, start: Vec3, end: Vec3) -> Op
     best
 }
 
+/// `G_CheckForPreventFriendlyFire`'s first mask (0x4f945).
+const LOOKAT_MASK: u32 = 0x2000_0001;
 /// `G_CheckForPreventFriendlyFire`'s second mask, 0x22802001, with the
 /// `trigger_lookat` bit (0x20000000) and BODY taken out: the world half of it.
 const AIM_WORLD_MASK: u32 = 0x0080_2001;
@@ -911,7 +883,9 @@ pub fn entity_contact(host: &mut GameHost, cx: &mut Cx, a: EntId, b: EntId) -> b
     let origin_atom = cx.intern_folded("origin");
     let hulls_of = |host: &GameHost, id: EntId| {
         let m = host.triggers.get(id)?.shape.model?;
-        Some(m as usize).filter(|&m| host.model_brushes.get(m).is_some_and(|h| !h.is_empty()))
+        let brushes =
+            |&m: &usize| m == 0 || host.model_brushes.get(m).is_some_and(|h| !h.is_empty());
+        Some(m as usize).filter(brushes)
     };
     let (ma, mb) = (hulls_of(host, a), hulls_of(host, b));
     let (boxed, brushes, model) = match (ma, mb) {
@@ -939,11 +913,15 @@ pub fn entity_contact(host: &mut GameHost, cx: &mut Cx, a: EntId, b: EntId) -> b
             return boxes_overlap(ba, bb);
         }
     };
-    let (lo, hi) = abs_bounds_with_atom(host, cx, boxed, origin_atom);
-    let (lo, hi) = (Vec3::from_array(lo), Vec3::from_array(hi));
-    let at = Vec3::from_array(host.vec_field_at(cx, brushes, origin_atom).to_array());
+    let exact = abs_bounds_with_atom(host, cx, boxed, origin_atom);
     // `SVF_CAPSULE` (0x200) is on every client and nothing else here.
     let capsule = host.ents.get(boxed).is_some_and(|e| e.client.is_some());
+    if model == 0 {
+        let t = host.triggers.get(brushes).copied();
+        return t.is_some_and(|t| contacts(host, cx, brushes, &t, exact, capsule));
+    }
+    let (lo, hi) = (Vec3::from_array(exact.0), Vec3::from_array(exact.1));
+    let at = Vec3::from_array(host.vec_field_at(cx, brushes, origin_atom).to_array());
     let contact = if capsule {
         capsule_contacts_hulls
     } else {
@@ -1179,7 +1157,8 @@ mod tests {
     /// Object model doc 22.
     #[test]
     fn a_wedge_is_touched_by_its_brush_and_not_by_the_bulge_of_its_box() {
-        let (mut vm, mut host) = crate::game::testing::fixture();
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = crate::game::testing::clients(&mut vm, &["allies"], |_| "p".into());
         vm.with_cx(|cx| {
             let zone = place_wedge(&mut host, cx);
             let at = |host: &mut GameHost, cx: &mut Cx, p: [f32; 3]| touched(host, cx, 0, p);
@@ -1192,6 +1171,48 @@ mod tests {
                 at(&mut host, cx, [200.0, 200.0, 4.0]).is_empty(),
                 "inside the bounding box, 70-odd units clear of the brush"
             );
+
+            // A map's triggers without a `model` (movers doc 19.1): the 16 thick floor, moved.
+            host.world = Some(std::rc::Rc::new(crate::world::World::bare(
+                vcod_common::collision::test_world(&[]),
+            )));
+            host.model_bounds[0] = ([-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0]);
+            let classes = ["multiple", "once", "hurt", "use", "lookat", "damage"];
+            let blocks = classes.map(|c| {
+                format!("{{\n\"classname\" \"trigger_{c}\"\n\"origin\" \"0 0 300\"\n}}\n")
+            });
+            let lump = format!("{{\n\"classname\" \"worldspawn\"\n}}\n{}", blocks.concat());
+            crate::game::spawn::spawn_entities_from_string(&mut host, cx, &lump).unwrap();
+            let bare: Vec<EntId> = host.triggers.iter().map(|(id, _)| id).skip(1).collect();
+            let player = host.ents.handle(0).unwrap();
+            let origin = cx.intern_folded("origin");
+            for (p, inside) in [
+                ([700.0, -700.0, 290.0], true),
+                ([700.0, -700.0, 303.0], false),
+            ] {
+                let mut hit = at(&mut host, cx, p);
+                hit.sort();
+                assert_eq!(
+                    hit,
+                    bare[..if inside { 3 } else { 0 }],
+                    "no `model`, at {p:?}"
+                );
+                host.set_field(cx, player, origin, Value::Vector(p))
+                    .unwrap();
+                for (&id, class) in bare.iter().zip(classes) {
+                    let contact = entity_contact(&mut host, cx, player, id);
+                    assert_eq!(
+                        contact, inside,
+                        "isTouching a bare trigger_{class} at {p:?}"
+                    );
+                }
+            }
+            use vcod_common::net::{msg::EsField, protocol::PROTOCOL_V1};
+            let wire = crate::game::wire::baseline_entities(&mut host, cx, &PROTOCOL_V1);
+            for id in &bare {
+                let solid = wire[&id.0].get(&PROTOCOL_V1, EsField::Solid);
+                assert_eq!(solid, 0xff_ffff, "a brush on the wire");
+            }
         });
     }
 
