@@ -53,7 +53,8 @@ impl<T> fmt::Debug for Id<T> {
     }
 }
 
-/// How many assets of a type 1.7 holds, over all its zones (cod4-fastfile.md 11.1).
+/// How many assets of a type a zone may hold: 1.7's pool for what a map has once, else four times
+/// it, as a mod for a CoD4x server may bring more than 1.7 takes (cod4-fastfile.md 11.1).
 pub(crate) trait Pooled {
     const POOL: usize;
 }
@@ -97,7 +98,7 @@ macro_rules! assets {
 
         $(
             impl Pooled for $ty {
-                const POOL: usize = $pool;
+                const POOL: usize = if $pool <= 2 { $pool } else { 4 * $pool };
             }
             impl From<Id<$ty>> for AssetRef {
                 fn from(id: Id<$ty>) -> Self {

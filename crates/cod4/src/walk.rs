@@ -1056,13 +1056,13 @@ mod tests {
             let mut body = le(&[0, 0, tables as u32, u32::MAX]);
             body.extend(le(&[0x20, u32::MAX].repeat(tables)));
             body.extend(vec![0; 16 * tables]);
-            fastfile(&[64, 0, 0, 0, 4096, 0, 0, 0, 0], &body)
+            fastfile(&[64, 0, 0, 0, 1 << 14, 0, 0, 0, 0], &body)
         };
-        let data = zone(50);
+        let data = zone(200);
         let w = walk(Zone::open(&data[..]).unwrap(), Keep::None).unwrap();
-        assert_eq!(w.assets.string_tables.len(), 50);
-        let e = walk_err(&zone(51));
-        assert!(e.contains("more than 50 StringTables"), "{e}");
+        assert_eq!(w.assets.string_tables.len(), 200);
+        let e = walk_err(&zone(201));
+        assert!(e.contains("more than 200 StringTables"), "{e}");
     }
 
     #[test]

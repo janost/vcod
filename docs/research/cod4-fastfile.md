@@ -548,8 +548,12 @@ vcod refuses a zone past these bounds before it allocates anything: a
   curves, 1200 loaded sounds, 1 of each map type (2 map_ents), 32 light defs, 16
   fonts, 128 menufiles, 640 menus, 6144 localize, 128 weapons, 400 effects, 4
   impact tables, 1024 rawfiles, 50 string tables. VERIFIED (the tables). vcod
-  refuses one zone past them. The stock zones and the five mods' stay under each:
-  116 weapons in common_mp, 728 xmodels in armada, 290 menus in ui_mp are nearest.
+  refuses one zone with more map parts than that, and with more than four times
+  the pool of any other type: a CoD4x server's mod may bring more than 1.7
+  takes, by how much is not known here. What the wire can name stays as it is:
+  127 weapons, which the server refuses to pass when a script registers one. The
+  stock zones and the five mods' stay under 1.7's own numbers: 116 weapons in
+  common_mp, 728 xmodels in armada, 290 menus in ui_mp are nearest.
   VERIFIED (a walk of each).
 
 ### 11.2 How much a zone's records may list
@@ -563,7 +567,7 @@ zones, four mods' and a user map the largest are (VERIFIED, a walk of each):
 | string table cells | 2244 | `mp/statstable.csv` | 65536 |
 | elements of an effect | 32 | `misc/hunted_vl_od_sml` | 256 |
 | items of a menu | 221 | `menu_cac_assault` | 2048 |
-| static models | 22916 | blackout | 262144 |
+| static models, drawn or clipped | 22916 | blackout | 262144 each |
 | primary lights | 140 | cargoship | 255, a byte names one |
 | lightmaps | 4 | jeepride | 31, each image named once |
 | reflection probes | 99 | launchfacility_b | 256, each image named once |
