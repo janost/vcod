@@ -374,6 +374,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
         let ps = vcod_cod2::pmove::PlayerState::spawn(moved.into(), angles[1], 0);
         let c = &mut c2.clients[slot];
         c.flags = crate::game::cod2_cmds::FL_SPAWN;
+        c.offhand = 0;
         c.view_angles = angles;
         c.body = (mode == SpawnMode::Player).then(|| crate::game::cod2_blast::BlastBody::of(&ps));
     }

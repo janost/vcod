@@ -132,9 +132,12 @@ impl Cod2Level {
             ps!("offHandIndex"),
             u32::from(host.cod2().clients[slot].offhand),
         );
+        // `ClientEndFrame`'s playing arm alone copies `setViewModel`'s word (0x80f76b2).
+        let watches = (pm_type::SPECTATOR..=pm_type::INTERMISSION).contains(&p.ps.pm_type);
+        let hands = host.clients.get(slot).filter(|_| !watches);
         set(
             ps!("viewmodelIndex"),
-            host.clients.get(slot).map(|c| c.viewmodel).unwrap_or(0) as u32,
+            hands.map_or(0, |c| c.viewmodel) as u32,
         );
         let shock = host.clients.get(slot).map_or([0; 3], |c| c.life.shellshock);
         set(ps!("shellshockIndex"), shock[0] as u32);
@@ -142,7 +145,7 @@ impl Cod2Level {
         set(ps!("shellshockDuration"), shock[2] as u32);
         // The use pass runs in the playing arm only: a spectator keeps `ClientSpawn`'s 0
         // (cod2-protocol.md 15.6). A dead body's pass resets it to -1 (cod2-turrets.md 14).
-        if (pm_type::SPECTATOR..=pm_type::INTERMISSION).contains(&p.ps.pm_type) {
+        if watches {
             set(ps!("cursorHintString"), 0);
         }
         // `PM_Weapon`'s half of the playerstate.
@@ -254,7 +257,8 @@ impl Cod2Level {
     /// [`Self::player_entity`] for any client in the world, the dead
     /// included: what `cloneplayer` copies. `None` for a spectator.
     pub fn body_entity(&self, slot: usize) -> Option<EntityState> {
-        let ps = &self.players.get(slot)?.as_ref()?.ps;
+        let player = self.players.get(slot)?.as_ref()?;
+        let ps = &player.ps;
         if matches!(ps.pm_type, pm_type::SPECTATOR | pm_type::INTERMISSION) {
             return None;
         }
@@ -293,10 +297,7 @@ impl Cod2Level {
             eflags &= !0x40000;
         }
         seti(es!("eFlags"), eflags);
-        if ps.pm_type < pm_type::DEAD {
-            let (mins, maxs) = ps.stance_box();
-            seti(es!("solid"), pack_solid(mins, maxs));
-        }
+        seti(es!("solid"), player.solid);
         seti(es!("clientNum"), slot as i32);
         seti(es!("groundEntityNum"), ps.ground_entity_num & 0xffff);
         seti(es!("leanf"), ps.leanf.to_bits() as i32);
@@ -320,7 +321,7 @@ impl Cod2Level {
         }
         // The playerstate's ring less the events kept for the client's own ears
         // (`BodyEvents::copy_from`).
-        let ring = &self.players.get(slot)?.as_ref()?.body_events;
+        let ring = &player.body_events;
         seti(es!("eventSequence"), ring.sequence & 0xff);
         for k in 0..4 {
             seti(es!(4 "events")[k], ring.events[k]);
@@ -543,9 +544,13 @@ pub fn bare_client_state(slot: usize, name: &str) -> ClientState2 {
 /// `TEAM_SPECTATOR` in a client state's `team`.
 const TEAM_SPECTATOR: u32 = 3;
 
-/// `SV_LinkEntity`'s packed box (0x809c63a): the middle byte is `1 - mins.z`, not 1.1's `-mins.z`
-/// (cod2-protocol.md 15.6).
-fn pack_solid(mins: glam::Vec3, maxs: glam::Vec3) -> i32 {
+/// `SV_LinkEntity`'s packed box (0x809c63a), 0 for contents that are no body: the middle byte is
+/// `1 - mins.z`, not 1.1's `-mins.z` (cod2-protocol.md 15.6).
+pub(super) fn pack_solid(ps: &vcod_cod2::pmove::PlayerState, contents: u32) -> i32 {
+    if contents & (vcod_common::movetrace::CONTENTS_BODY | 1) == 0 {
+        return 0;
+    }
+    let (mins, maxs) = ps.stance_box();
     let b = |v: f32| (v as i32).clamp(1, 255);
     b(32.0 + maxs.z) << 16 | b(1.0 - mins.z) << 8 | b(maxs.x)
 }

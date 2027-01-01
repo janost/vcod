@@ -576,6 +576,13 @@ playing client before the push test. VERIFIED. The living pmove mask
 0x2810011 meets 0x2000000, so a body that is not mid-push stops other
 players' moves. VERIFIED, the mask.
 
+`solid` follows at the next link: with contents 0x4000000 `SV_LinkEntity`
+stores 0 (0x809c67c, 0x809c79e), and the box again once an end frame found
+the two apart. VERIFIED, the instructions and recordings off retail's server:
+about 1 s of `solid` 0 for two players set into each other. So the clients'
+own moves pass through the other man too. `player_die` links him the same
+way (0x8101a45, 0x8101ac4). 1.7 keeps the box (recordings).
+
 vcod: `game::stuck::stuck_in_client` under `StuckRules::Cod2`, run from the CoD2 server's end
 frame per slot for a client with health; `Cod2Player::contents` holds
 `r.contents`, and every cmd's move clips the other clients whose
