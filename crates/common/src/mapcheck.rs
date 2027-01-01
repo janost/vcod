@@ -53,11 +53,32 @@ impl MapWorld {
     /// [`Self::checked`] of a world whose `verts` draw vertices and draw `indices` its loader still
     /// holds.
     pub fn check_over(&self, verts: usize, indices: &[u16]) -> Result<()> {
+        self.check_counts()?;
         self.check_drawn(verts, indices)?;
         self.check_cells()?;
         self.check_occluders()?;
         self.check_solid()?;
         self.check_partitions()
+    }
+
+    /// Each count past which a load or a frame that goes through two of them no longer ends soon.
+    /// The largest of 434 maps of the five games, the single-player ones too, in the comments
+    /// (bsp-ibsp59-format.md, "How large a map is").
+    fn check_counts(&self) -> Result<()> {
+        for (what, n, max) in [
+            ("materials", self.materials.len(), 1 << 13),     // 675
+            ("surfaces", self.soups.len(), 1 << 19),          // 49,882
+            ("cull groups", self.cull_groups.len(), 1 << 18), // 22,311
+            ("cells", self.cells.len(), 1 << 10),             // 147
+            ("portals", self.portals.len(), 1 << 13),         // 868
+            ("occluders", self.occluders.len(), 1 << 9),      // 49
+            ("brushes", self.brushes.len(), 1 << 18),         // 22,700
+            ("models", self.models.len(), 1 << 12),           // 497
+            ("entity bytes", self.entities.len(), 24 << 20),  // 3.2 MB
+        ] {
+            ensure!(n <= max, "{n} {what}, past {max}");
+        }
+        Ok(())
     }
 
     fn check_drawn(&self, verts: usize, idx: &[u16]) -> Result<()> {
@@ -285,5 +306,27 @@ impl MapWorld {
         runs("leaf", "partitions", run, listed.len(), ONCE)?;
         let run = self.models.iter().map(|m| m.partitions);
         runs("model", "partitions", run, listed.len(), ONCE)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mapworld::Material;
+
+    #[test]
+    fn a_map_of_too_many_materials_is_refused() {
+        let material = Material {
+            name: "a".into(),
+            surface_flags: 0,
+            content_flags: 0,
+        };
+        let map = |n| MapWorld {
+            materials: vec![material.clone(); n],
+            ..MapWorld::default()
+        };
+        assert!(map(1 << 13).check_counts().is_ok());
+        let e = map((1 << 13) + 1).check_counts().unwrap_err();
+        assert!(e.to_string().contains("materials, past"), "{e}");
     }
 }

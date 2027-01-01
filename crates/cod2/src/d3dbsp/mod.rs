@@ -732,7 +732,9 @@ impl D3dBsp {
             entities,
         };
         bsp.validate()?;
-        crate::world::drawn_records(&bsp).check_over(bsp.verts.len(), &bsp.indices)?;
+        let drawn = crate::world::drawn_records(&bsp);
+        treecheck::check_drawn_indices(drawn.soups.iter().map(|s| s.index_count.into()))?;
+        drawn.check_over(bsp.verts.len(), &bsp.indices)?;
         Ok(bsp)
     }
 
