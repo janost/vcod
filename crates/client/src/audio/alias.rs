@@ -32,19 +32,40 @@ pub enum Channel {
     Auto2d,
 }
 
+/// What a voice's channel decides: a [`Channel`]'s, or a CoD4 `channels.def` row's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChannelRow {
+    /// Its place in the game's table, and in [`ChannelVolumes`].
+    pub index: u8,
+    /// Heard from its place; the others are 2D.
+    pub spatial: bool,
+    /// One sound an entity: a new one ends the last.
+    pub restricted: bool,
+    /// A full pool gives up no voice of a higher one than the newcomer's.
+    pub priority: i32,
+    /// At this many voices of the row a new one does not start.
+    pub max_voices: u8,
+}
+
 impl Channel {
-    /// False for the 2D channels `menu, local, music, announcer, shellshock`
-    /// (research doc, section 2).
-    pub fn is_spatial(self) -> bool {
-        !matches!(
-            self,
-            Channel::Menu
-                | Channel::Auto2d
-                | Channel::Local
-                | Channel::Music
-                | Channel::Announcer
-                | Channel::Shellshock
-        )
+    /// The 2D channels are `menu, local, music, announcer, shellshock` (research doc, section 2)
+    /// and `auto2d`.
+    pub fn row(self) -> ChannelRow {
+        ChannelRow {
+            index: self as u8,
+            spatial: !matches!(
+                self,
+                Channel::Menu
+                    | Channel::Auto2d
+                    | Channel::Local
+                    | Channel::Music
+                    | Channel::Announcer
+                    | Channel::Shellshock
+            ),
+            restricted: !matches!(self, Channel::Auto | Channel::Auto2d),
+            priority: self as i32,
+            max_voices: u8::MAX,
+        }
     }
 
     pub fn parse(s: &str) -> Option<Channel> {
@@ -89,9 +110,7 @@ pub struct AliasRow {
     pub pitch: (f32, f32),
     /// `(dist_min, dist_max)`, never `0` (research doc, section 1c fix-up).
     pub dist: (f32, f32),
-    pub channel: Channel,
-    /// Its place in [`ChannelVolumes`].
-    pub volume_row: usize,
+    pub channel: ChannelRow,
     pub streamed: bool,
     pub looping: bool,
     pub probability: u32,
@@ -174,9 +193,9 @@ pub const MAX_PROBABILITY: u32 = 1_000_000;
 #[derive(Debug)]
 pub enum Pick<'a> {
     Unknown,
-    /// A `null.wav` row (research doc, section 1f). It still counts for the
-    /// no-repeat rule, so its index comes back like any pick.
-    Silent,
+    /// A `null.wav` row (research doc, section 1f), which still counts for the
+    /// no-repeat rule, so its index comes back like any pick; `None` with no row.
+    Silent(Option<&'a AliasRow>),
     Row(&'a AliasRow),
 }
 
@@ -360,8 +379,7 @@ impl AliasTable {
                 vol: (vol_min, vol_max),
                 pitch: (pitch_min, pitch_max),
                 dist: (dist_min, dist_max),
-                channel,
-                volume_row: channel as usize,
+                channel: channel.row(),
                 streamed: cell("type").eq_ignore_ascii_case("streamed"),
                 looping: cell("loop").eq_ignore_ascii_case("looping"),
                 probability,
@@ -547,7 +565,7 @@ impl AliasTable {
         let Some(max) = admitted.iter().map(|&i| counts[i]).max() else {
             // No row admits the distance: the lookup (0x436710) comes back
             // empty and nothing plays.
-            return Pick::Silent;
+            return Pick::Silent(None);
         };
         let fresh = |i: usize| counts[i] != max;
         let skip_max = admitted.len() > 2 && admitted.iter().any(|&i| fresh(i));
@@ -573,7 +591,7 @@ fn draw(rows: &[AliasRow], roll: f32, open: impl Fn(usize) -> bool) -> (Pick<'_>
     if total == 0 {
         // No row admits the distance: retail's pick is empty and nothing plays
         // (0x436710).
-        return (Pick::Silent, None);
+        return (Pick::Silent(None), None);
     }
     let mut target = (fguard::clamp(roll, 0.0, 0.999_999) * total as f32) as u64;
     for (i, r) in rows.iter().enumerate() {
@@ -582,7 +600,7 @@ fn draw(rows: &[AliasRow], roll: f32, open: impl Fn(usize) -> bool) -> (Pick<'_>
         }
         if target < u64::from(r.probability) {
             let pick = if is_null_file(&r.file) {
-                Pick::Silent
+                Pick::Silent(Some(r))
             } else {
                 Pick::Row(r)
             };
@@ -627,7 +645,7 @@ mod tests {
         assert_eq!(r.vol, (1.25, 1.35));
         assert_eq!(r.pitch, (0.9, 1.05));
         assert_eq!(r.dist, (7.0, 7800.0));
-        assert_eq!(r.channel, Channel::Weapon);
+        assert_eq!(r.channel, Channel::Weapon.row());
         assert!(!r.streamed && !r.looping);
         assert_eq!(r.probability, 1);
         assert_eq!(r.master_slave, MasterSlave::None);
@@ -645,7 +663,7 @@ mod tests {
         assert_eq!(amb.vol, (0.7, 0.7)); // vol_max blank = vol_min
         assert_eq!(amb.pitch, (1.0, 1.0));
         assert_eq!(amb.dist, (120.0, 600.0)); // dist_min blank -> 120, dist_max blank -> 5x
-        assert_eq!(amb.channel, Channel::Local);
+        assert_eq!(amb.channel, Channel::Local.row());
         assert!(amb.streamed && amb.looping);
         assert_eq!(amb.loadspec, "all_mp");
         let pump = &t.get("rocket_fuel_pump_loop").unwrap()[0];
@@ -745,7 +763,7 @@ mod tests {
         assert_eq!(file(-1.0), "weapons/mg42/mg42_loop02.wav");
         assert!(matches!(
             t.pick_lod("weap_mg42_loop", 0.5, &mut Vec::new(), 9000.0),
-            Pick::Silent
+            Pick::Silent(_)
         ));
         let idle = &t.get("panzeriv_idle_low").unwrap()[0];
         assert_eq!(idle.lod, (-1.0, -1.0));
@@ -761,7 +779,7 @@ mod tests {
         assert_eq!(r.probability, 3);
         assert_eq!(r.file, "voice/hi.wav");
         assert_eq!(r.vol, (0.5, 0.5));
-        assert_eq!(r.channel, Channel::Voice);
+        assert_eq!(r.channel, Channel::Voice.row());
     }
 
     #[test]
@@ -771,7 +789,7 @@ mod tests {
         );
         let t = AliasTable::parse_csv(&text, "test");
         assert_eq!(t.len(), 2); // badchan keeps the row with Channel::Auto, ok too
-        assert_eq!(t.get("badchan").unwrap()[0].channel, Channel::Auto);
+        assert_eq!(t.get("badchan").unwrap()[0].channel, Channel::Auto.row());
         // A blank first cell is ignored like a comment; only "nofile" counts.
         assert_eq!(t.skipped, 1);
     }
@@ -888,11 +906,11 @@ mod tests {
         assert_eq!(idx, Some(1));
 
         let (p, idx) = t.pick("w", 0.5, None);
-        assert!(matches!(p, Pick::Silent));
+        assert!(matches!(p, Pick::Silent(_)));
         assert_eq!(idx, Some(2));
 
         let (p, idx) = t.pick("w", 0.999, None);
-        assert!(matches!(p, Pick::Silent));
+        assert!(matches!(p, Pick::Silent(_)));
         assert_eq!(idx, Some(2));
 
         // With 3+ rows the last-played row is excluded and the weights
@@ -927,20 +945,23 @@ mod tests {
         let t = AliasTable::load(&fs);
         assert!(t.len() > 1500, "{} names", t.len());
         let th = &t.get("weap_thompson_fire").unwrap()[0];
-        assert_eq!((th.dist, th.channel), ((7.0, 7800.0), Channel::Weapon));
+        assert_eq!(
+            (th.dist, th.channel),
+            ((7.0, 7800.0), Channel::Weapon.row())
+        );
         let wb = t.get("whizby").unwrap();
         assert!(
             wb.iter()
                 .any(|r| r.file == "null.wav" && r.probability == 5)
         );
         let amb = &t.get("ambient_mp_carentan").unwrap()[0];
-        assert!(amb.streamed && amb.looping && amb.channel == Channel::Local);
+        assert!(amb.streamed && amb.looping && amb.channel == Channel::Local.row());
         // pak1 has a `local` row on every install; the Deluxe paks add an
         // `auto` one (iw_sound2.csv). See `AudioSystem::crossfade_ambient`.
         let ooa = t.get("player_out_of_ammo").unwrap();
-        assert!(ooa.iter().any(|r| r.channel == Channel::Local));
+        assert!(ooa.iter().any(|r| r.channel == Channel::Local.row()));
         if ooa.len() > 1 {
-            assert!(ooa.iter().any(|r| r.channel == Channel::Auto));
+            assert!(ooa.iter().any(|r| r.channel == Channel::Auto.row()));
         }
         // Retail csvs carry blank-first-cell rows after the header; those are
         // comments, not `skipped`.

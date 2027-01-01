@@ -42,7 +42,7 @@ use crate::audio::alias::{AliasRow, AliasTable, Pick};
 use crate::audio::bank::SoundBank;
 use crate::audio::cues::{Cue, CueCtx, Source};
 use crate::audio::handle::{Handle, Waiting, start_sound};
-use crate::audio::spatial::{Listener, amplitude_db};
+use crate::audio::spatial::{Listener, Miles};
 use crate::audio::voices::{NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
 use crate::fx::sim::{FxSound, Rng, TagPose};
@@ -220,12 +220,18 @@ pub(crate) enum AmbientRule {
 pub(crate) struct AudioProfile {
     pub(crate) aliases: AliasSource,
     pub(crate) volume_scale: f32,
+    pub(crate) miles: Miles,
     /// CoD2's slave fade, which CoD4 keeps (docs/research/cod2-sound.md 5.1).
     pub(crate) slave_lerp: bool,
     /// CoD4: a secondary alias starts its own in turn (iw3mp.exe 0x5c3b5f;
     /// cod4-sound.md 4). Off, CoD2's: one secondary, refused when it names its
     /// own.
     pub(crate) chain_secondaries: bool,
+    /// CoD4: a `null.wav` of a restricted row ends that row's voices on its entity
+    /// (cod4-sound.md 3.1).
+    pub(crate) silent_row_ends: bool,
+    /// CoD4's voice pools (cod4-sound.md 3.1).
+    pub(crate) cod4_pools: bool,
     pub(crate) ambient: AmbientRule,
     /// United Offensive: `loopFireSound`, the sound blends and the `lod` pick.
     pub(crate) uo: bool,
@@ -236,8 +242,11 @@ impl AudioProfile {
     pub(crate) const COD1: AudioProfile = AudioProfile {
         aliases: AliasSource::Cod1Csv,
         volume_scale: VOLUME_SCALE,
+        miles: Miles::Cod1,
         slave_lerp: false,
         chain_secondaries: false,
+        silent_row_ends: false,
+        cod4_pools: false,
         ambient: AmbientRule::Crossfade,
         uo: false,
     };
@@ -252,6 +261,7 @@ impl AudioProfile {
     pub(crate) const COD2: AudioProfile = AudioProfile {
         aliases: AliasSource::Cod2Csv,
         volume_scale: COD2_VOLUME_SCALE,
+        miles: Miles::Cod2,
         slave_lerp: true,
         ..AudioProfile::COD1
     };
@@ -261,8 +271,11 @@ impl AudioProfile {
     pub(crate) const COD4: AudioProfile = AudioProfile {
         aliases: AliasSource::Zones,
         volume_scale: COD4_VOLUME_SCALE,
+        miles: Miles::Cod4,
         slave_lerp: true,
         chain_secondaries: true,
+        silent_row_ends: true,
+        cod4_pools: true,
         ambient: AmbientRule::CrossfadeBoth,
         ..AudioProfile::COD1
     };
@@ -425,6 +438,9 @@ impl AudioSystem {
         let mut table = VoiceTable::new();
         if profile.slave_lerp {
             table.use_slave_lerp();
+        }
+        if profile.cod4_pools {
+            table.use_cod4_pools();
         }
         AudioSystem {
             profile,
@@ -916,7 +932,17 @@ impl AudioSystem {
         };
         let row = match pick {
             Pick::Row(r) => Some(r.clone()),
-            Pick::Silent => None,
+            Pick::Silent(r) => {
+                let silent = r.filter(|_| self.profile.silent_row_ends);
+                if let Some((row, dist_max)) = silent.map(|r| (r.channel, r.dist.1))
+                    && !(row.spatial && cue.source.pos().distance(self.listener.pos) > dist_max)
+                {
+                    for id in self.table.ended_by(&cue.source, row) {
+                        self.stop_voice(id);
+                    }
+                }
+                None
+            }
             Pick::Unknown => {
                 self.stats.misses += 1;
                 if self.missed.insert(key) {
@@ -1015,9 +1041,9 @@ impl AudioSystem {
         if master {
             row.master_slave = alias::MasterSlave::Master;
         }
-        // the secondary starts first, from the same place: CoD2 refuses one with its own
-        // (cod2-sound.md 3), CoD4 goes down the chain (0x5c3b5f, cod4-sound.md 4)
-        let mut secondary = Vec::new();
+        // Its secondary plays from the same place: CoD2 refuses one with its own
+        // (cod2-sound.md 3), CoD4 goes down the chain (0x5c3b5f, cod4-sound.md 4).
+        let mut chain = Vec::new();
         let mut seen = vec![row.name.to_ascii_lowercase()];
         let mut next = row.secondary.clone();
         while let Some(second) = next.take() {
@@ -1050,18 +1076,35 @@ impl AudioSystem {
                 );
                 break;
             }
-            secondary.extend(self.start_picked(fs, r, sub, count_cull, 0.0));
+            chain.push((r, sub));
         }
+        let mut play_chain = |a: &mut AudioSystem| -> Vec<VoiceId> {
+            let links = std::mem::take(&mut chain).into_iter();
+            links
+                .filter_map(|(r, sub)| a.start_picked(fs, r, sub, count_cull, 0.0))
+                .collect()
+        };
         // In a game the end-of-frame reaper (syscall 0xd2, 0x44e600) ends a
         // loop nobody refreshes, so a menu's looping music stops at once.
         if menu && row.looping {
             if self.in_game() {
-                return (None, secondary);
+                return (None, play_chain(self));
             }
             self.menu_loop = Some(cue.alias.clone());
         }
         let subtitle = row.subtitle.clone();
-        let Some(started) = self.start_picked(fs, row, cue, count_cull, 0.0) else {
+        // CoD4's primary starts first (0x5c3a5e, then 0x5c3bdb), so a secondary on its own
+        // restricted row ends it.
+        let primary_first = self.profile.chain_secondaries;
+        let mut secondary = Vec::new();
+        if !primary_first {
+            secondary = play_chain(self);
+        }
+        let started = self.start_picked(fs, row, cue, count_cull, 0.0);
+        if primary_first {
+            secondary = play_chain(self);
+        }
+        let Some(started) = started else {
             return (None, secondary);
         };
         // `CG_PlaySoundAliasByName` (Mac 0x144474) prints the subtitle for
@@ -1099,7 +1142,7 @@ impl AudioSystem {
         let row_delay_s = row.start_delay_ms as f32 / 1000.0;
         // Start-time cull, `FUN_0044d670` @ `CoDMP.exe 0x44d670` (research
         // doc, section 3). There is no later cull.
-        if row.channel.is_spatial() && emitter.distance(self.listener.pos) > row.dist.1 {
+        if row.channel.spatial && emitter.distance(self.listener.pos) > row.dist.1 {
             if count_cull {
                 self.stats.culled += 1;
             }
@@ -1145,7 +1188,6 @@ impl AudioSystem {
             NewVoice {
                 source,
                 channel: row.channel,
-                volume_row: row.volume_row,
                 volume,
                 dist: row.dist,
                 curve: row.curve.clone(),
@@ -1159,14 +1201,15 @@ impl AudioSystem {
                         if num == cues::MUSIC_ENTITY || cues::AMBIENT_SLOTS.contains(&num)
                 ),
             },
+            &self.listener,
             |id| {
                 self.handles
                     .get(&id)
                     .is_some_and(|h| h.state() == PlaybackState::Stopped)
             },
         ) else {
-            // Every slot was held by voices this sound may not steal;
-            // retail's allocator comes up empty in the same case.
+            // Its row is at its limit, or every slot was held by voices this sound
+            // may not steal; retail's allocator comes up empty in the same case.
             self.stats.drops += 1;
             return None;
         };
@@ -1207,38 +1250,41 @@ impl AudioSystem {
             self.handles.insert(id, Handle::Waiting(waiting));
             return self.start_waiting(id).then_some(id);
         }
-        let (db, pan) = self.first_place(id);
         // The bank already counted and warned about a failure, here too.
         let decoder = self.bank.open_stream(fs, &row.file);
+        let stereo = decoder.as_ref().is_some_and(|d| d.stereo());
+        self.table.set_stereo(id, stereo);
+        let sides = self.first_sides(id);
         let started = decoder.zip(self.manager.as_mut()).map(|(decoder, m)| {
             let data = StreamingSoundData::from_decoder(decoder);
-            start_sound!(m, data, Stream, db, pan, pitch, start, from_s, row.looping)
+            start_sound!(m, data, Stream, sides, pitch, start, from_s, row.looping)
         });
         self.keep_started(id, started).then_some(id)
     }
 
-    /// The gain in dB and the pan a voice's first audio chunk plays at.
-    fn first_place(&self, id: VoiceId) -> (f32, f32) {
+    /// The gains a voice's first audio chunk plays at.
+    fn first_sides(&self, id: VoiceId) -> (f32, f32) {
         self.table
             .update_one(id, &self.listener, self.master())
-            .map(|u| (amplitude_db(u.gain), u.pan))
             // Unreachable; silence if it ever is.
-            .unwrap_or((-60.0, 0.0))
+            .map_or((0.0, 0.0), |u| self.profile.miles.sides(&u))
     }
 
     /// Puts a voice whose file is decoded by now on the mixer, where it stands; one whose file
     /// still decodes waits on. `false` ends one that cannot play.
     fn start_waiting(&mut self, id: VoiceId) -> bool {
-        let (db, pan) = self.first_place(id);
         let Some(Handle::Waiting(w)) = self.handles.get(&id) else {
             return true;
         };
-        let Poll::Ready(data) = self.bank.decoded(&w.file) else {
+        let Poll::Ready(file) = self.bank.decoded(&w.file) else {
             return true;
         };
-        let started = data.cloned().zip(self.manager.as_mut()).map(|(data, m)| {
+        self.table.set_stereo(id, file.is_some_and(|d| d.stereo));
+        let data = file.map(|d| d.data.clone());
+        let sides = self.first_sides(id);
+        let started = data.zip(self.manager.as_mut()).map(|(data, m)| {
             start_sound!(
-                m, data, Static, db, pan, w.pitch, w.start, w.from_s, w.looping
+                m, data, Static, sides, w.pitch, w.start, w.from_s, w.looping
             )
         });
         self.keep_started(id, started)
@@ -1422,7 +1468,7 @@ impl AudioSystem {
         for id in self.handles.iter().filter_map(waiting).collect::<Vec<_>>() {
             self.start_waiting(id);
         }
-        let master = self.master();
+        let (master, miles) = (self.master(), self.profile.miles);
         let handles = &mut self.handles;
         self.table.retain(|id| {
             handles
@@ -1463,8 +1509,7 @@ impl AudioSystem {
             };
             for u in self.table.update(&self.listener, &positions, &axes, master) {
                 if let Some(h) = handles.get_mut(&u.id) {
-                    h.set_volume(amplitude_db(u.gain));
-                    h.set_panning(u.pan);
+                    h.set_sides(miles.sides(&u));
                 }
             }
         }
@@ -1520,8 +1565,7 @@ mod tests {
         let (_, mut a) = system(ROWS, "mp_carentan");
         let v = voices::NewVoice {
             source: Source::Point(Vec3::ZERO),
-            channel: crate::audio::alias::Channel::Auto,
-            volume_row: 0,
+            channel: alias::Channel::Auto.row(),
             volume: 1.0,
             dist: (100.0, 1100.0),
             curve: None,
@@ -1531,7 +1575,7 @@ mod tests {
             duration_ms: Some(500),
             protected: false,
         };
-        assert!(a.table.add(v, |_| false).is_some());
+        assert!(a.table.add(v, &Listener::default(), |_| false).is_some());
         a.stop_all();
         assert!(a.table.is_empty());
     }
@@ -1757,7 +1801,9 @@ mod tests {
             for x in 0..4 {
                 if x == 2 {
                     assert_eq!(a.stats.plays, 0, "it waits");
-                    decode.send(Some(bank::tests::silence(2205))).unwrap();
+                    let mut file = bank::tests::silence(2205);
+                    file.stereo = true;
+                    decode.send(Some(file)).unwrap();
                     a.bank.get(&fs, "a.wav");
                 }
                 a.step(&HashMap::from([(5, Vec3::X * x as f32)]), &none);
@@ -1765,6 +1811,8 @@ mod tests {
                 assert_eq!(at, Some(Vec3::new(x as f32, 0.0, 32.0)), "{profile:?}");
             }
             assert_eq!(a.stats.plays, 1, "{profile:?}");
+            let update = a.table.update_one(a.loops.entity[&5].id, &a.listener, 1.0);
+            assert!(update.unwrap().stereo, "{profile:?}: the file's channels");
         }
     }
 
@@ -2247,8 +2295,7 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// The dB kira gets stops at the ceiling; a UO blend of -1e9 packs a pitch
-    /// of 1e7.
+    /// A UO blend of -1e9 packs a pitch of 1e7.
     #[test]
     fn hostile_fade_and_pitch_stay_bounded() {
         let (fs, mut a) = system(ROWS, "mp_carentan");
@@ -2260,14 +2307,11 @@ mod tests {
         a.on_server_command(&fs, &cmd(&["q", "1000", "0"]), &[]);
         a.advance_fades(16.0);
         assert_eq!(a.master(), 1000.0);
-        assert_eq!(spatial::amplitude_db(a.master()), handle::MAX_DB);
 
         let (_, pitch) = blend::split(-1e9);
         assert_eq!(handle::playback_rate(f64::from(pitch)), handle::MAX_RATE);
         assert_eq!(handle::playback_rate(f64::NAN), 1.0);
         assert_eq!(handle::playback_rate(-3.0), 0.0);
-        assert_eq!(handle::gain_db(f32::INFINITY), handle::MAX_DB);
-        assert_eq!(handle::gain_db(f32::NAN), -60.0);
     }
 
     /// CoDMP.exe 0x450029, 0x4510f0, 0x451330.
@@ -2387,7 +2431,7 @@ mod tests {
         let (fs, mut a) = system(ROWS, "mp_carentan");
         let far = Vec3::splat(50_000.0);
         let row = &a.aliases.get("bomb_tick").unwrap()[0];
-        assert!(row.channel.is_spatial() && row.dist.1 < far.length());
+        assert!(row.channel.spatial && row.dist.1 < far.length());
 
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();

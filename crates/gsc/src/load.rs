@@ -190,6 +190,11 @@ impl Loader {
         self.animtrees.iter().map(String::as_str)
     }
 
+    /// Whether the source holds `path`, in any spelling.
+    pub fn has(&self, path: &str) -> bool {
+        self.file(&canonical(path)).is_some()
+    }
+
     pub fn loaded_count(&self) -> usize {
         self.loaded.len()
     }

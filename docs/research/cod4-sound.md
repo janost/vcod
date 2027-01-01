@@ -103,8 +103,9 @@ source 0.5 to each front speaker and a stereo one whole, except
 `amb_rear`, which halves the stereo source; its rows are the maps'
 2D `_sur` ambients (`ambient_crash_sur`). 588 rows carry an LFE send and
 895 a centre one. VERIFIED (the census). vcod mixes to stereo: a 2D row
-plays at its map's stereo level against the default's
-(`cod4_audio::stereo_speaker_gain`, gate
+plays a mono file at half on each side and a stereo one whole
+(`audio::spatial::Miles::sides`, row `Cod4`), at its map's stereo level
+against the default's (`cod4_audio::stereo_speaker_gain`, gate
 `a_speaker_map_scales_a_2d_stereo_row`), so the `_sur` rows play at
 half, and the LFE and centre sends do nothing, as on a stereo retail
 output. VERIFIED (ours).
@@ -153,14 +154,95 @@ restricted. VERIFIED (the zone). The promotion's `mp_level_up`,
 `MP_hit_alert`, `mp_killstreak_jet` and `mp_challenge_complete` ride
 `auto2d` (channel 7). VERIFIED (their alias flags).
 
-vcod plays a 2D row flat on its `Local`, `Menu`, `Music`, `Announcer` or
-`Shellshock` channel by name, an unrestricted 2D row on `Auto2d`, which never
-replaces a voice, and a 3D one on `Weapon`, `Voice`, `Item`, `Body` or `Auto`.
-The mapping is vcod's; retail's per-channel voice limits and priorities are
-not modelled. A shock record's volume, which `setChannelVolumes` and the held
-breath take too, is read by the row (`cod4-client-view.md` 8):
-`flashbang_explode_*` rides `nonshock`, 1.0 under `shock/flashbang.shock`
-where `auto` has 0.05. VERIFIED (the zones).
+The last column is set on four rows: `physics` 6, `bulletwhizby` 8,
+`bulletimpact` and `vehiclelimited` 10. VERIFIED (the zone). The parser
+(0x5c6800) gives the others 0x35 (0x5c6a32), and a row is an 80-byte
+record at 0xcc9303c: priority +0x40, is3d +0x44, restricted +0x45,
+pausable +0x46, the limit +0x48, the voices that play +0x4c
+(0x5c68a8..0x5c6ac1). VERIFIED (the instructions).
+
+vcod carries the row on each alias and voice (`ChannelRow`): its place, is3d,
+restricted and the priority. A shock record's volume, which
+`setChannelVolumes` and the held breath take too, is read by the row
+(`cod4-client-view.md` 8): `flashbang_explode_*` rides `nonshock`, 1.0 under
+`shock/flashbang.shock` where `auto` has 0.05. VERIFIED (the zones).
+
+### 3.1 What ends a voice when another starts
+
+That 0x5c38a0 is `SND_PlaySoundAlias_Internal` is INFERRED. What it does, in
+order, each VERIFIED (the instructions):
+
+- A 3D alias past its `distMax` starts nothing and ends nothing
+  (0x5c38d5..0x5c392b); its secondary is still tried (0x5c3aaf).
+- A looping voice on the same entity whose two alias names match is refreshed,
+  and nothing else happens to it (0x5c3660).
+- When the alias's row is restricted, every voice with its entity number and
+  its row ends, in all three pools (0x5c39b0, 0x5c3050). Nothing else is
+  compared: not the alias, not the place, and a master or a looping voice ends
+  like any other. So a landing (`body2d`) leaves a reload (`reload2d`) alone,
+  and a second blast on the world entity (0x3fe, `effects1`) ends the first
+  one's wherever it was.
+- A `null.wav` then returns, without its secondary (0x5c39cc..0x5c39d3,
+  0x5c3850). It has ended its row's voices by then: `weap_putaway_npc`
+  (`reload`) cuts another player's reload.
+- The voice starts (0x5c3a5e..0x5c3aa9), and the secondary after it through the
+  same function (0x5c3bdb). `weap_raise_npc` and its `weap_raise_layer_npc` both
+  ride `reload`, so the layer ends the primary at once. It is the only stock
+  pair on one restricted row beside the ambients, which have streams of their
+  own. VERIFIED (the zones of mp_crash).
+
+The start itself:
+
+- A row at its limit refuses the newcomer: 0x5c1a10 counts the row's voices
+  and the streams still to open, and no voice gives way (0x5c2df2, 0x5c2e62,
+  0x5c2edf). VERIFIED (the instructions).
+- The pools hold 8 2D voices, 32 3D ones and 8 streams, 13 less the 5 kept for
+  music and ambients (0x5735d1..0x5735e5, 0x5c2ef9). VERIFIED (the
+  instructions).
+- A full pool runs 0x5c2b90 over its voices. One that is no loop and past its
+  end goes at once. A voice with a subtitle does not go for an alias without
+  one, nor one of a higher row priority than the newcomer's. Of the rest the
+  newcomer's entity comes first, then the lowest priority, then the farthest
+  voice, for a 2D newcomer the quietest. With equal priorities it has to be
+  farther or quieter than the newcomer, else the newcomer does not start.
+  VERIFIED (the instructions).
+- One stream more is refused: an alias whose own voice would be the one to go,
+  when that one is no farther off (0x5c2f60..0x5c303a). VERIFIED (the
+  instructions). vcod does not: it takes a second one of an alias on one
+  entity, on an unrestricted row, in a full pool.
+- No stock MP alias of mp_crash's zones has a subtitle. VERIFIED (the zones).
+  vcod does not read that rule.
+
+Recorded on the 1.7 client, each burst in one server frame, twice: of 16
+impacts 10 play, the first ten; of 12 2D sounds on one player 8 play, the
+later ones on `menu` in place of the quietest on `auto2d`; of 40
+3D sounds 32 play, the last eight in place of the two on `physics` and then
+of the farthest six on `auto` and `auto2`. VERIFIED (the recording). vcod
+plays the same sounds of each burst.
+
+vcod: `VoiceTable::ended_by`, `add` and `farthest`, `AudioProfile`'s
+`silent_row_ends` and `cod4_pools`, `AudioSystem::play_pair`; gates
+`a_sound_ends_its_own_row_on_its_entity_alone` and
+`a_full_row_refuses_and_a_full_pool_gives_up_the_farthest`. A loop past its
+`distMax` has no voice in retail; vcod keeps its silent one and leaves it, the
+music and the ambients out of every count.
+
+### 3.2 `musicPlay`'s second word
+
+- 1.7's server sends `o <alias> 1` (`%c %s 1`, 0x821bf44; `cod4_lnxded`
+  0x80bbe0c..0x80bbe49). VERIFIED (the instructions). vcod's server does too
+  (`music_play`).
+- The client's arm (0x44c140) hands `atoi` of that word, not 0, to the music's
+  start (0x5c47e0, 0x5c44d0), which stores it at +0x86 of the voice
+  (0x5c2b24). 0 when the word is missing. VERIFIED (the instructions).
+- A voice with that byte has its playback rate multiplied by 0xcc8e260
+  (0x57479a, 0x5c35e8), and by the change whenever that moves
+  (0x5c57f7..0x5c5874). The factor is `timescale` times `com_timescale`, or
+  `fixedtime` when that is set, 1 for 0 or less (0x5c5793..0x5c57d6).
+  VERIFIED (the instructions). So without the 1 a track keeps its speed while
+  the game runs at another `timescale`; at 1 there is no difference.
+- vcod's client does not read the word: none of its sounds follow
+  `timescale`.
 
 ## 4. The event sounds
 
@@ -493,8 +575,12 @@ replay gate resolves each it meets).
   Miles down (`AIL_shutdown`, 0x57340e), starts it again (0x573413) and
   reopens the driver with spec 0x20 (0x573429..0x573439). VERIFIED (the
   instructions). So a stereo Windows layout under `Windows default`
-  plays as `Stereo` does; that both are Miles' headphone mode is
-  INFERRED (the header name above).
+  plays as `Stereo` does. In 1.7's `mss32.dll` (md5
+  `548f39629f991713624527757afc5284`) spec 0x20 puts its two speakers at
+  (-1, 0, 0) and (1, 0, 0), straight to the sides (0x2111332a, handed to
+  `AIL_set_speaker_configuration` from 0x211134f6), where a plain
+  two-speaker layout has them 45 degrees ahead with a third, silent
+  receiver behind (0x211302f1, 0x21128290). VERIFIED (the instructions).
 - The speaker numbers: the speaker map parser (0x568690) looks each
   keyword up in the table at 0x720154 (`MONOSOURCE`, `LEFTSOURCE`,
   `RIGHTSOURCE`, `LEFTSPEAKER`, `RIGHTSPEAKER`, `CENTERSPEAKER`,
@@ -531,6 +617,31 @@ replay gate resolves each it meets).
   (0x573e60..0x573e75). VERIFIED (the instructions). So on a stereo
   output a 3D voice is Miles' own stereo pan of its position and a 2D one
   its map's stereo-output row, which is what vcod plays (section 2).
+- The stereo pan of a 3D voice. The exe hands Miles the position as (right,
+  up, forward) (0x573b36..0x573b50), a rolloff factor of 0 (0x573587), so
+  the volume alone carries the distance, and a falloff power of 3
+  (0x573599..0x5735ad, the float at 0x6c6310). A mono file's volume is
+  halved first (0x574d50, 0x574d7f, a stream's 0x574e20..0x574e7a, the
+  double at 0x70ace8), a stereo one's not. The panner (0x21128620) weighs
+  each speaker by the angle away from its opposite, `w = pi - acos(dir .
+  speaker)`, and gives it `sqrt(w^3 / sum of w)` over the root of 3, held
+  to 1 (0x211288d1..0x21128912). VERIFIED (the instructions). Over the
+  headphone mode's two speakers that is `min(1, pi / sqrt(3) * q^1.5)`, `q`
+  going from 0 on the far axis over 0.5 ahead to 1 on the near one: a mono
+  sound ahead at volume 1 plays at -9.9 dB on each side, one 45 degrees to
+  the right at -18.9 and -6.0, and nothing changes behind.
+- The mixer holds each side at 1 (0x2112d07d..0x2112d0df). VERIFIED (the
+  instructions).
+- A recording of a ring of eight directions, four distances, three guns'
+  shots, a 2D sound and the stereo ambient fits all this within 0.4 dB.
+  VERIFIED (the recording). How a stereo file on a 3D channel is panned was
+  not recorded: vcod gives its two channels the two sides' gains. INFERRED.
+- A voice within 0.0001 of the listener plays at `sqrt(1/2)` on each side
+  (0x2112867c..0x2112869d), 0.9 dB over one ahead. VERIFIED (the
+  instructions). vcod does not: it pins the followed player's own voices to
+  the listener, which retail plays from his origin below the eye.
+- vcod: `audio::spatial::Miles::sides`, row `Cod4`; gate
+  `each_game_plays_a_voice_at_its_miles_gains`.
 - How Miles pans a 3D voice over five or seven speakers is inside
   `mss32.dll`, not `iw3mp.exe`. INFERRED (no such code in the exe).
 
@@ -588,7 +699,7 @@ replay gate resolves each it meets).
 
 ### 5.1 The options for a multichannel output
 
-Each needs per-speaker gains per voice in place of the one `pan` the
+Each needs per-speaker gains per voice in place of the two sides the
 voices carry now (`audio::voices`, `audio::handle`), the 2D rows off
 the maps' `[source][1]` rows, and a pan law of vcod's own for 3D voices.
 

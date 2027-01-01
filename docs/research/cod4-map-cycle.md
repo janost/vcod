@@ -166,9 +166,9 @@ engine vote differs from CoD2's in three ways (code and strings at
   file answers to, and one that is not `mp_...` or ends in `_load`, with
   CoD2's `e "\x15the server doesn't have that map"`
   (`Install::has_mp_map`): `map` on a zone without a map ends the level.
-  Its `map` command loads the zone and finds `maps/mp/<map>.gsc` before it
-  gives the running level up, and prints `Can't find map "<map>".` when
-  either fails.
+  Its `map` command loads the zone before it gives the running level up,
+  and prints `Can't find map "<map>".` when that fails, as it does for a
+  single-player map's.
 - Configstring 13 is `%i %i`, the vote's end in `level.time` and
   `sv_serverId`; 14 the display string, 15 and 16 the counts. VERIFIED.
 

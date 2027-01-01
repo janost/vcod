@@ -6,7 +6,7 @@
 use super::{Cod4Server, LoadedMap, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State};
 use crate::rcon::Redirect;
 use anyhow::Context;
-use vcod_cod4::install::Install;
+use vcod_cod4::map::ServerMap;
 use vcod_cod4::net::stats::Stats;
 
 impl Cod4Server {
@@ -15,44 +15,10 @@ impl Cod4Server {
     /// (0x8174ee7). The zone is read first, so a bad one leaves the level up.
     pub(super) fn spawn_server(&mut self, map: &str, out: &mut Redirect) -> anyhow::Result<()> {
         let zone = (self.game.install.as_ref())
-            .map(|install| self.read_map(install, map))
+            .map(|install| ServerMap::load(install, "english", map))
             .transpose()
             .with_context(|| format!("map {map} failed to load"))?;
         self.spawn_map(map, zone, out)
-    }
-
-    /// `map`'s zone, which must hold a map and come with the map's script:
-    /// once the running level is gone there is no way back from either
-    /// missing.
-    pub(super) fn read_map(&self, install: &Install, map: &str) -> anyhow::Result<LoadedMap> {
-        let loaded = vcod_cod4::map::ServerMap::load(install, "english", map)?;
-        let script = format!("maps/mp/{map}.gsc");
-        let zones = std::iter::once(&*loaded.1.assets).chain(self.game.common.iter().map(|z| &**z));
-        let zoned = |a: &vcod_cod4::assets::Assets| {
-            a.raw_files
-                .iter()
-                .any(|f| f.name.eq_ignore_ascii_case(&script))
-        };
-        let loose = || {
-            let own = self.game.script_overrides.as_ref();
-            own.is_some_and(|d| d.join(&script).is_file())
-        };
-        // A mod's or a usermap's iwds may carry it.
-        let in_iwds = || {
-            let install = install.clone().with_map(Some(map));
-            vcod_common::pk3::Pk3Fs::open_dirs(
-                vcod_common::game::Game::Cod4,
-                install.iwd_dirs(),
-                None,
-                false,
-            )
-            .is_ok_and(|fs| fs.contains(&script))
-        };
-        anyhow::ensure!(
-            zones.into_iter().any(zoned) || loose() || in_iwds(),
-            "{map} has no {script}"
-        );
-        Ok(loaded)
     }
 
     /// [`Self::spawn_server`] with the map's zone read.
@@ -319,7 +285,9 @@ impl Cod4Server {
     ) -> anyhow::Result<()> {
         let map = name.to_ascii_lowercase();
         let zone = match &self.game.install {
-            Some(i) if i.zone_file("english", &map).is_some() => self.read_map(i, &map),
+            Some(i) if i.zone_file("english", &map).is_some() => {
+                ServerMap::load(i, "english", &map)
+            }
             _ => Err(anyhow::anyhow!("no such zone")),
         };
         let zone = match zone {

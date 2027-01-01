@@ -1184,6 +1184,7 @@ fn a_cod2_rotation_goes_past_bad_entries() {
         return;
     };
     let mut bad = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
+    fs.overlay("maps/mp/mp_noscript.d3dbsp", bad.clone());
     bad.truncate(100);
     fs.overlay("maps/mp/mp_bad.d3dbsp", bad);
     fs.overlay("maps/mp/mp_bad.gsc", b"main() {}".to_vec());
@@ -1224,6 +1225,7 @@ fn a_cod2_rotation_goes_past_bad_entries() {
             "dm",
             ["map mp_bad failed to load", "restarting the map", ""],
         ),
+        ("map mp_noscript", "mp_noscript", "dm", ["", "", ""]),
         (
             "gametype broken map mp_toujane gametype tdm map mp_toujane",
             "mp_toujane",

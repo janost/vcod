@@ -269,7 +269,6 @@ mod tests {
     use std::collections::HashMap;
 
     use vcod_cod4::net::parse::Gamestate;
-    use vcod_cod4::scriptmenu::Cmd;
 
     use super::*;
 
@@ -313,13 +312,7 @@ mod tests {
             servers: false,
             picked: false,
         };
-        m.run(
-            from,
-            &Cmd::parse(script),
-            &Gamestate::default(),
-            &mut out,
-            0,
-        );
+        m.run(from, script, &Gamestate::default(), &mut out, 0);
     }
 
     #[test]

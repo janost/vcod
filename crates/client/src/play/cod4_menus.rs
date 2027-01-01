@@ -580,7 +580,7 @@ impl ScriptMenus {
             .as_ref()
             .and_then(|o| o.layout.as_ref())
             .is_some_and(|l| {
-                l.on_open.iter().any(|c| {
+                Cmd::parse(&l.on_open).iter().any(|c| {
                     matches!(c, Cmd::SetDvar(d, v)
                         if d.eq_ignore_ascii_case("cl_bypassMouseInput") && menuexp::atoi(v) == 1)
                 })
@@ -723,9 +723,9 @@ impl ScriptMenus {
             return Vec::new();
         };
         if let Some(l) = &open.layout {
-            let (from, cmds) = (open.script(true), l.on_esc.clone());
+            let (from, script) = (open.script(true), l.on_esc.clone());
             let mut out = Vec::new();
-            self.run(from, &cmds, gs, &mut out, 0);
+            self.run(from, &script, gs, &mut out, 0);
             return out;
         }
         self.answer("back", gs).into_iter().collect()
@@ -750,10 +750,10 @@ impl ScriptMenus {
             return false;
         };
         if let MenuKey::Char(c) = key
-            && let Some((_, cmds)) = layout.on_key.iter().find(|(k, _)| *k == i32::from(c))
+            && let Some((_, script)) = layout.on_key.iter().find(|(k, _)| *k == i32::from(c))
         {
-            let cmds = cmds.clone();
-            self.run(from, &cmds, gs, out, 0);
+            let script = script.clone();
+            self.run(from, &script, gs, out, 0);
             return true;
         }
         let focus = self.open.as_ref().and_then(|o| o.focus);
@@ -838,13 +838,13 @@ impl ScriptMenus {
         };
         open.focus = Some(i);
         let from = open.script(false);
-        let cmds = open
+        let script = open
             .layout
             .as_ref()
             .and_then(|l| l.items.get(i))
             .map(|it| it.on_focus.clone())
             .unwrap_or_default();
-        self.run(from, &cmds, gs, out, depth);
+        self.run(from, &script, gs, out, depth);
     }
 
     /// `Menu_ClearFocus`: the focused item's `leaveFocus`.
@@ -859,13 +859,13 @@ impl ScriptMenus {
             return;
         };
         let from = open.script(false);
-        let cmds = open
+        let script = open
             .layout
             .as_ref()
             .and_then(|l| l.items.get(old))
             .map(|it| it.leave_focus.clone())
             .unwrap_or_default();
-        self.run(from, &cmds, gs, out, depth);
+        self.run(from, &script, gs, out, depth);
     }
 
     /// Taken before the key reaches the item: retail's `Menu_HandleKey` holds the item pointer
@@ -876,14 +876,14 @@ impl ScriptMenus {
         let it = open.layout.as_ref()?.items.get(i)?;
         Some(Action {
             from: open.script(true),
-            cmds: it.action.clone(),
+            script: it.action.clone(),
         })
     }
 
     /// `Item_Action`: a held item's `action`.
     fn action(&mut self, a: Option<Action>, gs: &Gamestate, out: &mut Vec<String>) {
         if let Some(a) = a {
-            self.run(a.from, &a.cmds, gs, out, 0);
+            self.run(a.from, &a.script, gs, out, 0);
         }
     }
 
@@ -1052,7 +1052,7 @@ impl ScriptMenus {
     fn run(
         &mut self,
         from: Script,
-        cmds: &[Cmd],
+        script: &str,
         gs: &Gamestate,
         out: &mut Vec<String>,
         depth: u32,
@@ -1063,7 +1063,7 @@ impl ScriptMenus {
         self.nested += 1;
         let menu = &*from.menu;
         let outer = self.script.replace(from.clone());
-        for c in cmds {
+        for c in &Cmd::parse(script) {
             match c {
                 Cmd::Response(r) => {
                     if let (Some(sid), Some(open)) = (gs.systeminfo("sv_serverid"), &self.open) {
@@ -1191,6 +1191,10 @@ impl ScriptMenus {
                     self.ui
                         .dvars
                         .insert(name.to_ascii_lowercase(), v.to_string());
+                }
+                // 0x501eb0: the clock `milliseconds()` reads.
+                [cmd, name, ..] if cmd.eq_ignore_ascii_case("setdvartotime") => {
+                    self.set_dvar(name, &crate::frame_clock::wall_ms().to_string());
                 }
                 [cmd] if cmd.eq_ignore_ascii_case("quit") && self.by_server() => {
                     log::debug!("cod4 menu: a server's quit, not run");
@@ -1387,7 +1391,7 @@ pub(crate) fn contains(r: [f32; 4], p: [f32; 2]) -> bool {
 /// An item's `action` held across its key (`ScriptMenus::action_of`).
 struct Action {
     from: Script,
-    cmds: Vec<Cmd>,
+    script: String,
 }
 
 /// What the expressions read.
@@ -1662,13 +1666,13 @@ mod tests {
         let item = |name: &str, other: &str| LayoutItem {
             name: name.into(),
             kind: 1,
-            on_focus: vec![Cmd::SetFocus(other.into())],
+            on_focus: format!("setfocus {other}"),
             ..LayoutItem::default()
         };
         let menu = ScriptMenu {
             name: "loop".into(),
             layout: Some(Arc::new(Layout {
-                on_open: vec![Cmd::SetFocus("a".into())],
+                on_open: "setfocus a".into(),
                 items: vec![item("a", "b"), item("b", "a")],
                 ..Layout::default()
             })),
@@ -1741,17 +1745,16 @@ mod tests {
     /// 50 ways at each step.
     #[test]
     fn cod4_scripts_that_branch_as_they_nest_end() {
-        let many = |c: Cmd| vec![c; 50];
+        let many = |c: &str| format!("{c};").repeat(50);
         let item = |name: &str, other: &str| LayoutItem {
             name: name.into(),
             kind: 1,
-            on_focus: many(Cmd::SetFocus(other.into())),
+            on_focus: many(&format!("setfocus {other}")),
             ..LayoutItem::default()
         };
-        let menu = |name: &str, on_open: Vec<Cmd>| {
-            let play = vec![Cmd::Play("ran".into())];
+        let menu = |name: &str, on_open: String| {
             let layout = Layout {
-                on_open: [play, on_open.clone()].concat(),
+                on_open: format!("play ran;{on_open}"),
                 on_close: on_open,
                 items: vec![item("a", "b"), item("b", "a")],
                 ..Layout::default()
@@ -1763,13 +1766,12 @@ mod tests {
             };
             (name.to_string(), m)
         };
-        let both = [Cmd::Open("x".into()), Cmd::Close("x".into())];
         let mut m = ScriptMenus::front_end();
         m.set_defs(
             HashMap::from([
-                menu("x", vec![both; 50].concat()),
-                menu("focus", many(Cmd::SetFocus("a".into()))),
-                menu("plain", Vec::new()),
+                menu("x", many("open x; close x")),
+                menu("focus", many("setfocus a")),
+                menu("plain", String::new()),
             ]),
             HashMap::new(),
         );
@@ -1820,13 +1822,13 @@ mod tests {
                 _ => vcod_cod4::scriptmenu::ITEM_TYPE_YESNO,
             },
             dvar: (!dvar.is_empty()).then(|| dvar.into()),
-            action: Cmd::parse(action),
+            action: action.into(),
             dynamic_flags: WINDOW_VISIBLE,
             ..LayoutItem::default()
         };
         let menu = |name: &str, servers: bool, on_open: &str, items: Vec<LayoutItem>| {
             let layout = Layout {
-                on_open: Cmd::parse(on_open),
+                on_open: on_open.into(),
                 items,
                 servers,
                 ..Layout::default()

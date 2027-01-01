@@ -111,7 +111,7 @@ const STANCE_SHOW_MS: i32 = 1700;
 /// The weapon name stays 1.8 s after a spawn or a select (`CG_OwnerDraw` 0x51).
 const WEAPON_NAME_MS: i32 = 1800;
 /// `CG_FadeColor`'s fade for every timed HUD piece.
-const FADE_MS: i32 = 700;
+pub(crate) const FADE_MS: i32 = 700;
 /// Low ammo and an empty offhand draw in this (`CG_OwnerDraw`).
 const LOW_AMMO_RGB: [f32; 3] = [0.89, 0.18, 0.01];
 /// A teammate's chat flash on the compass.
@@ -234,7 +234,7 @@ fn low_clip(ps: &PlayerView, w: &LevelWeapon) -> bool {
 
 /// `CG_FadeColor` (Mac 0x1a1b0e)'s alpha: 1 for `total - fade` ms past
 /// `start`, then down to 0 at `total`; `None` once over or unset.
-fn fade(start: i32, now: i32, total: i32, fade: i32) -> Option<f32> {
+pub(crate) fn fade(start: i32, now: i32, total: i32, fade: i32) -> Option<f32> {
     let t = now - start;
     if start == 0 || t >= total {
         return None;

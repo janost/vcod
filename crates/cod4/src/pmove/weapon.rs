@@ -160,6 +160,8 @@ pub struct WeaponDef {
     pub sprint_out_time: i32,
     pub fuse_time: i32,
     pub no_ads_when_mag_empty: bool,
+    /// `blocksProne` (+1356): nobody lies down with it in hand.
+    pub blocks_prone: bool,
     pub overlay_reticle: i32,
     pub hip_spread_stand_min: f32,
     pub hip_spread_ducked_min: f32,
@@ -304,6 +306,7 @@ impl WeaponDef {
             sprint_out_time: i(976),
             fuse_time: i(1004),
             no_ads_when_mag_empty: b(1016),
+            blocks_prone: b(1356),
             overlay_reticle: i(1080),
             hip_spread_stand_min: f(1104),
             hip_spread_ducked_min: f(1108),

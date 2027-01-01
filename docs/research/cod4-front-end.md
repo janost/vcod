@@ -95,6 +95,29 @@ confirmed on 1.7.
   scripts run commands with no `;` between them (`"uiScript" "closeJoin"
   "close" "self"` in `pc_join_unranked`'s `onEsc`). VERIFIED (the walk).
 
+### 2.1 How much of a script runs
+
+- `Item_RunScript` (0x54de70) clears 0x1400 bytes of its stack (0x54de83) and
+  appends the script to them through `I_strncatz` (0x571cc0) with that size
+  (0x54deb8..0x54dec6): `68 00 14 00 00`. The append copies size - length - 1
+  bytes (`8d 46 ff`, 0x571cfa) and ends the buffer with a NUL
+  (`c6 44 37 ff 00`, 0x571d0a), so 5119 bytes of a longer script run, and nothing
+  is printed: its one error (0x571ce6) is for a buffer that is full before the
+  append. VERIFIED (the instructions).
+- Each word then goes into 0x400 bytes (0x54ded2, 0x54df49) through 0x54b510,
+  which copies 0x3ff at most (`8d 55 ff`, 0x54b59a). VERIFIED. vcod does not cut
+  a word.
+- All the scripts of a menu and its items come here: the 22 calls push the
+  pointers at +196, +200, +204 of a menu, at +236 to +264 of an item, a list
+  box's `doubleClick` and the key handlers' (0x54baf6..0x553e27). INFERRED (the
+  offsets loaded ahead of each call).
+- The longest script of the client's and the server's stock zones has 2176
+  bytes (`demolitions_attachment_popup_pistol` in `ui_mp`), the longest word 262
+  (`saving_popup`); five mods have none longer. VERIFIED (a walk of each).
+- vcod cuts a script at the same 5119 bytes (`Cmd::parse`) and keeps it as text
+  until it runs. A command takes 120 bytes for as few as 4 of text, and offset
+  tokens let any number of items name one script.
+
 ## 3. Profiles
 
 - A profile is a directory `players/profiles/<name>/` under the install

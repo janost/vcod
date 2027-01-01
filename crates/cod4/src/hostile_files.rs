@@ -1,6 +1,7 @@
 //! The readers of a zone's and an iwd's data that have no noise test beside
 //! them.
 
+use crate::assets::{Assets, ui};
 use crate::fx::createfx;
 use crate::{image, look, menuexp, scriptmenu, sound, xanimcalc};
 use vcod_common::testing::fuzz_files;
@@ -52,6 +53,25 @@ fn hostile_files_never_panic_hang_or_fill_memory() {
                     .to_vec(),
                 |b| scriptmenu::Cmd::parse(&text(b)).len() == 3,
             ),
+            ("menu of items that share a script", b"a b ".repeat(1279), |b| {
+                let script = Some(text(b));
+                let item = ui::Item {
+                    action: script.clone(),
+                    scripts: ui::ItemScripts {
+                        mouse_enter: script.clone(),
+                        mouse_exit: script.clone(),
+                        on_accept: script.clone(),
+                        on_focus: script.clone(),
+                        leave_focus: script,
+                    },
+                    ..Default::default()
+                };
+                let menu = ui::Menu {
+                    items: vec![Some(item); 250],
+                    ..Default::default()
+                };
+                scriptmenu::Layout::of(&menu, &Assets::default()).items.len() == 250
+            }),
             (
                 "arena",
                 b"{\n\tmap\t\"mp_convoy\"\n\tlongname\t\"MPUI_CONVOY\"\n\tgametype\t\"dm war\"\n}\n"

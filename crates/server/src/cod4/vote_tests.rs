@@ -210,7 +210,7 @@ fn cod4_a_map_vote_changes_the_map() {
 }
 
 /// A loading screen's, a common one, a single-player map's, a name with a path,
-/// and a map without a script, by vote and from the console.
+/// by vote and from the console.
 #[test]
 fn cod4_a_zone_that_is_no_map_keeps_the_level() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -285,7 +285,13 @@ fn cod4_the_console_changes_to_a_usermap() {
     sv.load(Install::at(root).as_ref()).unwrap();
     let mut out = crate::rcon::Redirect::default();
     sv.exec("map mp_test", &mut out);
-    assert_eq!(sv.game.cvars().get("mapname"), "mp_crash", "no script yet");
+    assert!(sv.fatal().is_none());
+    assert_eq!(
+        sv.game.cvars().get("mapname"),
+        "mp_test",
+        "without a script"
+    );
+    sv.exec("map mp_crash", &mut out);
     std::fs::write(
         scripts.join("mp_test.gsc"),
         "main() { maps\\mp\\mp_crash::main(); }",

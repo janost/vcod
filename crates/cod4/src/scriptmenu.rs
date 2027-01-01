@@ -1,12 +1,14 @@
 //! The server's script menus as the zones' `menuDef_t`s give them (`assets::ui::Menu`,
 //! docs/research/cod4-hud.md 12): what each answers (an item's `scriptMenuResponse`, the menu's
 //! `onEsc` one, the menus its `onOpen` opens in its place) and, in [`Layout`], what 1.7's UI draws
-//! and runs. The scripts are read into [`Cmd`]s; the expressions are [`crate::menuexp`]'s.
+//! and runs. A script stays text until it runs ([`Cmd::parse`]); the expressions are
+//! [`crate::menuexp`]'s.
 
 use crate::assets::Assets;
 use crate::assets::ui::{ItemExps, Menu, Statement, TypeData};
 use crate::map::stub_name;
 use crate::menuexp::{self, Env, Value};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// A menu's responses and redirects, and its layout.
@@ -38,11 +40,11 @@ pub struct Layout {
     /// `focusColor` (+232), `disableColor` (+248).
     pub focus_color: [f32; 4],
     pub disable_color: [f32; 4],
-    pub on_open: Vec<Cmd>,
-    pub on_close: Vec<Cmd>,
-    pub on_esc: Vec<Cmd>,
+    pub on_open: String,
+    pub on_close: String,
+    pub on_esc: String,
     /// `execKey` handlers by key code.
-    pub on_key: Vec<(i32, Vec<Cmd>)>,
+    pub on_key: Vec<(i32, String)>,
     /// `visibleExp` (+212).
     pub visible: Statement,
     /// `soundName` (+224), played as the menu opens.
@@ -95,14 +97,14 @@ pub struct LayoutItem {
     /// A message window's `gameMsgWindowIndex` (+216: 0 game messages, 1 bold, 2 subtitles) and
     /// `gameMsgWindowMode` (+220: 0 lines run down from the rect, 1 up from it).
     pub msg_window: [i32; 2],
-    pub action: Vec<Cmd>,
-    pub on_focus: Vec<Cmd>,
-    pub leave_focus: Vec<Cmd>,
-    pub mouse_enter: Vec<Cmd>,
-    pub mouse_exit: Vec<Cmd>,
+    pub action: String,
+    pub on_focus: String,
+    pub leave_focus: String,
+    pub mouse_enter: String,
+    pub mouse_exit: String,
     /// An edit field's `onAccept`, run on Enter.
-    pub on_accept: Vec<Cmd>,
-    pub on_key: Vec<(i32, Vec<Cmd>)>,
+    pub on_accept: String,
+    pub on_key: Vec<(i32, String)>,
     /// `dvarFlags` (+284) with `enableDvar` and `dvarTest`.
     pub dvar_flags: i32,
     pub enable_dvar: Option<String>,
@@ -243,12 +245,17 @@ impl DvarCompare {
     }
 }
 
+/// The bytes of a script that run: `Item_RunScript` copies it into 0x1400 of them
+/// (cod4-front-end.md 2.1).
+const MAX_SCRIPT: usize = 0x13FF;
+
 impl Cmd {
     /// A script's commands (`Item_RunScript`): words in quotes or bare,
     /// `;` between them; a word outside the command list goes to
     /// `UI_RunMenuScript`, which reads the next word as its name.
     pub fn parse(script: &str) -> Vec<Cmd> {
-        let t = tokens(script);
+        let end = script.char_indices().nth(MAX_SCRIPT);
+        let t = tokens(&script[..end.map_or(script.len(), |(i, _)| i)]);
         let mut out = Vec::new();
         let mut i = 0;
         let arg = |i: &mut usize| {
@@ -441,12 +448,12 @@ impl ScriptMenu {
             servers,
             ..Layout::of(m, a)
         };
-        let mut responses = Vec::new();
-        for c in layout.items.iter().flat_map(|it| &it.action) {
+        let (mut responses, mut seen) = (Vec::new(), HashSet::new());
+        for c in layout.items.iter().flat_map(|it| Cmd::parse(&it.action)) {
             if let Cmd::Response(r) = c
-                && !responses.contains(r)
+                && seen.insert(r.clone())
             {
-                responses.push(r.clone());
+                responses.push(r);
             }
         }
         ScriptMenu {
@@ -547,8 +554,7 @@ impl Layout {
 
     pub fn of(m: &Menu, a: &Assets) -> Layout {
         let r = Raw(&m.raw);
-        let cmds = |s: &Option<String>| s.as_deref().map(Cmd::parse).unwrap_or_default();
-        let keys = |k: &[(i32, String)]| k.iter().map(|(k, s)| (*k, Cmd::parse(s))).collect();
+        let script = |s: &Option<String>| s.clone().unwrap_or_default();
         let material = |id: Option<crate::assets::Id<crate::assets::material::Material>>| {
             id.map(|m| stub_name(&a.materials[m.index()].name).to_string())
         };
@@ -561,10 +567,10 @@ impl Layout {
             background: material(m.window.background),
             focus_color: r.colour(232),
             disable_color: r.colour(248),
-            on_open: cmds(&m.on_open),
-            on_close: cmds(&m.on_close),
-            on_esc: cmds(&m.on_esc),
-            on_key: keys(&m.on_key),
+            on_open: script(&m.on_open),
+            on_close: script(&m.on_close),
+            on_esc: script(&m.on_esc),
+            on_key: m.on_key.clone(),
             visible: m.visible_exp.clone(),
             sound: m.sound_name.clone(),
             rect_exps: m.rect_exps.clone(),
@@ -598,13 +604,13 @@ impl Layout {
                         text_scale: r.f(208),
                         text_style: r.i(212),
                         msg_window: [r.i(216), r.i(220)],
-                        action: cmds(&it.action),
-                        on_focus: cmds(&it.scripts.on_focus),
-                        leave_focus: cmds(&it.scripts.leave_focus),
-                        mouse_enter: cmds(&it.scripts.mouse_enter),
-                        mouse_exit: cmds(&it.scripts.mouse_exit),
-                        on_accept: cmds(&it.scripts.on_accept),
-                        on_key: keys(&it.on_key),
+                        action: script(&it.action),
+                        on_focus: script(&it.scripts.on_focus),
+                        leave_focus: script(&it.scripts.leave_focus),
+                        mouse_enter: script(&it.scripts.mouse_enter),
+                        mouse_exit: script(&it.scripts.mouse_exit),
+                        on_accept: script(&it.scripts.on_accept),
+                        on_key: it.on_key.clone(),
                         dvar_flags: r.i(284),
                         enable_dvar: it.enable_dvar.clone(),
                         dvar_test: it.dvar_test.clone(),
@@ -779,6 +785,9 @@ mod tests {
                 Cmd::SetFocus("auto_assign".into())
             ]
         );
+        let cut = Cmd::parse(&"play \u{e9} ".repeat(1000));
+        assert_eq!(cut.len(), 732, "the words past 5119 bytes");
+        assert_eq!(cut[730], Cmd::Play("\u{e9}".into()));
     }
 
     #[test]
@@ -801,6 +810,26 @@ mod tests {
                 Cmd::Close("self".into()),
             ]
         );
+    }
+
+    #[test]
+    fn many_different_responses_do_not_hang_the_load() {
+        let item = |i: u32| {
+            let answers = (0..150).map(|n| format!("scriptmenuresponse {} ", 150 * i + n));
+            Some(crate::assets::ui::Item {
+                action: Some(answers.collect::<String>() + "scriptmenuresponse 0"),
+                ..Default::default()
+            })
+        };
+        let menu = Menu {
+            items: (0..1000).map(item).collect(),
+            ..Default::default()
+        };
+        vcod_common::testing::fuzz("menu of many responses", b"x", 1, |_| {
+            let m = ScriptMenu::of(&menu, &Assets::default(), true);
+            assert_eq!(m.responses.len(), 150_000);
+            assert_eq!(m.responses[149_999], "149999");
+        });
     }
 
     #[test]

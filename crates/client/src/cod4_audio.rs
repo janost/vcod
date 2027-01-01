@@ -12,7 +12,7 @@ use vcod_cod4::map::stub_name;
 use vcod_cod4::sound::{Alias, ChannelDef, SURFACES, SoundSet};
 use vcod_cod4::weapon_file::TextWeapon;
 
-use crate::audio::alias::{AliasRow, AliasTable, Channel, MAX_PROBABILITY, MasterSlave};
+use crate::audio::alias::{AliasRow, AliasTable, ChannelRow, MAX_PROBABILITY, MasterSlave};
 use crate::audio::cod2::{PROBABILITY_SCALE, VfCurve};
 use crate::audio::cues::{self, Cue, Source};
 use crate::play::cod4::{ET_EVENTS, ET_GENERAL, Fired};
@@ -162,27 +162,6 @@ pub fn weapons_from(
     out
 }
 
-/// What is 2D plays flat, the rest by its kind (`channels.def`'s `is3d` column).
-fn channel(c: Option<&ChannelDef>) -> Channel {
-    let Some(c) = c else {
-        return Channel::Auto;
-    };
-    match (c.is3d, c.name.as_str()) {
-        (false, "menu") => Channel::Menu,
-        (false, "music" | "musicnopause") => Channel::Music,
-        (false, "announcer") => Channel::Announcer,
-        (false, "shellshock") => Channel::Shellshock,
-        // `auto2d` and kin stack on one entity (cod4-sound.md 3).
-        (false, _) if !c.restricted => Channel::Auto2d,
-        (false, _) => Channel::Local,
-        (true, "weapon") => Channel::Weapon,
-        (true, "voice") => Channel::Voice,
-        (true, "item") => Channel::Item,
-        (true, "body" | "reload") => Channel::Body,
-        (true, _) => Channel::Auto,
-    }
-}
-
 /// A 2D row's stereo level (`SND_ApplyChannelMap`, cod4-sound.md 2): the map's stereo source row
 /// against the default map's 1; `amb_rear` plays at half. The LFE and centre sends reach a
 /// multichannel output only.
@@ -214,8 +193,14 @@ fn row(a: &Alias, channels: &[ChannelDef]) -> AliasRow {
         vol: (a.vol.0 * gain, a.vol.1 * gain),
         pitch: a.pitch,
         dist: (dist_min, dist_max.max(dist_min)),
-        channel: channel(c),
-        volume_row: a.channel(),
+        // A row the file lacks is heard from its place and stacks.
+        channel: ChannelRow {
+            index: a.channel() as u8,
+            spatial: c.is_none_or(|c| c.is3d),
+            restricted: c.is_some_and(|c| c.restricted),
+            priority: c.map_or(0, |c| c.priority),
+            max_voices: c.map_or(u8::MAX, |c| c.max_voices),
+        },
         streamed: a.streamed(),
         looping: a.looping(),
         probability: ((a.probability * PROBABILITY_SCALE) as u32).clamp(1, MAX_PROBABILITY),
@@ -743,6 +728,7 @@ fn impact_sound(w: &WeaponAv, surf: u32, flags: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::AudioSystem;
     use crate::play::rig::{Cod4Opts, Rig, WAR, War};
     use std::time::Duration;
 
@@ -841,6 +827,8 @@ mod tests {
         assert_eq!(bank.failures, 0);
         assert!(n > 700, "{n}");
         let amb = SoundBank::read_stream(&fs, "ambient/amb_middle_east1v7_lr.mp3").unwrap();
+        let opened = bank.open_stream(&fs, "ambient/amb_middle_east1v7_lr.mp3");
+        assert!(opened.is_some_and(|d| d.stereo()));
         let d = kira::sound::static_sound::StaticSoundData::from_cursor(std::io::Cursor::new(amb));
         assert!(
             d.is_ok_and(|d| d.frames.len() > 44100),
@@ -1269,7 +1257,7 @@ mod tests {
     /// volumes are `shock/flashbang.shock`'s.
     #[test]
     fn a_cue_plays_by_its_channels_def_row() {
-        use crate::audio::{AudioOpts, AudioSystem};
+        use crate::audio::AudioOpts;
         let install = vcod_cod4::testing::cod4_install();
         let (Some(install), Some(world)) = (install, crate::play::cod4::live::crash_world()) else {
             return;
@@ -1329,6 +1317,224 @@ mod tests {
             let got = after[alias] / before[alias];
             assert!((got - want).abs() < 1e-3, "{alias}: {got}, not {want}");
         }
+    }
+
+    /// A loaded, one-shot alias on `row` of a `channels.def`.
+    fn alias_on(name: &str, row: u32) -> Alias {
+        Alias {
+            name: name.into(),
+            file: vcod_cod4::sound::AliasFile::Loaded("a.wav".into()),
+            sequence: 0,
+            vol: (1.0, 1.0),
+            pitch: (1.0, 1.0),
+            dist: (100.0, 1000.0),
+            flags: row << 8 | 0x40,
+            slave_percentage: 1.0,
+            probability: 1.0,
+            start_delay_ms: 0,
+            curve: None,
+            secondary: None,
+            lfe: 0.0,
+            center: 0.0,
+            speaker_map: None,
+        }
+    }
+
+    /// A silent system in a game with `aliases` alone, whose voices last until its next `step`.
+    fn on_rows(channels: &str, aliases: Vec<Alias>) -> (vcod_common::pk3::Pk3Fs, AudioSystem) {
+        let set = SoundSet {
+            channels: vcod_cod4::sound::parse_channels(channels),
+            aliases: aliases
+                .into_iter()
+                .map(|a| (a.name.clone(), vec![a]))
+                .collect(),
+            ..Default::default()
+        };
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        fs.overlay("sound/a.wav", crate::audio::bank::tests::wav(64));
+        let opts = crate::audio::AudioOpts {
+            enabled: false,
+            volume: 1.0,
+            rate: 0,
+        };
+        let mut a = AudioSystem::with_aliases(opts, table(&set));
+        a.on_gamestate("mp_crash");
+        (fs, a)
+    }
+
+    /// `SND_PlaySoundAlias_Internal`, 0x5c38a0 (cod4-sound.md 3.1); the rows are the stock file's.
+    #[test]
+    fn a_sound_ends_its_own_row_on_its_entity_alone() {
+        let mut aliases: Vec<Alias> = [
+            ("bolt", 4),
+            ("land_plr_default", 2),
+            ("bolt_npc", 3),
+            ("land_default", 1),
+            ("raise_npc", 3),
+            ("raise_layer", 3),
+            ("putaway_npc", 3),
+            ("grenade_explode_default", 5),
+            ("orders", 6),
+            ("rattle", 0),
+        ]
+        .map(|(name, row)| alias_on(name, row))
+        .into();
+        aliases[4].secondary = Some("raise_layer".into());
+        aliases[6].file = vcod_cod4::sound::AliasFile::Loaded("null.wav".into());
+        let channels = "auto,1,3d,unrestricted\nbody,3,3d\nbody2d,3,2d\nreload,3,3d\n\
+                        reload2d,3,2d\neffects1,5,3d\nmission,9,3d\n";
+        let (fs, mut a) = on_rows(channels, aliases);
+        let gun = WeaponAv {
+            sounds: HashMap::from([
+                ("reloadSoundPlayer", "bolt".to_string()),
+                ("reloadSound", "bolt_npc".to_string()),
+                ("raiseSound", "raise_npc".to_string()),
+                ("putawaySound", "putaway_npc".to_string()),
+            ]),
+            impact_type: 6,
+            ..Default::default()
+        };
+        let defs = HashMap::from([("ak47_mp".to_string(), gun)]);
+        let weapons = ["ak47_mp".to_string()];
+        let mut fire = |id, name, entity| -> Vec<String> {
+            let f = Fired {
+                id,
+                name,
+                entity,
+                server_time: 0,
+                parm: 0,
+                origin: Vec3::ZERO,
+                state: None,
+                weapon: 1,
+                perks: 0,
+                aim: None,
+                ps_eflags: 0,
+            };
+            for cue in event_cues(&f, &weapons, &defs, &|_| String::new()) {
+                a.play(&fs, cue);
+            }
+            let mut live: Vec<String> = a.mix().into_iter().map(|(r, _)| r.name).collect();
+            live.sort();
+            live
+        };
+        fire(0, "EV_RELOAD", None);
+        let both = ["bolt", "land_plr_default"];
+        let land = "EV_LANDING_DEFAULT";
+        assert_eq!(fire(77, land, None), both, "a landing in our own reload");
+        assert_eq!(fire(77, land, None), both, "the next landing ends the last");
+        let him = Some(4);
+        fire(0, "EV_RELOAD", him);
+        let four = ["bolt", "bolt_npc", "land_default", "land_plr_default"];
+        assert_eq!(fire(77, land, him), four, "another man's");
+        let raised = ["bolt", "land_default", "land_plr_default", "raise_layer"];
+        let raise = "EV_RAISE_WEAPON";
+        assert_eq!(fire(0, raise, him), raised, "the layer ends its primary");
+        let quiet = ["bolt", "land_default", "land_plr_default"];
+        let drop = "EV_PUTAWAY_WEAPON";
+        assert_eq!(fire(0, drop, him), quiet, "a silent row ends its row");
+        fire(0, "EV_GRENADE_EXPLODE", Some(60));
+        let blasts = fire(0, "EV_GRENADE_EXPLODE", Some(61));
+        let blasts = blasts.iter().filter(|n| n.starts_with("grenade"));
+        assert_eq!(blasts.count(), 1, "the world holds one blast");
+
+        a.stop_all();
+        for num in 0..crate::audio::voices::SPATIAL_POOL as u32 {
+            assert!(a.play(&fs, Cue::on("orders", num, Vec3::ZERO)).is_some());
+        }
+        let rattle = Cue::on("rattle", 1, Vec3::ZERO);
+        assert_eq!(a.play(&fs, rattle), None, "no voice of a higher priority");
+    }
+
+    /// 0x5c1a10 and 0x5c2b90 (cod4-sound.md 3.1); `auto` and `auto2d` are the stock file's rows.
+    #[test]
+    fn a_full_row_refuses_and_a_full_pool_gives_up_the_farthest() {
+        use crate::audio::{MixCommand, voices};
+        let channels = "auto,1,3d,unrestricted\nauto2d,1,2d,unrestricted\n\
+                        impact,1,3d,unrestricted,,3\nphysics,0,3d,unrestricted\n\
+                        ambient,7,2d\nvoice,6,3d\n";
+        let mut aliases: Vec<Alias> = [
+            ("shot", 0),
+            ("chip", 2),
+            ("fire", 2),
+            ("can", 3),
+            ("track", 4),
+            ("call", 5),
+        ]
+        .map(|(name, row)| alias_on(name, row))
+        .into();
+        aliases[2].flags |= 1;
+        for a in &mut aliases[4..] {
+            a.flags ^= 0xc0;
+        }
+        for v in 1..10u8 {
+            let mut a = alias_on(&format!("click{v}"), 1);
+            a.vol = (f32::from(v) / 10.0, f32::from(v) / 10.0);
+            aliases.push(a);
+        }
+        let (fs, mut a) = on_rows(channels, aliases);
+        let at = |x: f32| Vec3::X * x;
+        let live = |a: &AudioSystem, id| a.voice_source(id).is_some();
+        let look_from = |a: &mut AudioSystem, x: f32| {
+            a.set_listener(at(x), Vec3::X, -Vec3::Y, Vec3::Z, u32::MAX);
+        };
+
+        let chips: Vec<_> = (0..4)
+            .map(|n| a.play(&fs, Cue::on("chip", n, at(500.0 - n as f32))))
+            .collect();
+        assert!(chips[..3].iter().all(|c| live(&a, c.unwrap())));
+        assert_eq!(chips[3], None, "the row is full, and none of it gives way");
+        a.stop_voice(chips[0].unwrap());
+        let fire = a.play(&fs, Cue::on("fire", 9, at(900.0))).unwrap();
+        assert_eq!(a.play(&fs, Cue::on("chip", 4, at(1.0))), None, "a loop");
+        look_from(&mut a, -200.0);
+        let chip = a.play(&fs, Cue::on("chip", 4, at(1.0)));
+        assert!(chip.is_some() && live(&a, fire), "a loop out of its range");
+
+        look_from(&mut a, 0.0);
+        a.stop_all();
+        let clicks = [2, 3, 4, 5, 6, 7, 8, 9].map(|v: u32| {
+            let cue = Cue::on(format!("click{v}"), v, Vec3::ZERO);
+            a.play(&fs, cue).unwrap()
+        });
+        let quiet = Cue::on("click1", 20, Vec3::ZERO);
+        assert_eq!(a.play(&fs, quiet), None, "quieter than all eight");
+        let loud = Cue::on("click5", 20, Vec3::ZERO);
+        assert!(a.play(&fs, loud).is_some() && !live(&a, clicks[0]));
+        assert!(
+            clicks[1..].iter().all(|&c| live(&a, c)),
+            "the quietest went"
+        );
+
+        a.stop_all();
+        let shots: Vec<_> = (0..voices::SPATIAL_POOL as u32)
+            .map(|n| {
+                a.play(&fs, Cue::on("shot", n, at(100.0 + n as f32)))
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(a.play(&fs, Cue::on("shot", 99, at(200.0))), None, "farther");
+        let near = a.play(&fs, Cue::on("shot", 99, at(50.0)));
+        assert!(near.is_some() && !live(&a, shots[31]), "the farthest went");
+        let again = a.play(&fs, Cue::on("shot", 0, at(300.0)));
+        assert!(again.is_some() && !live(&a, shots[0]), "its entity's own");
+        a.stop_voice(again.unwrap());
+        let can = a.play(&fs, Cue::on("can", 99, at(1.0))).unwrap();
+        assert!(a.play(&fs, Cue::on("shot", 98, at(300.0))).is_some());
+        assert!(!live(&a, can), "the lowest priority, however near");
+
+        a.stop_all();
+        a.mix_command(&fs, MixCommand::Music("track".into()), |_| None);
+        a.ambient_configstring(&fs, "n\\track\\t\\0", 0);
+        assert_eq!(a.voice_sources().len(), 2, "music and ambient");
+        let calls = (0..voices::STREAM_POOL as u32).map(|n| {
+            a.play(&fs, Cue::on("call", n, at(100.0 + n as f32)))
+                .unwrap()
+        });
+        let calls: Vec<_> = calls.collect();
+        assert!(
+            calls.iter().all(|&c| live(&a, c)),
+            "music has its own stream"
+        );
     }
 
     /// Under the probe gsc `loop_stop` (cod4-sound.md 4, cod2-sound.md 7.13). Needs an adapter.

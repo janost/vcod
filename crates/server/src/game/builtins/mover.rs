@@ -398,6 +398,77 @@ mod tests {
         });
     }
 
+    /// UO's windmills (movers doc 9.1).
+    #[test]
+    fn a_mover_that_only_turns_is_sent_and_pushes_at_its_origin() {
+        use vcod_common::net::{protocol::PROTOCOL_V1, trajectory::Trajectory};
+        let (mut vm, mut host) = fixture();
+        host.world = Some(std::rc::Rc::new(crate::world::World::bare(
+            vcod_common::collision::ramp_test_world(10.0, 0.0, 512.0),
+        )));
+        let sent = |host: &mut GameHost, cx: &mut Cx, e: EntId| {
+            let ents = crate::game::wire::packet_entities(host, cx, &PROTOCOL_V1);
+            let read = |words| Trajectory::read(&ents[&e.0], &PROTOCOL_V1, words);
+            (read(Trajectory::POS), read(Trajectory::APOS))
+        };
+        let turn = Value::Vector([0.0, 360.0, 0.0]);
+        let verbs: [(&str, Builtin, Value); 5] = [
+            ("rotateTo", rotate_to, Value::Vector([0.0, 90.0, 0.0])),
+            ("rotatePitch", rotate_pitch, Value::Int(-360)),
+            ("rotateYaw", rotate_yaw, Value::Int(360)),
+            ("rotateRoll", rotate_roll, Value::Int(360)),
+            ("rotateVelocity", rotate_velocity, turn),
+        ];
+        vm.with_cx(|cx| {
+            for (name, verb, by) in verbs {
+                let [a, b] = [[4356.0, -8724.0, 1162.0], [300.0, 200.0, 100.0]];
+                let class = Value::String(cx.intern_exact("script_brushmodel"));
+                let spawned = crate::game::builtins::entity::spawn(
+                    &mut host,
+                    cx,
+                    None,
+                    &[class, Value::Vector(a)],
+                );
+                let Value::Entity(e) = spawned.unwrap() else {
+                    panic!("spawn returns the entity");
+                };
+                let t = Some(Target::Entity(e));
+                host.level_time_ms = 1000;
+                verb(&mut host, cx, t, &[by, Value::Int(10)]).unwrap();
+                let (pos, apos) = sent(&mut host, cx, e);
+                assert_eq!(pos.base, Vec3::from(a), "{name}");
+                assert_eq!((pos.tr_type, apos.tr_type), (0, 3), "{name}");
+
+                let pushed_about = |host: &mut GameHost, cx: &mut Cx| {
+                    host.level_time_ms += 50;
+                    let step = crate::game::mover::evaluate(host, cx, e, false).unwrap();
+                    let (lo, hi) = step.moved_box.unwrap();
+                    (lo + hi) * 0.5
+                };
+                assert!(pushed_about(&mut host, cx).distance(a.into()) < 1.0);
+                let origin = cx.intern_folded("origin");
+                host.set_field(cx, e, origin, Value::Vector(b)).unwrap();
+                let (pos, apos) = sent(&mut host, cx, e);
+                assert_eq!(
+                    pos.base,
+                    Vec3::from(b),
+                    "{name}, `.origin` written mid-turn"
+                );
+                assert_eq!(apos.tr_type, 3, "{name} goes on turning");
+                let at = pushed_about(&mut host, cx);
+                assert!(at.distance(b.into()) < 1.0, "{name} pushes about {at}");
+
+                move_x(&mut host, cx, t, &[Value::Int(100), Value::Int(1)]).unwrap();
+                let (pos, _) = sent(&mut host, cx, e);
+                assert_eq!(
+                    (pos.tr_type, pos.base),
+                    (3, b.into()),
+                    "{name}, then a move"
+                );
+            }
+        });
+    }
+
     /// `m vibrate((1, 1, 0), 5, 0.5, 1)` at yaw 30 on retail 1.7 (cod4-gsc.md 9.5.1): the pitch and
     /// roll scripts read frame by frame, ten a period, and one `rotatedone` a period past the time.
     #[test]

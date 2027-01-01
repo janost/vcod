@@ -242,6 +242,38 @@ pub fn parse_file(text: &str, include: &dyn Fn(&str) -> Option<String>) -> Vec<U
     parse_menu_file(text, include).menus
 }
 
+/// What a game's UI holds; it drops the rest (cod11-front-end.md 1, cod2-fonts-menus.md 2).
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub menus: usize,
+    /// Of one menu.
+    pub items: usize,
+}
+
+impl Limits {
+    pub const COD1: Limits = Limits {
+        menus: 64,
+        items: 128,
+    };
+    pub const UO: Limits = Limits {
+        menus: 100,
+        items: 192,
+    };
+    pub const COD2: Limits = Limits {
+        menus: 128,
+        items: 256,
+    };
+
+    /// Adds to `menus` what it still holds of `new`.
+    pub fn add(self, menus: &mut Vec<UiMenu>, new: Vec<UiMenu>) {
+        let room = self.menus.saturating_sub(menus.len());
+        menus.extend(new.into_iter().take(room).map(|mut m| {
+            m.items.truncate(self.items);
+            m
+        }));
+    }
+}
+
 /// A menu file: its menus and what its `assetGlobalDef` sets.
 #[derive(Debug, Default)]
 pub struct MenuFile {
@@ -276,7 +308,7 @@ pub fn parse_menu_file(text: &str, include: &dyn Fn(&str) -> Option<String>) -> 
 
 /// [`parse_menu_file`] in `game`'s grammar. CoD2's renames each `cvar` keyword `dvar`, gives `rect`
 /// two optional alignment numbers and adds keywords vcod skips by their arguments
-/// (docs/research/cod2-fonts-menus.md, section 2).
+/// (docs/research/cod2-fonts-menus.md, section 2). CoD1's menus are held to UO's [`Limits`] here.
 pub fn parse_menu_file_in(
     game: Game,
     path: &str,
@@ -285,12 +317,19 @@ pub fn parse_menu_file_in(
 ) -> MenuFile {
     let tokens = expand(path, text, include);
     let mut file = MenuFile::default();
+    let limits = match game {
+        Game::Cod1 => Limits::UO,
+        Game::Cod2 | Game::Cod4 => Limits::COD2,
+    };
     let mut i = 0;
     while i < tokens.len() {
         if tokens[i].eq_ignore_ascii_case("menuDef") {
             i += 1;
-            let menu = parse_menu(block(&tokens, &mut i), game, &mut file.errors);
-            file.menus.push(menu);
+            let body = block(&tokens, &mut i);
+            if file.menus.len() < limits.menus {
+                let menu = parse_menu(body, game, limits.items, &mut file.errors);
+                file.menus.push(menu);
+            }
         } else if tokens[i].eq_ignore_ascii_case("assetGlobalDef") {
             i += 1;
             let body = block(&tokens, &mut i);
@@ -306,6 +345,10 @@ pub fn parse_menu_file_in(
     }
     file
 }
+
+/// The files read off one list, which may name a file any number of times. The longest stock list
+/// names 53.
+const MAX_FILES: usize = 256;
 
 /// The files a menu list (`ui_mp/menus.txt`) names, as `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0)
 /// reads it: tokens up to the first bare `}`, each `loadMenu { ... }` block naming one or more,
@@ -331,6 +374,9 @@ pub fn menu_list(path: &str, text: &str) -> Vec<String> {
             i += 1;
             if f == "}" {
                 break;
+            }
+            if files.len() == MAX_FILES {
+                return files;
             }
             files.push(f.clone());
         }
@@ -508,7 +554,7 @@ fn unknown_keyword(errors: &mut Vec<String>, owner: &str, kind: &str, word: &str
     }
 }
 
-fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
+fn parse_menu(body: &[String], game: Game, max_items: usize, errors: &mut Vec<String>) -> UiMenu {
     let cod2 = game == Game::Cod2;
     let mut menu = UiMenu {
         focus_color: [1.0; 4],
@@ -592,8 +638,10 @@ fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
             }
             "itemdef" => {
                 i += 1;
-                let item = parse_item(block(body, &mut i), game, errors);
-                menu.items.push(item);
+                let item = block(body, &mut i);
+                if menu.items.len() < max_items {
+                    menu.items.push(parse_item(item, game, errors));
+                }
             }
             // `MenuParse_execKey` (0x40018780) keys on the string's first
             // byte, `execKeyInt` (0x400187c0) on the number.
@@ -1612,6 +1660,21 @@ mod tests {
         let file = parse_menu_file_in(Game::Cod2, "t.menu", &text, &|_| None);
         assert_eq!(file.errors.len(), MAX_ERRORS);
         assert!(file.errors.iter().all(|e| e.len() < 200));
+    }
+
+    #[test]
+    fn a_list_and_a_file_stop_at_what_the_ui_holds() {
+        let list = format!("{{ loadMenu {{ {} }} }}", "a.menu ".repeat(1000));
+        assert_eq!(menu_list("menus.txt", &list).len(), MAX_FILES);
+        let text = format!("menuDef {{ {} }}", "itemDef {} ".repeat(300)).repeat(200);
+        for (game, menus, items) in [(Game::Cod1, 100, 192), (Game::Cod2, 128, 256)] {
+            let file = parse_menu_file_in(game, "t.menu", &text, &|_| None);
+            assert_eq!(file.menus.len(), menus, "{game:?}");
+            assert!(
+                file.menus.iter().all(|m| m.items.len() == items),
+                "{game:?}"
+            );
+        }
     }
 
     #[test]
