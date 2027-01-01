@@ -824,7 +824,7 @@ impl App {
                         realtime,
                         play::clock::SnapTimes {
                             newest: s.server_time.raw(),
-                            prev: None,
+                            prev: net.snapshots().before_newest().map(|s| s.server_time.raw()),
                             num: s.message_num,
                         },
                         nudge,
