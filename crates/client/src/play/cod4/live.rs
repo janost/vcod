@@ -34,26 +34,6 @@ pub(crate) fn crash_weapons() -> Option<Arc<HashMap<String, crate::cod4_audio::W
         .clone()
 }
 
-/// A 60 Hz frame grid: a frame's own work does not stretch the frame, as a fixed sleep after it
-/// would.
-pub(crate) struct FrameClock(Instant);
-
-impl FrameClock {
-    pub(crate) fn new() -> FrameClock {
-        FrameClock(clk_now())
-    }
-
-    pub(crate) fn wait(&mut self) {
-        self.0 += Duration::from_millis(16);
-        let now = clk_now();
-        match self.0.checked_duration_since(now) {
-            Some(d) => clk_sleep(d),
-            // Behind: the next frame at once, the grid from here.
-            None => self.0 = now,
-        }
-    }
-}
-
 /// vcod-server's CoD4 `war` on mp_crash: the client joins with `--team allies --class
 /// assault_mp,0`, and once it spawned (60 s, else a panic) `play` runs with the spawn's weapons and
 /// the clock its steps read. `None` without `COD4_DIR`.

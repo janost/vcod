@@ -93,12 +93,9 @@ fn a_planting_client_is_linked_and_the_abort_releases_it() {
         ENTITYNUM_NONE,
         "a linked client reads no ground entity on either retail capture"
     );
-    // Retail's `trap_SnapVector` (0x34451) rounds z to a whole unit; ours has
-    // no snap here, so a grounded client carries a sub-unit z.
-    for axis in ["velocity[0]", "velocity[1]"] {
+    for axis in ["velocity[0]", "velocity[1]", "velocity[2]"] {
         assert_eq!(s.ps.field_f32(p, axis), 0.0, "{axis} under the link");
     }
-    assert!(s.ps.field_f32(p, "velocity[2]").abs() < 0.5);
     let before = s.ps.origin(p);
 
     // 30 more with a walk input held. Retail's capture sent 92 forward cmds

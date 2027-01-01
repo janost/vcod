@@ -149,6 +149,11 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
     e("ducked", a.ducked.into(), b.ducked.into());
     e("prone_dive", a.prone_dive.into(), b.prone_dive.into());
     e("jump_latched", a.jump_latched.into(), b.jump_latched.into());
+    e(
+        "melee_latched",
+        a.melee_latched.into(),
+        b.melee_latched.into(),
+    );
     e("jump_penalty", a.jump_penalty.into(), b.jump_penalty.into());
     e(
         "knockback_flags",
@@ -650,7 +655,7 @@ fn the_talk_captures_fail_under_the_other_rules() {
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
         let r = replay(protocol, rules, &parse(protocol, &text), &worlds, &weapons);
         print(&format!("{file} under {rules:?}"), &r);
-        let off = r.count("fWeaponPosFrac") + r.count("pm_flags");
+        let off = r.count("fWeaponPosFrac");
         assert!(off > 20, "{file}: {off}");
     }
 }

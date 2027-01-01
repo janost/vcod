@@ -185,15 +185,14 @@ pub enum Cmd {
     /// `WINDOW_VISIBLE` set or cleared.
     Show(String),
     Hide(String),
-    /// A `uiScript` other than `openMenuOnDvar`: its name, and for
+    /// A `uiScript` other than [`Cmd::OnDvar`]'s: its name, and for
     /// `update` the dvar it names.
     UiScript(String, Vec<String>),
-    /// `uiScript openMenuOnDvar dvar value menu` (`Not`: when it differs).
-    OpenMenuOnDvar {
-        dvar: String,
-        value: String,
-        menu: String,
-        not: bool,
+    /// `uiScript openMenuOnDvar dvar value menu`, `closeMenuOnDvar` and their `Not` twins: `then`
+    /// is the [`Cmd::Open`] or [`Cmd::Close`] that runs when `test` passes.
+    OnDvar {
+        test: DvarTest,
+        then: Box<Cmd>,
     },
     /// `execOnDvarStringValue`, `IntValue`, `FloatValue` and their
     /// `execNow` twins: `line` runs when `dvar` reads `value` as `kind`
@@ -224,6 +223,22 @@ pub enum Cmd {
     StatClearPerkNew(String),
     /// A command vcod does not run, by its word.
     Other(String),
+}
+
+/// What `openMenuOnDvar` and its kin ask of a dvar.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DvarTest {
+    pub dvar: String,
+    value: String,
+    not: bool,
+}
+
+impl DvarTest {
+    /// Any case; neither a test nor its `Not` passes on a dvar that does not exist (`iw3mp.exe`
+    /// 0x545a60).
+    pub fn passes(&self, now: Option<&str>) -> bool {
+        now.is_some_and(|v| v.eq_ignore_ascii_case(&self.value) != self.not)
+    }
 }
 
 /// How `execOnDvar*Value` compares (`Script_ExecIfStringsEqual`,
@@ -322,15 +337,21 @@ impl Cmd {
                 }
                 _ => {
                     let name = arg(&mut i);
-                    if name.eq_ignore_ascii_case("openMenuOnDvar")
-                        || name.eq_ignore_ascii_case("openMenuOnDvarNot")
-                    {
-                        Cmd::OpenMenuOnDvar {
-                            not: name.eq_ignore_ascii_case("openMenuOnDvarNot"),
+                    let on_dvar = match name.to_ascii_lowercase().as_str() {
+                        "openmenuondvar" => Some((false, Cmd::Open as fn(String) -> Cmd)),
+                        "openmenuondvarnot" => Some((true, Cmd::Open as _)),
+                        "closemenuondvar" => Some((false, Cmd::Close as _)),
+                        "closemenuondvarnot" => Some((true, Cmd::Close as _)),
+                        _ => None,
+                    };
+                    if let Some((not, then)) = on_dvar {
+                        let test = DvarTest {
                             dvar: arg(&mut i),
                             value: arg(&mut i),
-                            menu: arg(&mut i),
-                        }
+                            not,
+                        };
+                        let then = Box::new(then(arg(&mut i)));
+                        Cmd::OnDvar { test, then }
                     } else if let Some(&(_, n)) = UI_SCRIPT_ARGS
                         .iter()
                         .find(|(s, _)| name.eq_ignore_ascii_case(s))
@@ -351,13 +372,7 @@ impl Cmd {
 /// The `uiScript`s that read words after their name, and how many: `UI_RunMenuScript` (iw3mp.exe
 /// 0x545bc0) at 0x546b2c, 0x5467aa, 0x546b70 and 0x5459e0 (`tools/re/cod4_menu_commands.py`,
 /// cod4-front-end.md 2).
-const UI_SCRIPT_ARGS: [(&str, usize); 5] = [
-    ("update", 1),
-    ("closeMenuOnDvar", 3),
-    ("closeMenuOnDvarNot", 3),
-    ("ServerSort", 1),
-    ("setPbClStatus", 1),
-];
+const UI_SCRIPT_ARGS: [(&str, usize); 3] = [("update", 1), ("ServerSort", 1), ("setPbClStatus", 1)];
 
 /// What a [`COMMANDS`] row reads after its word.
 #[derive(Clone, Copy)]
@@ -765,6 +780,19 @@ mod tests {
 
     #[test]
     fn scripts_read_into_commands() {
+        let test = |dvar: &str, value: &str, not| DvarTest {
+            dvar: dvar.into(),
+            value: value.into(),
+            not,
+        };
+        for (now, is, not) in [
+            (Some("War"), true, false),
+            (Some("dm"), false, true),
+            (None, false, false),
+        ] {
+            let passes = |not| test("g", "war", not).passes(now);
+            assert_eq!((passes(false), passes(true)), (is, not), "{now:?}");
+        }
         assert_eq!(
             Cmd::parse(
                 "\"play\" \"mouse_over\" ; \"setLocalVarInt\" \"ui_highlight\" 3 ; \"setLocalVarString\" \"ui_choicegroup\" \"\" ; ; "
@@ -781,11 +809,9 @@ mod tests {
             ),
             [
                 Cmd::SetLocal("ui_team".into(), Value::Str("marines".into())),
-                Cmd::OpenMenuOnDvar {
-                    dvar: "onlinegame".into(),
-                    value: "1".into(),
-                    menu: "changeclass".into(),
-                    not: false
+                Cmd::OnDvar {
+                    test: test("onlinegame", "1", false),
+                    then: Box::new(Cmd::Open("changeclass".into())),
                 },
                 Cmd::Close("self".into()),
             ]
@@ -809,14 +835,14 @@ mod tests {
                 "\"uiScript\" \"closeMenuOnDvar\" \"ui_playerProfileAlreadyChosen\" 1 \"player_profile\" ; \"uiScript\" \"addPlayerProfiles\" ; \"uiScript\" \"closeJoin\" \"close\" \"self\""
             ),
             [
-                Cmd::UiScript(
-                    "closeMenuOnDvar".into(),
-                    vec![
-                        "ui_playerProfileAlreadyChosen".into(),
-                        "1".into(),
-                        "player_profile".into()
-                    ]
-                ),
+                Cmd::OnDvar {
+                    test: DvarTest {
+                        dvar: "ui_playerProfileAlreadyChosen".into(),
+                        value: "1".into(),
+                        not: false,
+                    },
+                    then: Box::new(Cmd::Close("player_profile".into())),
+                },
                 Cmd::UiScript("addPlayerProfiles".into(), Vec::new()),
                 Cmd::UiScript("closeJoin".into(), Vec::new()),
                 Cmd::Close("self".into()),

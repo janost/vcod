@@ -117,6 +117,25 @@ VERIFIED: the server-to-client scramble keys on the server's raw copy of the cli
 
 The other direction runs on the server command the client acked. VERIFIED: the client's reader turns its `%` into `.` (CoDMP.exe 0x444e00, `docs/protocol-1.1.md` divergence 14), and that copy keys the client's op scramble and its usercmd key. UNVERIFIED: what retail's server keeps in its own ring for a queued command holding `%`; the 2.1 lines with `100%` were read off the server log only. vcod's server rings each queued command as the client will read it (`client_read_string`: `%` and bytes over 127 as `.`, past the writer's 1023-byte cap cut), so a relayed `100%` keys both ends alike whatever retail does. vcod's client rings each of its own commands as `write_string` sent it, high bytes as `.`, so a byte 0x92 inside a UTF-8 char keys as the `.` the server read.
 
+### 2.3 CoD2 1.3 (`cod2_lnxded`)
+
+- `G_Say` (0x80ff734) is 1.5's (cod15-protocol-diff.md 13.8) without the
+  squads. The side's colour is `^8` for session team 2 (allies, 0x80ff7c7),
+  `^9` for 1 (axis, 0x80ff7d3), nothing for no team. Team 3 gives
+  `\x15(\x14GAME_SPECTATOR\x15)` with no colour; else a `sessionState` past 0
+  gives `\x15<colour>(\x14GAME_DEAD\x15)` (0x80ff824), and `\x15<colour>`
+  otherwise. Say, team say and tell put it in front of 1.1's forms. VERIFIED
+  (the instructions). The quick messages go through the same function from
+  `sayTeam`. VERIFIED (recordings off retail's server).
+- `G_SayTo` (0x80ff630): a speaker out of play reaches a playing client only
+  with `g_deadChat` on (0x87a247c, registered at 0x81089ca). It tests
+  `sessionState` of both (0x80ff614). VERIFIED (the instructions).
+- The logs are `say;%d;%d;%s;%s` (0x8158f1e) and `sayteam;%d;%d;%s;%s`
+  (0x8158f51), a tell none here. VERIFIED (the instructions).
+- The client takes `^0` to `^9` (0x4032e0): `^8` is `g_TeamColor_Allies` and
+  `^9` `g_TeamColor_Axis`, each (1, 1, 1) where the server has none
+  (0x4033c0). VERIFIED (the instructions).
+
 ## 3. The client's handlers
 
 VERIFIED, `CG_ServerCommand` (0x3002e0d0) on `argv[0][0]`:

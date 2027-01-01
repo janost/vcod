@@ -3,7 +3,7 @@
 //! option whose dvar vcod has no cvar for draws greyed and takes no key.
 
 use vcod_cod4::assets::ui::{EditField, ListBox, MultiDef, TypeData};
-use vcod_cod4::menuexp::{atof, atoi};
+use vcod_cod4::menuexp::{Value, atof, atoi};
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::scriptmenu::{
     Arena, ITEM_TYPE_BIND, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_DVARENUM, ITEM_TYPE_LISTBOX,
@@ -88,6 +88,13 @@ const UI_VIDEO_COPIES: [&str; 10] = [
     "ui_r_picmip",
     "ui_r_picmip_bump",
     "ui_r_picmip_spec",
+];
+
+/// The cvars that wait for a restart, each with its one of [`UI_VIDEO_COPIES`].
+const AT_RESTART: [(&str, &str); 3] = [
+    ("r_aasamples", "ui_r_aasamples"),
+    ("r_aspectratio", "ui_r_aspectratio"),
+    ("r_swapinterval", "ui_r_vsync"),
 ];
 
 /// The Options pages' `ui_*` copies of a video or sound dvar.
@@ -200,21 +207,47 @@ impl ScriptMenus {
     /// for the connection only ([`Self::lend_options`]), any other dvar into the UI's table.
     pub(super) fn set_dvar(&mut self, name: &str, value: &str) {
         match self.host_cvar(name) {
-            Some(c) => {
-                let value = quotable(value);
-                if self.by_server() {
-                    self.lent.push((c, value.clone()));
-                } else {
-                    self.console.push(format!("set {c} \"{value}\""));
-                }
-                self.host.cvars.insert(c.to_string(), value);
-            }
+            Some(c) => self.set_cvar(c, value),
             None => {
                 self.ui
                     .dvars
                     .insert(name.to_ascii_lowercase(), value.to_string());
             }
         }
+    }
+
+    fn set_cvar(&mut self, c: &'static str, value: &str) {
+        let value = quotable(value);
+        if self.by_server() {
+            self.lent.push((c, value.clone()));
+        } else {
+            self.console.push(format!("set {c} \"{value}\""));
+        }
+        self.host.cvars.insert(c.to_string(), value);
+    }
+
+    /// `uiScript setRecommended` (`iw3mp.exe` 0x4fe7a0). vcod's own: the Graphics page then shows the
+    /// defaults, and what needs a restart waits on it for the restart popup's Yes.
+    pub(super) fn set_recommended(&mut self, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
+        let mut waiting = Vec::new();
+        for (c, default) in self.host.recommended.clone() {
+            match AT_RESTART.iter().find(|(n, _)| *n == c) {
+                Some(&(_, copy)) if self.host.cvars.get(c) != Some(&default) => {
+                    waiting.push((copy, default));
+                }
+                Some(_) => {}
+                None => self.set_cvar(c, &default),
+            }
+        }
+        self.push_menu("options_graphics", gs, out, depth);
+        if waiting.is_empty() {
+            return;
+        }
+        for (copy, default) in waiting {
+            self.set_dvar(copy, &default);
+        }
+        self.ui.locals.insert("ui_showapply".into(), Value::Int(1));
+        self.push_menu("vid_restart_popmenu", gs, out, depth);
     }
 
     /// Drawn in the menu's `disableColor`, never focused: no cvar in vcod, or disabled by its

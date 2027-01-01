@@ -538,7 +538,7 @@ fn cone_trace(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value], mask: u
         cone_dir: Vec3::ZERO,
     };
     let pass = [Some(id.0), Some(inflictor.0)];
-    let brushes = host.cod4().trace_brushes.clone();
+    let brushes = host.cod4().brushes.clone();
     let ps = ClientSlot::of_entity(&host.ents, id)
         .and_then(|slot| radius::script_state(host, slot.index()));
     let share = if let Some(ps) = ps {

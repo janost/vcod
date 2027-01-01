@@ -14,7 +14,7 @@ pub mod world;
 
 use crate::walk::{Handle, W};
 use crate::zone::{AssetType, Pointer};
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use std::fmt;
 use std::io::BufRead;
 use std::marker::PhantomData;
@@ -53,8 +53,14 @@ impl<T> fmt::Debug for Id<T> {
     }
 }
 
+/// How many assets of a type a zone may hold: 1.7's pool for what a map has once, else four times
+/// it, as a mod for a CoD4x server may bring more than 1.7 takes (cod4-fastfile.md 11.1).
+pub(crate) trait Pooled {
+    const POOL: usize;
+}
+
 macro_rules! assets {
-    ($($field:ident: $variant:ident($ty:ty) = $kind:ident, $load:path;)*) => {
+    ($($field:ident: $variant:ident($ty:ty) = $kind:ident[$pool:literal], $load:path;)*) => {
         /// Every asset the walk met, listed or inline, in load order per
         /// type.
         #[derive(Default)]
@@ -91,6 +97,9 @@ macro_rules! assets {
         }
 
         $(
+            impl Pooled for $ty {
+                const POOL: usize = if $pool <= 2 { $pool } else { 4 * $pool };
+            }
             impl From<Id<$ty>> for AssetRef {
                 fn from(id: Id<$ty>) -> Self {
                     Self::$variant(id)
@@ -124,32 +133,32 @@ macro_rules! assets {
 }
 
 assets! {
-    phys_presets: PhysPreset(misc::PhysPreset) = PhysPreset, misc::phys_preset;
-    xanims: XAnim(model::XAnim) = XAnimParts, model::xanim;
-    xmodels: XModel(model::XModel) = XModel, model::xmodel;
-    materials: Material(material::Material) = Material, material::material;
-    techsets: TechSet(material::TechSet) = TechniqueSet, material::techset;
-    images: Image(material::Image) = Image, material::image;
-    sounds: Sound(sound::SoundAliasList) = Sound, sound::sound;
-    snd_curves: SndCurve(sound::SndCurve) = SndCurve, sound::snd_curve;
-    loaded_sounds: LoadedSound(sound::LoadedSound) = LoadedSound, sound::loaded_sound;
-    clip_maps: ClipMap(world::ClipMapSp) = ClipMap, world::clip_map;
-    clip_maps_pvs: ClipMapPvs(world::ClipMap) = ClipMapPvs, world::clip_map_pvs;
-    com_worlds: ComWorld(world::ComWorld) = ComWorld, world::com_world;
-    game_worlds_sp: GameWorldSp(world::GameWorldSp) = GameWorldSp, world::game_world_sp;
-    game_worlds_mp: GameWorldMp(world::GameWorldMp) = GameWorldMp, world::game_world_mp;
-    map_ents: MapEnts(world::MapEnts) = MapEnts, world::map_ents;
-    gfx_worlds: GfxWorld(world::GfxWorld) = GfxWorld, world::gfx_world;
-    light_defs: LightDef(misc::LightDef) = LightDef, misc::light_def;
-    fonts: Font(ui::Font) = Font, ui::font;
-    menu_lists: MenuList(ui::MenuList) = MenuList, ui::menu_list;
-    menus: Menu(ui::Menu) = Menu, ui::menu;
-    localize: Localize(misc::Localize) = Localize, misc::localize;
-    weapons: Weapon(weapon::Weapon) = Weapon, weapon::weapon;
-    fx: Fx(fx::Fx) = Fx, fx::fx;
-    impact_fx: ImpactFx(fx::ImpactFx) = ImpactFx, fx::impact_fx;
-    raw_files: RawFile(misc::RawFile) = RawFile, misc::raw_file;
-    string_tables: StringTable(misc::StringTable) = StringTable, misc::string_table;
+    phys_presets: PhysPreset(misc::PhysPreset) = PhysPreset[64], misc::phys_preset;
+    xanims: XAnim(model::XAnim) = XAnimParts[4096], model::xanim;
+    xmodels: XModel(model::XModel) = XModel[1000], model::xmodel;
+    materials: Material(material::Material) = Material[2048], material::material;
+    techsets: TechSet(material::TechSet) = TechniqueSet[1024], material::techset;
+    images: Image(material::Image) = Image[2400], material::image;
+    sounds: Sound(sound::SoundAliasList) = Sound[16000], sound::sound;
+    snd_curves: SndCurve(sound::SndCurve) = SndCurve[64], sound::snd_curve;
+    loaded_sounds: LoadedSound(sound::LoadedSound) = LoadedSound[1200], sound::loaded_sound;
+    clip_maps: ClipMap(world::ClipMapSp) = ClipMap[1], world::clip_map;
+    clip_maps_pvs: ClipMapPvs(world::ClipMap) = ClipMapPvs[1], world::clip_map_pvs;
+    com_worlds: ComWorld(world::ComWorld) = ComWorld[1], world::com_world;
+    game_worlds_sp: GameWorldSp(world::GameWorldSp) = GameWorldSp[1], world::game_world_sp;
+    game_worlds_mp: GameWorldMp(world::GameWorldMp) = GameWorldMp[1], world::game_world_mp;
+    map_ents: MapEnts(world::MapEnts) = MapEnts[2], world::map_ents;
+    gfx_worlds: GfxWorld(world::GfxWorld) = GfxWorld[1], world::gfx_world;
+    light_defs: LightDef(misc::LightDef) = LightDef[32], misc::light_def;
+    fonts: Font(ui::Font) = Font[16], ui::font;
+    menu_lists: MenuList(ui::MenuList) = MenuList[128], ui::menu_list;
+    menus: Menu(ui::Menu) = Menu[640], ui::menu;
+    localize: Localize(misc::Localize) = Localize[6144], misc::localize;
+    weapons: Weapon(weapon::Weapon) = Weapon[128], weapon::weapon;
+    fx: Fx(fx::Fx) = Fx[400], fx::fx;
+    impact_fx: ImpactFx(fx::ImpactFx) = ImpactFx[4], fx::impact_fx;
+    raw_files: RawFile(misc::RawFile) = RawFile[1024], misc::raw_file;
+    string_tables: StringTable(misc::StringTable) = StringTable[50], misc::string_table;
 }
 
 impl Assets {
@@ -170,7 +179,7 @@ impl Assets {
 
 /// A reusable asset's `Load_*Ptr`: `load` runs on an inline body and
 /// pushes the asset into its array.
-pub(crate) fn asset<R: BufRead, T>(
+pub(crate) fn asset<R: BufRead, T: Pooled>(
     w: &mut W<R>,
     p: Pointer,
     slot: u32,
@@ -182,7 +191,11 @@ where
 {
     let full: &'static str = std::any::type_name::<T>();
     let what = full.rsplit("::").next().unwrap_or(full);
-    let r = w.handle(p, slot, how, what, |w| Ok(load(w)?.into()))?;
+    let r = w.handle(p, slot, how, what, |w| {
+        let id = load(w)?;
+        ensure!(id.index() < T::POOL, "more than {} {what}s", T::POOL);
+        Ok(id.into())
+    })?;
     Ok(match r {
         None => None,
         Some(r) => match Id::<T>::try_from(r) {

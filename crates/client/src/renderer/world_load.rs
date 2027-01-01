@@ -2,6 +2,7 @@
 //! `Renderer::load_world` and its helpers, submodels, reopen and unload.
 
 use super::*;
+use vcod_common::treecheck::spend;
 
 /// Everything built from one map: buffers, material bind groups, batches,
 /// visibility. Dropped whole on a map change.
@@ -199,6 +200,10 @@ pub(super) fn submodel_records(
     (records, first)
 }
 
+/// The most stage batches the brush models copy: one whose batches lie far apart copies all
+/// between them. CoD2's own maps have at most 81 models and 7,167 surfaces to batch.
+const MAX_MOVED_RECORDS: u64 = 1 << 22;
+
 /// Pushes the world's records: one per stage batch at the identity, then
 /// per submodel with a lit draw a `transforms` row and its copy of the
 /// stage batches its soups draw. Returns [`WorldGpu::moved_records`].
@@ -215,6 +220,8 @@ fn push_world_records(
     let lit = |&s: &u32| stage_batches[s as usize].cod2.is_some_and(|l| !l.water);
     let mut subs = Vec::new();
     let mut owners = Vec::new();
+    let mut out = vec![None; model_soups.len()];
+    let mut left = MAX_MOVED_RECORDS;
     for (m, soups) in model_soups.iter().enumerate().skip(1) {
         let (lo, hi) = soups
             .clone()
@@ -224,6 +231,15 @@ fn push_world_records(
             .fold((u32::MAX, 0), |(lo, hi), &s| (lo.min(s), hi.max(s + 1)));
         if lo < hi {
             let transform = tables.transforms.push(glam::Mat4::IDENTITY.to_cols_array());
+            if !spend(&mut left, u64::from(hi - lo)) {
+                log::warn!("brush model {m} draws unmoved: over {MAX_MOVED_RECORDS} records");
+                out[m] = Some(MovedRecords {
+                    first: lo,
+                    start: lo,
+                    transform,
+                });
+                continue;
+            }
             subs.push((transform, lo..hi));
             owners.push(m);
         }
@@ -232,7 +248,6 @@ fn push_world_records(
     for r in records {
         tables.world_records.push(r);
     }
-    let mut out = vec![None; model_soups.len()];
     for ((m, (transform, range)), first) in owners.into_iter().zip(subs).zip(first) {
         out[m] = Some(MovedRecords {
             first,
@@ -266,6 +281,18 @@ pub(super) enum ShadowCast {
     /// (`deformVertexes wave` / `flap`), so it casts in the dynamic layer
     /// each frame, deformed, and not in the static one.
     Deformed(u32),
+}
+
+/// What the image a material draws by itself is made of.
+#[derive(PartialEq, Eq, Hash)]
+struct BaseImage {
+    path: String,
+    /// The name its `#N` levels go by.
+    levels: Option<String>,
+    nopicmip: bool,
+    nomipmaps: bool,
+    /// [`assets::force_opaque`].
+    opaque: bool,
 }
 
 /// Which of [`cod2::Cod2Builder`]'s binds a world stage takes, if any.
@@ -640,6 +667,39 @@ impl Renderer {
             }
             material_views.insert(m, white_view.clone());
         }
+        // Materials may share their image: the first of each look draws for the others too.
+        let mut first_of: HashMap<BaseImage, u16> = HashMap::new();
+        let mut shared: Vec<(u16, u16)> = Vec::new();
+        let based: Vec<u16> = based
+            .into_iter()
+            .filter(|&m| {
+                let mat = &bsp.materials[m as usize];
+                let sh = lib.get(&mat.name);
+                let path = match iwds {
+                    true => colour_map_path(sh).map(str::to_string),
+                    false => assets::material_image_path(fs, lib, &mat.name),
+                };
+                let Some(path) = path else {
+                    return true;
+                };
+                let first = *first_of
+                    .entry(BaseImage {
+                        path: path.to_ascii_lowercase(),
+                        levels: (mat.name.contains('#')).then(|| mat.name.to_ascii_lowercase()),
+                        nopicmip: sh.is_some_and(|sh| sh.nopicmip),
+                        nomipmaps: sh.is_some_and(|sh| sh.nomipmaps),
+                        opaque: cod1
+                            && sh.is_none()
+                            && !mesh::is_overlay(mat)
+                            && scriptless_draws_opaque(fs, &mat.name),
+                    })
+                    .or_insert(m);
+                if first != m {
+                    shared.push((m, first));
+                }
+                first == m
+            })
+            .collect();
         // decoded and mipped on every core a run at a time
         // (`assets::decode_chunks`), uploaded in first-use order
         let sizes = |&m: &u16| {
@@ -688,6 +748,15 @@ impl Renderer {
                 }
                 let name = &bsp.materials[m as usize].name;
                 material_views.insert(m, upload_levels(device, queue, name, &img, &levels));
+            }
+        }
+
+        for (m, first) in shared {
+            material_views.insert(m, material_views[&first].clone());
+            for of in [&mut cut_materials, &mut solid_materials] {
+                if of.contains(&first) {
+                    of.insert(m);
+                }
             }
         }
 
@@ -787,11 +856,13 @@ impl Renderer {
             flip: bool,
             staged: bool,
         }
-        let mut plan_of: HashMap<&str, usize> = HashMap::new();
+        // a skin's image is found in any case
+        let plan_key = |b: &props::Batch| (b.skin.to_ascii_lowercase(), b.tiles);
+        let mut plan_of: HashMap<(String, bool), usize> = HashMap::new();
         let mut plans: Vec<SkinPlan> = Vec::new();
         for batch in &props.batches {
             let skin = batch.skin.as_str();
-            if plan_of.contains_key(skin) {
+            if plan_of.contains_key(&plan_key(batch)) {
                 continue;
             }
             let scripted = prop_material(lib, iwds, skin).is_some_and(|sh| !sh.stages.is_empty());
@@ -807,7 +878,7 @@ impl Renderer {
                 }
             }
             let staged = scripted || template.is_some_and(|i| !prop_templates[i].stages.is_empty());
-            plan_of.insert(skin, plans.len());
+            plan_of.insert(plan_key(batch), plans.len());
             plans.push(SkinPlan {
                 skin,
                 tiles: batch.tiles,
@@ -890,7 +961,7 @@ impl Renderer {
             }
         }
         for batch in &props.batches {
-            let pi = plan_of[batch.skin.as_str()];
+            let pi = plan_of[&plan_key(batch)];
             let (idx, cut, pass) = skin_draws[pi];
             prop_cut.push(cut);
             prop_template_of.push(plans[pi].template);
@@ -1053,6 +1124,8 @@ impl Renderer {
         // per batch, its first depth-writing stage batch and whether it cuts
         let mut first_depth: Vec<Option<(u32, bool)>> = vec![None; batch_draws.len()];
         let mut animated: Vec<(Material, usize, u32)> = Vec::new();
+        // a material's batches share its slots
+        let mut moving: HashSet<u32> = HashSet::new();
         let mut bundle_views = BundleViews {
             views: HashMap::new(),
             table: self.image_gamma.as_ref(),
@@ -1128,7 +1201,7 @@ impl Renderer {
                     }
                     _ => None,
                 };
-                if stage_animated(sh, si) {
+                if stage_animated(sh, si) && moving.insert(slot) {
                     animated.push((sh.clone(), si, slot));
                 }
                 let sbi = stage_batches.len();
@@ -2083,9 +2156,9 @@ pub(super) fn image_type(fs: &dyn AssetSource, dir: &str, name: &str) -> Option<
     Some(crate::entity_material::bind_texture_name(sh, name))
 }
 
-/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
-/// [`image_type`]: those that blend, alpha-test, are overlays or have a stage past the lightmap.
-/// With more samples than one the alpha-tested ones keep the world pass's cut and coverage.
+/// The script-less materials of a CoD1 map that are not the world pass's texture times light: an
+/// [`image_type`] that blends, alpha-tests (at one sample), is an overlay or has a stage past the
+/// lightmap, and retail's unlit `<default>` (0x4fc5c0) for a name with no image file.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -2098,6 +2171,13 @@ pub(super) fn templated_world_types(
         .filter(|m| seen.insert(m.name.to_ascii_lowercase()))
         .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
+            if assets::resolve_bundle_image(fs, &m.name).is_none() {
+                let draws = mesh::implicit_kind(&m.name) == MaterialKind::Draw;
+                return draws.then(|| Material {
+                    name: m.name.clone(),
+                    ..vcod_common::shader::default_material()
+                });
+            }
             let sh = image_type(fs, "world", &m.name)?;
             let st = &sh.stages[0];
             let own = match st.alpha_func {

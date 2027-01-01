@@ -212,8 +212,13 @@ or not. No link follows that write (section 22). On CoD2 a brush turned out of
 the box of its last link is not met there, 6 units at its edge; INFERRED from
 the missing link.
 
-vcod does all of these (`Movers::set_origin`, `Movers::set_angles`), but on
-CoD4 a script's trace meets a written brush model a frame late.
+VERIFIED (live, CoD4 1.7 on mp_countdown, `missile06`, the probe of
+cod4-collision.md 3.4.1.2): the same for both writes, at rest, in a `moveTo`
+and in a `rotatePitch`, from the thread that wrote and from another one later
+in the frame.
+
+vcod does all of these: `Movers::set_origin`, `Movers::set_angles`, and
+`GameHost::pose_clip` for the brushes.
 
 ## 10. What is not measured here
 
@@ -2838,6 +2843,45 @@ or allsolid). No stock map holds a brush entity without a `*N` model or with
 
 Section 20 measures the copy on the wire, as a pusher and in the client's
 prediction.
+
+### 19.1 A trigger with no `model`
+
+A map's trigger placed as a point entity, or one a script spawns. VERIFIED
+(live; the probe is not kept): 1.1d, 1.5b and UO 1.51b on mp_carentan, CoD2 1.3
+on mp_toujane and CoD4 1.7 on mp_countdown, each with a block per class and no
+`model` added to its entity string, one player standing still, the triggers
+moved to 14 origins. Every map loads.
+
+| | 1.1d, 1.5b, UO | CoD2, CoD4 |
+|---|---|---|
+| `isTouching`, every class | where the player's body meets the world's clip moved to the trigger's origin: 3 of 14 origins (8 up, 40 up, and far off in a wall) | the same rule: 4 of 14 |
+| touch: `trigger_multiple`, `trigger_hurt` | fires at the same 3 | never |
+| look: `trigger_lookat`, the notify and `isLookingAt`, 18 views an origin | the views that meet the moved world before the real one: 13 and 15 at two origins, 0 to 3 from run to run at a third, where both floors are level, 0 at the others | never (CoD4 has no `isLookingAt`) |
+| use: `trigger_use` | off the middle of its link box as any other (`cod11-items.md` 2.1), here the world's box at the origin: fires when that lies 40 units ahead | never |
+| `radiusDamage` on a `trigger_damage` | `cod11-combat.md` 14.8 | never |
+| baseline | `solid` 0xffffff, `index` 0, `eFlags` 2, 0 on a `trigger_use` (read on 1.1d) | `solid` 0xffffff, `index` 0 (read on CoD4) |
+
+So on CoD1 and UO a `trigger_hurt` or `trigger_multiple` does nothing in the
+open, for all its size: it fires for who stands in a moved wall or floor.
+
+Why CoD2 differs. VERIFIED (the instructions): `CM_LinkEntity` (0x805e390)
+takes an entity out of the area tree when the brush and terrain contents of its
+model (+0x20, +0x24) are both 0, as the world's are. INFERRED: the touch pass,
+the use list, the look trace and a blast ask that tree, and `isTouching` clips
+against the entity itself. CoD4's `CM_ContentsOfModel` (0x811dfa6) ORs the same
+two words, and both are 0 in the zone's model 0; that its link does the same is
+INFERRED from the results above.
+
+Retail's client meets none of them: a trigger rides no snapshot, and the
+`eFlags` 2 of `InitTrigger` is the flag by which CoD1's client skips a brush
+model. INFERRED: only a `trigger_use` that a script gives a sound goes out, with
+`solid` 0xffffff and no flag, and then retail's client clips its player against
+that copy of the world, which its server does not. vcod's client leaves it out
+(`SnapshotMovers::from_entities`).
+
+vcod: `spawn::register_trigger` gives the trigger model 0, which
+`trigger::contacts` and `trigger::lookat_on` read. UO's `trigger_mount` stays a
+point at its origin: a model-less one is not measured.
 
 ## 20. A world copy on the wire, as a pusher, and on the client
 

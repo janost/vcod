@@ -1264,6 +1264,32 @@ const RECOMMENDED: &[&str] = &[
     "sc_enable",
 ];
 
+/// CoD4's: what `configure_mp.csv` and `configure_mp.cfg` set and vcod has, but the video mode and
+/// the sound (cod4-front-end.md 9.5), lowercased.
+const COD4_RECOMMENDED: &[&str] = &[
+    "cg_laserlight",
+    "cg_marks",
+    "r_aasamples",
+    "r_aspectratio",
+    "r_distortion",
+    "r_dlightlimit",
+    "r_dof_enable",
+    "r_drawwater",
+    "r_gamma",
+    "r_glow_allowed",
+    "r_lodbiasrigid",
+    "r_lodscalerigid",
+    "r_picmip_manual",
+    "r_specular",
+    "r_swapinterval",
+    "r_texfilteranisomax",
+    "r_texfilteranisomin",
+    "r_texfiltermipmode",
+    "r_zfeather",
+    "ragdoll_enable",
+    "sm_enable",
+];
+
 /// The video mode's cvars, lowercased.
 const VIDEO_MODE: [&str; 5] = [
     "r_mode",
@@ -1921,6 +1947,12 @@ impl Shell {
             .map(|(k, c)| (k.as_str(), c.value.as_str()))
     }
 
+    /// The names and defaults CoD4's `uiScript setRecommended` puts back.
+    pub fn cod4_recommended(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        let default = |n: &&'static str| Some((*n, self.cvars.get(*n)?.default.as_str()));
+        COD4_RECOMMENDED.iter().filter_map(default)
+    }
+
     /// Every bind, key and command.
     pub fn binds(&self) -> impl Iterator<Item = (&str, &str)> {
         self.binds.iter().map(|(k, v)| (k.as_str(), v.as_str()))
@@ -2356,8 +2388,10 @@ impl Shell {
             "vid_restart" => out.push(Effect::VidRestart),
             // `CL_SetRecommended_f` (CoDMP.exe 0x411450, Mac 0x147b5a).
             "setrecommended" => {
-                self.reset_where(origin, out, |k, c| {
-                    !c.is(CHEAT) && (k.starts_with("r_") || RECOMMENDED.contains(&k))
+                let cod4 = self.game == Game::Cod4;
+                self.reset_where(origin, out, |k, c| match cod4 {
+                    true => COD4_RECOMMENDED.contains(&k),
+                    false => !c.is(CHEAT) && (k.starts_with("r_") || RECOMMENDED.contains(&k)),
                 });
                 if self.latch_pending() {
                     out.push(Effect::SndRestart);
@@ -4080,6 +4114,7 @@ mod tests {
                     "COD2_DOMAIN_DVARS",
                     "COD4_DOMAIN_DVARS",
                     "COD4_OPTION_DVARS",
+                    "COD4_RECOMMENDED",
                     "NOT_READ",
                 ] {
                     let start = text.find(&format!("\nconst {table}:")).unwrap();

@@ -7,6 +7,7 @@
 use crate::fx::efx::{self, Curve, CurveV3, Emitter, R1, R3};
 use crate::fx::sim::Rng;
 use glam::Vec3;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_cod2::efx::{Channel, Kind, Primitive, attr};
@@ -26,11 +27,17 @@ pub struct Element {
 /// emitters; an error carries the engine's reason for refusing it.
 pub fn load(fs: &dyn AssetSource, path: &str) -> Result<efx::Effect, String> {
     let e = vcod_cod2::efx::Effect::find(fs, path).map_err(|e| e.to_string())?;
+    // An effect may list one material any number of times.
+    let atlases = RefCell::new(HashMap::new());
+    let atlas = |m: &str| {
+        let mut atlases = atlases.borrow_mut();
+        *(atlases.entry(m.to_string())).or_insert_with(|| atlas_of(fs, m))
+    };
     Ok(efx::Effect {
         emitters: e
             .primitives
             .into_iter()
-            .map(|p| to_emitter(p, &|m| atlas_of(fs, m)))
+            .map(|p| to_emitter(p, &atlas))
             .collect(),
     })
 }
@@ -455,6 +462,19 @@ mod tests {
             "m",
             0,
         )
+    }
+
+    #[test]
+    fn a_material_listed_often_is_read_once() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty_of(vcod_common::game::Game::Cod2);
+        fs.overlay("materials/m", vec![0; 8 << 20]);
+        let list = "m\n".repeat(30_000);
+        let text = format!("Particle\n{{\nlife 1\nshaders\n[\n{list}]\n}}\n");
+        fs.overlay("fx/a.efx", text.into_bytes());
+        let start = std::time::Instant::now();
+        let e = load(&fs, "fx/a").unwrap();
+        assert_eq!(e.emitters[0].shaders.len(), 30_000);
+        assert!(start.elapsed().as_secs() < 2);
     }
 
     #[test]

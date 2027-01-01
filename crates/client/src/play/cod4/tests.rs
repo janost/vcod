@@ -319,13 +319,13 @@ fn first_bullet(
     f: &Fired,
     weapons: &[String],
     defs: &HashMap<String, crate::cod4_audio::WeaponAv>,
-    tags: &HashMap<u32, crate::play::cod4_players::WeaponTags>,
+    flash: &crate::cod4_fx::LastFlash,
     own: Option<&crate::cod4_fx::OwnView>,
     clip: &vcod_cod4::collision::ClipMap,
     solids: &[Solid],
 ) -> Option<crate::cod4_fx::BulletHit> {
     let world = crate::cod4_fx::ShotWorld { clip, solids };
-    crate::cod4_fx::client_bullets(f, weapons, defs, tags, own, world)
+    crate::cod4_fx::client_bullets(f, weapons, defs, flash, own, world)
         .into_iter()
         .next()
 }

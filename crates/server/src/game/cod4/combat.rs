@@ -1174,7 +1174,7 @@ impl Cod4Level {
     ) -> Option<(u32, vcod_common::clipmap::ClipTrace)> {
         let c = self.clip.as_ref()?;
         let mut best: Option<(u32, vcod_common::clipmap::ClipTrace)> = None;
-        for b in &self.brushes {
+        for b in self.brushes().iter() {
             if b.model == 0 || b.model >= c.submodels.len() {
                 continue;
             }
@@ -1815,7 +1815,7 @@ impl Cod4Level {
     pub(super) fn run_items(&mut self) {
         let now = self.level_time();
         let clip = self.clip.clone();
-        let brushes = self.brushes.clone();
+        let brushes = self.brushes().clone();
         let host = &mut self.rt.host;
         let mut items = std::mem::take(&mut host.cod4_mut().items);
         let mut freed = Vec::new();

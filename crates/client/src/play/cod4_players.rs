@@ -358,6 +358,19 @@ impl Cod4Players {
         r.update(frametime_ms, &*w.clip);
     }
 
+    /// Bodies a snapshot did not list since the last frame, ahead of [`Self::posed_where`]: in the
+    /// next that did, `CG_SetNextSnap` (0x44d860) ran `CG_ResetEntity` on them.
+    pub(crate) fn left(&mut self, gone: &[u32]) {
+        for n in gone {
+            if let Some(b) = self.bodies.get_mut(n) {
+                b.body.teleport = None;
+                if let Some((_, teleport)) = &mut b.corpse {
+                    *teleport = -1;
+                }
+            }
+        }
+    }
+
     /// `CG_ResetEntity`'s corpse arm (cod4-player-anims.md 9): a new corpse copies its client's
     /// models and keeps them; a fresh one also takes over the client's live body.
     fn adopt_corpses(&mut self, bodies: &[(u32, &BodyView)], render_time: i32, frametime_ms: i32) {
@@ -607,6 +620,13 @@ impl Cod4Players {
             any = true;
         }
         any
+    }
+
+    /// Body `n`'s `tag_flash` in its own frame, as the last [`Self::posed_where`] left the anims.
+    pub fn flash_in_body(&mut self, src: &BodySource, n: u32) -> Option<Vec3> {
+        self.finish(src, [n]);
+        let (_, [flash, ..]) = self.bodies.get(&n)?.rig.as_ref()?.1.as_ref()?;
+        Some(self.placed.get(&n)?.worlds.get((*flash)?)?.0)
     }
 
     /// The bodies the last [`Self::posed_where`] held unposed.
@@ -1127,6 +1147,50 @@ mod tests {
         assert_eq!(players.bodies[&70].seen_ms, i32::MIN);
         players.adopt_corpses(&[(72, &v)], i32::MIN + 16, 16);
         assert_eq!(players.bodies[&72].seen_ms, i32::MAX - 15);
+    }
+
+    /// 0x44d860, 0x445700: both were missing in one of the snapshots of a long frame.
+    #[test]
+    fn a_body_gone_for_a_snapshot_starts_over() {
+        let mut players = Cod4Players::default();
+        let view = |corpse: bool| BodyView {
+            frame: vcod_cod2::player::BodyFrame {
+                corpse,
+                eflags: if corpse { FRESH_CORPSE } else { 0 },
+                ..Default::default()
+            },
+            tr_base: Vec3::ZERO,
+            character: Character::default(),
+            weapon: None,
+            weapon_model: 0,
+            ragdoll: false,
+            gun: None,
+        };
+        let mut body = PlayerBody::default();
+        body.cod4_lean = Some(Default::default());
+        body.enter(&view(false).frame);
+        body.turret = Some((1, Vec::new()));
+        let live = Body {
+            character: Character::default(),
+            body,
+            seen_ms: 1000,
+            corpse: None,
+            ragdoll: Rag::None,
+            rig: None,
+            rag_skins: None,
+        };
+        players.bodies.insert(0, live);
+        let corpse = view(true);
+        players.adopt_corpses(&[(70, &corpse)], 1000, 0);
+        for (gone, kept, seen_ms) in [(&[][..], true, 1000), (&[0, 70], false, 2000)] {
+            players.bodies.get_mut(&0).unwrap().seen_ms = 2000;
+            players.left(gone);
+            players.adopt_corpses(&[(70, &corpse)], 2000, 0);
+            let b = players.bodies.get_mut(&0).unwrap();
+            b.body.enter(&view(false).frame);
+            assert_eq!(b.body.turret.is_some(), kept, "gone {gone:?}");
+            assert_eq!(players.bodies[&70].seen_ms, seen_ms, "gone {gone:?}");
+        }
     }
 
     /// A low sun behind the eye throws his shadow forward into the view.

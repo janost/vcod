@@ -122,6 +122,8 @@ struct LevelState {
     /// `CG_ScanForCrosshairEntity`'s target and its times.
     crosshair: crate::cod4_crosshair::CrosshairTarget,
     names: crate::cod4_names::OverheadNames,
+    /// The entities a snapshot stopped naming, until their marks are freed.
+    gone: Vec<u32>,
     /// The depth of field the sight eases from frame to frame.
     dof: crate::cod4_dof::ViewDof,
 }
@@ -196,8 +198,10 @@ pub(crate) struct Cod4Client {
     /// Each drawn mounted gun's anim tree and the render time it last stepped at.
     gun_trees: HashMap<u32, vcod_cod4::gunner_place::GunTree>,
     gun_trees_ms: Option<i32>,
-    /// The bodies' tags and `turret_tags` together: where the others' shots flash and leave from.
+    /// The bodies' tags and `turret_tags` together: where the others' shots flash.
     weapon_tags: HashMap<u32, WeaponTags>,
+    /// Where this frame's shooters held their guns before it posed anything.
+    last_flash: cod4_fx::LastFlash,
     /// [`Cod4Session::restarts`] as [`Self::map_restart`] last saw it.
     restarts: u32,
     /// The zones' script menus went to the session.
@@ -362,6 +366,7 @@ impl Cod4Client {
             gun_trees: HashMap::new(),
             gun_trees_ms: None,
             weapon_tags: HashMap::new(),
+            last_flash: Default::default(),
             restarts: 0,
             menus_loaded: false,
             look: Default::default(),
@@ -682,6 +687,13 @@ impl Cod4Client {
         self.share_body_pool();
         self.session.damage_kick = self.hud.damage_kick();
         self.session.own_rules = crate::play::cod4_predict::OwnRules::read(cx.shell);
+        let fired = &self.session.level.fired;
+        self.last_flash = cod4_fx::LastFlash::of(
+            fired,
+            &mut self.players,
+            self.bodies.as_ref(),
+            &self.turret_tags,
+        );
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
@@ -877,7 +889,7 @@ impl Cod4Client {
         time: f64,
         r: &mut Renderer,
     ) {
-        let gone: Vec<u32> = self.session.take_gone(self.time).collect();
+        let gone = std::mem::take(&mut self.level.gone);
         let state = |n: u32| {
             let (drawn, instances) = &self.marked;
             let d = drawn.iter().find(|d| d.number == n)?;
@@ -1579,6 +1591,12 @@ impl Cod4Client {
     /// the map's dynamic entities and the launched parts.
     fn trace_shots(&mut self, fired: &[Fired], weapons: &[String]) -> ShotFrame {
         let own = self.own_view();
+        // The gun we man fires as this frame turned it.
+        if let Some(gun) = self.own_gun()
+            && let Some(at) = self.turret_tags.get(&gun).and_then(|t| t.flash)
+        {
+            self.last_flash.guns.insert(gun, at);
+        }
         let (Some(w), Some(s)) = (self.session.world().cloned(), &self.sounds) else {
             return ShotFrame::default();
         };
@@ -1594,6 +1612,7 @@ impl Cod4Client {
             weapons,
             &s.weapons,
             &self.weapon_tags,
+            &self.last_flash,
             own.as_ref(),
             world,
             cod4_fx::client_side_bullets(client_side.as_deref()),
@@ -1974,6 +1993,9 @@ impl Cod4Client {
         self.drawn_names.borrow_mut().clear();
         self.draw_dynents(cx, scene, &mut instances);
         let bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
+        let gone: Vec<u32> = self.session.take_gone(self.time).collect();
+        self.players.left(&gone);
+        self.level.gone.extend(gone);
         let posed = self.pose_bodies(cx, scene, cam, &mut instances);
         drop(bodies);
         self.vehicles.begin();

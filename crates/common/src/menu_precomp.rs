@@ -436,8 +436,8 @@ impl<'a> Pre<'a> {
                     return;
                 }
                 self.includes += 1;
-                match (self.include)(path) {
-                    Some(inc) if depth < 8 => {
+                match (depth < 8).then(|| (self.include)(path)).flatten() {
+                    Some(inc) => {
                         if self.spend(inc.len()) {
                             self.scan(&inc, depth + 1, true, out);
                         }
@@ -1038,14 +1038,16 @@ mod tests {
 
     #[test]
     fn self_includes_stop_at_the_include_cap() {
-        let body = "#include \"self.h\"\n".repeat(100);
-        let reads = std::cell::Cell::new(0u32);
-        let inc = |_: &str| {
-            reads.set(reads.get() + 1);
-            Some(body.clone())
-        };
-        run("t.menu", &body, &inc);
-        assert_eq!(reads.get(), MAX_INCLUDES);
+        let body = "#include \"self.h\"\n".repeat(300);
+        // One over the depth is refused unread, and counts.
+        for (included, want) in [("x", MAX_INCLUDES), (&body, 8)] {
+            let reads = std::cell::Cell::new(0u32);
+            run("t.menu", &body, &|_| {
+                reads.set(reads.get() + 1);
+                Some(included.to_string())
+            });
+            assert_eq!(reads.get(), want);
+        }
     }
 
     /// 100,000 `(`, or as many `!`.

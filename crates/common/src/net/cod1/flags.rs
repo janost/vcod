@@ -78,6 +78,9 @@ pub const PMF_BACKWARDS_RUN: i32 = 0x40;
 /// `PMF_RESPAWNED`: set by every spawn, cleared by the first live move without attack held
 /// (docs/research/cod11-spectator-follow.md, 13).
 pub const PMF_RESPAWNED: i32 = 0x800;
+/// The melee key's latch, from the swing until the key is up (game.mp.i386.so 0x38fde, 0x38fc5;
+/// docs/research/cod11-combat.md 1.10).
+pub const PMF_MELEE_HELD: i32 = 0x1000;
 /// Set on a client that looks out of its own body, in neither spectator view
 /// (docs/research/cod11-gsc-object-model.md, section 20).
 pub const PMF_OWN_VIEW: i32 = 0x40000;

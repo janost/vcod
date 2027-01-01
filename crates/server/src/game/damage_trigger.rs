@@ -49,22 +49,6 @@ pub fn spec_of(block: &[(String, String)], uo: bool) -> DamageSpec {
     }
 }
 
-/// `SP_trigger_damage` for a script `spawn`: every default, and no `model` key, so the trigger is
-/// inline model 0, a copy of the whole world where it stands (combat doc 14.8, movers doc 19).
-pub fn spawn_scripted(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
-    let block = [("spawnflags".to_string(), spawnflags.to_string())];
-    let spec = spec_of(&block, host.profile.combat.damage_trigger_teams);
-    let (mins, maxs) = host.model_bounds.first().copied().unwrap_or_default();
-    let shape = crate::game::trigger::TriggerShape {
-        mins,
-        maxs,
-        model: Some(0),
-    };
-    host.triggers.register_damage(id, shape, spec);
-    restore(host, cx, id);
-    crate::game::trigger::link(host, cx, id, spawnflags);
-}
-
 /// `Respond_trigger_damage` (1.1d 0x65024, 1.5b 0x6a7f5, UO 0x76aca): UO's means of death are
 /// renumbered and it has no 0x40 arm. `mod_` -1 (the `use` arm's) clears every flag.
 pub fn responds(spawnflags: i32, mod_: i32, uo: bool) -> bool {

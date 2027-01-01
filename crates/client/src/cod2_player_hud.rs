@@ -4,7 +4,7 @@
 
 use vcod_common::fguard;
 
-use vcod_cod2::net::{EntityView, Frame, PlayerView};
+use vcod_cod2::net::{EntityView, Frame, PlayerView, SnapshotView};
 use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::ps;
 use vcod_common::asset_source::{AssetSource, PakCache};
@@ -571,6 +571,8 @@ pub struct PlayerHud {
     stance_shown_at: i32,
     pulse: Pulse,
     last_damage_event: Option<i32>,
+    /// The `serverTime` of the last snapshot taken.
+    taken_ms: i32,
     damage: [DamageIcon; 8],
     rng: u32,
     /// The `cod2_input::spawn_key` the clocks were set for, and when.
@@ -1110,13 +1112,16 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
+    /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes, after `cg.snap` took
+    /// the new playerstate: its `damageEvent` is the baseline.
     fn reset_for_spawn(&mut self, spawn: ViewOwner, now: i32) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
         self.spawned_at = now;
         self.damage = Default::default();
+        self.last_damage_event = None;
+        self.prone_blocked_until = 0;
         self.kick = DamageKick {
             flash_until: self.kick.flash_until,
             ..DamageKick::default()
@@ -1135,6 +1140,53 @@ impl PlayerHud {
         } else if now < self.stance_shown_at {
             // Another level's clock: a fresh `cg` starts at 0.
             self.stance_shown_at = 0;
+        }
+    }
+
+    /// The snapshots a frame went through but its last, of a view nothing predicts:
+    /// `CG_SetNextSnap` runs `CG_TransitionPlayerState` for each (cod2-protocol.md 18.5). `view` is
+    /// the drawn view's angles.
+    pub fn pass<'a>(
+        &mut self,
+        passed: impl Iterator<Item = &'a SnapshotView>,
+        view: [f32; 3],
+        now: i32,
+    ) {
+        let mut passed = passed.peekable();
+        while let Some(s) = passed.next()
+            && passed.peek().is_some()
+        {
+            self.reset_for_spawn(crate::play::cod2_input::spawn_key(&s.ps.raw), now);
+            self.damaged(&s.ps, self.taken_ms, view, now);
+            self.taken_ms = s.server_time.raw();
+        }
+    }
+
+    /// `CG_DamageFeedback` (Mac 0x1e3e10) on a new `damageEvent`; `snap_ms` is `cg.snap`'s time.
+    fn damaged(&mut self, ps: &PlayerView, snap_ms: i32, view: [f32; 3], now: i32) {
+        let event = ps.raw.i32_at(ps!("damageEvent"));
+        let last = self.last_damage_event.replace(event);
+        if last.is_none_or(|l| l == event) || ps.raw.i32_at(ps!("damageCount")) == 0 {
+            return;
+        }
+        let (yaw, pitch) = (
+            ps.raw.i32_at(ps!("damageYaw")),
+            ps.raw.i32_at(ps!("damagePitch")),
+        );
+        let axis = vcod_common::pmove::aim::angles_to_axis_msvc(view).map(glam::Vec3::from);
+        let count = ps.raw.i32_at(ps!("damageCount"));
+        self.kick = DamageKick::feedback(yaw, pitch, count, axis, snap_ms, now);
+        if (yaw, pitch) != (255, 255) {
+            let slot = (0..8)
+                .min_by_key(|&i| self.damage[i].start)
+                .expect("eight slots");
+            self.rng = self.rng.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let r = (self.rng >> 16 & 0x7fff) as f32 / 32768.0;
+            self.damage[slot] = DamageIcon {
+                start: snap_ms,
+                ms: DAMAGE_ICON_MS,
+                yaw: angle_normalize_360(yaw as f32 / 255.0 * 360.0 + (r - 0.5) * 20.0),
+            };
         }
     }
 
@@ -1166,37 +1218,8 @@ impl PlayerHud {
         if ps.raw.stats[0] != 0 && ps.raw.stats[2] != 0 && ps.pm_type != PM_DEAD && frac > 0.0 {
             self.pulse.step(frac, now);
         }
-        // `CG_DamageFeedback` (Mac 0x1e3e10) on a new `damageEvent`.
-        let event = ps.raw.i32_at(ps!("damageEvent"));
-        let last = self.last_damage_event.replace(event);
-        if last.is_some_and(|l| l != event) && ps.raw.i32_at(ps!("damageCount")) != 0 {
-            let (yaw, pitch) = (
-                ps.raw.i32_at(ps!("damageYaw")),
-                ps.raw.i32_at(ps!("damagePitch")),
-            );
-            let axis =
-                vcod_common::pmove::aim::angles_to_axis_msvc(input.view.1).map(glam::Vec3::from);
-            self.kick = DamageKick::feedback(
-                yaw,
-                pitch,
-                ps.raw.i32_at(ps!("damageCount")),
-                axis,
-                frame.older_ms().raw(),
-                now,
-            );
-            if (yaw, pitch) != (255, 255) {
-                let slot = (0..8)
-                    .min_by_key(|&i| self.damage[i].start)
-                    .expect("eight slots");
-                self.rng = self.rng.wrapping_mul(1_103_515_245).wrapping_add(12345);
-                let r = (self.rng >> 16 & 0x7fff) as f32 / 32768.0;
-                self.damage[slot] = DamageIcon {
-                    start: frame.older_ms().raw(),
-                    ms: DAMAGE_ICON_MS,
-                    yaw: angle_normalize_360(yaw as f32 / 255.0 * 360.0 + (r - 0.5) * 20.0),
-                };
-            }
-        }
+        self.damaged(ps, frame.older_ms().raw(), input.view.1, now);
+        self.taken_ms = frame.snap.server_time.raw();
     }
 
     /// What the probe prints: -1 for a part not drawn, `None` without a weapon.
@@ -2156,7 +2179,7 @@ fn slot_weapon(ps: &PlayerView, slot: usize) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::play::cod2_weapons::tests::level;
     use vcod_cod2::net::ConfigStrings;
@@ -2224,11 +2247,13 @@ mod tests {
             ms: DAMAGE_ICON_MS,
             yaw: 90.0,
         };
+        hud.prone_blocked_until = 2800;
         hud.spawn = Some(ViewOwner::life(0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
         hud.reset_for_spawn(ViewOwner::life(0, 3), 1500);
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
+        assert!(hud.prone_blocked_until < 1500, "the prone notice ends");
         hud.pulse.step(1.0, 1510);
         assert_eq!(hud.pulse.alpha(1600), 0.0, "full health stays clear");
     }
@@ -2928,6 +2953,30 @@ mod tests {
         );
     }
 
+    /// A followed `(clientNum, damageEvent)` in `cg.snap` and in the newest snapshot, a frame on
+    /// them: the icons, the flash and the kick on screen.
+    pub(crate) fn follow(hud: &mut PlayerHud, pair: [(u32, u32); 2], now: i32) -> [bool; 3] {
+        let cs = configstrings(&[]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let of = |(client, event): (u32, u32), time| {
+            let mut ps = PlayerState2::default();
+            set_ps(&mut ps, "clientNum", client);
+            set_ps(&mut ps, "damageEvent", event);
+            set_ps(&mut ps, "damageCount", 100);
+            snap(&ps, time, &[2])
+        };
+        let [older, newest] = [of(pair[0], now - 50), of(pair[1], now)];
+        hud.pass([&older, &newest].into_iter(), [0.0; 3], now);
+        let f = Frame {
+            prev: Some(&older),
+            ..frame(&newest, &cs)
+        };
+        hud.track(&f, now, &input(&none, None, &voice));
+        let flash = hud.kick.flash(now).is_some_and(|c| c[3] > 0.0);
+        let icon = hud.damage.iter().any(|d| d.ms > 0);
+        [icon, flash, hud.kick.time != 0]
+    }
+
     /// `CG_DamageFeedback`, timed from `cg.snap`, the older of the two drawn between.
     #[test]
     fn a_new_damage_icon_takes_the_oldest_slot() {
@@ -2959,6 +3008,23 @@ mod tests {
         assert_eq!(starts, [500, 300, 800, 1000, 900, 700, 600, 400]);
         assert_eq!(hud.damage_kick().time, 1000, "the kick is under way");
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);
+
+        // A followed player hit in each of two snapshots of one frame, the first hit timed from the
+        // snapshot of the last frame (0x1dee08).
+        let hit = |event, time| {
+            let mut ps = ps.clone();
+            set_ps(&mut ps, "damageEvent", event);
+            snap(&ps, time, &[2])
+        };
+        let (first, second) = (hit(2, 1100), hit(3, 1150));
+        hud.pass([&first, &second].into_iter(), [0.0; 3], 1120);
+        let f = Frame {
+            prev: Some(&first),
+            ..frame(&second, &cs)
+        };
+        hud.track(&f, 1120, &input(&none, None, &voice));
+        let starts: Vec<i32> = hud.damage.iter().map(|d| d.start).collect();
+        assert_eq!(starts, [500, 1050, 800, 1000, 900, 700, 600, 1100]);
     }
 
     /// `Item_Paint` (Mac 0x16fe0e), and every file `ui_mp/hud.txt` lists.

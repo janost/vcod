@@ -7,8 +7,8 @@ use vcod_common::fguard;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, CONTENTS_CORPSE, MoveWorld};
 use vcod_common::net::flags::{
     EF_CROUCH, EF_DEAD, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND, EF_PRONE,
-    PMF_BACKWARDS_RUN, PMF_DUCKED, PMF_JUMP_HELD, PMF_LADDER, PMF_OWN_VIEW, PMF_PRONE,
-    PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_RESPAWNED,
+    PMF_BACKWARDS_RUN, PMF_DUCKED, PMF_JUMP_HELD, PMF_LADDER, PMF_MELEE_HELD, PMF_OWN_VIEW,
+    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_RESPAWNED,
 };
 pub use vcod_common::net::flags::{
     EF_TELEPORT_BIT, PM_DEAD, PM_DEAD_LINKED, PM_INTERMISSION, PM_NORMAL_LINKED, PM_SPECTATOR,
@@ -2679,6 +2679,11 @@ impl ClientSim {
             } else {
                 0
             };
+            let melee_held = if self.ps.melee_latched {
+                PMF_MELEE_HELD
+            } else {
+                0
+            };
             let ladder = if self.ps.on_ladder { PMF_LADDER } else { 0 };
             let backwards = if self.ps.backwards_run {
                 PMF_BACKWARDS_RUN
@@ -2721,6 +2726,7 @@ impl ClientSim {
                     | respawned
                     | stance_pmflags
                     | jump_held
+                    | melee_held
                     | ladder
                     | backwards
                     | knockback
@@ -3060,6 +3066,42 @@ mod tests {
         assert_eq!(back.ps.since_jump_ms, 0.0);
         assert_eq!(back.ps.jump_origin_z, takeoff_z + pmove::JUMP_HEIGHT);
         assert!(back.ps.jump_latched);
+    }
+
+    /// The key down for 1.5 s, past the swing's end (combat doc 1.10).
+    #[test]
+    fn the_melee_latch_is_on_the_wire_until_the_key_is_up() {
+        let weapons = [
+            None,
+            Some(WeaponDef {
+                melee_damage: 50,
+                melee_delay: 0.1,
+                melee_time: 0.66,
+                ..WeaponDef::default()
+            }),
+        ];
+        let world = vcod_common::collision::test_world(&[]);
+        for p in Cod1Wire::ALL {
+            let mut sim = standing_sim();
+            sim.ps.rules = pmove::MoveRules::for_protocol(p);
+            sim.ps.weapon = 1;
+            sim.ps.weapons_held = 1 << 1;
+            for t in (50..2500).step_by(50) {
+                let held = (500..2000).contains(&t);
+                let cmd = UserCmd {
+                    server_time: t,
+                    buttons: if held { msg::BUTTON_MELEE } else { 0 },
+                    weapon: 1,
+                    ..NULL_USERCMD
+                };
+                sim.step(&cmd, 0.05, Some(MoveWorld::bare(&world)), &weapons);
+                let w = sim.to_wire(p, 0, t);
+                let at = format!("protocol {} at {t}", p.transport.version);
+                assert_eq!(w.field_i32(p, "pm_flags") & 0x1000 != 0, held, "{at}");
+                let back = vcod_common::pmove::predict::from_wire(p, &w, None);
+                assert_eq!(back.ps.melee_latched, held, "{at}");
+            }
+        }
     }
 
     /// Map-cycle doc 6.2: a spectator's `eFlags`, health 0, and no entity for

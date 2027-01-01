@@ -79,17 +79,14 @@ fn retail(fixture: &str) -> Retail {
 /// `order` is the connect order, which fixes the slots: retail's 1.5b run
 /// put the spectator in slot 0.
 fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [usize; 3]) {
-    let fs = if proto.transport.version == PROTOCOL_V22.transport.version {
-        vcod_common::testing::uo_fs()
-    } else {
-        vcod_common::testing::game_fs()
+    let fs = match proto.transport.version {
+        1 => vcod_common::testing::game_fs_11(),
+        6 => vcod_common::testing::game_fs_15(),
+        _ => vcod_common::testing::uo_fs(),
     };
     let Some(fs) = fs else {
         return;
     };
-    if vcod_server::server::install_protocol(&fs).transport.version != proto.transport.version {
-        return;
-    }
     let retail = retail(fixture);
     let fs = Rc::new(fs);
     let (sv, now) = common::Boot {
@@ -113,6 +110,8 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
     let mut joined = None;
     let mut says = retail.says.iter().peekable();
     let vote = proto.cs.vote;
+    // Frames past retail's last line, for a line that only ours sends.
+    let mut after = 0;
     for frame in 0..2400 {
         l.now += Duration::from_millis(common::FRAME_MS as u64);
         // Join in `order`, one client a frame, so each takes its slot.
@@ -182,7 +181,10 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
             joined = Some(now);
         }
         if says.peek().is_none() && (0..3).all(|i| got[i].len() >= retail.lines[i].len()) {
-            break;
+            after += 1;
+            if after > 20 {
+                break;
+            }
         }
     }
     assert!(joined.is_some(), "{}", joins[0].summary());

@@ -768,6 +768,12 @@ fn players_block_each_other_and_overlapping_ones_part() {
     assert!(b.x - a.x < 40.0, "the runner stopped short: {a} {b}");
     assert_no_script_errors(&mut f);
 
+    // `solid` on the wire, which the clients' own moves clip against.
+    let solid = |f: &Fight, slot: usize| {
+        let body = f.level.player_entity(slot).unwrap();
+        body.fields[vcod_cod2::es!("solid")]
+    };
+    assert_eq!([solid(&f, 0), solid(&f, 1)], [0x66010f; 2], "apart");
     stacked(&mut f, 10.0);
     f.aim = [[0.0, 0.0]; 2];
     f.frame();
@@ -787,6 +793,8 @@ fn players_block_each_other_and_overlapping_ones_part() {
         pb.velocity
     );
     assert_eq!((pa.pm_time, pb.pm_time), (300, 300));
+    f.frame();
+    assert_eq!([solid(&f, 0), solid(&f, 1)], [0, 0], "inside each other");
     f.frames(20);
     let (a, b) = (
         f.level.players[0].as_ref().unwrap().ps.origin,
@@ -796,4 +804,5 @@ fn players_block_each_other_and_overlapping_ones_part() {
         (b - a).truncate().length() > 30.0,
         "still overlapping: {a} {b}"
     );
+    assert_eq!([solid(&f, 0), solid(&f, 1)], [0x66010f; 2], "apart again");
 }

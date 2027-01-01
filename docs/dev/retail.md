@@ -343,6 +343,38 @@ a line. About 6 minutes for 400 sweeps.
 - `tools/cod1_retail_demo.sh [1.1|1.5|uo]` plays a vcod-written demo in
   that build's client (`cod11-demos.md` 9.4).
 
+### A live 1.1 client off the LAN
+
+Only 1.1 connects without more: 1.5 stops at "CD Key is not valid" and sends
+no packet, as CoD2's does (`cod2-protocol.md` 16.1).
+
+- `COD4_WINE_INNER=1` starts `run.sh`'s inner half in a namespace you made, so
+  the client can share a veth pair with a server or a relay. It needs its own
+  mount namespace (`unshare -m`) and an existing `/tmp/.X11-unix`.
+- On public test addresses with no /24 shared (`tools/lib.sh`, `offlan_veth`)
+  neither side counts the other as LAN, and both pace their packets.
+- Keys without a keyboard: append a console line (`+forward`, `-forward`) to
+  the command buffer through `/proc/<pid>/mem`: the text at `*0x1625620` plus
+  the length at 0x1625628, then the length. Write while the length reads 0.
+- Its state, read the same way once `cl.cmdNumber` (0x143afb0) moves: `cg.time`
+  0x30207148, the predicted playerstate 0x3020715c, `cg.predictedError`
+  0x3020948c and its time 0x30209488, the eye 0x30209594, `cg.snap` and
+  `cg.nextSnap` 0x301e2160 and 0x301e2164, `cg_entities` 0x3020db80 (0x228
+  apart, `lerpOrigin` +0x1f8).
+- A key that a menu must see goes into the event ring: 256 entries of 24 bytes at
+  0x16bdda0 (time, type 1 for a key, key, down, 0, 0), written before the head at
+  0x16bdd9c goes up by one.
+- The server commands it got are 64 strings of 1024 bytes at 0x15de9a8, the count
+  at 0x15de9a0; the configstrings are 2048 offsets at 0x1434a7c into the text at
+  0x1436a7c.
+- To compare two servers, drive both clients on the server's clock
+  (0x1434a70 + 0x155f3e0) and set each act's time from the round's start. Two
+  runs on one server tell chance from a difference.
+- `snaps` and `rate` are archived: a run that sets them leaves them to the next.
+- On a loaded machine the server can end the level with `potential infinite loop
+  in script`, in a probe that waits in nested loops. Every client then shows
+  Connection Interrupted.
+
 ### The CoD2 Windows client
 
 `WINE_GAME=cod2 tools/cod4_wine/run.sh [game args...]` runs CoD2 1.3's

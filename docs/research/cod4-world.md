@@ -2877,7 +2877,11 @@ nothing. VERIFIED (13.1's census).
   centre. On the port the 9 props whose centre starts in clip, each jolted alone,
   settle within 10 s, none more than 64 units down
   (`dynent_census::mp_crashs_props_started_in_clip_wake_and_settle`).
-  VERIFIED (the run, ours). Where retail leaves them is not captured.
+  VERIFIED (the run, ours).
+- Four pots shot along that table in a demo, 20 frames a second: from 1.7's words
+  and pushes the port agrees with its world 0 to the bit (position, quaternion,
+  flags, seed) on all 1152 steps, two of 25 ms a frame, until each slept.
+  VERIFIED (a gdb dump, the port run against it).
 - Ported since: the walk's legs as 13.4 gives them (the first only on a
   contact, then each entry the walk plays, `cod4_fx::BulletHit::dyn_legs`),
   the swing (13.9, `DynEnts::melee`) and `physicsJitter` (13.8,

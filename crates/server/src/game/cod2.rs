@@ -234,6 +234,8 @@ pub struct Cod2Player {
     /// playing client, 0 otherwise, 0x4000000 from his death to his end frame and for the frame
     /// after a `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
+    /// `es.solid`, packed by the last link ([`Cod2Level::link_body`]).
+    pub solid: i32,
     pub link_to: Option<super::link::ClientLink>,
     /// `ps.iCompassFriendInfo`, and the client it last named (`gclient+0x2838`).
     pub compass_friend: i32,
@@ -303,6 +305,7 @@ impl Cod2Player {
             buttons: 0,
             latched_buttons: 0,
             contents: 0,
+            solid: 0,
             link_to: None,
             compass_friend: 0,
             last_friend: 0,
@@ -1076,13 +1079,15 @@ impl Cod2Level {
         let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
             return;
         };
-        let contents = self.contents(slot, p) as i32;
+        let contents = self.contents(slot, p);
+        let solid = super::cod2_wire::pack_solid(&p.ps, contents);
+        self.players[slot].as_mut().unwrap().solid = solid;
         let host = &mut self.rt.host;
         let dead = host.clients[slot].vitals.dead;
         if unlink {
             host.area.unlink(slot as u32);
         }
-        host.link_client(slot, at, host.client_box(slot), contents, !dead);
+        host.link_client(slot, at, host.client_box(slot), contents as i32, !dead);
     }
 
     /// What the `death` event reads of `slot` as its last step left it: `finishPlayerDamage` draws
@@ -1661,8 +1666,8 @@ impl Cod2Level {
         };
         self.rt.host.set_following(slot, None);
         // `ClientSpawn` ends in `ClientThink_real` on the last cmd, `commandTime` 100 ms back
-        // (0x80f9492): the first anims with no weapon up yet, a dead one's eye on its way down.
-        if matches!(pm, pm_type::NORMAL | pm_type::DEAD) {
+        // (0x80f9492): a spectator's eye at 0, a dead one's on its way down, none at the intermission.
+        if pm != pm_type::INTERMISSION {
             let cmd = UserCmd2 {
                 server_time: now,
                 ..p.oldcmd
@@ -1694,6 +1699,10 @@ impl Cod2Level {
                 step_hooks(self.anims.as_deref(), &pick),
             );
             self.rt.host.client_impacts(slot, &touched);
+        }
+        // That think links him; the `spawn` call filed him in the tree.
+        if pm == pm_type::NORMAL {
+            p.solid = super::cod2_wire::pack_solid(&p.ps, CONTENTS_BODY);
         }
         let at = p.ps.origin.to_array();
         let state = &mut self.rt.host.cod2_mut().clients[slot];

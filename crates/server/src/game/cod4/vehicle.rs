@@ -1010,7 +1010,7 @@ impl Cod4Level {
         let world = Cod4Clip {
             clip,
             bodies: &[],
-            brushes: &self.brushes,
+            brushes: self.brushes(),
         };
         let r = Vec3::splat(rig.radius);
         let t = vcod_cod4::pmove::PmWorld::trace(

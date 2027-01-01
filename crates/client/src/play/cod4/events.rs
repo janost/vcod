@@ -12,7 +12,7 @@ use vcod_cod4::net::parse::{Client, Snapshot};
 use vcod_cod4::pmove as pm;
 use vcod_cod4::{es_word, ps_word};
 
-use super::scene::{APOS, POS, predicts, trajectory, weapon_name};
+use super::scene::{self, APOS, POS, predicts, trajectory, weapon_name};
 use super::{
     Cod4Session, ET_EVENTS, ET_GENERAL, ET_MG42, ET_MISSILE, ET_PLAYER, EV_OBITUARY, Source,
     client_name, client_perks, weapon_list,
@@ -179,7 +179,14 @@ impl Cod4Session {
                     }
                 }
             };
-            f.aim = Some(Aim::other(d, legs, v.length(), seed));
+            let body = self.level.cg_time.zip(scene::older(prev, e));
+            f.aim = Some(Aim {
+                body: body.map(|(time, p)| {
+                    let frac = scene::frame_fraction(prev, now, time);
+                    scene::lerp_position(p, e, frac, time)
+                }),
+                ..Aim::other(d, legs, v.length(), seed)
+            });
         }
         fired
     }

@@ -16,6 +16,8 @@ use crate::static_light::{self, LitBy, ModelLights, StaticLighting};
 use glam::{Mat3, Vec3};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 mod hide;
 pub use hide::{Cut, Texels};
@@ -329,26 +331,44 @@ fn bake(p: &Placement, rot: Mat3, v: &model::Vertex) -> DrawVert {
     }
 }
 
-/// Each distinct model of `names`, loaded on every core. A model that
-/// fails to load is warned once, in first-named order, and its placements
-/// dropped.
+/// The most vertices, all LODs, and collision triangles the models of a map's placements may have.
+/// xp_toujane's, the most, have 89,239 vertices.
+const MAX_MODEL_VERTS: u64 = 2 << 20;
+
+/// Each distinct model of `names`, whose files are found in any case, loaded on every core. A
+/// model that fails to load or passes [`MAX_MODEL_VERTS`] is warned once, in first-named order,
+/// and its placements dropped.
 fn load_models<'a>(
     fs: &dyn AssetSource,
     names: impl IntoIterator<Item = &'a str>,
-) -> HashMap<String, Option<model::Model>> {
-    let mut seen = std::collections::HashSet::new();
-    let distinct: Vec<&str> = names.into_iter().filter(|n| seen.insert(*n)).collect();
-    let loaded = crate::laps::par_map(&distinct, |name| model::load(fs, name));
-    distinct
-        .into_iter()
-        .zip(loaded)
+) -> HashMap<String, Option<Arc<model::Model>>> {
+    let mut names: Vec<&str> = names.into_iter().collect();
+    let mut seen = HashSet::new();
+    names.retain(|n| seen.insert(*n));
+    let mut seen = HashSet::new();
+    let mut files = names.clone();
+    files.retain(|n| seen.insert(n.to_ascii_lowercase()));
+    let held = AtomicU64::new(0);
+    let loaded = crate::laps::par_map(&files, |name| {
+        anyhow::ensure!(
+            held.load(Ordering::Relaxed) < MAX_MODEL_VERTS,
+            "the map's models pass {MAX_MODEL_VERTS} vertices and triangles"
+        );
+        let m = model::load(fs, name)?;
+        let surfaces = m.lods.iter().flat_map(|l| &l.surfaces);
+        let n = surfaces.map(|s| s.verts.len()).sum::<usize>()
+            + m.collision.iter().map(|c| c.tris.len()).sum::<usize>();
+        held.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(Arc::new(m))
+    });
+    let models: HashMap<String, Option<Arc<model::Model>>> = (files.iter().zip(loaded))
         .map(|(name, m)| {
-            let m = m
-                .map_err(|e| log::warn!("prop {name}: {e:#}, skipping its placements"))
-                .ok();
-            (name.to_string(), m)
+            let m = m.map_err(|e| log::warn!("prop {name}: {e:#}, skipping its placements"));
+            (name.to_ascii_lowercase(), m.ok())
         })
-        .collect()
+        .collect();
+    let of = |n: &str| models[&n.to_ascii_lowercase()].clone();
+    names.into_iter().map(|n| (n.to_string(), of(n))).collect()
 }
 
 /// Every placed prop as world geometry, one batch per skin. `lighting` keeps the grid samples it
@@ -694,7 +714,7 @@ pub fn bind_collision_surfs(model: &model::Model) -> (Vec<ModelTri>, Vec<ModelSu
 pub struct Placed {
     placements: Vec<Placement>,
     clipped: Vec<ClipBlock>,
-    models: HashMap<String, Option<model::Model>>,
+    models: HashMap<String, Option<Arc<model::Model>>>,
 }
 
 impl Placed {
@@ -734,7 +754,7 @@ impl Placed {
     fn each(&self) -> impl Iterator<Item = (&ClipBlock, &model::Model)> {
         self.clipped
             .iter()
-            .filter_map(|b| Some((b, self.models[&b.model].as_ref()?)))
+            .filter_map(|b| Some((b, self.models[&b.model].as_deref()?)))
     }
 
     /// Every placed prop with collision, each model's surfaces once in its own frame at the bind of
@@ -742,8 +762,7 @@ impl Placed {
     /// (docs/research/cod11-combat.md 2.7.2).
     pub fn static_models(&self) -> StaticModels {
         Self::surfaces(
-            self.each()
-                .map(|(b, m)| (&*b.model, b.origin, b.angles, b.scale, m)),
+            self.each().map(|(b, m)| (b.origin, b.angles, b.scale, m)),
             bind_collision_surfs,
         )
     }
@@ -754,10 +773,10 @@ impl Placed {
         let clips = |p: &Placement| self.clipped.iter().any(|b| b.origin == p.origin);
         let drawn = (self.placements.iter())
             .filter(|p| !is_unregistered(&p.model))
-            .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)))
+            .filter_map(|p| Some((p, self.models[&p.model].as_deref()?)))
             .filter(|(p, m)| m.collision.is_empty() || !clips(p));
         Self::surfaces(
-            drawn.map(|(p, m)| (&*p.model, p.origin, p.angles, p.scale, m)),
+            drawn.map(|(p, m)| (p.origin, p.angles, p.scale, m)),
             |m| match m.collision.is_empty() {
                 true => hide::hiding_surfs(m, cut),
                 false => bind_collision_surfs(m),
@@ -766,12 +785,12 @@ impl Placed {
     }
 
     fn surfaces<'a>(
-        placed: impl Iterator<Item = (&'a str, Vec3, Vec3, Vec3, &'a model::Model)>,
+        placed: impl Iterator<Item = (Vec3, Vec3, Vec3, &'a model::Model)>,
         bind: impl Fn(&model::Model) -> (Vec<ModelTri>, Vec<ModelSurf>),
     ) -> StaticModels {
         let mut out = StaticModels::default();
-        let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
-        for (name, origin, angles, scale, model) in placed {
+        let mut runs: HashMap<*const model::Model, Range<usize>> = HashMap::new();
+        for (origin, angles, scale, model) in placed {
             let axis = rotation(angles) * Mat3::from_diagonal(scale);
             // The engines refuse a scale axis at 0 before this (`static_model_error`); only
             // the tools still load one (xmodel-v14-format.md 5.3.2.1).
@@ -779,7 +798,7 @@ impl Placed {
                 continue;
             }
             let run = runs
-                .entry(name)
+                .entry(std::ptr::from_ref(model))
                 .or_insert_with(|| {
                     let (tris, surfs) = bind(model);
                     let (base, first) = (out.tris.len(), out.surfs.len());
@@ -1148,7 +1167,7 @@ mod tests {
             let placed = Placed {
                 placements: (0..100).map(place).collect(),
                 clipped: Vec::new(),
-                models: [("a".to_string(), Some(m))].into(),
+                models: [("a".to_string(), Some(Arc::new(m)))].into(),
             };
             let props = build_with(&placed, None, &|_| SkinDraw::default(), 50);
             assert_eq!(props.surfs.len(), drawn, "{what}");
@@ -1271,6 +1290,12 @@ mod tests {
         let placed = Placed::load(&fs, &both);
         let statics = placed.static_models();
         assert_eq!(statics.placed.len(), 2);
+        let cased = Placed::load(&fs, &both.replacen("xmodel/c", "xmodel/C", 1)).static_models();
+        assert_eq!(
+            cased.tris.len(),
+            statics.tris.len(),
+            "one file, two spellings"
+        );
         assert_eq!(
             statics.placed[0].axis,
             Mat3::from_diagonal(Vec3::splat(2.0))

@@ -295,20 +295,22 @@ impl ShaderList {
     /// world rank it draws before on a sort tie, or [`AFTER_THE_WORLD`].
     pub(crate) fn model_keys(&self) -> Vec<(u32, u32)> {
         let mut keys = vec![(0, AFTER_THE_WORLD); self.entries.len() - self.world];
-        let (mut world_seen, mut models_seen) = (0u32, 0u32);
-        for (at, &e) in self.list.iter().enumerate() {
+        // from the end, so that the next world shader is the last one met
+        let (mut world_seen, mut models_seen) = (self.world as u32, keys.len() as u32);
+        let mut next_world = None;
+        for &e in self.list.iter().rev() {
+            let sort = self.entries[e].sort;
             if e < self.world {
-                world_seen += 1;
+                world_seen -= 1;
+                next_world = Some(sort);
                 continue;
             }
-            let sort = self.entries[e].sort;
-            let next_world = self.list[at + 1..].iter().find(|&&n| n < self.world);
-            let anchor = match next_world {
-                Some(&w) if self.entries[w].sort == sort => world_seen,
-                _ => AFTER_THE_WORLD,
+            models_seen -= 1;
+            let anchor = match next_world == Some(sort) {
+                true => world_seen,
+                false => AFTER_THE_WORLD,
             };
             keys[e - self.world] = (models_seen, anchor);
-            models_seen += 1;
         }
         keys
     }

@@ -2,7 +2,7 @@
 
 use super::material::{Image, image};
 use super::{Id, asset, push};
-use crate::walk::{Handle, W, product};
+use crate::walk::{Handle, W, limit, product};
 use crate::zone::{Block, Pointer};
 use anyhow::Result;
 use std::io::BufRead;
@@ -74,6 +74,11 @@ pub fn raw_file<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
         if w.inline_only(s.ptr(8), 1)? {
             data = w.bytes(1, len + 1)?;
             data.truncate(len);
+            let max = vcod_common::pk3::entry_limit(&name);
+            if len as u64 > max {
+                log::warn!("rawfile {name}: {len} bytes, over {max}, not read");
+                data = Vec::new();
+            }
         }
         w.pop()?;
         Ok(push(&mut w.out.raw_files, RawFile { name, data }))
@@ -109,7 +114,8 @@ pub fn string_table<R: BufRead>(
         let (columns, rows) = (s.u32(4), s.u32(8));
         let mut values = Vec::new();
         if w.inline_only(s.ptr(12), 4)? {
-            values = w.xstring_array(4, product(&[columns as usize, rows as usize])?)?;
+            let cells = product(&[columns as usize, rows as usize])?;
+            values = w.xstring_array(4, limit("string table cells", cells, 1 << 16)?)?;
         }
         w.pop()?;
         Ok(push(

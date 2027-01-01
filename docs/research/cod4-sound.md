@@ -208,8 +208,7 @@ The start itself:
   VERIFIED (the instructions).
 - One stream more is refused: an alias whose own voice would be the one to go,
   when that one is no farther off (0x5c2f60..0x5c303a). VERIFIED (the
-  instructions). vcod does not: it takes a second one of an alias on one
-  entity, on an unrestricted row, in a full pool.
+  instructions).
 - No stock MP alias of mp_crash's zones has a subtitle. VERIFIED (the zones).
   vcod does not read that rule.
 
@@ -220,12 +219,10 @@ later ones on `menu` in place of the quietest on `auto2d`; of 40
 of the farthest six on `auto` and `auto2`. VERIFIED (the recording). vcod
 plays the same sounds of each burst.
 
-vcod: `VoiceTable::ended_by`, `add` and `farthest`, `AudioProfile`'s
-`silent_row_ends` and `cod4_pools`, `AudioSystem::play_pair`; gates
+vcod: `VoiceTable::ended_by`, `add`, `farthest` and `keeps_its_stream`,
+`AudioProfile`'s `silent_row_ends` and `pools`, `AudioSystem::play_pair`; gates
 `a_sound_ends_its_own_row_on_its_entity_alone` and
-`a_full_row_refuses_and_a_full_pool_gives_up_the_farthest`. A loop past its
-`distMax` has no voice in retail; vcod keeps its silent one and leaves it, the
-music and the ambients out of every count.
+`a_full_row_refuses_and_a_full_pool_gives_up_the_farthest`.
 
 ### 3.2 `musicPlay`'s second word
 
@@ -490,10 +487,23 @@ replay gate resolves each it meets).
   and whose `looptime` the frame did not renew, and only
   `SND_ContinueLoopingSound` (an entity's `loopSound`, the ambient)
   renews it; a looping channel a one-shot path started plays one frame.
-  A continued loop starts its looping secondary beside it on each
-  refresh, so the secondary lives as long as its primary. A primary
-  past its `distMax` starts nothing, the secondary still started.
   INFERRED.
+  A refresh (0x5c3550) sets the volume to `volMin` (+0x18,
+  0x5c358c..0x5c35b2) and the pitch to `pitchMin` (+0x20,
+  0x5c35c2..0x5c35da) of the row picked this frame, so a loop keeps what
+  its start drew for one frame only; CoD2 leaves the pitch
+  (cod2-sound.md 5.4). Then it plays the looping secondary through
+  0x5c38a0 (0x5c395b..0x5c399f). A primary past its `distMax` is not
+  refreshed, so it ends, and its secondary is still played (0x5c392b,
+  0x5c3aaf). VERIFIED (the instructions). vcod:
+  `AudioSystem::play_loop` and `refresh`; gates
+  `audio::tests::loop_sounds_start_stop_with_entities` and
+  `audio::tests::a_loops_secondary_ends_with_it`.
+  Recorded on the 1.7 client, a loop of 0.1 to 1 in volume and 0.5 to 1 in
+  pitch: it opens at up to -27 dB and 0.81 of its pitch, then holds -41.5 to
+  -42 dB and 0.50. Moved past its 700 it stops, and its secondary, of 8000,
+  plays on at -24.9 dB. VERIFIED (the recording). vcod plays the same levels
+  and pitch.
   The stock rows this touches, all looping: `cobra_helicopter_dying_loop`
   (450..4500) names `cobra_helicopter_dying_layer` (500..8000) as its
   secondary, and the jets' run a chain, `veh_mig29_dist_loop`

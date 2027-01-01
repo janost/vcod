@@ -3722,6 +3722,16 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   brush trigger but a look-at one the bit.
 - A spectator's `groundEntityNum` reads 0 (no ground trace runs for it).
   VERIFIED live. vcod sends 0, not pmove's 1023.
+- His first snapshot reads `viewHeightCurrent` and `viewHeightTarget` 0,
+  `offHandIndex` 0 and `viewmodelIndex` 0, the intermission's 60, 60, 0 and 0.
+  VERIFIED (recordings off retail's server). `ClientSpawn` clears the
+  `gclient` but for 0x26a8..0x27a8 (0x80f928f), stores 60 (0x80f9396) and ends
+  in `ClientThink_real` on the last cmd (0x80f9492). That runs
+  `SpectatorThink`'s pmove, which holds the eye at 0 (0x80e4711), and returns
+  early at the intermission (0x80f5e1b). `setViewModel`'s word (+0x273c)
+  outlives the spawn; only `ClientEndFrame`'s playing arm copies it into the
+  playerstate (0x80f76b2), and the other two store 0 (0x80f68b5, 0x80f6998).
+  VERIFIED (the instructions).
 - A playing client's `viewmodelIndex` is its `setViewModel` model (103 on
   mp_carentan's axis player: configstring 437,
   `xmodel/viewmodel_hands_german`), and its `cursorHintString` -1, from
@@ -5002,8 +5012,8 @@ the last frame's is `Com_Error` off loopback and a re-peg on it. VERIFIED (the
 
 `CL_ParseSnapshot` (Mac 0x1d5cb2) copies the old `cl.snap.serverTime` to +0x2700
 before it stores the new snapshot, and sets `newSnapshots`. VERIFIED.
-`CL_AdjustTimeDelta` (Mac 0x17b544) is not 1.1's. VERIFIED (the arithmetic
-below, read off the stores):
+`CL_AdjustTimeDelta` (Mac 0x17b544, `CoD2MP_s.exe` 0x402d70) is not 1.1's.
+VERIFIED (the arithmetic below, read off the stores of both):
 
 - The target is `newDelta = prevSnapTime - realtime - 5`: the time drawn as a
   snapshot comes in aims 5 ms short of the one before it, a full interval
@@ -5029,7 +5039,8 @@ draws at is the cgame's (18.5), not the clock's alone.
 
 `CG_DrawDisconnect` (Mac 0x1cd848) reads the cmd
 `CL_GetCurrentCmdNumber() - 0x7f`, the oldest of the 128 kept, and draws when
-`cg.snap->ps.commandTime < cmd.serverTime <= cg.time`:
+`cg.nextSnap->ps.commandTime < cmd.serverTime <= cg.time` (`cg` +0x24;
+`CoD2MP_s.exe` 0x14ee0a4, 0x4c7b26..0x4c7b3f):
 `CGAME_CONNECTIONINTERUPTED` (sic; the English is `Connection Interrupted`)
 through `UI_DrawText` in font 0 at scale 0.5, x `(640 - width) / 2`, y 100,
 style 3, and unless `cg.time & 0x200`, the `net_disconnect` material at (296,
@@ -5059,7 +5070,9 @@ Hz frame), snapshots came back the second the link did, 120 sequence numbers
 counted lost, and nothing reset; down for 15 s under `VCOD_COD2_TIMEOUT=8`
 ended `EXE_ERR_SERVER_TIMEOUT` 8 s in. vcod-server gave the same.
 
-vcod: `Cod2Session::interrupted`, drawn by `cod2_hud::connection_interrupted`;
+vcod: `Cod2Session::interrupted`, which looks back over retail's 1397 ms and not
+over 128 of its own cmds (`cod11-hud-protocol.md` 9.16.1), drawn by
+`cod2_hud::connection_interrupted`;
 `SilentFrames`; a packet goes even with no new cmd, its newest cmd again, at
 most at the off-LAN pace. Trap: sending only on a new cmd stops the packets 5
 s into an outage (the held clock), and the server hears nothing after the link
@@ -5261,7 +5274,14 @@ VERIFIED (the `memcpy`s and the `^ ... & 2` test). It then runs
 `CG_CheckEvents` over the new snapshot's entities and
 `CG_TransitionPlayerState` on its playerstate. VERIFIED (the calls). So events
 fire when a snapshot becomes `cg.nextSnap`, not when it becomes `cg.snap`.
-INFERRED.
+INFERRED. `CG_ProcessSnapshots` runs it for every snapshot on the way to
+`cg.time`, so a body that one of them lacks starts over in the next that has it,
+and a teleport bit that flips twice in one frame resets twice. The transition,
+with `CG_DamageFeedback`, is in it only for a demo, a followed player
+(`pm_flags` 0x400000), `cg_nopredict` and `cg_synchronousClients`; it stamps a hit
+with `cg.snap`'s time. Our own hits come once a frame, off the prediction.
+VERIFIED (the decompilation). vcod: `Cod2Session::passed` gives the snapshots to
+`Cod2Players::pass` and `PlayerHud::pass`.
 
 `CG_CalcEntityLerpPositions` (Mac 0x163c40) sends `pos.trType` 1
 (`TR_INTERPOLATE`), and 3 (`TR_LINEAR_STOP`) for an entity numbered under 64,
@@ -5282,7 +5302,7 @@ and leaves a `Cursor` (`cg.snap`, `cg.nextSnap`, `processedSnapshotNum`), and
 (`None` when they are one), `time_ms` as `cg.time` and `frac`. The events are
 those of every snapshot the walk took for `cg.nextSnap` (`NetView::passed`); the
 sound cues and the predicted playerstate ride the frame's `snap`;
-`Cod2Session::interrupted` reads its `prev`.
+`Cod2Session::interrupted` reads its `snap`.
 `the_cgame_lerps_the_pair_around_its_time` and
 `lost_inactive_and_restarted_snapshots` pin the walk. Keeping only the newest
 two holds any drawn time before the older of them (the last column below).

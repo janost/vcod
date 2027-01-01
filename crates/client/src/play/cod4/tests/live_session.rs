@@ -14,46 +14,94 @@ fn lean_and_move_direction_lerp_between_snapshots() {
     assert!(near(lerp_wrapped(-45.0, 45.0, 1.0), 45.0));
 }
 
-/// `EXE_ERR_SERVER_TIMEOUT` after `cl_timeout`, 6 s here. The interrupt needs 128 unrun cmds, one a
-/// frame, so the first 128 frames run 2 ms apart to come before the timeout.
+/// 0x42f95b reads `cg.nextSnap`; the pair is drawn 1 ms past the older.
+#[test]
+fn interrupted_reads_the_newer_snapshot() {
+    let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-svfps40.txt")).unwrap();
+    let mut s = Cod4Session::open_capture(&text).unwrap();
+    let mut ms = 0.0;
+    while s.client().snapshots.len() < 2 {
+        ms += 1000.0 / 60.0;
+        s.step(ms).unwrap();
+    }
+    let snaps = &s.client().snapshots;
+    let now = snaps[snaps.len() - 2].server_time.raw() + 1;
+    // Retail's 128th cmd back, 11 ms each.
+    let oldest = now - 1397;
+    for (first, command_time, want, case) in [
+        (oldest, oldest, false, "it ran"),
+        (oldest, oldest - 1, true, "unrun"),
+        (oldest + 1, oldest - 1, false, "too few cmds"),
+    ] {
+        let Source::Capture { session, .. } = &mut s.source else {
+            unreachable!()
+        };
+        for (snap, t) in session
+            .client
+            .snapshots
+            .iter_mut()
+            .rev()
+            .zip([command_time, oldest - 100])
+        {
+            snap.ps.words[ps_word!("commandTime")] = t as u32;
+        }
+        s.level.cg_time = Some(now);
+        s.level.first_cmd = Some(first);
+        assert_eq!(s.interrupted(), want, "{case}");
+    }
+}
+
+/// A frame every 4 ms makes the 128 cmds kept half a second, and retail's at its own rate 1.4 s: the
+/// ping between shows nothing. `EXE_ERR_SERVER_TIMEOUT` comes after `cl_timeout`, 6 s here.
 #[test]
 fn cod4_live_silence_interrupts_then_times_out() {
+    use crate::play::bad_link::{check_interrupted, delay};
     const TIMEOUT: Duration = Duration::from_secs(6);
     let Some((interrupted, dropped)) = live_join_ctl(|s, _, t0, tx| {
+        // When the first frame with the message came, and the drop.
+        let frames = |s: &mut Cod4Session, ms: u64| {
+            let start = clk_now();
+            let mut interrupted = None;
+            while since(start) < Duration::from_millis(ms) {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                s.scene();
+                s.take_fired();
+                if s.interrupted() {
+                    interrupted.get_or_insert(since(start));
+                }
+                if let Some(why) = s.take_dropped() {
+                    return (interrupted, Some((why, since(start))));
+                }
+                clk_sleep(Duration::from_millis(4));
+            }
+            (interrupted, None)
+        };
+        let link = |s: &mut Cod4Session, ping_ms| {
+            let Source::Live { conn, .. } = &mut s.source else {
+                unreachable!()
+            };
+            conn.sock.simulate(delay(ping_ms));
+        };
+        link(s, 1100.0);
+        frames(s, 5000);
+        assert_eq!(frames(s, 5000), (None, None), "1100 ms");
+        link(s, 0.0);
+        frames(s, 5000);
         s.timeout = TIMEOUT;
         tx.send(Ctl::Silence).unwrap();
-        let quiet = clk_now();
-        let mut interrupted = None;
-        let mut grid = FrameClock::new();
-        let mut frame = 0u32;
-        while since(quiet) < TIMEOUT * 5 {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            s.scene();
-            s.take_fired();
-            frame += 1;
-            if interrupted.is_none() && s.interrupted() {
-                interrupted = Some((frame, since(quiet)));
-            }
-            if let Some(why) = s.take_dropped() {
-                return (interrupted, (why, frame, since(quiet)));
-            }
-            if frame < 128 {
-                clk_sleep(Duration::from_millis(2));
-                grid = FrameClock::new();
-            } else {
-                grid.wait();
-            }
-        }
-        (interrupted, (String::new(), frame, since(quiet)))
+        frames(s, 30_000)
     }) else {
         return;
     };
     println!("interrupted {interrupted:?}, dropped {dropped:?}");
-    let (at, when) = interrupted.expect("Connection Interrupted drew");
-    assert_eq!(dropped.0, "EXE_ERR_SERVER_TIMEOUT");
-    assert!(dropped.1 > at && when < dropped.2, "{at} {dropped:?}");
-    assert!(dropped.2 >= TIMEOUT, "{:?}", dropped.2);
+    let ms = interrupted
+        .expect("Connection Interrupted drew")
+        .as_millis();
+    check_interrupted("CoD4", 128, ms as i32);
+    let (why, when) = dropped.expect("dropped");
+    assert_eq!(why, "EXE_ERR_SERVER_TIMEOUT");
+    assert!(when >= TIMEOUT, "{when:?}");
 }
 
 /// `CL_DisconnectError`: the server's `quit`, a kick.

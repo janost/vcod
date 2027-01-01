@@ -107,8 +107,8 @@ impl GameHost {
         let status = if team == Team::Spectator {
             "\u{15}(\u{14}GAME_SPECTATOR\u{15})".to_string()
         } else if self.profile.say.side_status {
-            // 1.5 colours the name by side and reads death off the session
-            // state, not the health.
+            // Past 1.1 the name has its side's colour and death is the session state's, not the
+            // health's.
             let side = match team {
                 Team::Axis | Team::Allies if cod4 => "^8",
                 Team::Axis => "^9",
@@ -161,7 +161,7 @@ impl GameHost {
         log::info!("say: {name}: {}", log_text(body));
         let letter = if mode == SayMode::Team { 'i' } else { 'h' };
         let cmd = format!("{letter} \"\u{15}{head}^{colour}{body}\"");
-        // 1.5's `g_deadChat` lets the dead and the spectators reach everyone.
+        // `g_deadChat` lets the dead and the spectators reach everyone.
         let dead_chat = self.profile.say.dead_chat && self.cvars.on("g_deadChat");
         let recipients: Vec<usize> = match target {
             Some(t) => vec![t],
@@ -189,7 +189,7 @@ impl GameHost {
                 continue;
             }
             // A dead or spectating speaker reaches only the other clients
-            // out of play, unless 1.5's `g_deadChat` is on.
+            // out of play, unless `g_deadChat` is on.
             if !speaker_playing && !dead_chat && self.playing(cx, slot) {
                 continue;
             }
@@ -376,23 +376,25 @@ mod tests {
         }
     }
 
-    /// From the live capture (cod15-protocol-diff.md 13).
+    /// From the live capture (cod15-protocol-diff.md 13), CoD2's `G_Say` (cod11-chat.md 2.3).
     #[test]
-    fn a_15_say_colours_the_side() {
-        let mut vm = vcod_gsc::Vm::new();
-        let mut host = host(&mut vm, &["axis", "allies"]);
-        host.set_profile(&crate::game::profile::COD1_15);
-        host.clients[0].name = "vcod".into();
-        say(&mut vm, &mut host, 0, SayMode::All, "hi");
-        let line = "h \"\u{15}\u{15}^9vcod^7: ^7hi\"".to_string();
-        assert_eq!(
-            std::mem::take(&mut host.client_commands),
-            [(one(0), line.clone()), (one(1), line)]
-        );
-        // A squad say from a speaker in no squad is a team say.
-        say(&mut vm, &mut host, 1, SayMode::Squad, "go");
-        let team = "i \"\u{15}\u{15}^8(\u{14}GAME_ALLIES\u{15})p1^7: ^5go\"".to_string();
-        assert_eq!(std::mem::take(&mut host.client_commands), [(one(1), team)]);
+    fn a_say_past_11_colours_the_side() {
+        for profile in [&crate::game::profile::COD1_15, &crate::game::profile::COD2] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = host(&mut vm, &["axis", "allies"]);
+            host.set_profile(profile);
+            host.clients[0].name = "vcod".into();
+            say(&mut vm, &mut host, 0, SayMode::All, "hi");
+            let line = "h \"\u{15}\u{15}^9vcod^7: ^7hi\"".to_string();
+            assert_eq!(
+                std::mem::take(&mut host.client_commands),
+                [(one(0), line.clone()), (one(1), line)]
+            );
+            // A squad say from a speaker in no squad is a team say.
+            say(&mut vm, &mut host, 1, SayMode::Squad, "go");
+            let team = "i \"\u{15}\u{15}^8(\u{14}GAME_ALLIES\u{15})p1^7: ^5go\"".to_string();
+            assert_eq!(std::mem::take(&mut host.client_commands), [(one(1), team)]);
+        }
     }
 
     /// 1.5b `sessionsquad` 0x3b515, `G_Say` 0x42dc9, `InSameSquad` 0x69987. On 1.1 the field is a
@@ -435,24 +437,26 @@ mod tests {
     }
 
     #[test]
-    fn a_15_dead_speaker_and_dead_chat() {
-        let mut vm = vcod_gsc::Vm::new();
-        let mut host = host(&mut vm, &["axis", "allies"]);
-        host.set_profile(&crate::game::profile::COD1_15);
-        host.cvars = crate::cvars::Cvars::for_protocol(6);
-        vm.with_cx(|cx| set(&mut host, cx, 0, "sessionstate", "dead"));
-        say(&mut vm, &mut host, 0, SayMode::All, "x");
-        let dead = "h \"\u{15}\u{15}^9(\u{14}GAME_DEAD\u{15})p0^7: ^7x\"".to_string();
-        assert_eq!(
-            std::mem::take(&mut host.client_commands),
-            [(one(0), dead.clone())]
-        );
-        host.cvars.set("g_deadChat", "1");
-        say(&mut vm, &mut host, 0, SayMode::All, "x");
-        assert_eq!(
-            std::mem::take(&mut host.client_commands),
-            [(one(0), dead.clone()), (one(1), dead)]
-        );
+    fn a_dead_speaker_and_dead_chat_past_11() {
+        for profile in [&crate::game::profile::COD1_15, &crate::game::profile::COD2] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = host(&mut vm, &["axis", "allies"]);
+            host.set_profile(profile);
+            host.cvars = crate::cvars::Cvars::for_protocol(6);
+            vm.with_cx(|cx| set(&mut host, cx, 0, "sessionstate", "dead"));
+            say(&mut vm, &mut host, 0, SayMode::All, "x");
+            let dead = "h \"\u{15}\u{15}^9(\u{14}GAME_DEAD\u{15})p0^7: ^7x\"".to_string();
+            assert_eq!(
+                std::mem::take(&mut host.client_commands),
+                [(one(0), dead.clone())]
+            );
+            host.cvars.set("g_deadChat", "1");
+            say(&mut vm, &mut host, 0, SayMode::All, "x");
+            assert_eq!(
+                std::mem::take(&mut host.client_commands),
+                [(one(0), dead.clone()), (one(1), dead)]
+            );
+        }
     }
 
     #[test]

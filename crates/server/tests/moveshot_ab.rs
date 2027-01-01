@@ -427,12 +427,19 @@ fn check(p: &'static Cod1Wire, fs: Option<Pk3Fs>, part: Part, tag: &str) {
     }
     // The walk bob rides every moving round: its phase on every snapshot both
     // sides sent (coduo-movement.md 16).
+    let (mut seen, mut missed) = (Vec::new(), Vec::new());
     for r in &cap.states {
-        if let Some(o) = our_states.iter().find(|o| o.0 == r.0)
-            && o.2 != r.2
-        {
+        let Some(o) = our_states.iter().find(|o| o.0 == r.0) else {
+            missed.push(r.0);
+            continue;
+        };
+        seen.push(r.0);
+        if o.2 != r.2 {
             bad.push(format!("ct {}: retail bobCycle {} ours {}", r.0, r.2, o.2));
         }
+    }
+    for ct in common::holes(&seen, &missed) {
+        bad.push(format!("ct {ct}: no snapshot of ours"));
     }
     for i in 0..retail.len().max(ours.len()) {
         let (r, o) = (retail.get(i), ours.get(i));

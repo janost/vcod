@@ -16,6 +16,32 @@ pub(crate) fn link() -> NetSim {
     NetSim::new(cfg, 0x6261_646c)
 }
 
+/// A link that only delays.
+pub(crate) fn delay(ping_ms: f64) -> NetSim {
+    let cfg = NetSimConfig {
+        ping_ms,
+        ..Default::default()
+    };
+    NetSim::new(cfg, 1)
+}
+
+/// A link nothing gets through.
+pub(crate) fn dead() -> NetSim {
+    let cfg = NetSimConfig {
+        loss_pct: 100.0,
+        ..Default::default()
+    };
+    NetSim::new(cfg, 1)
+}
+
+/// Connection Interrupted came `ms` after a fast link went dead. Retail's player gets it once the
+/// server's last cmd is `kept - 1` frames of 11 ms old; it was up to 150 ms old as the link died.
+pub(crate) fn check_interrupted(name: &str, kept: i32, ms: i32) {
+    let old = (kept - 1) * 11;
+    println!("{name}: interrupted {ms} ms after the link went dead, retail's rule {old} ms");
+    assert!((old - 150..=old).contains(&ms), "{name}: {ms} ms");
+}
+
 /// How long the link settles before a run counts, and how long it counts, ms.
 pub(crate) const SETTLE_MS: i32 = 3000;
 pub(crate) const RUN_MS: i32 = 60_000;

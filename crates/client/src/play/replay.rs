@@ -70,6 +70,7 @@ struct Client<'a> {
     walk: SnapshotWalk,
     predictor: Predictor,
     damage: DamageIndicators,
+    spawn: Option<(i32, i32)>,
     tally: Tally,
 }
 
@@ -91,6 +92,7 @@ impl<'a> Client<'a> {
             walk: SnapshotWalk::default(),
             predictor: Predictor::default(),
             damage: DamageIndicators::default(),
+            spawn: None,
             tally: Tally::default(),
         }
     }
@@ -128,10 +130,14 @@ impl<'a> Client<'a> {
             }
             None => None,
         };
-        // `live_frame.rs`'s `Hud::feed_damage`, the playerstate's view standing in
-        // for the drawn one.
+        // `live_frame.rs`'s `Hud::track_spawn` and `feed_damage`, the playerstate's
+        // view standing in for the drawn one.
         let fb = DamageFeedback::from_ps(p, &newest.ps);
         let t = newest.server_time.raw();
+        let spawn = (ps_client, newest.ps.arrays.stats[5]);
+        if self.spawn.replace(spawn) != Some(spawn) {
+            self.damage.clear();
+        }
         if self.damage.feed(fb, newest.ps.viewangles(p), t, t) {
             self.tally.hits += 1;
             self.tally.mounted_hits +=
@@ -430,7 +436,7 @@ fn replay_capture(p: &'static Cod1Wire, tag: &str, weapons: &[Option<WeaponDef>]
     let mut client = Client::new(p, gs.client_num, weapons, &gs.configstrings);
     let (mut fires, mut kicks) = (0, 0);
     let mut ps_prev = None;
-    let (mut hits, mut last_event) = (0, None);
+    let mut hits = 0;
     let mut seqs: HashMap<u32, i32> = HashMap::new();
     for f in vcod_common::testing::fixture_frames(
         p,
@@ -438,14 +444,12 @@ fn replay_capture(p: &'static Cod1Wire, tag: &str, weapons: &[Option<WeaponDef>]
         &format!("net/snapshots{tag}.bin"),
     ) {
         let s = &f.snapshot;
-        let event = s.ps.field_i32(p, "damageEvent");
-        if last_event.replace(event).is_some_and(|e| e != event) {
-            hits += usize::from(s.ps.field_i32(p, "damageCount") != 0);
-        }
         let (owner, cur) = (ViewOwner::of(p, s), s.ps.field_i32(p, "eventSequence"));
-        if let Some((was, prev)) = ps_prev.replace((owner, cur))
+        let event = s.ps.field_i32(p, "damageEvent");
+        if let Some((was, prev, last_event)) = ps_prev.replace((owner, cur, event))
             && !owner.starts_over(was)
         {
+            hits += usize::from(event != last_event && s.ps.field_i32(p, "damageCount") != 0);
             for e in new_slots(p, prev, cur, |n| s.ps.field_i32(p, &n)) {
                 kicks += super::recoil::fire_calls(e);
                 fires += usize::from(cues::fires_weapon(e));

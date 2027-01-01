@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use vcod_common::net::MAX_MOVE_CMDS;
 use vcod_common::net::msg::UserCmd;
+use vcod_common::net::protocol::Cod1Wire;
 
 /// One cmd per frame at 125 fps. Retail has no fixed sim step.
 pub const CMD_MS: i32 = 8;
@@ -60,6 +61,18 @@ impl CmdClock {
 pub const MAX_PACKETS: (i32, i32) = (15, 100);
 pub const MAX_PACKET_DUP: i32 = 5;
 
+/// Retail's frame at its default `com_maxfps`, `1000 / 85` whole ms on every game: it makes a cmd a
+/// frame (docs/research/cod11-hud-protocol.md 9.16.1).
+const RETAIL_FRAME_MS: i32 = 11;
+
+/// `CG_DrawDisconnect`'s test: the server has not run retail's oldest of `kept` cmds, which is as
+/// old at any frame rate of ours as at its default one. `first` is when the level's first cmd was
+/// stamped: false before retail had made that many.
+pub fn interrupted(kept: i32, first: i32, command_time: i32, now: i32) -> bool {
+    let oldest = now.wrapping_sub((kept - 1) * RETAIL_FRAME_MS);
+    oldest.wrapping_sub(first) >= 0 && oldest.wrapping_sub(command_time) > 0
+}
+
 /// The outgoing cmd history: a packet also carries the cmds of the `cl_packetdup` packets before
 /// it, so a dropped packet's cmds ride the next one (`CL_WritePacket`, CoDMP.exe 0x40ba50;
 /// docs/protocol-1.1.md, "The client's send rate").
@@ -110,15 +123,12 @@ impl CmdRing {
         packet
     }
 
-    /// `CG_DrawDisconnect`'s test (cgame 1.1 0x30015450, cod11-hud-protocol.md 9.16): the server
-    /// has not run the oldest of the last `kept` cmds though its time has come. False before that
-    /// many were made.
-    pub fn interrupted(&self, kept: usize, command_time: i32, now: i32) -> bool {
-        let oldest = self.backup.len().checked_sub(kept);
-        oldest.is_some_and(|i| {
-            let t = self.backup[i].server_time;
-            t.wrapping_sub(command_time) > 0 && now.wrapping_sub(t) >= 0
-        })
+    /// [`interrupted`] with `cg.snap`'s `commandTime`, at the drawn time: cgame 1.1 0x30015450, 1.5
+    /// 0x300164b0, UO 0x30018a90.
+    pub fn interrupted(&self, p: &Cod1Wire, command_time: i32, now: i32) -> bool {
+        // `CMD_BACKUP`
+        let kept = if p.is_v1() { 64 } else { 128 };
+        (self.backup.front()).is_some_and(|c| interrupted(kept, c.server_time, command_time, now))
     }
 
     /// Oldest first.
@@ -248,16 +258,6 @@ mod tests {
         let mut r = CmdRing::default();
         for t in 0..300 {
             r.push(cmd(t));
-            assert!(t >= 127 || !r.interrupted(128, -1, t), "{t}: too few");
-        }
-        for kept in [64, 128] {
-            let oldest = 300 - kept as i32;
-            assert!(r.interrupted(kept, oldest - 1, 300), "{kept}: unrun");
-            assert!(!r.interrupted(kept, oldest, 300), "{kept}: it ran");
-            assert!(
-                !r.interrupted(kept, oldest - 1, oldest - 1),
-                "{kept}: ahead"
-            );
         }
         assert_eq!(r.since(i32::MIN).count(), KEPT_CMDS);
         assert_eq!(

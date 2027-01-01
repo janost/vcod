@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::cod4_fly::{Bodies, EntityAssets};
+use crate::cod4_fx::LastFlash;
 
 /// The captures opened, and the bodies of them all off one load of mp_crash.
-fn captures<const N: usize>(names: [&str; N]) -> Option<([Cod4Session; N], Bodies)> {
+pub(super) fn captures<const N: usize>(names: [&str; N]) -> Option<([Cod4Session; N], Bodies)> {
     let install = vcod_cod4::testing::cod4_install()?;
     let sessions = names.map(|name| {
         let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
@@ -35,6 +36,7 @@ fn replay_bullets(
 ) -> Bullets {
     use crate::play::cod4_players::Cod4Players;
     let world = crash_world().unwrap();
+    s.set_world(world.clone());
     let mut players = Cod4Players::default();
     let (mut shots, mut names, mut whizby) = (Vec::new(), BTreeMap::new(), 0);
     let mut ms = 0.0;
@@ -43,6 +45,7 @@ fn replay_bullets(
         ms += 1000.0 / 60.0;
         s.step(ms).unwrap();
         let fired = s.take_fired();
+        let flash = LastFlash::of(&fired, &mut players, Some(src), &HashMap::new());
         let Some(scene) = s.scene() else { continue };
         let weapons = weapon_list(s.gamestate().unwrap());
         for f in &fired {
@@ -51,7 +54,7 @@ fn replay_bullets(
                 f,
                 &weapons,
                 &defs,
-                &players.tags,
+                &flash,
                 None,
                 &world.clip,
                 &s.level.shot_solids,
@@ -115,16 +118,16 @@ fn client_side_bullets_strike_the_world() {
         .filter(|(k, _)| k.starts_with("bullet_large_"))
         .map(|(_, n)| n)
         .sum();
-    // One round passes a plaster wall and strikes the wood behind: two more of each
+    // Three rounds pass a plaster wall and strike the wood behind: six more of each
     // (cod4-effects.md 12.1).
-    assert_eq!((effects, large), (20, 20), "{names:?}");
+    assert_eq!((effects, large), (24, 24), "{names:?}");
     for k in [
         "impacts/large_plaster_1_exit.efx",
         "bullet_large_exit_plaster",
         "impacts/large_woodhit.efx",
         "bullet_large_wood",
     ] {
-        assert_eq!(names.get(k), Some(&1), "{k} in {names:?}");
+        assert_eq!(names.get(k), Some(&3), "{k} in {names:?}");
     }
     assert!(
         shots.iter().all(|&(d, _)| d > 16.0 && d < 4000.0),
@@ -167,6 +170,7 @@ fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
         ms += 1000.0 / 60.0;
         s.step(ms).unwrap();
         let fired = s.take_fired();
+        let flash = LastFlash::of(&fired, &mut players, Some(src), &HashMap::new());
         let Some(scene) = s.scene() else { continue };
         let weapons = weapon_list(s.gamestate().unwrap());
         let own = crate::cod4_fx::OwnView {
@@ -185,6 +189,7 @@ fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
             &weapons,
             &defs,
             &players.tags,
+            &flash,
             Some(&own),
             w,
             client_side,
@@ -389,7 +394,7 @@ fn own_shots_strike_mark_and_trace() {
                 f,
                 &weapons,
                 &defs,
-                &HashMap::new(),
+                &Default::default(),
                 Some(&own),
                 &world.clip,
                 &s.level.shot_solids,
@@ -407,7 +412,7 @@ fn own_shots_strike_mark_and_trace() {
                 f,
                 &weapons,
                 &defs,
-                &HashMap::new(),
+                &Default::default(),
                 Some(&third),
                 &world.clip,
                 &s.level.shot_solids,

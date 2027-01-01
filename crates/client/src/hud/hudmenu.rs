@@ -9,7 +9,9 @@ use crate::frontend::{Painter, Ui};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::ui_menu::{ITEM_TYPE_OWNERDRAW, Limits, MenuFile, UiItem, UiMenu, menu_list};
+use vcod_common::ui_menu::{
+    ITEM_TYPE_OWNERDRAW, Limits, MenuFile, UiItem, UiMenu, load_list, menu_list,
+};
 
 /// `cg_hudFiles`' default; CoD2 loads it by name (`CG_LoadHudMenu`, Mac 0x144100).
 const HUD_FILES: &str = "ui_mp/hud.txt";
@@ -92,7 +94,7 @@ pub fn load_menus(fs: &dyn AssetSource, limits: Limits) -> Vec<UiMenu> {
         .filter(|files| !files.is_empty())
         .unwrap_or_else(|| vec!["ui_mp/hud.menu".to_string()]);
     let mut menus = Vec::new();
-    for file in list.iter().filter_map(|f| MenuFile::find(fs, f).ok()) {
+    for file in load_list(list, |f| MenuFile::find(fs, f).ok()) {
         limits.add(&mut menus, file.menus);
     }
     menus

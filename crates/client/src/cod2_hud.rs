@@ -609,6 +609,9 @@ impl Cod2Hud {
     ) -> Vec<HudQuad> {
         let ps = &frame.snap.ps;
         let mut out = Vec::new();
+        // `^8` and `^9`, both teams' dvars (`CoD2MP_s.exe` 0x4033c0).
+        let cs = frame.configstrings.all();
+        font::set_team_colours(true, &|n| server_dvar(cs, n).map(str::to_string));
         let fonts = self
             .fonts
             .of(fs)
@@ -1007,6 +1010,12 @@ mod tests {
             text(&|_| (), mantle) - text(&|_| (), &[]),
             "Space".len(),
             "the mantle hint names the jump key"
+        );
+        let said = |line: &'static str| text(&move |h| h.chat.push(line, 1000), &[]);
+        assert_eq!(
+            said("^8me^7: x"),
+            said("me: x"),
+            "a name in his team's colour"
         );
         let off: Look = &|h| h.enabled = false;
         assert_eq!(

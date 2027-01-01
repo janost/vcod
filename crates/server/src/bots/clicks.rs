@@ -8,7 +8,7 @@ use crate::game::script::TEAM_SPECTATOR;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod4::menuexp::{Env, Value};
-use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, WINDOW_DECORATION, WINDOW_VISIBLE};
+use vcod_cod4::scriptmenu::{Cmd, DvarTest, Layout, LayoutItem, WINDOW_DECORATION, WINDOW_VISIBLE};
 use vcod_common::game::Game;
 use vcod_common::menu::Script;
 use vcod_common::pk3::Pk3Fs;
@@ -430,19 +430,15 @@ impl<W: BotWorld> Seat<'_, W> {
         })
     }
 
+    fn holds(&self, test: &DvarTest) -> bool {
+        test.passes(Sight(self).dvar(&test.dvar).as_deref())
+    }
+
     /// The menu `c` opens, its dvar's test passed.
     fn opens<'c>(&self, c: &'c Cmd) -> Option<&'c str> {
         match c {
             Cmd::Open(menu) => Some(menu),
-            Cmd::OpenMenuOnDvar {
-                dvar,
-                value,
-                menu,
-                not,
-            } => {
-                let reads = Sight(self).dvar(dvar).unwrap_or_default();
-                (reads.eq_ignore_ascii_case(value) != *not).then_some(menu)
-            }
+            Cmd::OnDvar { test, then } if self.holds(test) => self.opens(then),
             _ => None,
         }
     }
@@ -453,11 +449,12 @@ impl<W: BotWorld> Seat<'_, W> {
             if self.commands > MAX_COMMANDS || depth > MAX_DEPTH {
                 return;
             }
-            if let Some(name) = self.opens(c) {
-                self.open(name, depth);
-                continue;
-            }
+            let c = match c {
+                Cmd::OnDvar { test, then } if self.holds(test) => then,
+                c => c,
+            };
             match c {
+                Cmd::Open(menu) => self.open(menu, depth),
                 Cmd::Response(answer) => {
                     // A popup that is not precached answers for the menu under it.
                     let under = self.s.open.iter().rev().map(|o| o.name.as_str());

@@ -186,6 +186,9 @@ impl Cod4Session {
                 self.level.sent_cmds.pop_front();
             }
             self.level.sent_cmds.push_back(Cmd::from(&c));
+            if c.server_time != 0 {
+                self.level.first_cmd.get_or_insert(c.server_time);
+            }
         }
         // A packet carries every cmd built since the last and
         // `cl_packetdup`'s again.

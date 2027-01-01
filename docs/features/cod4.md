@@ -109,7 +109,8 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   refresh, anti-aliasing, sync, aspect, glow, specular, dynamic lights,
   model detail, water animation, texture filtering and quality,
   anisotropy, blood, console, depth of field, soft smoke edges and
-  ragdoll (12.6).
+  ragdoll (12.6). Optimal System Settings puts the graphics ones but the
+  video mode back to their defaults.
 - A menu out of a mod or a custom map changes these options only until you
   leave the server, also where it takes the place of one of the game's, and
   `vcod_mp.cfg` keeps your own values. What you change in the game's own

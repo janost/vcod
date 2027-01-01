@@ -108,7 +108,7 @@ A dead body's hook runs too, with `tag_origin` turned by the legs' world yaw ins
 
 VERIFIED, live (1.1d, 1.5b and UO 1.51b, 2026-10-17, `probe_leanhit` with `probe_bones 1`): eleven bones of a standing, crouched and prone body, level and leaning both ways, sit within 0.0007 units of vcod's on all three. 1.5b's standing body matches once his origin's 0.04 is taken out (`leanhit_ab`, `cod11-combat.md` 3.6).
 
-The inputs ride the entityState: `fTorsoPitch` (232), `fWaistPitch` (236), `fTorsoHeight` (228), `leanf` (212), `animMovetype` (224, 4 bits).
+The inputs ride the entityState: `fTorsoPitch` (232), `fWaistPitch` (236), `fTorsoHeight` (228), `leanf` (212), `animMovetype` (224, 4 bits). On 1.1 the last one is 1 while the player is crouched, and the drawn pose does not read it (`cod11-sound-system.md` 11c).
 
 ### 5.1 1.5's and UO's stance window, drawn
 

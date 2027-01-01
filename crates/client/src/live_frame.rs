@@ -252,11 +252,8 @@ impl App {
         let client_cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
         let server_address = net.transport().peer().map(|a| a.to_string());
         let interrupted = !viewer.demo
-            && drawn.is_some_and(|d| {
-                // `CMD_BACKUP`
-                let kept = if p.is_v1() { 64 } else { 128 };
-                ring.interrupted(kept, d.a.ps.get(p, PsField::CommandTime), d.now)
-            });
+            && drawn
+                .is_some_and(|d| ring.interrupted(p, d.a.ps.get(p, PsField::CommandTime), d.now));
         let draw = hud::DrawToggles::read(&self.shell);
         let crosshair_client = newest.filter(|_| draw.names).and_then(|s| {
             let own = u32::try_from(viewer.ps_client).ok()?;
@@ -818,11 +815,8 @@ impl LiveCx<'_> {
             let own = pmove::predict::on_foot(pm_type) && predicted.is_some();
             let cg_snap = drawn.map_or(newest, |d| d.a);
             let now = drawn.map_or(0, |d| d.now);
-            let spawn = |s: &net::snapshot::Snapshot| {
-                (s.ps.get(p, PsField::ClientNum), s.ps.arrays.stats[5])
-            };
-            // Of a followed player each snapshot's hit, but for those his spawn cleared.
-            for s in (walked.current.iter()).filter(|s| !own && spawn(s) == spawn(newest)) {
+            // Of a followed player each snapshot's hit.
+            for s in walked.current.iter().filter(|_| !own) {
                 hud.feed_damage(p, &s.ps, now, s.server_time.raw());
             }
             let fed = if own { newest } else { cg_snap };

@@ -106,8 +106,8 @@ pub mod pmf {
     pub const TIME_LAND: u32 = 0x200;
     /// The knockback timer: no friction, accel 1, gravity on the ground.
     pub const TIME_KNOCKBACK: u32 = 0x400;
-    /// Sighted while prone: the move keys are zeroed.
-    pub const PRONE_SIGHT: u32 = 0x800;
+    /// A prone body aims, fires, swings, throws or changes guns: its move keys are zeroed.
+    pub const PRONE_STILL: u32 = 0x800;
     pub const RESPAWNED: u32 = 0x1000;
     pub const FROZEN: u32 = 0x8000;
     /// A stance change or a prone turn refused this cmd.
@@ -676,12 +676,12 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
     // Prone: a move key pressed harder than last cmd leaves the sight unless
     // the weapon is busy (cod2-movement.md 17.3).
     if pm.ps.pm_flags & pmf::PRONE == 0 {
-        pm.ps.pm_flags &= !pmf::PRONE_SIGHT;
+        pm.ps.pm_flags &= !pmf::PRONE_STILL;
     } else if grew(pm.cmd.forward_move, pm.oldcmd.forward_move)
         || grew(pm.cmd.right_move, pm.oldcmd.right_move)
     {
         if prone_move_interrupts(pm) {
-            pm.ps.pm_flags &= !pmf::PRONE_SIGHT;
+            pm.ps.pm_flags &= !pmf::PRONE_STILL;
             pm.ps.add_event(weapon::ev::RESET_ADS, 0);
             pm.ps.pm_flags &= !pmf::SIGHT;
         }
@@ -694,7 +694,7 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
                 | weapon::state::RELOADING
         )
     {
-        pm.ps.pm_flags &= !pmf::PRONE_SIGHT;
+        pm.ps.pm_flags &= !pmf::PRONE_STILL;
     }
     let stance = pm.ps.effective_stance();
     if pm.ps.pm_flags & pmf::SIGHT != 0 && stance == Stance::Prone {
@@ -736,7 +736,7 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
         pm.ps.pm_flags &= !pmf::BACKWARDS_RUN;
     }
     if pm.ps.pm_type > pm_type::INTERMISSION
-        || (stance == Stance::Prone && pm.ps.pm_flags & pmf::PRONE_SIGHT != 0)
+        || (stance == Stance::Prone && pm.ps.pm_flags & pmf::PRONE_STILL != 0)
     {
         pm.cmd.forward_move = 0;
         pm.cmd.right_move = 0;

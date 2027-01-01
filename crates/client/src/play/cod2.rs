@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vcod_common::game_dir::Home;
-use vcod_common::net::Msec;
 
 use anyhow::{Context, bail};
 use glam::Vec3;
@@ -103,7 +102,7 @@ fn short_to_angle(d: i32) -> f32 {
 /// Shortest gap between two of the pump's cmds ([`Cod2Session::pump`]).
 const PUMP_CMD_MS: u64 = 16;
 /// Retail's `CMD_BACKUP`, which [`Cod2Session::interrupted`] looks back over.
-const CMD_BACKUP: usize = 128;
+const CMD_BACKUP: i32 = 128;
 /// `cl_maxpackets`' clamp (`CoD2MP_s.exe` 0x410c5a) and default: a packet
 /// off the LAN every `1000 / cl_maxpackets` ms (0x408ccc).
 const MAX_PACKETS: (i32, i32) = (10, 100);
@@ -1293,20 +1292,16 @@ impl Cod2Session {
         now.since(std::mem::replace(&mut self.predict_log, now))
     }
 
-    /// `CG_DrawDisconnect` (Mac 0x1cd848, cod2-protocol.md 18.2): the server has not run the oldest
-    /// of the last 128 cmds though its time has come. False until 128 cmds were built.
+    /// `CG_DrawDisconnect` (Mac 0x1cd848, cod2-protocol.md 18.2) off `cg.nextSnap`, never
+    /// in a demo. The cmds before the clock starts are stamped 0 and count for none.
     pub fn interrupted(&self) -> bool {
-        if self.demo.is_some() || self.level.sent.len() < CMD_BACKUP {
-            return false;
-        }
-        let Some(f) = self.drawn() else {
+        let mut stamps = self.level.sent.iter().map(|c| c.server_time);
+        let (None, Some(f), Some(first)) = (&self.demo, self.drawn(), stamps.find(|&t| t != 0))
+        else {
             return false;
         };
-        let t = f.time_ms;
-        // `cg.snap`: the older of the two the frame draws between.
-        let ps = &f.prev.unwrap_or(f.snap).ps;
-        let oldest = self.level.sent[self.level.sent.len() - CMD_BACKUP].server_time;
-        ps.command_time < Msec::from_raw(oldest) && oldest <= t
+        let ran = f.snap.ps.command_time.raw();
+        crate::play::cmds::interrupted(CMD_BACKUP, first, ran, f.time_ms)
     }
 
     /// The F3 overlay's link lines.
@@ -1707,24 +1702,26 @@ impl Cod2Session {
         level.fx.level_effects(cs, &level.weapons, fs)
     }
 
+    /// The snapshots the frame went through, oldest first, until [`Self::take_events`] played them.
+    pub fn passed(&self) -> impl Iterator<Item = &SnapshotView> {
+        let next = self.drawn().map(|f| f.snap.message_num);
+        next.into_iter()
+            .flat_map(|n| self.view.passed(self.level.events.last, n))
+    }
+
     /// Each event once, of every snapshot the frame went through.
     pub fn take_events(&mut self) -> Vec<Event2> {
         // The move's own events come off the prediction instead.
         self.level.events.predicting = self.level.predicted.is_some();
         // `CG_SetNextSnap` (Mac 0x1dee08) checks a snapshot's events as it
         // becomes `cg.nextSnap`.
-        let next = self
-            .render_time()
-            .and_then(|t| self.view.frame(t))
-            .map(|f| f.snap);
+        let next = self.drawn().map(|f| f.snap.message_num);
         let events = &mut self.level.events;
-        let mut out = match (next, events.last) {
-            (Some(next), Some(last)) => (self.view.passed(last, next.message_num))
-                .flat_map(|s| events.transition(s))
-                .collect(),
-            (Some(next), None) => events.transition(next),
-            (None, _) => Vec::new(),
-        };
+        let last = events.last;
+        let mut out = Vec::new();
+        for s in next.into_iter().flat_map(|n| self.view.passed(last, n)) {
+            out.extend(events.transition(s));
+        }
         out.append(&mut self.level.predicted_events);
         if let Some(f) = self.frame()
             && f.snap.ps.pm_flags & PMF_FIRST_PERSON != 0
@@ -2074,6 +2071,7 @@ impl Cod2Session {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use vcod_common::net::Msec;
 
     #[test]
     fn prediction_builds_a_maps_collision_once_per_gamestate() {
@@ -3399,35 +3397,35 @@ pub(crate) mod tests {
         assert_eq!(s.level.dup, [1]);
     }
 
+    /// 0x4c7b26 reads `cg.nextSnap`. Retail's oldest cmd at 3001 is of 1604.
     #[test]
-    fn interrupted_once_the_oldest_kept_cmd_is_unrun() {
-        let mut s = session(None);
-        let mut ps = PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0);
-        ps.command_time = Msec::from_raw(980);
-        s.view.snap = Some(SnapshotView {
-            message_num: 1,
-            server_time: Msec::from_raw(1000),
-            snap_flags: 0,
-            ps,
-            entities: Vec::new(),
-            clients: Vec::new(),
-        });
-        for t in 863..990 {
-            s.keep(s.client.idle_cmd(t));
+    fn interrupted_reads_the_newer_snapshot() {
+        for (first, command_time, want, case) in [
+            (1000, 1604, false, "it ran"),
+            (1000, 1603, true, "unrun"),
+            (1605, 1603, false, "too few cmds"),
+        ] {
+            let mut s = session(None);
+            for t in [0, first] {
+                s.keep(s.client.idle_cmd(t));
+            }
+            for (num, command_time) in [(60, 1500), (61, command_time)] {
+                let mut ps = PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0);
+                ps.command_time = Msec::from_raw(command_time);
+                let snap = SnapshotView {
+                    message_num: num,
+                    server_time: Msec::from_raw(num * 50),
+                    snap_flags: 0,
+                    ps,
+                    entities: Vec::new(),
+                    clients: Vec::new(),
+                };
+                s.view.push(snap, (0, 0));
+            }
+            s.advance_clock();
+            s.level.cg_time = Some(3001);
+            assert_eq!(s.interrupted(), want, "{case}");
         }
-        assert!(!s.interrupted(), "127 cmds: the slot reads 0");
-        s.keep(s.client.idle_cmd(990));
-        // The oldest of 128 (863) the server ran: still fine.
-        assert!(!s.interrupted());
-        for t in 991..1001 {
-            s.keep(s.client.idle_cmd(t));
-        }
-        // Oldest 873: run. Push past 980.
-        for t in 1001..1110 {
-            s.keep(s.client.idle_cmd(t));
-        }
-        // Oldest is 982 now, past the server's 980, and due.
-        assert!(s.interrupted());
     }
 
     #[test]
