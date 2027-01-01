@@ -5,6 +5,7 @@
 use crate::collision::ClipMap;
 use crate::d3dbsp::D3dBsp;
 use glam::Vec3;
+use std::ops::Range;
 use vcod_common::mapworld::OutdoorMap;
 
 /// The downward trace's mask (`CM_BoxTrace(..., 0, 0x2001)`).
@@ -14,16 +15,30 @@ pub const MASK: u32 = 0x2001;
 /// sky one (`gameFlags & 8`, `sky(material)`), an empty axis made 0, a
 /// flat one grown half a unit each way.
 pub fn bounds(b: &D3dBsp, sky: impl Fn(usize) -> bool) -> (Vec3, Vec3) {
-    let points = b
-        .surfaces
-        .iter()
-        .filter(|s| s.material >= 0 && !sky(s.material as usize))
-        .flat_map(|s| {
-            let first = s.first_vertex.max(0) as usize;
-            let verts = b.verts.get(first..first + s.vertex_count as usize);
-            verts.into_iter().flatten().map(|v| v.xyz)
-        });
-    box_of(points)
+    let drawn = (b.surfaces.iter()).filter(|s| s.material >= 0 && !sky(s.material as usize));
+    let runs = drawn.map(|s| {
+        let first = s.first_vertex.max(0) as usize;
+        first..first + s.vertex_count as usize
+    });
+    let listed = listed(b.verts.len(), runs);
+    let points = b.verts.iter().zip(listed).filter(|(_, listed)| *listed);
+    box_of(points.map(|(v, _)| v.xyz))
+}
+
+/// Whether each of `n` vertices is in one of `runs`, which surfaces may share. A run past them
+/// counts for nothing.
+fn listed(n: usize, runs: impl Iterator<Item = Range<usize>>) -> Vec<bool> {
+    // how many more runs hold a vertex than hold the one before it
+    let mut more = vec![0i32; n + 1];
+    for run in runs.filter(|r| r.end <= n) {
+        more[run.start] += 1;
+        more[run.end] -= 1;
+    }
+    let held = more.iter().take(n).scan(0, |held, more| {
+        *held += more;
+        Some(*held > 0)
+    });
+    held.collect()
 }
 
 /// [`bounds`] with the sky read off the bsp: surface flag 0x4, which on the stock maps that snow
@@ -96,6 +111,15 @@ mod tests {
     fn an_empty_world_spans_a_unit_round_the_origin() {
         let (lo, hi) = box_of(std::iter::empty());
         assert_eq!((lo, hi), (Vec3::splat(-0.5), Vec3::splat(0.5)));
+    }
+
+    #[test]
+    fn surfaces_that_share_a_run_are_walked_once() {
+        let at = |runs: &[Range<usize>]| listed(5, runs.iter().cloned());
+        assert_eq!(at(&[1..2, 1..3, 4..9]), [false, true, true, false, false]);
+        let start = std::time::Instant::now();
+        let all = listed(1 << 16, std::iter::repeat_n(0..1 << 16, 2_000_000));
+        assert!(all.iter().all(|&l| l) && start.elapsed().as_secs() < 5);
     }
 
     #[test]

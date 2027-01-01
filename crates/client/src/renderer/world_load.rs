@@ -2,6 +2,7 @@
 //! `Renderer::load_world` and its helpers, submodels, reopen and unload.
 
 use super::*;
+use vcod_common::treecheck::spend;
 
 /// Everything built from one map: buffers, material bind groups, batches,
 /// visibility. Dropped whole on a map change.
@@ -199,6 +200,10 @@ pub(super) fn submodel_records(
     (records, first)
 }
 
+/// The most stage batches the brush models copy: one whose batches lie far apart copies all
+/// between them. CoD2's own maps have at most 81 models and 7,167 surfaces to batch.
+const MAX_MOVED_RECORDS: u64 = 1 << 22;
+
 /// Pushes the world's records: one per stage batch at the identity, then
 /// per submodel with a lit draw a `transforms` row and its copy of the
 /// stage batches its soups draw. Returns [`WorldGpu::moved_records`].
@@ -215,6 +220,8 @@ fn push_world_records(
     let lit = |&s: &u32| stage_batches[s as usize].cod2.is_some_and(|l| !l.water);
     let mut subs = Vec::new();
     let mut owners = Vec::new();
+    let mut out = vec![None; model_soups.len()];
+    let mut left = MAX_MOVED_RECORDS;
     for (m, soups) in model_soups.iter().enumerate().skip(1) {
         let (lo, hi) = soups
             .clone()
@@ -224,6 +231,15 @@ fn push_world_records(
             .fold((u32::MAX, 0), |(lo, hi), &s| (lo.min(s), hi.max(s + 1)));
         if lo < hi {
             let transform = tables.transforms.push(glam::Mat4::IDENTITY.to_cols_array());
+            if !spend(&mut left, u64::from(hi - lo)) {
+                log::warn!("brush model {m} draws unmoved: over {MAX_MOVED_RECORDS} records");
+                out[m] = Some(MovedRecords {
+                    first: lo,
+                    start: lo,
+                    transform,
+                });
+                continue;
+            }
             subs.push((transform, lo..hi));
             owners.push(m);
         }
@@ -232,7 +248,6 @@ fn push_world_records(
     for r in records {
         tables.world_records.push(r);
     }
-    let mut out = vec![None; model_soups.len()];
     for ((m, (transform, range)), first) in owners.into_iter().zip(subs).zip(first) {
         out[m] = Some(MovedRecords {
             first,
