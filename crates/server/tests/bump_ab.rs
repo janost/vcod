@@ -15,7 +15,7 @@ use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 use vcod_common::net::flags::{PMF_JUMP_HELD, PMF_JUMP_PENALTY};
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
-use vcod_common::net::protocol::ENTITYNUM_NONE;
+use vcod_common::net::protocol::{ENTITYNUM_NONE, PROTOCOL_V6};
 use vcod_common::pmove::cmd::{self, ANGLE2SHORT};
 use vcod_common::pmove::{MoveRules, PMF_TIME_KNOCKBACK, PlayerState, pmove};
 use vcod_common::weapon::WeaponDef;
@@ -216,15 +216,19 @@ fn adopt_push(ps: &mut PlayerState, snap: &Snap) {
 }
 
 /// The target as the snapshot shows it: `None` while its `solid` reads 0.
-/// `from_solid` decodes cgame's box, one unit below the feet; the server's
-/// box starts at them.
+/// 1.5's decode is the server's box; 1.1's cgame reads it a unit deeper.
 fn target_body(snap: &Snap, spot: Vec3) -> Option<Body> {
     if snap.target_solid == 0 {
         return None;
     }
-    let mut b = Body::from_solid(snap.target_num, spot, snap.target_solid, CONTENTS_BODY);
-    b.mins.z = 0.0;
-    Some(b)
+    Some(Body::from_solid(
+        &PROTOCOL_V6,
+        snap.target_num,
+        spot,
+        snap.target_solid,
+        CONTENTS_BODY,
+        true,
+    ))
 }
 
 #[derive(Clone, Copy, Debug, Default)]

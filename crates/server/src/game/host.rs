@@ -1020,6 +1020,8 @@ pub struct GameHost {
     /// Script entities UO's `setTakeDamage(1)` opened to `G_Damage`
     /// (`ent+0x17d`, game.mp.uo 0x691d2): bas's bases.
     pub script_takedamage: std::collections::BTreeSet<EntId>,
+    /// The `script_model`s `setContents` was called on: no move clips the 0x2080 of the others.
+    pub solid_models: std::collections::BTreeSet<EntId>,
     /// `playLoopedFx`'s `ET_FX` entities, what `wire.rs` sends for each.
     pub looped_fx: std::collections::HashMap<EntId, builtins::fx::LoopedFx>,
     /// Mounts the use key made this cmd, drained by the server onto the sims
@@ -1301,6 +1303,9 @@ impl GameHost {
         if let Some(shape) = self.ents.get_mut(id).and_then(|e| e.link.as_mut()) {
             shape.contents = contents;
             self.area.set_contents(id.0, contents);
+            if shape.kind == crate::game::entity::LinkKind::ScriptModel {
+                self.solid_models.insert(id);
+            }
         }
         if let Some(world) = self.world_copy_of(id) {
             world.collision.set_world_copy_contents(id.0, contents);
@@ -1736,10 +1741,11 @@ impl GameHost {
         }
     }
 
-    /// The other live players as a `Pmove` meets them, off
-    /// [`HostClient::body`]: what the spawn's think moves among. A body
-    /// `StuckInClient` marked a corpse still reads as one here.
-    pub fn move_bodies(&self, except: usize) -> Vec<vcod_common::movetrace::Body> {
+    /// The other live players as a `Pmove` meets them, off [`HostClient::body`], and
+    /// [`Self::model_bodies`]: what the spawn's think moves among. A body `StuckInClient` marked a
+    /// corpse still reads as one here.
+    pub fn move_bodies(&mut self, cx: &mut Cx, except: usize) -> Vec<vcod_common::movetrace::Body> {
+        let models = self.model_bodies(cx);
         self.clients
             .iter()
             .map(|c| &c.body)
@@ -1753,8 +1759,10 @@ impl GameHost {
                     mins: b.mins,
                     maxs: b.maxs,
                     contents: vcod_common::movetrace::CONTENTS_BODY,
+                    capsule: true,
                 })
             })
+            .chain(models)
             .collect()
     }
 
@@ -1907,12 +1915,10 @@ impl GameHost {
     }
 
     /// Whether a trace may meet script model `id`: not once `delete` has unlinked it, nor without
-    /// contents where `notSolid()` takes them (`HostProfile::solid_writes_models`).
+    /// contents.
     fn model_stands(&self, id: EntId) -> bool {
         let empty = |l: crate::game::entity::LinkShape| l.contents == 0;
-        self.ents.get(id).is_some_and(|e| {
-            !e.unlinked && !(self.profile.solid_writes_models && e.link.is_some_and(empty))
-        })
+        (self.ents.get(id)).is_some_and(|e| !e.unlinked && !e.link.is_some_and(empty))
     }
 
     /// Every standing `script_model` whose xmodel has collision, hidden ones too (combat doc 2.7).
@@ -1979,32 +1985,25 @@ impl GameHost {
         }
     }
 
-    /// What UO's bipod muzzle trace meets besides the world: each linked `script_model` whose
-    /// contents meet the mask, as its box about its origin, a point unless a script gave it one
-    /// (combat doc 2.1).
-    pub fn muzzle_boxes(&mut self, cx: &mut Cx, mask: i32) -> Vec<vcod_common::movetrace::ClipBox> {
-        use crate::game::entity::LinkKind;
+    /// Each linked `script_model` with contents a move can clip, as its box about its origin, a
+    /// point unless a script gave it one (`SV_ClipMoveToEntity`'s `CM_TempBoxModel` arm, UO
+    /// 0x809a72a; combat doc 2.1).
+    pub fn model_bodies(&mut self, cx: &mut Cx) -> Vec<vcod_common::movetrace::Body> {
         let origin = cx.intern_folded("origin");
-        let ids: Vec<(EntId, crate::game::entity::LinkShape)> = self
-            .ents
-            .iter_inuse()
-            .filter(|(_, e)| !e.unlinked)
-            .filter_map(|(id, e)| Some((id, *e.link.as_ref()?)))
-            .filter(|(_, l)| l.kind == LinkKind::ScriptModel && l.contents & mask != 0)
+        let linked: Vec<(EntId, crate::game::entity::LinkShape)> = self
+            .solid_models
+            .iter()
+            .filter_map(|&id| Some((id, self.ents.get(id).filter(|e| !e.unlinked)?.link?)))
             .collect();
-        ids.into_iter()
-            .map(|(id, l)| {
-                let at = match self.get_field(cx, id, origin) {
-                    Value::Vector(v) => glam::Vec3::from(v),
-                    _ => glam::Vec3::ZERO,
-                };
-                vcod_common::movetrace::ClipBox {
-                    entity: id.0,
-                    owner: ENTITYNUM_NONE as u32,
-                    mins: at + glam::Vec3::from(l.mins),
-                    maxs: at + glam::Vec3::from(l.maxs),
-                    contents: l.contents as u32,
-                }
+        linked
+            .into_iter()
+            .map(|(id, l)| vcod_common::movetrace::Body {
+                entity: id.0,
+                origin: self.vec_field_at(cx, id, origin),
+                mins: l.mins.into(),
+                maxs: l.maxs.into(),
+                contents: l.contents as u32,
+                capsule: false,
             })
             .collect()
     }
@@ -2348,6 +2347,7 @@ impl GameHost {
             misc_spawners: std::collections::HashSet::new(),
             vehicles: crate::game::vehicle::Vehicles::default(),
             script_takedamage: Default::default(),
+            solid_models: Default::default(),
             looped_fx: std::collections::HashMap::new(),
             turret_ops: Vec::new(),
             temp_entities: Vec::new(),
@@ -2595,6 +2595,7 @@ impl GameHost {
         self.triggers.remove(id);
         self.looped_fx.remove(&id);
         self.script_takedamage.remove(&id);
+        self.solid_models.remove(&id);
         // `G_FreeEntity` unlinks (0x66aab).
         if self.ents.get(id).is_some_and(|e| e.client.is_none()) {
             self.area.unlink(id.0);

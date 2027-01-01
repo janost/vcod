@@ -2362,6 +2362,68 @@ fn two_presses_on_one_gun_mount_only_the_first() {
     assert_eq!(rt.host.turrets[&gun].owner, Some(0));
 }
 
+/// `turret_use` (game.mp.uo 0x5c919) and `G_ClientStopUsingTurret` (0x5bcc8). The other servers
+/// have neither word.
+#[test]
+fn a_uo_gun_tells_its_scripts_who_mans_it_and_when_he_lets_go() {
+    use crate::game::profile::{COD1_15, COD1_UO};
+    use crate::game::turret::{AimRule, mount_sim};
+    use vcod_common::net::msg::{BUTTON_USE, NULL_USERCMD};
+    for (game, by_key) in [(&COD1_UO, true), (&COD1_UO, false), (&COD1_15, true)] {
+        let mut rt = ScriptRuntime::for_test_as(
+            game,
+            CALLBACK_SETUP,
+            r#"main() {}
+               watch() {
+                   self waittill("activated", gunner);
+                   logPrint("manned by " + gunner getEntityNumber());
+                   self waittill("deactivated");
+                   logPrint("free");
+               }
+               take() { level.gun useBy(self); }"#,
+        );
+        let me = rt.spawn_client_for_test(0, [0.0; 3]);
+        rt.set_client_health_for_test(0, 100);
+        rt.host.clients[0].on_ground = true;
+        let mut sim = crate::spectate::ClientSim::spectator([0.0; 3], 0.0, NULL_USERCMD.angles);
+        sim.become_player([0.0; 3], 0.0, NULL_USERCMD.angles);
+        let gun = rt.place_turret([40.0, 0.0, 0.0]);
+        rt.start_thread_for_test(gun, "watch");
+        let stand = vcod_common::pmove::Stance::Stand;
+        if by_key {
+            cmd(&mut rt, 0, BUTTON_USE, EYE, AT_GUN);
+            let (id, stance, view) = rt.take_turret_mounts(0, [0.0; 3], stand, AT_GUN)[0];
+            mount_sim(&mut sim, AimRule::of(rt.host.defs.proto), id, stance, view);
+        } else {
+            rt.set_level_field_for_test("gun", Value::Entity(gun));
+            rt.start_thread_for_test(me, "take");
+            let rule = AimRule::of(rt.host.defs.proto);
+            mount_sim(
+                &mut sim,
+                rule,
+                gun.0,
+                crate::game::turret::TurretStance::Stand,
+                AT_GUN,
+            );
+        }
+        rt.run_frame(50);
+        let uo = rt.host.defs.proto.is_uo();
+        let heard = |n: usize| {
+            if uo {
+                &["manned by 0", "free"][..n]
+            } else {
+                &[]
+            }
+        };
+        assert_eq!(rt.script_log(), heard(1), "by key {by_key}");
+        cmd(&mut rt, 0, 0, EYE, AT_GUN);
+        cmd(&mut rt, 0, BUTTON_USE, EYE, AT_GUN);
+        rt.turret_think_client(0, &mut sim, false, None);
+        rt.run_frame(100);
+        assert_eq!(rt.script_log(), heard(2), "by key {by_key}");
+    }
+}
+
 /// Turrets doc 4.1: the press counts whatever the pm_type.
 #[test]
 fn a_gunners_use_press_asks_for_the_release_and_mounts_nothing() {

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 use vcod_common::movetrace::{Body, CONTENTS_BODY};
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
+use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::pk3::Pk3Fs;
 use vcod_server::Server;
 use vcod_server::game::stuck::{StuckRules, StuckView, stuck_in_client};
@@ -309,7 +310,7 @@ fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
         if s != 0 {
             solid = s;
         }
-        let target = Body::from_solid(0, spot, solid, CONTENTS_BODY);
+        let target = Body::from_solid(&PROTOCOL_V1, 0, spot, solid, CONTENTS_BODY, true);
         let view = |origin, maxs: Vec3, vel| StuckView {
             own_view: true,
             playing: true,

@@ -1,8 +1,9 @@
-//! What pmove traces against: the map plus the other players' capsules,
-//! retail's `SV_Trace` world-then-entities walk
+//! What pmove traces against: the map plus the other players' capsules and
+//! the boxes of solid models, retail's `SV_Trace` world-then-entities walk
 //! (docs/research/cod11-player-clip.md).
 
 use crate::collision::{CONTENTS_WATER, Capsule, CollisionWorld, Prim, Trace};
+use crate::net::protocol::Cod1Wire;
 use crate::patch::Arith;
 use crate::pmshared::TouchList;
 use crate::x87;
@@ -23,28 +24,40 @@ pub struct Body {
     pub mins: Vec3,
     pub maxs: Vec3,
     pub contents: u32,
+    /// `r.svFlags` 0x200, a player's; else the temp model is his box.
+    pub capsule: bool,
 }
 
 impl Body {
-    /// `SV_LinkEntity`'s packing (cod_lnxded 0x80908b0).
+    /// `SV_LinkEntity`'s packing (1.5b 0x8098e48, UO 0x8099dee). 1.1's (0x80908b0) takes
+    /// `-mins.z`, the same for feet at the origin.
     pub fn pack_solid(mins: Vec3, maxs: Vec3) -> i32 {
-        let x = maxs.x as i32;
-        let zd = (-mins.z as i32).clamp(1, 255);
-        let zu = (maxs.z as i32 + 32).clamp(0, 255);
+        let x = (maxs.x as i32).clamp(1, 255);
+        let zd = ((1.0 - mins.z) as i32).clamp(1, 255);
+        let zu = ((maxs.z + 32.0) as i32).clamp(1, 255);
         zu << 16 | zd << 8 | x
     }
 
-    /// `CG_ClipMoveToEntities`' decode (cgame 0x30028df0).
-    pub fn from_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Body {
+    /// `CG_ClipMoveToEntities`' decode: 1.5's and UO's cgame (0x300350d0) take the packed unit off
+    /// the feet again, 1.1's (0x30028df0) does not.
+    pub fn from_solid(
+        p: &Cod1Wire,
+        entity: u32,
+        origin: Vec3,
+        solid: i32,
+        contents: u32,
+        capsule: bool,
+    ) -> Body {
         let x = (solid & 255) as f32;
-        let zd = ((solid >> 8) & 255) as f32;
+        let zd = ((solid >> 8) & 255) - i32::from(!p.is_v1());
         let zu = ((solid >> 16) & 255) as f32 - 32.0;
         Body {
             entity,
             origin,
-            mins: Vec3::new(-x, -x, -zd),
+            mins: Vec3::new(-x, -x, -zd as f32),
             maxs: Vec3::new(x, x, zu),
             contents,
+            capsule,
         }
     }
 }
@@ -280,7 +293,7 @@ impl<'a> MoveWorld<'a> {
             if b_max.cmplt(swept_min).any() || b_min.cmpgt(swept_max).any() {
                 continue;
             }
-            if boxes {
+            if boxes || !b.capsule {
                 let (lo, hi) = (b.origin + b.mins, b.origin + b.maxs);
                 crate::collision::clip_entity_box(
                     &mut t, start, end, mins, maxs, lo, hi, b.contents, b.entity, arith,
@@ -846,21 +859,26 @@ mod tests {
             mins: STAND.0,
             maxs: Vec3::new(15.0, 15.0, maxz),
             contents: CONTENTS_BODY,
+            capsule: true,
         }
     }
 
+    /// The player's word is off every game's captures, the tree's off UO 1.51's on mp_foy.
     #[test]
-    fn standing_solid_packs_to_the_retail_constant() {
-        assert_eq!(Body::pack_solid(STAND.0, STAND.1), 6684943);
-    }
-
-    #[test]
-    fn solid_round_trips_with_the_cgame_one_unit_foot() {
-        let b = Body::from_solid(3, Vec3::ZERO, 6684943, CONTENTS_BODY);
-        assert_eq!(
-            (b.mins, b.maxs),
-            (Vec3::new(-15.0, -15.0, -1.0), Vec3::new(15.0, 15.0, 70.0))
-        );
+    fn solid_round_trips_but_for_1_1s_unit_under_the_feet() {
+        use crate::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+        let tree = (Vec3::new(-6.0, -6.0, 0.0), Vec3::new(6.0, 6.0, 128.0));
+        for ((mins, maxs), solid) in [(STAND, 6684943), (tree, 10486022)] {
+            assert_eq!(Body::pack_solid(mins, maxs), solid);
+            for (p, under) in [
+                (&PROTOCOL_V1, 1.0),
+                (&PROTOCOL_V6, 0.0),
+                (&PROTOCOL_V22, 0.0),
+            ] {
+                let b = Body::from_solid(p, 3, Vec3::ZERO, solid, 1, false);
+                assert_eq!((b.mins, b.maxs), (mins - Vec3::Z * under, maxs));
+            }
+        }
     }
 
     #[test]

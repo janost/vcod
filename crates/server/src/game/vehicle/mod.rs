@@ -1324,7 +1324,8 @@ pub fn clutter_in_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Vec<EntId>
 /// grid off the side the vehicle is not driving toward, or the one the player is on. `velocity` is
 /// the vehicle's, `from` the player's origin, `rider` the body passed.
 pub fn dismount_spot(
-    host: &GameHost,
+    host: &mut GameHost,
+    cx: &mut Cx,
     id: EntId,
     from: [f32; 3],
     (mins, maxs): ([f32; 3], [f32; 3]),
@@ -1332,6 +1333,8 @@ pub fn dismount_spot(
     rider: Option<usize>,
 ) -> Option<[f32; 3]> {
     use glam::Vec3;
+    let solid = vcod_common::collision::MASK_PLAYERSOLID;
+    let models = host.model_bodies(cx);
     let v = host.vehicles.live.get(&id)?;
     let info = host.vehicles.info_of(v);
     let world = host.world.as_ref()?;
@@ -1380,19 +1383,19 @@ pub fn dismount_spot(
                 (0..3).all(|i| p[i] + pmins[i] <= hi[i] && lo[i] <= p[i] + pmaxs[i])
             })
     };
-    let solid = vcod_common::collision::MASK_PLAYERSOLID;
+    let mw = vcod_common::movetrace::MoveWorld::new(col, &models, id.0);
     let ok = |p: Vec3| {
         if body_at(p) {
             return false;
         }
-        let drop = col.move_trace(p, p - Vec3::Z * 256.0, pmins, pmaxs, solid);
+        let drop = mw.box_trace(p, p - Vec3::Z * 256.0, pmins, pmaxs, solid);
 
         if drop.startsolid || drop.allsolid || drop.fraction >= 1.0 {
             return false;
         }
         let lift = Vec3::Z * 30.0;
         let short = Vec3::new(pmaxs.x, pmaxs.y, pmaxs.z - 30.0);
-        let tr = match v.collmap {
+        let mut tr = match v.collmap {
             Some(_) => col.box_trace_except(
                 origin + lift,
                 p + lift,
@@ -1403,6 +1406,20 @@ pub fn dismount_spot(
             ),
             None => col.move_trace(origin + lift, p + lift, pmins, short, solid),
         };
+        for m in &models {
+            vcod_common::collision::clip_entity_box(
+                &mut tr,
+                origin + lift,
+                p + lift,
+                pmins,
+                short,
+                m.origin + m.mins,
+                m.origin + m.maxs,
+                m.contents,
+                m.entity,
+                col.arith(),
+            );
+        }
         !tr.startsolid && (tr.fraction >= 1.0 || col.entity_num(&tr) == id.0)
     };
     for k in 0..4 {

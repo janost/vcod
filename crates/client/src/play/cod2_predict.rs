@@ -320,6 +320,7 @@ pub fn body_of_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Bo
         mins,
         maxs,
         contents,
+        capsule: true,
     }
 }
 

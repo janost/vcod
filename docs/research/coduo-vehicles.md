@@ -1856,16 +1856,11 @@ the bit on both snapshots (VERIFIED, the gate).
 
   A blend goes out with `eventParm` and `scale` the aliases and
   `angles2[1]` the crossfade, unlinked when both aliases are 0.
-- **Ported and unwired.** One step input has no writer in vcod-server,
-  so its ported branches never run (read off vcod's code, not a retail
-  claim; the neighbour walk has had one since 17.6):
-  - `HitEntity::script_model`, classname `script_model` (scr_const 0x7e)
-    on an entity a trace struck: `BodiesWorld::entity` fills only bodies
-    and vehicles. So the slide's `trigger` notify to a struck script_model,
-    the collision probes' 700 jolt with its 150 ms lockout, and the
-    `trigger` notify in `think` never run (INFERRED: the struck-entity
-    arms are ported off the decompile of 0x8036e and 0x827ab; no capture
-    drives a vehicle into a script_model).
+- **A struck script model.** Classname `script_model` (scr_const 0x7e) on an
+  entity a trace struck: the slide (0x8036e) notifies it `trigger` with the
+  vehicle, the collision probes (0x827ab) too, with a 700 jolt and 150 ms of
+  lockout (INFERRED (decompile)). The stock one is a tree
+  (`coduo-diff.md` 22.4.1, with the measured drive).
 - **Dot products and normalizes.** `VectorNormalize` (0x3a1c3) and
   `VectorNormalize2` (0x3a466) sum the squared length x, y, z on the x87
   stack (`flds`/`fmuls` of offsets 0, 4, 8, two `faddp`), store it as a

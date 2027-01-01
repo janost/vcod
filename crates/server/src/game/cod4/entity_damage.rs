@@ -227,6 +227,7 @@ impl BarePoint {
             mins: Vec3::ZERO,
             maxs: Vec3::ZERO,
             contents: self.contents,
+            capsule: true,
         };
         let mut c = vcod_common::collision::Trace::clear(end);
         c.fraction = limit;

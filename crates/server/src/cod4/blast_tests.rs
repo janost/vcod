@@ -1392,7 +1392,12 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                     });
                 }
                 stand_at(level, 0, ground);
-                stand_at(level, 1, take.rounds[0].third.unwrap());
+                // Clear of the victim until he falls, or `StuckInClient` moves both.
+                stand_at(
+                    level,
+                    1,
+                    take.rounds[0].third.unwrap() + Vec3::new(40.0, 0.0, 10.0),
+                );
                 // The probe's victim dies once and respawns 500 ms before
                 // the kill, so its idle starts then.
                 assert_eq!(level.kill_command(0), None);
@@ -1421,6 +1426,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 }
                 stand_at(level, 0, ground);
                 assert_eq!(level.kill_command(0), None);
+                stand_at(level, 1, take.rounds[0].third.unwrap());
                 // Retail's `suicide` ran in the script pass of the frame its
                 // clone first moved in, ours between frames.
                 let next = level.level_time() + 50;
