@@ -108,12 +108,60 @@ impl TagPose {
     /// A muzzle known only by its forward: the frame `MakeNormalVectors`
     /// builds on it, as a `Directed` spawn has.
     pub fn along(origin: Vec3, dir: Vec3) -> TagPose {
-        let (x, y, z) = tangent_basis(dir.normalize_or_zero());
         TagPose {
             origin,
-            axis: [x, y, z],
+            axis: tangent_basis(dir.normalize_or_zero()),
         }
     }
+
+    /// A direction off the tag's axes, in the world; [`Self::unrotate`] goes back.
+    fn rotate(&self, v: Vec3) -> Vec3 {
+        on_axes(&self.axis, v)
+    }
+
+    fn unrotate(&self, v: Vec3) -> Vec3 {
+        Vec3::from(self.axis.map(|a| v.dot(a)))
+    }
+
+    /// As [`Self::rotate`] and [`Self::unrotate`], a point.
+    fn point(&self, p: Vec3) -> Vec3 {
+        self.origin + self.rotate(p)
+    }
+
+    fn unpoint(&self, p: Vec3) -> Vec3 {
+        self.unrotate(p - self.origin)
+    }
+
+    /// `at` taken into this frame, or with `back` out of it.
+    fn carry(&self, at: SpawnAt, back: bool) -> SpawnAt {
+        let pos = |p: Vec3| match back {
+            false => self.unpoint(p),
+            true => self.point(p),
+        };
+        let dir = |d: Vec3| match back {
+            false => self.unrotate(d),
+            true => self.rotate(d),
+        };
+        match at {
+            SpawnAt::Point { pos: p } => SpawnAt::Point { pos: pos(p) },
+            SpawnAt::Surface { pos: p, normal } => SpawnAt::Surface {
+                pos: pos(p),
+                normal: dir(normal),
+            },
+            SpawnAt::Directed { pos: p, dir: d } => SpawnAt::Directed {
+                pos: pos(p),
+                dir: dir(d),
+            },
+            SpawnAt::Oriented { pos: p, axis } => SpawnAt::Oriented {
+                pos: pos(p),
+                axis: axis.map(dir),
+            },
+        }
+    }
+}
+
+fn on_axes(&[x, y, z]: &[Vec3; 3], v: Vec3) -> Vec3 {
+    x * v.x + y * v.y + z * v.z
 }
 
 /// On the tag's own axes.
@@ -344,7 +392,7 @@ struct Particle {
     bolt: Option<Bolt>,
     /// The bolt's frame as the particle last stood on it: where a deathfx
     /// plays once the tag is gone.
-    last_frame: Option<BoltFrame>,
+    last_frame: Option<TagPose>,
     /// A CoD2 element's channels and spawn frame (`fx::cod2`).
     cod2: Option<Box<cod2::Live>>,
     /// [`Emitter::cod4`].
@@ -590,61 +638,6 @@ struct Chain {
     parent: Parent,
 }
 
-/// A tag an effect was played on, this frame: its origin and its own
-/// axis, a muzzle's and a `playFxOnTag` tag's alike (0x49e8d0).
-#[derive(Clone, Copy)]
-struct BoltFrame {
-    origin: Vec3,
-    axis: (Vec3, Vec3, Vec3),
-}
-
-impl BoltFrame {
-    fn tag(pose: TagPose) -> BoltFrame {
-        let [x, y, z] = pose.axis;
-        BoltFrame {
-            origin: pose.origin,
-            axis: (x, y, z),
-        }
-    }
-
-    fn rotate(&self, v: Vec3) -> Vec3 {
-        let (x, y, z) = self.axis;
-        x * v.x + y * v.y + z * v.z
-    }
-
-    fn unrotate(&self, v: Vec3) -> Vec3 {
-        let (x, y, z) = self.axis;
-        Vec3::new(v.dot(x), v.dot(y), v.dot(z))
-    }
-
-    /// `at` taken into this frame, or with `back` out of it.
-    fn carry(&self, at: SpawnAt, back: bool) -> SpawnAt {
-        let pos = |p: Vec3| match back {
-            false => self.unrotate(p - self.origin),
-            true => self.origin + self.rotate(p),
-        };
-        let dir = |d: Vec3| match back {
-            false => self.unrotate(d),
-            true => self.rotate(d),
-        };
-        match at {
-            SpawnAt::Point { pos: p } => SpawnAt::Point { pos: pos(p) },
-            SpawnAt::Surface { pos: p, normal } => SpawnAt::Surface {
-                pos: pos(p),
-                normal: dir(normal),
-            },
-            SpawnAt::Directed { pos: p, dir: d } => SpawnAt::Directed {
-                pos: pos(p),
-                dir: dir(d),
-            },
-            SpawnAt::Oriented { pos: p, axis } => SpawnAt::Oriented {
-                pos: pos(p),
-                axis: axis.map(dir),
-            },
-        }
-    }
-}
-
 /// An `Emitter` element's own state (`CEmitter`, CoDMP.exe 0x4a02c0).
 struct Debris {
     model: Option<String>,
@@ -884,8 +877,7 @@ enum Ramped {
 impl SpawnAt {
     /// Its point and the emitter frame it plays in, `[forward, left, up]`.
     pub fn frame(self) -> (Vec3, [Vec3; 3]) {
-        let (x, y, z) = spawn_frame(self).unwrap_or(UP_AXIS);
-        (spawn_pos(self), [x, y, z])
+        (spawn_pos(self), spawn_frame(self))
     }
 }
 
@@ -900,26 +892,26 @@ fn spawn_pos(at: SpawnAt) -> Vec3 {
 
 /// The axes `axisFromSphere` gives an element spread along `radial`: a cylinder's stand on the
 /// world's z (CoDMP.exe 0x494050, CoD2's Mac `FX_CalcOriginAndAxis`).
-fn spread_axes(spawn_flags: u32, radial: Vec3) -> (Vec3, Vec3, Vec3) {
+fn spread_axes(spawn_flags: u32, radial: Vec3) -> [Vec3; 3] {
     if spawn_flags & spawn::ORG_ON_SPHERE != 0 {
         return tangent_basis(radial);
     }
     let up = if radial.z == 1.0 { Vec3::Y } else { Vec3::Z };
     let right = up.cross(radial).normalize_or_zero();
-    (radial, right, radial.cross(right))
+    [radial, right, radial.cross(right)]
 }
 
 /// The effect axis a direction plays on: `MakeNormalVectors` (CoDMP.exe
 /// 0x42e1b0), run by syscall 0xe4 (docs/research/efx-grammar.md R11).
-pub(super) fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
+pub(super) fn tangent_basis(axis: Vec3) -> [Vec3; 3] {
     let r = Vec3::new(axis.z, -axis.x, axis.y);
     let right = (r - axis * r.dot(axis)).normalize_or_zero();
-    (axis, right, right.cross(axis))
+    [axis, right, right.cross(axis)]
 }
 
 /// Syscall 0xe3's fixed axis (CoDMP.exe 0x4936c0), what an effect played
 /// with no direction gets: forward up, then world x and y.
-const UP_AXIS: (Vec3, Vec3, Vec3) = (Vec3::Z, Vec3::X, Vec3::Y);
+const UP_AXIS: [Vec3; 3] = [Vec3::Z, Vec3::X, Vec3::Y];
 
 /// Rotate the 2D basis `(x, y)` by `rad` radians in their shared plane.
 fn rotate2(x: Vec3, y: Vec3, rad: f32) -> (Vec3, Vec3) {
@@ -933,7 +925,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 /// The `orgOnSphere` or `orgOnCylinder` offset (grammar doc R6), the cylinder round the play's
 /// forward axis; else none.
-fn spawn_offset(rng: &mut Rng, em: &Emitter, (f, a1, a2): (Vec3, Vec3, Vec3)) -> Vec3 {
+fn spawn_offset(rng: &mut Rng, em: &Emitter, [f, a1, a2]: [Vec3; 3]) -> Vec3 {
     use std::f32::consts::{PI, TAU};
     if em.spawn_flags & spawn::ORG_ON_SPHERE != 0 {
         let radius = sample_r1(rng, em.radius);
@@ -1063,18 +1055,16 @@ struct SpawnCx {
     struck: Option<u32>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
-    bolt: Option<(Bolt, Option<BoltFrame>)>,
+    bolt: Option<(Bolt, Option<TagPose>)>,
 }
 
 /// The emitter frame of `at`: forward along its direction or normal.
-fn spawn_frame(at: SpawnAt) -> Option<(Vec3, Vec3, Vec3)> {
+fn spawn_frame(at: SpawnAt) -> [Vec3; 3] {
     match at {
-        SpawnAt::Directed { dir, .. } => Some(tangent_basis(dir.normalize_or_zero())),
-        SpawnAt::Surface { normal, .. } => Some(tangent_basis(normal.normalize_or_zero())),
-        SpawnAt::Point { .. } => Some(UP_AXIS),
-        SpawnAt::Oriented {
-            axis: [x, y, z], ..
-        } => Some((x, y, z)),
+        SpawnAt::Directed { dir, .. } => tangent_basis(dir.normalize_or_zero()),
+        SpawnAt::Surface { normal, .. } => tangent_basis(normal.normalize_or_zero()),
+        SpawnAt::Point { .. } => UP_AXIS,
+        SpawnAt::Oriented { axis, .. } => axis,
     }
 }
 
@@ -1090,21 +1080,13 @@ fn spawn_moved(at: SpawnAt, pos: Vec3) -> SpawnAt {
 
 /// The sampled `origin` in the emitter frame unless cheapOrgCalc (R6),
 /// then spread by orgOnSphere/orgOnCylinder: (centre, spawn point).
-fn element_origin(
-    rng: &mut Rng,
-    em: &Emitter,
-    at: SpawnAt,
-    frame: Option<(Vec3, Vec3, Vec3)>,
-) -> (Vec3, Vec3) {
+fn element_origin(rng: &mut Rng, em: &Emitter, at: SpawnAt, frame: [Vec3; 3]) -> (Vec3, Vec3) {
     let mut offset = sample_r3(rng, em.origin);
-    if let Some((x, y, z)) = frame
-        && em.spawn_flags & spawn::CHEAP_ORG_CALC == 0
-    {
-        offset = offset.x * x + offset.y * y + offset.z * z;
+    if em.spawn_flags & spawn::CHEAP_ORG_CALC == 0 {
+        offset = on_axes(&frame, offset);
     }
     let center = spawn_pos(at) + offset;
-    let axes = frame.unwrap_or(UP_AXIS);
-    (center, center + spawn_offset(rng, em, axes))
+    (center, center + spawn_offset(rng, em, frame))
 }
 
 fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) {
@@ -1119,18 +1101,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
     if let Some(def) = &em.cod4_trail {
         if let (Some((id, Some(f))), Some(el)) = (cx.bolt, &em.cod2) {
             let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
-            let (x, y, z) = f.axis;
-            out.trails.push((
-                id,
-                cod4_trail::Trail::start(
-                    el.clone(),
-                    def.clone(),
-                    shader,
-                    (f.origin, [x, y, z]),
-                    now,
-                    rng,
-                ),
-            ));
+            let trail = cod4_trail::Trail::start(el.clone(), def.clone(), shader, f, now, rng);
+            out.trails.push((id, trail));
             if out.trails.len() > MAX_TRAILS {
                 out.trails.remove(0);
             }
@@ -1235,7 +1207,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             let mut req = decal_request(rng, em, at, life, cx.struck, fade);
             let repose = posed.filter(|_| !due(spawn, now));
             if let Some((_, f)) = repose {
-                req.origin = f.unrotate(req.origin - f.origin);
+                req.origin = f.unpoint(req.origin);
                 req.dir = f.unrotate(req.dir);
             }
             out.marks.push(PendingMark {
@@ -1253,7 +1225,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         let frame = spawn_frame(at);
         let (center, base) = element_origin(rng, em, at, frame);
         // axisFromSphere: the frame turns to the way the spread took the element.
-        let mut axes = frame.unwrap_or(UP_AXIS);
+        let mut axes = frame;
         if em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0
             && let Some(radial) = (base - center).try_normalize()
         {
@@ -1261,7 +1233,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         }
         // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
         // vector world-space (grammar doc R6).
-        let turned = |v: Vec3| v.x * axes.0 + v.y * axes.1 + v.z * axes.2;
+        let turned = |v: Vec3| on_axes(&axes, v);
         let mut vel = sample_r3(rng, em.velocity);
         if em.flags & attr::ABSOLUTE_VEL == 0 {
             vel = turned(vel);
@@ -1273,9 +1245,9 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         let pose = em.cod4_frame.map(|run| match run {
             efx::Cod4Frame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
             // a bolted element turns with the tag as it stands
-            efx::Cod4Frame::Effect => PoseFrame::Axes(match (frame, bolt) {
-                (Some((x, y, z)), None) => [x, y, z],
-                _ => [Vec3::X, Vec3::Y, Vec3::Z],
+            efx::Cod4Frame::Effect => PoseFrame::Axes(match bolt {
+                None => frame,
+                Some(_) => [Vec3::X, Vec3::Y, Vec3::Z],
             }),
             efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
                 dir: match bolt {
@@ -1291,8 +1263,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                 let end = sample_r3(rng, em.origin2);
                 Lay::To(spawn_pos(at) + turned(end))
             }
-            Kind::OrientedParticle => pose.map_or(Lay::Across(axes.0), Lay::In),
-            Kind::Cylinder => Lay::Round(axes.0),
+            Kind::OrientedParticle => pose.map_or(Lay::Across(axes[0]), Lay::In),
+            Kind::Cylinder => Lay::Round(axes[0]),
             _ => Lay::View,
         };
 
@@ -1413,8 +1385,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             }
             // A bolted model's angles are in the tag's frame, whose forward
             // is the spawn direction.
-            if let Some((x, _, _)) = frame.filter(|_| bolt.is_none()) {
-                angles += super::vectoangles(x);
+            if bolt.is_none() {
+                angles += super::vectoangles(frame[0]);
             }
             Debris {
                 model,
@@ -1456,17 +1428,15 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         // A CoD2 element moves on its curves from here, on the effect's axis or, under
         // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
         let mut live = em.cod2.as_ref().map(|el| {
-            let (fx, fy, fz) = frame.unwrap_or(UP_AXIS);
             let mut axis = match em.cod4_frame {
                 Some(efx::Cod4Frame::World) => [Vec3::X, Vec3::Y, Vec3::Z],
                 Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(base - center, sphere),
-                _ => [fx, fy, fz],
+                _ => frame,
             };
             if el.prim.has_spawn(vcod_cod2::efx::spawn::AXIS_FROM_SPHERE)
                 && let Some(radial) = (base - center).try_normalize()
             {
-                let (x, y, z) = spread_axes(em.spawn_flags, radial);
-                axis = [x, y, z];
+                axis = spread_axes(em.spawn_flags, radial);
             }
             let l = cod2::Live::spawn(
                 el.clone(),
@@ -1487,10 +1457,10 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         let repose = posed.filter(|_| bolt.is_none() && held);
         if let Some((_, frame)) = repose {
             if let Some(l) = &mut live {
-                l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
+                l.carry(|p| frame.unpoint(p), |d| frame.unrotate(d));
             }
-            pos = frame.unrotate(pos - frame.origin);
-            lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
+            pos = frame.unpoint(pos);
+            lay = lay.map(|p| frame.unpoint(p), |d| frame.unrotate(d));
             vel = frame.unrotate(vel);
             accel = frame.unrotate(accel);
             vel_clamp = frame.unrotate(vel_clamp);
@@ -1499,15 +1469,15 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                 e.vel = vel;
             }
             if let Some(d) = debris.as_mut().filter(|d| d.cod4.is_none()) {
-                d.angles -= super::vectoangles(frame.axis.0);
+                d.angles -= super::vectoangles(frame.axis[0]);
             }
         }
         if let Some((_, frame)) = bolt {
             if let Some(l) = &mut live {
-                l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
+                l.carry(|p| frame.unpoint(p), |d| frame.unrotate(d));
             }
-            pos = frame.unrotate(pos - frame.origin);
-            lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
+            pos = frame.unpoint(pos);
+            lay = lay.map(|p| frame.unpoint(p), |d| frame.unrotate(d));
             vel = frame.unrotate(vel);
             accel = frame.unrotate(accel);
             vel_clamp = frame.unrotate(vel_clamp);
@@ -1611,14 +1581,9 @@ fn decal_request(
     let (radius, _) = sample_curve(rng, &em.size);
     let (alpha, _) = sample_curve(rng, &em.alpha);
     let (rgb, _) = sample_curve_v3(rng, &em.rgb);
-    let shader = if em.shaders.is_empty() {
-        String::new()
-    } else {
-        let idx = ((rng.next_f32() * em.shaders.len() as f32) as usize).min(em.shaders.len() - 1);
-        em.shaders[idx].to_string()
-    };
+    let shader = pick(rng, &em.shaders);
     MarkRequest {
-        shader,
+        shader: shader.map_or_else(String::new, |s| s.to_string()),
         origin: spawn_pos(at),
         dir,
         orientation,
@@ -1661,7 +1626,7 @@ struct StepCx<'a> {
     dt: f32,
     now: f64,
     world: Option<&'a dyn FxWorld>,
-    bolts: &'a HashMap<Bolt, BoltFrame>,
+    bolts: &'a HashMap<Bolt, TagPose>,
     wind: Vec3,
 }
 
@@ -1718,19 +1683,19 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     return false;
                 };
                 p.bolt = None;
-                p.pos = f.origin + f.rotate(p.pos);
-                p.lay = p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d));
+                p.pos = f.point(p.pos);
+                p.lay = p.lay.map(|v| f.point(v), |d| f.rotate(d));
                 p.vel = f.rotate(p.vel);
                 p.accel = f.rotate(p.accel);
                 p.vel_clamp = f.rotate(p.vel_clamp);
                 if let Some(l) = &mut p.cod2 {
-                    l.carry(|v| f.origin + f.rotate(v), |d| f.rotate(d));
+                    l.carry(|v| f.point(v), |d| f.rotate(d));
                 }
                 if let Some(e) = &mut p.emit4 {
                     e.at = p.pos;
                 }
                 if let Some(d) = p.debris.as_mut().filter(|d| d.cod4.is_none()) {
-                    d.angles += super::vectoangles(f.axis.0);
+                    d.angles += super::vectoangles(f.axis[0]);
                 }
             }
             match tag.filter(|_| !repose) {
@@ -1812,7 +1777,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             };
             for (pos, dir) in plays {
                 let (pos, dir) = match frame {
-                    Some(f) => (f.origin + f.rotate(pos), f.rotate(forward)),
+                    Some(f) => (f.point(pos), f.rotate(forward)),
                     None => (pos, dir),
                 };
                 chains.push(Chain {
@@ -1831,7 +1796,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             p.emit = Some(e);
         }
         if let Some(e) = &mut p.emit4 {
-            let end = frame.map_or(p.pos, |f| f.origin + f.rotate(p.pos));
+            let end = frame.map_or(p.pos, |f| f.point(p.pos));
             for (pos, dir) in emit4_along(e, end, rng) {
                 // iw3mp.exe 0x4a3651
                 let left = perpendicular(dir);
@@ -1889,7 +1854,7 @@ fn emit4_along(e: &mut Emit4, end: Vec3, rng: &mut Rng) -> Vec<(Vec3, Vec3)> {
 /// those).
 fn death_chain(
     p: &Particle,
-    frame: Option<BoltFrame>,
+    frame: Option<TagPose>,
     now: f64,
     rng: &mut Rng,
     chains: &mut Vec<Chain>,
@@ -1903,7 +1868,7 @@ fn death_chain(
         2.0 * rng.next_f32() - 1.0,
     )
     .normalize_or_zero();
-    let pos = frame.map_or(p.pos, |f| f.origin + f.rotate(p.pos));
+    let pos = frame.map_or(p.pos, |f| f.point(p.pos));
     chains.push(Chain {
         due: now,
         path: fx.clone(),
@@ -2015,7 +1980,7 @@ fn emit_along(e: &mut Emit, accel: Vec3, now_ms: i64, rng: &mut Rng) -> Vec<Vec3
 /// it traces both ends posed on it and reflects in it (0x48dfa3, 0x48e1a5, R10).
 fn update_origin(
     p: &mut Particle,
-    frame: Option<BoltFrame>,
+    frame: Option<TagPose>,
     dt: f32,
     world: Option<&dyn FxWorld>,
     now: f64,
@@ -2045,7 +2010,7 @@ fn update_origin(
     if p.physics
         && let Some(world) = world
     {
-        let world_pos = |v: Vec3| frame.map_or(v, |f| f.origin + f.rotate(v));
+        let world_pos = |v: Vec3| frame.map_or(v, |f| f.point(v));
         let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos), p.bbox);
         if tr.fraction < 1.0 && !tr.startsolid && !tr.allsolid {
             if let Some(fx) = &p.impact_fx {
@@ -2167,12 +2132,12 @@ fn stretch_side_dir(axis: Vec3, view_dir: Vec3, cam_up: Vec3, cam_right: Vec3) -
 }
 
 /// A particle's world origin and velocity; `None` when its tag is gone.
-fn world_state(p: &Particle, bolts: &HashMap<Bolt, BoltFrame>) -> Option<(Vec3, Vec3)> {
+fn world_state(p: &Particle, bolts: &HashMap<Bolt, TagPose>) -> Option<(Vec3, Vec3)> {
     match p.bolt {
         None => Some((p.pos, p.vel)),
         Some(id) => {
             let f = *bolts.get(&id)?;
-            Some((f.origin + f.rotate(p.pos), f.rotate(p.vel)))
+            Some((f.point(p.pos), f.rotate(p.vel)))
         }
     }
 }
@@ -2272,7 +2237,7 @@ fn push_ring(
     const FALLOFF: f32 = 80.0 / 90.0 / 1024.0;
     let dist = ((near + far) * 0.5).distance(cam_pos);
     let n = fguard::clamp((32.0 * (1.0 - dist * FALLOFF)).round(), 8.0, 32.0) as u32;
-    let (_, right, up) = tangent_basis((near - far).normalize_or_zero());
+    let [_, right, up] = tangent_basis((near - far).normalize_or_zero());
     let column = |k: u32| {
         let u = k as f32 / n as f32;
         let (s, c) = (u * std::f32::consts::TAU).sin_cos();
@@ -2308,7 +2273,7 @@ fn is_cloud(p: &Particle) -> bool {
 
 fn push_quads<'a>(
     pool: impl IntoIterator<Item = &'a Particle>,
-    bolts: &HashMap<Bolt, BoltFrame>,
+    bolts: &HashMap<Bolt, TagPose>,
     cam_pos: Vec3,
     cam_right: Vec3,
     cam_up: Vec3,
@@ -2351,7 +2316,7 @@ fn push_quads<'a>(
         // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
         // 0x511010; CoD2's Mac 0xfe330, 0xfee96; CoD4's iw3mp.exe 0x496ef0).
         let lay = match p.bolt.and_then(|id| bolts.get(&id)) {
-            Some(f) => p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d)),
+            Some(f) => p.lay.map(|v| f.point(v), |d| f.rotate(d)),
             None => p.lay,
         };
         // Anchored at the head, trailing `length` back along travel,
@@ -2388,7 +2353,7 @@ fn push_quads<'a>(
             let height = shape.height;
             let (right, up) = match lay {
                 Lay::Across(normal) => {
-                    let (_, left, up) = tangent_basis(normal);
+                    let [_, left, up] = tangent_basis(normal);
                     (-left, up)
                 }
                 Lay::In(f) => {
@@ -2497,7 +2462,7 @@ pub struct FxSystem {
     pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
     /// and [`Self::set_tag_bolts`].
-    bolts: HashMap<Bolt, BoltFrame>,
+    bolts: HashMap<Bolt, TagPose>,
     rng: Rng,
     /// `CameraShake` elements played since [`Self::take_shakes`].
     shakes: Vec<Shake>,
@@ -2831,11 +2796,8 @@ impl FxSystem {
     /// effect played on one rides it, and dies with it.
     pub fn set_bolts(&mut self, bolts: &HashMap<u32, TagPose>) {
         self.bolts.retain(|b, _| !matches!(b, Bolt::Muzzle(_)));
-        self.bolts.extend(
-            bolts
-                .iter()
-                .map(|(&id, &pose)| (Bolt::Muzzle(id), BoltFrame::tag(pose))),
-        );
+        self.bolts
+            .extend(bolts.iter().map(|(&id, &pose)| (Bolt::Muzzle(id), pose)));
     }
 
     /// This frame's poses of the `playFxOnTag` tags [`Self::tag_bolts`]
@@ -2843,10 +2805,8 @@ impl FxSystem {
     /// that fails to pose does (R10).
     pub fn set_tag_bolts(&mut self, tags: &HashMap<TagBolt, TagPose>) {
         self.bolts.retain(|b, _| !matches!(b, Bolt::Tag(_)));
-        self.bolts.extend(
-            tags.iter()
-                .map(|(&t, &pose)| (Bolt::Tag(t), BoltFrame::tag(pose))),
-        );
+        self.bolts
+            .extend(tags.iter().map(|(&t, &pose)| (Bolt::Tag(t), pose)));
     }
 
     /// The `playFxOnTag` tags something still rides, which the caller poses for
@@ -2914,15 +2874,11 @@ impl FxSystem {
         parent: Parent,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, pose.origin);
-        self.bolts.insert(Bolt::Tag(tag), BoltFrame::tag(pose));
-        let at = SpawnAt::Oriented {
-            pos: pose.origin,
-            axis: pose.axis,
-        };
+        self.bolts.insert(Bolt::Tag(tag), pose);
         let first_chain = self.chains.len();
         let bolt = Some(Bolt::Tag(tag));
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
+        let mut sounds = self.spawn_effect(fs, path, pose.into(), now, 0, bolt, cull_from, parent);
         sounds.extend(self.drain_chains(fs, now, first_chain));
         self.drop_oldest_pending();
         sounds
@@ -2975,10 +2931,7 @@ impl FxSystem {
         let bolt = bolt.map(Bolt::Muzzle);
         // PlayEffect spawns on a posed bolt's whole pose (0x493912..0x49397d)
         let at = match bolt.and_then(|b| self.bolts.get(&b)) {
-            Some(f) => SpawnAt::Oriented {
-                pos: f.origin,
-                axis: [f.axis.0, f.axis.1, f.axis.2],
-            },
+            Some(&f) => f.into(),
             None => at,
         };
         self.budget = MAX_SPAWN_BUDGET;
@@ -3283,11 +3236,7 @@ impl FxSystem {
         step_pool(&mut self.particles, &cx, &mut self.rng, &mut self.chains);
         drop_oldest(&mut self.chains, MAX_PENDING);
         for (id, t) in &mut self.trails {
-            let frame = self.bolts.get(id).map(|f| {
-                let (x, y, z) = f.axis;
-                (f.origin, [x, y, z])
-            });
-            t.advance(frame, now, &mut self.rng);
+            t.advance(self.bolts.get(id).copied(), now, &mut self.rng);
         }
         self.trails.retain(|(_, t)| !t.done(now));
         self.cod2_tracers.retain(|t| !due(t.end, now));
@@ -3593,7 +3542,7 @@ impl FxSystem {
                 let Some(f) = bolts.get(&id) else {
                     return false;
                 };
-                req.origin = f.origin + f.rotate(req.origin);
+                req.origin = f.point(req.origin);
                 req.dir = f.rotate(req.dir);
             }
             out.push(req);
@@ -4139,17 +4088,17 @@ mod tests {
     /// Syscalls 0xe4 (`MakeNormalVectors`) and 0xe3.
     #[test]
     fn spawn_frames_are_retails_axes() {
-        let (f, r, u) = tangent_basis(Vec3::X);
+        let [f, r, u] = tangent_basis(Vec3::X);
         assert_eq!((f, r, u), (Vec3::X, Vec3::NEG_Y, Vec3::Z));
         let d = Vec3::new(0.6, 0.0, 0.8);
-        let (_, r, u) = tangent_basis(d);
+        let [_, r, u] = tangent_basis(d);
         // (z, -x, y) = (0.8, -0.6, 0) less its 0.48 along d, normalized.
         let want = (Vec3::new(0.8, -0.6, 0.0) - d * 0.48).normalize();
         assert!((r - want).length() < 1e-6, "{r:?}");
         assert!((u - r.cross(d)).length() < 1e-6);
         assert!(r.dot(d).abs() < 1e-6 && u.dot(d).abs() < 1e-6);
         let point = spawn_frame(SpawnAt::Point { pos: Vec3::ZERO });
-        assert_eq!(point, Some((Vec3::Z, Vec3::X, Vec3::Y)));
+        assert_eq!(point, [Vec3::Z, Vec3::X, Vec3::Y]);
     }
 
     /// The play's frame turns a velocity and an origin, but not under `absoluteVel` or
