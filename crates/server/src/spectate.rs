@@ -3129,20 +3129,31 @@ mod tests {
             hold_fire_time: 0.6,
             ..gun.clone()
         };
-        let weapons = [None, Some(gun.clone()), Some(frag), Some(gun)];
+        let at_once = WeaponDef {
+            melee_delay: 0.0,
+            ..gun.clone()
+        };
+        let weapons = [
+            None,
+            Some(gun.clone()),
+            Some(frag),
+            Some(gun),
+            Some(at_once),
+        ];
         let world = vcod_common::collision::test_world(&[]);
         let swing = [WEAPON_MELEE_WINDUP, WEAPON_MELEE_RELAX];
         for (what, weapon, buttons, then, held) in [
             ("fires", 1, msg::BUTTON_ATTACK, 1, &[WEAPON_FIRING][..]),
             ("throws", 2, msg::BUTTON_ATTACK, 2, &[WEAPON_FIRING]),
             ("swings", 1, msg::BUTTON_MELEE, 1, &swing),
+            ("swings at once", 4, msg::BUTTON_MELEE, 4, &swing[1..]),
             ("changes guns", 1, 0, 3, &[]),
         ] {
             for p in Cod1Wire::ALL {
                 let mut sim = standing_sim();
                 sim.ps.rules = pmove::MoveRules::for_protocol(p);
                 sim.ps.weapon = weapon;
-                sim.ps.weapons_held = 0b1110;
+                sim.ps.weapons_held = 0b11110;
                 sim.ps.ammoclip.fill(30);
                 let (mut seen, mut flagged) = (0, 0);
                 for i in 0..100 {
