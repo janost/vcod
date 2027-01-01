@@ -1046,6 +1046,7 @@ Retail draws everything, and stamps every usercmd, at one time: `cl.serverTime`.
 - It is the time the cgame draws at (`vmMain(3, cl.serverTime, ...)` at `0x404bc0`) and the time `CL_FinishMove` (`0x40b690`) stamps a cmd with, capped at the newest snapshot's serverTime plus 5000. VERIFIED.
 - A frame whose `realtime + delta` reaches the newest snapshot's serverTime minus 5 sets `cl.extrapolatedSnapshot` (`0x1434a74`). VERIFIED.
 - When snapshots arrived since the last frame, `CL_AdjustTimeDelta` (`0x404bf0`) compares the delta with the newest snapshot's (`snap.serverTime - realtime`). More than 500 ms apart resets the delta to it and the time to the snapshot's (printing `<RESET> ` under `cl_showTimeDelta`). More than 100 averages the two (`<FAST> `). Anything closer moves it 2 ms back when the flag is set, clearing it, else 1 ms forward. VERIFIED, the thresholds 0x1f5 and 0x65 and the +1/-2. The slow path runs only at `com_timescale` 0 or 1. VERIFIED.
+- 1.5's and UO's `CL_AdjustTimeDelta` takes the snapshot interval off first (`docs/research/cod15-protocol-diff.md` 16).
 - `CL_FirstSnapshot` (`0x404d00`) seeds the delta from the first snapshot, and runs again when a snapshot's time goes below the last frame's (`0x1434a6c`) outside a demo. VERIFIED.
 - `CG_MapRestart` runs it once more through cgame syscall 0xf1 (`0x4041b6`, only while `cls.state` is 6), so a `map_restart` re-pegs the delta to the newest snapshot (1.5: syscall 0xf3, UO: 0xf8). VERIFIED (asm; `cod11-events-and-fx.md` 9.8). vcod: `ServerClock::map_restart`.
 
@@ -1091,6 +1092,17 @@ VERIFIED, those runs. The debug server's ticks took 3.5-6 ms (`--trace`) and its
 `CL_ReadyToSendPacket` (CoDMP.exe `0x40b940`) sends a packet every frame when `0x464be0` passes the server address, and otherwise one per `1000 / cl_maxpackets` ms. `cl_maxpackets` is clamped to 15..100, default `"30"`, archived. VERIFIED, the clamp strings at `0x568564`/`0x568550` and the registration in `CL_Init` (`0x411e60`). `0x464be0` is `Sys_IsLANAddress`: it passes loopback, `127.0.0.1` and addresses matching the table at `0x8e3c78`, the host's interfaces. INFERRED off control flow and Q3's function.
 
 Cmds are still built every frame. A packet carries every cmd since the one sent `cl_packetdup` packets before the last (`CL_WritePacket`, `0x40ba50`: `cl.cmdNumber - outPackets[(outgoingSequence - cl_packetdup - 1) & 31].p_cmdNumber`, at most 32 with the `MAX_PACKET_USERCMDS` print). `cl_packetdup` is clamped to 0..5, default `"1"`, archived. VERIFIED. So one lost packet loses nothing, and two in a row lose the first one's new cmds.
+
+### The retail client on a bad link
+
+Retail's 1.1 `CoDMP.exe` at `com_maxfps` 85, played live on the 1.1d server over
+an off-LAN link, its state read from its memory once a frame:
+
+- It makes 91 cmds a second (11 ms a frame) and sends 30 packets, each with 6 cmds, 3 new and 3 repeated. An idle one is 26 bytes, one on the move 45: the cmds are deltas. VERIFIED live.
+- It draws the other players 65, 115 and 166 ms behind the server at a ping of 0, 100 and 200 ms. VERIFIED live. Past the newest snapshot they stand still until the next one. VERIFIED live.
+- While the link is dead its own view runs on for the 64 cmds it keeps (0.7 s). Then the oldest cmd runs the whole gap and the view drifts, up to twice the running speed. VERIFIED live.
+- The first answer after a second of silence moved the predicted place more than 200 units. The view slid there in 90 ms. VERIFIED live. `CG_PredictPlayerState` has no upper bound on a correction and tests no teleport bit, in 1.1, 1.5 (cgame `0x3002a860`) and UO (`0x30035800`). INFERRED (the decompiles).
+- At a ping of 450 ms it shows no Connection Interrupted. VERIFIED live (screenshots).
 
 ### Simulating a bad link
 

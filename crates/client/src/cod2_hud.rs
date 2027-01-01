@@ -8,7 +8,7 @@ use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::delta::ClientState2;
 use vcod_cod2::net::protocol::{CS_GAME_TYPE, CS_LAYOUT_118, CS_MAP_NAME};
 use vcod_cod2::net::{ConfigStrings, Frame};
-use vcod_cod2::{es, ps};
+use vcod_cod2::ps;
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::net::protocol::CsRange;
@@ -550,17 +550,11 @@ impl Cod2Hud {
 
     /// [`obituary`] for one event off the snapshot that carried it.
     pub fn obit(&self, ev: &Event2, frame: &Frame, weapons: &LevelWeapons) -> Option<Obit> {
-        let attacker = frame
-            .snap
-            .entities
-            .iter()
-            .find(|e| e.number == ev.entity)
-            .map_or(1022, |e| e.raw.i32_at(es!("attackerEntityNum")));
         let own = frame.snap.ps.raw.i32_at(ps!("clientNum"));
         let cs = frame.configstrings.all();
         obituary(
             ev.other_entity,
-            attacker,
+            ev.attacker,
             ev.parm,
             own,
             &frame.snap.clients,
@@ -923,13 +917,11 @@ mod tests {
                     ps.hud_current[n][field_index(&HUDELEM_FIELDS, name)] = v;
                 }
             }
-            let mut kill = EntityState2::null(70);
-            kill.f[field_index(&ENTITY_STATE_FIELDS, "attackerEntityNum")] = 0;
             let mut frag = EntityState2::null(71);
             frag.f[field_index(&ENTITY_STATE_FIELDS, "eType")] = ET_MISSILE as u32;
             frag.f[field_index(&ENTITY_STATE_FIELDS, "weapon")] = 1;
             let clients = vec![client(0, "me", 1), client(1, "bob", 2)];
-            let snap = snap(ps, vec![kill, frag], clients);
+            let snap = snap(ps, vec![frag], clients);
             let f = frame(&snap, &cs);
             let mut hud = Cod2Hud::default();
             *hud.fonts.of(&fs) = Some(Some(crate::hud::hudelem::tests::test_fonts()));
@@ -950,6 +942,7 @@ mod tests {
                 weapon: 0,
                 surf: 0,
                 other_entity: 1,
+                attacker: 0,
                 time: 0,
                 scale: 0,
                 angles2: [0.0; 2],

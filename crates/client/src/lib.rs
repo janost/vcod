@@ -438,6 +438,7 @@ struct LivePhase {
     /// Configstring 7's weapons, for prediction.
     weapons: Vec<Option<weapon::WeaponDef>>,
     scene: entities::EntityScene,
+    walk: play::walk::SnapshotWalk,
     events: play::events::SnapshotEvents,
     /// Our own ring's events already played off the prediction.
     predicted_events: play::events::PredictedEvents,
@@ -474,10 +475,12 @@ fn live_phase(
     bsp: &MapWorld,
     placed: &props::Placed,
     weapons_cs: &str,
+    p: &net::protocol::Cod1Wire,
 ) -> Result<Phase> {
     let world = client_world(fs, bsp, placed)?;
     Ok(Phase::Live(Box::new(LivePhase {
         model_bounds: bsp.model_bounds(),
+        clock: play::clock::ServerClock::new(play::clock::Rules::cod1(p)),
         ..LivePhase::new(world, live_weapons(fs, weapons_cs))
     })))
 }
@@ -513,6 +516,7 @@ impl LivePhase {
             world,
             weapons,
             scene: entities::EntityScene::new(),
+            walk: play::walk::SnapshotWalk::default(),
             events: play::events::SnapshotEvents::default(),
             predicted_events: play::events::PredictedEvents::default(),
             clock: play::clock::ServerClock::default(),
@@ -1332,7 +1336,12 @@ fn run() -> Result<()> {
             format!("{} — connecting", version_tag()),
         )
     } else if let Some((map, bsp, source)) = local {
-        audio.on_gamestate(&map);
+        // The alias rows name a single-player level without the `mp/`.
+        let file = |dir: &str| fs.exists(&format!("maps/{dir}{map}.bsp"));
+        match file("") && !file("mp/") {
+            true => audio.on_gamestate(&format!("maps/{map}")),
+            false => audio.on_gamestate(&map),
+        }
         // CoD2 runs no script in fly mode: the map's own fog call stands in
         let fog = if cod2_fly {
             fs.load::<RawFile>(&format!("maps/mp/{map}.gsc"))
@@ -2395,7 +2404,7 @@ fn load_map(
     }
     laps.lap("ambient");
     let placed = props::Placed::load(fs, &bsp.entities);
-    let phase = live_phase(fs, &bsp, &placed, net.configstring(7))
+    let phase = live_phase(fs, &bsp, &placed, net.configstring(7), net.protocol())
         .with_context(|| format!("cannot load map '{map}'"))?;
     laps.lap("collision and weapons");
     steps.draw(r, fs, 0.08);

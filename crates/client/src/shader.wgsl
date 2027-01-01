@@ -183,13 +183,13 @@ fn stage_vertex(in: VsIn) -> VsOut {
     let deformed = deform_vertex(in.pos, in.normal, in.uv, 0.0);
     var normal = deformed.normal;
     var pos = deformed.pos;
-    // autosprite (0x514080): the stamp corner in uv, the half-width in lm_uv.x; left and
-    // up are view_proj's rows (a symmetric frustum keeps x and y free of z)
+    // autosprite (0x514080): the stamp corner in uv, the normal as long as the half-width;
+    // left and up are view_proj's rows (a symmetric frustum keeps x and y free of z)
     if ((stage.flags & F_AUTOSPRITE) != 0u) {
         let vp = camera.view_proj;
         let right = normalize(vec3<f32>(vp[0].x, vp[1].x, vp[2].x));
         let up = normalize(vec3<f32>(vp[0].y, vp[1].y, vp[2].y));
-        let r = in.lm_uv.x;
+        let r = length(in.normal);
         pos = pos + right * ((2.0 * in.uv.x - 1.0) * r) + up * ((1.0 - 2.0 * in.uv.y) * r);
         normal = -camera.view_fwd.xyz;
     }
@@ -198,7 +198,7 @@ fn stage_vertex(in: VsIn) -> VsOut {
     if ((stage.flags & F_AUTOSPRITE2) != 0u) {
         let c = cross(in.normal, camera.view_fwd.xyz);
         if (dot(c, c) > 0.0) {
-            pos = pos + normalize(c) * in.lm_uv.x;
+            pos = pos + normalize(c) * length(in.normal);
         }
         normal = -camera.view_fwd.xyz;
     }

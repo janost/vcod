@@ -28,6 +28,8 @@ pub struct Event2 {
     /// `es.surfType`, the surface an impact or explosion struck.
     pub surf: i32,
     pub other_entity: i32,
+    /// `es.attackerEntityNum`, 1022 (`ENTITYNUM_WORLD`) off the playerstate's ring.
+    pub attacker: i32,
     /// `es.time`.
     pub time: i32,
     /// `es.scale`: a bullet hit's reflected direction as a `ByteToDir`
@@ -71,7 +73,7 @@ pub struct EventTracker {
     /// The last playerstate's client, sequence and ring.
     ps: Option<(i32, i32, [i32; 4])>,
     /// The snapshot last walked.
-    last: Option<i32>,
+    pub last: Option<i32>,
     /// The local body is predicted: the ring's move events (`play::cod2_predict::predicted_event`)
     /// came off the prediction and are not raised again.
     pub predicting: bool,
@@ -87,11 +89,8 @@ fn ring(es: &EntityState2, i: i32) -> (i32, i32) {
 }
 
 impl EventTracker {
-    /// The events of `snap` once it is the current snapshot; nothing when it was already walked.
+    /// The events of `snap`, the next one the cgame goes through.
     pub fn transition(&mut self, snap: &SnapshotView) -> Vec<Event2> {
-        if self.last == Some(snap.message_num) {
-            return Vec::new();
-        }
         self.last = Some(snap.message_num);
         let mut out = Vec::new();
         let mut seen = HashMap::with_capacity(snap.entities.len());
@@ -106,6 +105,7 @@ impl EventTracker {
                 weapon: e.weapon,
                 surf: es.i32_at(es!("surfType")),
                 other_entity: es.i32_at(es!("otherEntityNum")),
+                attacker: es.i32_at(es!("attackerEntityNum")),
                 time: es.i32_at(es!("time")),
                 scale: es.i32_at(es!("scale")),
                 angles2: [
@@ -189,6 +189,7 @@ impl EventTracker {
                     weapon: ps.weapon,
                     surf: 0,
                     other_entity: 0,
+                    attacker: 1022,
                     time: snap.server_time.raw(),
                     scale: 0,
                     angles2: [0.0; 2],
@@ -259,8 +260,6 @@ mod tests {
         let got = t.transition(&snap(&[es], 100));
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].event, ev::EV_RELOAD);
-        // The same snapshot again raises nothing.
-        assert!(t.transition(&snap(&[es], 100)).is_empty());
         // A teleport resets him: his sequence again, nothing replays.
         set(&mut es, "eventSequence", 5);
         set(&mut es, "eFlags", EF_TELEPORT_BIT);

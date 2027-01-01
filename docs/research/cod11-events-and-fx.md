@@ -187,6 +187,43 @@ the two passes, and `live_frame` steps the effects after the events. An own
 predicted shot plays in the frame that predicts it, as before. `Resolved::Spawn`'s
 `with_draw` marks a player's flash.
 
+#### A frame longer than a snapshot
+
+- VERIFIED (the decompilation), `CG_ProcessSnapshots` 0x300302c0: while
+  `cg.nextSnap` is `cg.snap` it takes the next snapshot `CL_GetSnapshot`
+  returns (0x30030210 counts the message number up by one and skips a refused
+  one) through `CG_SetNextSnap`, and while `cg.time` is at or past
+  `cg.nextSnap`'s time it runs `CG_TransitionSnapshot`. So a long frame runs
+  both for each snapshot, in order: `SetNextSnap` n, transition n,
+  `SetNextSnap` n + 1.
+- The transition clears the in-the-last-snapshot mark (`+0x1e0`) of the old
+  snapshot's entities and clients and sets it for the new one's. An entity that
+  one snapshot lacks is therefore reset when it comes back, even inside one
+  frame. Map scripts depend on it: `_fx::loopfx` plays from event entities that
+  take the same few numbers again with the same event and parm.
+- No event is dropped for its age: neither pass reads an event's time
+  (VERIFIED, 0x3001ea10, 0x3001eb10 and both callers). All of a stall's events
+  play in the frame that ends it.
+- `CL_GetSnapshot` bounds the stall. It refuses a message 32 or more behind the
+  newest, and one from whose first entity or client on 2048 or more were parsed.
+  VERIFIED (the instructions): 1.1 0x401120, 1.5's `CoDMP.exe` and UO's
+  `CoDUOMP.exe` 0x401260.
+- The own player's ring and damage are not in it. The prediction compares its
+  playerstate, built on the newest snapshot, with last frame's, once a frame
+  (0x30029a3f), so at most the ring's last four play. A demo's recorder and a
+  followed player take each snapshot's, in the transition.
+
+VERIFIED (pictures): a demo off the 1.1d server on mp_carentan, 12 of
+`_fx::loopfx("smoke", origin, 0.2)` with `chimneysmoke.efx`. The event entities
+take the same 24 numbers again every 0.4 s, each after one snapshot without it.
+Retail 1.1 draws all 12 columns to the end at `cl_avidemo` 10 and 30. At 10 a
+client that reads only each frame's newest snapshot never sees the gap in one of
+the two alignments of its frames to the gaps, and draws the first 0.4 s alone.
+
+vcod: `SnapshotRing::newer_than` is the window, `play::walk::SnapshotWalk` the
+walk. The events, the damage of a followed player, the bodies' and clients' lerp
+frames and the rockets' trails go through its snapshots.
+
 ### An entity that enters the snapshot
 
 - `CG_ResetEntity` (1.1 cgame `0x3002f840`) runs on an entity whose

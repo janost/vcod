@@ -494,7 +494,7 @@ fn build(
         // `InitTrigger` (0x65784) sets `eFlags` 2, but not on a `trigger_use` (0x5742c; map-cycle
         // doc 3.3).
         Kind::Trigger(t) => {
-            if let Some(model) = host.ents.get(id).and_then(|e| e.brush_model) {
+            if let Some(model) = t.shape.model {
                 seti(&mut e, EsField::Index, model as i32);
                 seti(&mut e, EsField::Solid, SOLID_BMODEL);
             }

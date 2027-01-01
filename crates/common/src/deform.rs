@@ -19,7 +19,7 @@ const STAMP_ST: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
 const STAMP_INDICES: [u32; 6] = [0, 1, 3, 3, 1, 2];
 
 /// Rewrites every four vertices as one autosprite quad: position the four's centre, uv the stamp
-/// corner, `lm_uv[0]` the half-width, colour the first vertex's. Returns the quads' indices, offset
+/// corner for both images, `normal` as long as the half-width, colour the first vertex's. Returns the quads' indices, offset
 /// by `base`. A trailing partial quad gets none; retail warns there.
 pub fn encode_autosprite(verts: &mut [DrawVert], base: u32) -> Vec<u32> {
     let quads = verts.len() / 4;
@@ -31,7 +31,8 @@ pub fn encode_autosprite(verts: &mut [DrawVert], base: u32) -> Vec<u32> {
         for (v, st) in quad.iter_mut().zip(STAMP_ST) {
             v.pos = mid.to_array();
             v.uv = st;
-            v.lm_uv = [radius, 0.0];
+            v.lm_uv = st;
+            v.normal = [radius, 0.0, 0.0];
             v.color = color;
         }
         out.extend(STAMP_INDICES.map(|i| base + (q * 4) as u32 + i));
@@ -42,13 +43,13 @@ pub fn encode_autosprite(verts: &mut [DrawVert], base: u32) -> Vec<u32> {
 /// Where `vs_stage` puts an encoded autosprite vertex: `left` and `up` are
 /// the unit view axes (retail's `viewParms.or.axis[1]` and `[2]`).
 pub fn autosprite_corner(v: &DrawVert, left: Vec3, up: Vec3) -> Vec3 {
-    let r = v.lm_uv[0];
+    let r = Vec3::from(v.normal).length();
     Vec3::from(v.pos) + left * ((1.0 - 2.0 * v.uv[0]) * r) + up * ((1.0 - 2.0 * v.uv[1]) * r)
 }
 
 /// Rewrites each quad (six indices, relative to `base`) for autosprite2. The two shortest edges are
-/// the ribbon's ends: their vertices move to the midpoints, with the axis as normal and the signed
-/// half width in `lm_uv[0]`. If the two share a vertex, the quad is left alone.
+/// the ribbon's ends: their vertices move to the midpoints, with the axis as normal, as long as the
+/// half width and turned about on one side. If the two share a vertex, the quad is left alone.
 pub fn encode_autosprite2(verts: &mut [DrawVert], indices: &[u32], base: u32) {
     for tri2 in indices.as_chunks::<6>().0 {
         let local = tri2.map(|i| i.wrapping_sub(base) as usize);
@@ -85,6 +86,7 @@ pub fn encode_autosprite2(verts: &mut [DrawVert], indices: &[u32], base: u32) {
             normal = (pos(local[1]) - pos(local[0])).cross(pos(local[2]) - pos(local[0]));
         }
         let minor = major.cross(-normal).normalize_or_zero();
+        let axis = major.normalize_or_zero();
         let plan = [([a0, b0], mid0, l0), ([a1, b1], mid1, l1)].map(|(ends, at, l)| {
             (
                 ends,
@@ -102,18 +104,17 @@ pub fn encode_autosprite2(verts: &mut [DrawVert], indices: &[u32], base: u32) {
                     -side[1 - k]
                 };
                 verts[v].pos = at.to_array();
-                verts[v].normal = major.to_array();
-                verts[v].lm_uv = [if s < 0.0 { -half } else { half }, 0.0];
+                verts[v].normal = (axis * if s < 0.0 { -half } else { half }).to_array();
             }
         }
     }
 }
 
 /// Where `vs_stage` puts an encoded autosprite2 vertex: out from its end's
-/// midpoint along `major x forward`, `forward` the unit view direction.
+/// midpoint along `normal x forward`, `forward` the unit view direction.
 pub fn autosprite2_corner(v: &DrawVert, forward: Vec3) -> Vec3 {
-    let minor = Vec3::from(v.normal).cross(forward).normalize_or_zero();
-    Vec3::from(v.pos) + minor * v.lm_uv[0]
+    let axis = Vec3::from(v.normal);
+    Vec3::from(v.pos) + axis.cross(forward).normalize_or_zero() * axis.length()
 }
 
 #[cfg(test)]
@@ -124,7 +125,7 @@ mod tests {
         DrawVert {
             pos: p,
             uv: [0.3, 0.7],
-            lm_uv: [0.0; 2],
+            lm_uv: [0.565, 0.72],
             normal: [0.0, 0.0, 1.0],
             color: [9, 8, 7, 6],
         }
@@ -150,7 +151,12 @@ mod tests {
         );
         // half-width: the centre-to-corner distance times 0.707
         let r = (8.0f32 * 8.0 * 2.0).sqrt() * AUTOSPRITE_RADIUS_SCALE;
-        assert!((v[0].lm_uv[0] - r).abs() < 1e-4);
+        // 0x50fe20 stamps both images' coordinates
+        assert!(
+            v.iter()
+                .zip(STAMP_ST)
+                .all(|(v, st)| [v.uv, v.lm_uv] == [st; 2])
+        );
         // looking down +x: left is +y, up +z; the quad lies in the view plane
         let (left, up) = (Vec3::Y, Vec3::Z);
         let c: Vec<Vec3> = v.iter().map(|v| autosprite_corner(v, left, up)).collect();
@@ -186,9 +192,12 @@ mod tests {
         assert_eq!(v[1].pos, [100.0, 0.0, 0.0]);
         assert!(
             v.iter()
-                .all(|v| v.normal[0].abs() == 100.0 && v.normal[1..] == [0.0, 0.0])
+                .all(|v| v.normal[0].abs() == 2.0 && v.normal[1..] == [0.0, 0.0])
         );
-        assert!(v.iter().all(|v| (v.lm_uv[0].abs() - 2.0).abs() < 1e-5));
+        assert!(
+            v.iter().all(|v| v.lm_uv == [0.565, 0.72]),
+            "the lightmap's place"
+        );
         // seen from above (forward -z) the beam keeps its original shape
         let fwd = -Vec3::Z;
         let c: Vec<Vec3> = v.iter().map(|v| autosprite2_corner(v, fwd)).collect();

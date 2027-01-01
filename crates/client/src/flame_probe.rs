@@ -99,6 +99,7 @@ impl FlameProbe {
                 let mut built = build_instances(
                     scene,
                     (view(), view(), 1.0),
+                    (&[snap], &[view()]),
                     t,
                     t,
                     own,

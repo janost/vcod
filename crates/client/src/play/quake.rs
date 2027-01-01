@@ -5,7 +5,6 @@
 use glam::Vec3;
 use vcod_common::net::event_ids::{EV_EARTHQUAKE, EV_FIRE_WEAPON_MG42};
 use vcod_common::net::events::GameEvent;
-use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 
 /// One quake: what `0x30017dd0` copies into a slot.
@@ -33,35 +32,16 @@ impl Quake {
     }
 }
 
-/// `CG_EntityPreEvent`'s two calls to `0x30017dd0`. `es` is `None` for the playerstate's ring;
-/// `origin` is where the event's body is drawn.
-pub fn from_event(
-    p: &Cod1Wire,
-    ev: &GameEvent,
-    es: Option<&EntityState>,
-    origin: Vec3,
-) -> Option<Quake> {
+/// `CG_EntityPreEvent`'s two calls to `0x30017dd0`. `origin` is where the event's body is drawn.
+pub fn from_event(p: &Cod1Wire, ev: &GameEvent, origin: Vec3) -> Option<Quake> {
+    let [scale, second, third] = ev.angles2;
     let (scale, duration_ms, radius) = match ev.event {
         // 0x3001e936: a fixed 0.05 for 100 ms within 100 units.
         EV_FIRE_WEAPON_MG42 => (0.05, 100, 100.0),
         // As the `earthquake` builtin (game 0x5f3d8) writes them. UO's (game.mp.uo 0x7d8dd) writes
         // the duration as a float into `angles2[2]` (uo cgame 0x30023866).
-        EV_EARTHQUAKE if p.is_uo() => {
-            let es = es?;
-            (
-                es.get_f32(p, EsField::Angles2_0),
-                es.get_f32(p, EsField::Angles2_2) as i32,
-                es.get_f32(p, EsField::Angles2_1),
-            )
-        }
-        EV_EARTHQUAKE => {
-            let es = es?;
-            (
-                es.get_f32(p, EsField::Angles2_0),
-                es.get(p, EsField::Time),
-                es.get_f32(p, EsField::Angles2_1),
-            )
-        }
+        EV_EARTHQUAKE if p.is_uo() => (scale, third as i32, second),
+        EV_EARTHQUAKE => (scale, ev.time, second),
         _ => return None,
     };
     Some(Quake {
@@ -291,20 +271,13 @@ mod tests {
     fn a_uo_earthquake_reads_its_duration_off_angles2() {
         use vcod_common::net::event_ids::EV_EARTHQUAKE;
         let p = &PROTOCOL_V22;
-        let mut es = EntityState::null(p);
-        for (name, v) in [
-            ("angles2[0]", 0.5f32),
-            ("angles2[1]", 600.0),
-            ("angles2[2]", 1500.0),
-        ] {
-            es.fields[EntityState::field_index(p, name).unwrap()] = v.to_bits() as i32;
-        }
         let ev = GameEvent {
             event: EV_EARTHQUAKE,
             entity_num: 70,
+            angles2: [0.5, 600.0, 1500.0],
             ..GameEvent::default()
         };
-        let q = from_event(p, &ev, Some(&es), Vec3::ZERO).unwrap();
+        let q = from_event(p, &ev, Vec3::ZERO).unwrap();
         assert_eq!((q.scale, q.duration_ms, q.radius), (0.5, 1500.0, 600.0));
     }
 
@@ -321,8 +294,7 @@ mod tests {
             "net/snapshots-uo-quake.bin",
         ) {
             for ev in tracker.drain(&f.snapshot, p) {
-                let es = f.snapshot.entities.get(&ev.entity_num);
-                quakes.extend(from_event(p, &ev, es, Vec3::ZERO));
+                quakes.extend(from_event(p, &ev, Vec3::ZERO));
             }
         }
         let q: Vec<_> = quakes

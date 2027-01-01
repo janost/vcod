@@ -1286,6 +1286,40 @@ Trap: a 1.5 server must get its own `defs::Defs::of(proto)` set. Handed 1.1's,
 `playSound` runs 1.1's permanent `SVF_BROADCAST` (`cod11-sound-system.md` 9)
 and shows the script origins.
 
+## 16. The client's clock
+
+`CL_AdjustTimeDelta`, `CoDMP.exe` 1.5 0x404d00 and `CoDUOMP.exe` 0x405560, is
+the same code in both and not 1.1's 0x404bf0 (`docs/protocol-1.1.md`, "The
+client's clock"). The rest of the clock is 1.1's. INFERRED (the decompiles side
+by side).
+
+- `newDelta` is the newest snapshot's `serverTime` less `realtime`, as on 1.1.
+  Above the delta, the difference first loses the interval between that
+  snapshot and the one parsed before it, down to 0; an interval past 500,
+  compared unsigned, takes nothing off. VERIFIED (1.5 0x404d2f..0x404d4d, UO
+  0x40558d..0x4055ad). At or below the delta its whole size counts. VERIFIED
+  (0x404d67, UO 0x4055c7).
+- An interval of 0 in the first arm puts the delta at `newDelta`, and the time
+  and its floor at the snapshot's. VERIFIED (1.5 0x404d4f..0x404d5f, UO
+  0x4055af..0x4055bf).
+- What is left goes through 1.1's steps: past 500 a reset, past 100 halfway,
+  else 2 back after an extrapolated frame or 1 forward. VERIFIED (1.5
+  0x404d69..0x404e0f).
+- The time of the snapshot before is 0x148dcb0 (UO 0x495c6e8). The snapshot
+  parse, 1.5 0x4173e0 and UO 0x418870, moves `cl.snap`'s `serverTime` there
+  before it stores the new one. VERIFIED (1.5 0x41761c, UO 0x418aac).
+
+The difference shows once snapshots come 100 ms or more apart: a low `snaps`, or
+a `rate` or `sv_maxRate` the messages do not fit. The drawn time stands about one
+interval behind a snapshot as it arrives. 1.1 takes that for more than 100 ms of
+error and moves halfway to the newest again and again. Retail's 1.1 client at a
+100 ms ping with 20 ms of jitter and 2% loss jumped so 19 times a minute at
+`snaps 10`, with 16% of its frames past the newest snapshot, and 11 times at
+`snaps 5`, with 58%. VERIFIED live. By the rule above 1.5 and UO never jump
+there. INFERRED (the rule run over the same arrivals).
+
+vcod: `play::clock::Rules::Cod15`.
+
 ## What vcod does with this
 
 Client:

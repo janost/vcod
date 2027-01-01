@@ -459,8 +459,9 @@ impl AliasTable {
         self.rows.is_empty()
     }
 
-    /// Rows that apply on `map` (research doc, section 1d); group order is
-    /// preserved.
+    /// Rows that apply on `map`, a file of `maps/mp/` by its name, or of `maps/` with that in
+    /// front; group order is preserved. CoD 1's loader compares an MP map as `mp/<map>` (1.1
+    /// CoDMP.exe 0x402861, 1.5 0x4028c7; research doc, section 1d).
     pub fn for_map(&self, map: &str) -> AliasTable {
         // No level loaded (the front end, after a disconnect) is the menu's.
         let map = if map.is_empty() {
@@ -468,9 +469,18 @@ impl AliasTable {
         } else {
             map.to_ascii_lowercase()
         };
-        if self.rules == Rules::Cod2 {
-            return crate::audio::cod2::for_map(self, &map);
+        match self.rules {
+            Rules::Cod2 => crate::audio::cod2::for_map(self, &map),
+            Rules::Cod1 if map != "menu" => self.for_level(&match map.strip_prefix("maps/") {
+                Some(level) => level.to_string(),
+                None => format!("mp/{map}"),
+            }),
+            _ => self.for_level(&map),
         }
+    }
+
+    /// The rows whose `loadspec` admits `level`, the name the loader compares.
+    fn for_level(&self, level: &str) -> AliasTable {
         let mut out = AliasTable {
             skipped: self.skipped,
             ..AliasTable::default()
@@ -480,7 +490,7 @@ impl AliasTable {
                 .rows
                 .values()
                 .flatten()
-                .filter(|r| loadspec_admits(&r.loadspec, &map))
+                .filter(|r| loadspec_admits(&r.loadspec, level))
                 .cloned()
                 .collect();
             loaded.sort_by_key(|r| std::cmp::Reverse(r.order));
@@ -492,7 +502,7 @@ impl AliasTable {
         for (name, rows) in &self.rows {
             let kept: Vec<AliasRow> = rows
                 .iter()
-                .filter(|r| loadspec_admits(&r.loadspec, &map))
+                .filter(|r| loadspec_admits(&r.loadspec, level))
                 .cloned()
                 .collect();
             if !kept.is_empty() {
@@ -502,9 +512,9 @@ impl AliasTable {
         out
     }
 
-    /// The rows a United Offensive level loads (coduo-diff.md 16): only the
-    /// files `map`'s load spec lists, else `default.csv`'s, in the spec's
-    /// order, then [`Self::for_map`]. With no spec at all every file loads.
+    /// The rows a United Offensive level loads (coduo-diff.md 16): of the files `map`'s load
+    /// spec lists, else `default.csv`'s, in the spec's order, those whose `loadspec` admits the
+    /// bare map name. With no spec at all every file loads.
     pub fn for_uo_map(&self, map: &str) -> AliasTable {
         let key = map.to_ascii_lowercase();
         let files = self
@@ -512,7 +522,7 @@ impl AliasTable {
             .get(&key)
             .or_else(|| self.load_specs.get("default"));
         let (Some(files), false) = (files, key.is_empty()) else {
-            return self.for_map(map);
+            return self.for_level(if key.is_empty() { "menu" } else { &key });
         };
         let rank = |csv: &str| {
             let base = csv.rsplit('/').next().unwrap_or(csv);
@@ -537,7 +547,7 @@ impl AliasTable {
             };
             spec.rows.entry(r.name.clone()).or_default().push(row);
         }
-        spec.for_map(map)
+        spec.for_level(&key)
     }
 
     /// `roll` is uniform in `[0, 1)`. With 3+ rows `last` is excluded and the
@@ -860,7 +870,7 @@ mod tests {
     fn for_map_applies_loadspec() {
         // Raw cells, not a token list.
         let text = format!(
-            "{HEADER}\nfire,1,a.wav,,,,,,,,,,,,! Airfield,\nfire,2,b.wav,,,,,,,,,,,,airfield,\nany,,c.wav,,,,,,,,,,,,,\nmp,,d.wav,,,,,,,,,,,,all_mp,\nsp,,e.wav,,,,,,,,,,,,all_sp,\nmenu,,f.wav,,,,,,,,,,,,menu,\nnotsp,,g.wav,,,,,,,,,,,,!all_sp,\nmulti,,h.wav,,,,,,,,,,,,airfield mp_carentan,\nsubstr,,i.wav,,,,,,,,,,,,mp_carentanx,\nnomp,,j.wav,,,,,,,,,,,,!all_mp,\nprefixthenword,,k.wav,,,,,,,,,,,,mp_carentanx mp_carentan,\n"
+            "{HEADER}\nfire,1,a.wav,,,,,,,,,,,,! Airfield,\nfire,2,b.wav,,,,,,,,,,,,airfield,\nany,,c.wav,,,,,,,,,,,,,\nmp,,d.wav,,,,,,,,,,,,all_mp,\nsp,,e.wav,,,,,,,,,,,,all_sp,\nmenu,,f.wav,,,,,,,,,,,,menu,\nnotsp,,g.wav,,,,,,,,,,,,!all_sp,\nmulti,,h.wav,,,,,,,,,,,,airfield mp/mp_carentan,\nsubstr,,i.wav,,,,,,,,,,,,mp/mp_carentanx,\nnomp,,j.wav,,,,,,,,,,,,!all_mp,\nprefixthenword,,k.wav,,,,,,,,,,,,mp/mp_carentanx mp/mp_carentan,\nbare,,l.wav,,,,,,,,,,,,mp_carentan,\nnotmap,,m.wav,,,,,,,,,,,,! mp/mp_carentan,\nnotbare,,n.wav,,,,,,,,,,,,!mp_carentan,\n"
         );
         let t = AliasTable::parse_csv(&text, "test");
 
@@ -878,8 +888,17 @@ mod tests {
         // A first-hit-only `strstr` port would miss the later whole-word
         // occurrence.
         assert!(carentan.get("prefixthenword").is_some());
+        // An MP map is `mp/<map>` to the loader.
+        assert!(carentan.get("bare").is_none());
+        assert!(carentan.get("notmap").is_none());
+        assert!(carentan.get("notbare").is_some());
+        let uo = t.for_uo_map("mp_carentan");
+        assert!(
+            uo.get("bare").is_some() && uo.get("multi").is_none(),
+            "UO's is bare"
+        );
 
-        let airfield = t.for_map("airfield");
+        let airfield = t.for_map("maps/airfield");
         assert_eq!(airfield.get("fire").unwrap()[0].file, "b.wav");
         // Only the literal cell `all_mp` gets the not-found fallback; `all_sp`
         // is excluded on any map.
@@ -978,7 +997,7 @@ mod tests {
         let rows = mp.get("weap_mp40_fire").unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].dist, (7.0, 7800.0));
-        let af = t.for_map("airfield");
+        let af = t.for_map("maps/airfield");
         assert_eq!(af.get("weap_mp40_fire").unwrap()[0].dist, (7.0, 3000.0));
     }
 

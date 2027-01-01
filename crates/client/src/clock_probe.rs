@@ -2,7 +2,7 @@
 //! ([`crate::play::clock::ServerClock`]) on real snapshot arrivals and prints a
 //! `CLOCK` line a second (docs/protocol-1.1.md has the terms and the readings).
 
-use crate::play::clock::{ServerClock, SnapTimes};
+use crate::play::clock::{Rules, ServerClock, SnapTimes};
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::{NetClient, NetState};
@@ -129,6 +129,9 @@ pub fn run(addr: &str, secs: u64, frame_ms: u64) -> anyhow::Result<()> {
                         a.gaps.push(realtime - at);
                         a.lost += ((snap - t) / 50 - 1).max(0) as u32;
                     }
+                } else {
+                    // Only now: a refused connect goes on in the server's protocol.
+                    clock = ServerClock::new(Rules::cod1(client.protocol()));
                 }
                 newest = Some((snap, realtime));
             }
@@ -136,7 +139,10 @@ pub fn run(addr: &str, secs: u64, frame_ms: u64) -> anyhow::Result<()> {
                 realtime,
                 SnapTimes {
                     newest: snap,
-                    prev: None,
+                    prev: client
+                        .snapshots()
+                        .before_newest()
+                        .map(|s| s.server_time.raw()),
                     num: s.message_num,
                 },
                 0,

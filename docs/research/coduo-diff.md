@@ -1169,6 +1169,16 @@ The shader keyword's flag and its one reader, in `CoDUOMP.exe`:
   so SP duplicates no longer merge into MP alias groups
   (`panzerIV_idle_low` has 7 rows across files, VERIFIED). The front end
   keeps every file.
+- **`loadspec`.** The name it is compared with is bare, `mp_foy`: the syscall
+  drops 8 characters once `maps/` matches (0x402ae9..0x402b38) (VERIFIED
+  (the instructions)). The compare (0x4369d0) is not 1.1's: `all_mp` counts
+  anywhere in a cell, a `!` cell refuses each word it names, and `game_<dir>`
+  names the game folder that held the last `.bsp` opened (`game_main`,
+  `game_uo`; the folder 0x4935200, written at 0x42d9b0) (VERIFIED (the
+  instructions); what the folder is, INFERRED). Stock rows use all three, 1847
+  of them `! bomber menu game_main` (VERIFIED, the csvs). vcod applies 1.1's
+  compare to the bare name. On each of the 35 stock MP maps both rules keep the
+  same rows, 2422 to 2588 (VERIFIED, both rules over the csvs).
 - **Shells in flight.** The cgame registers a weapon file's
   `projectileSoundBlend1` and `2` (weaponDef +0xf8 and +0xfc, field table
   rows at 0x30084690 and 0x3008469c) through syscall 0xc3 into weaponInfo
