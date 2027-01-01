@@ -304,6 +304,8 @@ pub struct MenuFile {
     /// What retail's parser would refuse: a CoD2 file's keywords its
     /// keyword tables lack, the first [`MAX_ERRORS`]. Not checked for CoD1.
     pub errors: Vec<String>,
+    /// Of its text and of its words after the precompiler, in bytes.
+    size: usize,
 }
 
 /// The file and each `#include` read through [`AssetSource::read`], so a
@@ -333,7 +335,10 @@ pub fn parse_menu_file_in(
     include: &dyn Fn(&str) -> Option<String>,
 ) -> MenuFile {
     let tokens = expand(path, text, include);
-    let mut file = MenuFile::default();
+    let mut file = MenuFile {
+        size: text.len() + tokens.iter().map(|t| t.len() + 1).sum::<usize>(),
+        ..MenuFile::default()
+    };
     let limits = match game {
         Game::Cod1 => Limits::UO,
         Game::Cod2 | Game::Cod4 => Limits::COD2,
@@ -367,10 +372,22 @@ pub fn parse_menu_file_in(
 /// names 53.
 const MAX_FILES: usize = 256;
 
+/// The text the files of one list may bring, in bytes. The longest list
+/// of an install or a mod, a UO mod's, brings 538 KB.
+const MAX_LIST_TEXT: usize = 16 << 20;
+
+/// `GetMenuBuffer` (`ui_mp_x86.dll` 0x40007c30, CoD2 Mac 0x14f276) reads no larger list or game
+/// type name.
+const MAX_MENU_BUFFER: u64 = 0x7fff;
+
 /// The files a menu list (`ui_mp/menus.txt`) names, as `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0)
 /// reads it: tokens up to the first bare `}`, each `loadMenu { ... }` block naming one or more,
 /// others skipped (docs/research/cod11-front-end.md, section 1).
 pub fn menu_list(path: &str, text: &str) -> Vec<String> {
+    if text.chars().count() as u64 > MAX_MENU_BUFFER {
+        log::warn!("menu file too large: {path}, max allowed is {MAX_MENU_BUFFER}");
+        return Vec::new();
+    }
     let tokens = expand(path, text, &|_| None);
     let mut files = Vec::new();
     let mut i = 0;
@@ -399,6 +416,29 @@ pub fn menu_list(path: &str, text: &str) -> Vec<String> {
         }
     }
     files
+}
+
+/// The files of a [`menu_list`] that `find` has, up to [`MAX_LIST_TEXT`].
+pub fn load_list(
+    files: Vec<String>,
+    find: impl Fn(&str) -> Option<MenuFile>,
+) -> impl Iterator<Item = MenuFile> {
+    let mut left = MAX_LIST_TEXT;
+    let read = files.into_iter().map_while(move |path| {
+        if left == 0 {
+            log::warn!("{path}: not read, the menus before it pass {MAX_LIST_TEXT} bytes");
+            return None;
+        }
+        let file = find(&path);
+        match &file {
+            Some(f) => left = left.saturating_sub(f.size),
+            // Stock lists name files no pak ships; `UI_ParseMenuInternal` (Mac 0x1acac4) skips one
+            // without a warning.
+            None => log::trace!("ui: no {path}, skipped"),
+        }
+        Some(file)
+    });
+    read.flatten()
 }
 
 /// A game type the UI lists: its script's name (`dm`, the key a server's
@@ -1689,6 +1729,12 @@ mod tests {
     fn a_list_and_a_file_stop_at_what_the_ui_holds() {
         let list = format!("{{ loadMenu {{ {} }} }}", "a.menu ".repeat(1000));
         assert_eq!(menu_list("menus.txt", &list).len(), MAX_FILES);
+        let long = format!("{{ loadMenu {{ {} }} }}", "a.menu ".repeat(5000));
+        assert!(menu_list("menus.txt", &long).is_empty(), "over 32 KB");
+        let large = format!("menuDef {{ onOpen {{ {} }} }}", "a ".repeat(500_000));
+        let find = |path: &str| Some(parse_menu_file_in(Game::Cod1, path, &large, &|_| None));
+        let read = load_list(vec!["a.menu".to_string(); MAX_FILES], find).count();
+        assert_eq!(read, MAX_LIST_TEXT.div_ceil(2 * large.len()), "1 MB each");
         let text = format!("menuDef {{ {} }}", "itemDef {} ".repeat(300)).repeat(200);
         for (game, menus, items) in [(Game::Cod1, 100, 192), (Game::Cod2, 128, 256)] {
             let file = parse_menu_file_in(game, "t.menu", &text, &|_| None);
