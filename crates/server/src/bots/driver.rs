@@ -393,8 +393,8 @@ impl BotDriver {
         self.probes = Default::default();
     }
 
-    /// Everything the level kept starts over but the brains, the match's counts and the build's
-    /// mode; on `same_map` the graph and the world built over it stay too. A field not named here
+    /// Everything the level kept starts over but the brains, the match's counts, the build's mode
+    /// and the yells' draws; on `same_map` the graph and the world built over it stay too. A field not named here
     /// starts over.
     pub(crate) fn new_level(&mut self, same_map: bool) {
         let mut old = std::mem::take(self);
@@ -406,6 +406,7 @@ impl BotDriver {
             route_plans: old.route_plans,
             graph: old.graph,
             trials: old.trials,
+            yells: old.yells.next_level(),
             ..Default::default()
         };
         if same_map {
