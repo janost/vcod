@@ -108,6 +108,10 @@ impl Localized {
     /// Adds `key`'s text: a table read off something other than `.str`
     /// files (CoD4's zones carry them as localize assets).
     pub fn insert(&mut self, key: &str, value: &str) {
+        if value.len() > MAX_VALUE {
+            log::warn!("{key:.64} is over {MAX_VALUE} bytes, not read");
+            return;
+        }
         self.strings
             .insert(key.to_ascii_uppercase(), value.to_string());
     }
@@ -215,24 +219,27 @@ fn quoted(s: &str) -> Option<String> {
 }
 
 /// CoD2's `CG_ReplaceDirective` (Mac 0x143e74) and 1.7's (`iw3mp.exe` 0x4380d0, cod4-hud.md 8): each `[{directive}]` becomes
-/// `binding(directive)`, the search going on past what it put in. An empty directive or an unclosed
-/// `[{` ends the search.
+/// `binding(directive)`, the search going on past what it put in. An empty directive, an unclosed
+/// `[{` or a text over [`MAX_MESSAGE`] ends the search.
 pub fn replace_directives(text: &str, binding: &dyn Fn(&str) -> String) -> String {
-    let mut s = text.to_string();
-    let mut from = 0;
-    while let Some(open) = s[from..].find("[{").map(|i| from + i) {
-        let Some(close) = s[open..].find("}]").map(|i| open + i) else {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, tail)) = rest.split_once("[{") {
+        let Some((directive, after)) = tail.split_once("}]") else {
             break;
         };
-        let directive = &s[open + 2..close];
         if directive.is_empty() {
             break;
         }
         let b = binding(directive);
-        s = format!("{}{b}{}", &s[..open], &s[close + 2..]);
-        from = open + b.len();
+        if out.len() + before.len() + b.len() > MAX_MESSAGE {
+            break;
+        }
+        out.push_str(before);
+        out.push_str(&b);
+        rest = after;
     }
-    s
+    out + rest
 }
 
 #[cfg(test)]
@@ -270,6 +277,12 @@ pub(crate) mod tests {
         // No end token, or an empty directive: the rest stays.
         assert_eq!(replace_directives("a [{b c", &bind), "a [{b c");
         assert_eq!(replace_directives("[{}] [{x}]", &bind), "[{}] [{x}]");
+        let many = "[{a}]".repeat(800_000);
+        let start = std::time::Instant::now();
+        assert_eq!(replace_directives(&many, &|_| String::new()), "");
+        assert!(start.elapsed().as_secs() < 2, "a long text in one pass");
+        let long = replace_directives(&many[..5000], &|_| "x".repeat(MAX_VALUE));
+        assert!(long.len() < MAX_MESSAGE + 5000, "long bindings");
     }
 
     #[test]
@@ -346,6 +359,7 @@ pub(crate) mod tests {
             "english",
         );
         l.parse_into(&"n".repeat(MAX_STEM + 1), &row("C", 1), "english");
+        l.insert("D", &"x".repeat(MAX_VALUE + 1));
         assert_eq!(l.strings.len(), 1);
         let out = l.message(&"T_A\u{14}".repeat(500));
         assert_eq!(out.len(), MAX_MESSAGE);
