@@ -2694,14 +2694,12 @@ impl FxSystem {
                     continue;
                 };
                 *at += 1;
-                let set = if em.kind == Kind::Decal {
-                    &mut out.marks
-                } else {
-                    &mut out.sprites
+                let (set, other) = match em.kind {
+                    Kind::Decal => (&mut out.marks, &out.sprites),
+                    _ => (&mut out.sprites, &out.marks),
                 };
                 for s in &em.shaders {
-                    set.insert(s.clone());
-                    if !out.order.contains(s) {
+                    if set.insert(s.clone()) && !other.contains(s) {
                         out.order.push(s.clone());
                     }
                 }
@@ -2999,13 +2997,17 @@ impl FxSystem {
     /// and those they start in turn, until the spawn budget runs out.
     fn drain_chains(&mut self, fs: &dyn AssetSource, now: f64, from: usize) -> Vec<FxSound> {
         let mut sounds = Vec::new();
-        let mut i = from;
-        while i < self.chains.len() && self.budget > 0 {
-            if !due(self.chains[i].due, now) {
-                i += 1;
+        let (mut queue, mut later) = (VecDeque::new(), Vec::new());
+        while self.budget > 0 {
+            // What the last one started goes behind those before it.
+            queue.extend(self.chains.drain(from..));
+            let Some(mut c) = queue.pop_front() else {
+                break;
+            };
+            if !due(c.due, now) {
+                later.push(c);
                 continue;
             }
-            let mut c = self.chains.remove(i);
             if !due(c.due, c.parent.stop) {
                 c.parent.stop = f64::INFINITY;
             }
@@ -3047,6 +3049,8 @@ impl FxSystem {
                 self.spawn_effect(fs, &c.path, c.at, start, c.depth, c.bolt, None, c.parent),
             );
         }
+        self.chains
+            .splice(from..from, later.into_iter().chain(queue));
         sounds
     }
 
@@ -5017,6 +5021,38 @@ mod tests {
             s.play(&fs, &Play::at("fx/far.efx", at), 0.0);
         }
         assert_eq!(s.chains.len(), MAX_PENDING);
+    }
+
+    /// Files at CoD1's limit of 64 KB, then frames that start as many effects as may wait.
+    #[test]
+    fn a_mods_longest_lists_load_and_play_in_time() {
+        let limit = std::time::Duration::from_secs(1);
+        let mut fs = Pk3Fs::empty();
+        let paths = ["fx/a.efx", "fx/b.efx", "fx/c.efx", "fx/d.efx", "fx/e.efx"];
+        for (path, first) in paths.iter().zip((0..).step_by(13_000)) {
+            let names: Vec<_> = (first..first + 13_000).map(|n| format!("{n:x}")).collect();
+            let text = format!("Particle\n{{\nshaders\n[\n{}\n]\n}}\n", names.join("\n"));
+            assert!(text.len() < 0xffff);
+            fs.overlay(path, text.into_bytes());
+        }
+        let mut s = FxSystem::new();
+        let t0 = std::time::Instant::now();
+        let built = s.preload(&fs, paths);
+        assert!(t0.elapsed() < limit, "{:?} to load", t0.elapsed());
+        assert_eq!((built.order.len(), built.sprites.len()), (65_000, 65_000));
+
+        let mut r = runner("fx/missing.efx");
+        (r.count, r.delay) = (R1::fixed(2048.0), R1::fixed(1.0));
+        let mut s = sys_with_files(&[("fx/a.efx", vec![r.clone(), r.clone(), r.clone(), r])]);
+        let play = Play::at("fx/a.efx", SpawnAt::Point { pos: Vec3::ZERO });
+        let t0 = std::time::Instant::now();
+        for frame in 0..40 {
+            s.play(&fs, &play, f64::from(frame));
+            assert_eq!(s.chains.len(), MAX_PENDING);
+            s.spawn_chained(&fs, f64::from(frame) + 0.5);
+            assert!(s.chains.is_empty());
+        }
+        assert!(t0.elapsed() < limit, "{:?} to start", t0.elapsed());
     }
 
     /// At 200 u/s the 12 ms walk passes 10 units at 60 ms and the Newton step
