@@ -140,6 +140,8 @@ Vehicles ([coduo-vehicles.md](../research/coduo-vehicles.md) 10-14):
 - They drive, aim, fire shells and MGs, overheat, sound, take damage and
   run players over by the 1.51 game module's rules. A tank's driver is
   shut against every round but his own tank's.
+- They knock over the trees of Berlin, Foy, Kursk and Ponyri, which stop a
+  man on foot until then (coduo-diff.md 22.4.1).
 - Hulls posed per bone stop rounds, grenades, shells and blasts. A jeep
   takes bullets and a struck vehicle takes a shell's whole damage. One
   driven into another shoves it; one wedged seven seconds destroys

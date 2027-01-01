@@ -639,7 +639,7 @@ pub fn muzzle_point_in(ps: &PlayerState, world: Option<MuzzleWorld<'_>>) -> Vec3
         && ps.deployed()
         && let Some(w) = world
     {
-        let w = MoveWorld::bare(w.world).with_clip_boxes(w.boxes);
+        let w = MoveWorld::new(w.world, w.models, u32::MAX);
         p = aim::bipod_point(&w, p, ps.prone_direction, aim::BIPOD_REACH);
     }
     p = vcod_common::pmove::aim::add_muzzle_bob(ps, p);
@@ -654,18 +654,17 @@ const UO_SEAT_MUZZLE_HEIGHT: f32 = 28.0;
 /// UO 0xa5f90).
 const MUZZLE_FLOOR: f32 = 8.0;
 
-/// The world and the box entities UO's bipod muzzle trace meets: each
-/// linked script model whose contents meet its mask 0x11, as its temp box
-/// (`GameHost::muzzle_boxes`).
+/// The world and the script models UO's bipod muzzle trace meets under its
+/// mask 0x11 (`GameHost::model_bodies`).
 #[derive(Clone, Copy)]
 pub struct MuzzleWorld<'a> {
     pub world: &'a CollisionWorld,
-    pub boxes: &'a [vcod_common::movetrace::ClipBox],
+    pub models: &'a [vcod_common::movetrace::Body],
 }
 
 /// A player's shot from the eye with spread (combat doc 2, 3); `None` when the shooter has no sim.
 /// `ads`: the sight is fully up. `aim`: `ClientSim::aim_angles`, down a sight the swayed gun.
-/// `muzzle_boxes`: what a UO bipod's muzzle trace meets besides `world`.
+/// `muzzle_models`: what a UO bipod's muzzle trace meets besides `world`.
 pub fn bullet_fire<'a>(
     shooter: usize,
     def: &WeaponDef,
@@ -676,7 +675,7 @@ pub fn bullet_fire<'a>(
     aim: [f32; 2],
     sims: &[(usize, &ClientSim)],
     world: Option<&CollisionWorld>,
-    muzzle_boxes: &[vcod_common::movetrace::ClipBox],
+    muzzle_models: &[vcod_common::movetrace::Body],
     rng: &mut LibcRand,
 ) -> Option<Bullet<'a>> {
     let (_, me) = sims.iter().find(|(slot, _)| *slot == shooter)?;
@@ -688,7 +687,7 @@ pub fn bullet_fire<'a>(
     };
     let muzzle_world = world.map(|world| MuzzleWorld {
         world,
-        boxes: muzzle_boxes,
+        models: muzzle_models,
     });
     let (muzzle, forward, end) = aim_end(me, def, ads, stance, aim, range, muzzle_world, rng);
     Some(Bullet {

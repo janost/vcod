@@ -1737,6 +1737,12 @@ mod tests {
                 assert_eq!(hit(&mut host, cx), still, "notSolid {:?}", profile.game);
                 entity::solid(&mut host, cx, it, &[]).unwrap();
                 assert_eq!(hit(&mut host, cx), Some(id), "solid {:?}", profile.game);
+                // A tree `_treefall_gmi.gsc` let fall.
+                for (contents, met) in [(0, None), (0x2080, Some(id))] {
+                    let args = [Value::Int(contents)];
+                    crate::game::builtins::uo::set_contents(&mut host, cx, it, &args).unwrap();
+                    assert_eq!(hit(&mut host, cx), met, "setContents({contents:#x})");
+                }
                 // The trace before kept the model list: each change shows in the next one.
                 let origin = cx.intern_folded("origin");
                 for (y, met) in [(300.0, None), (0.0, Some(id))] {

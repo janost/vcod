@@ -8,6 +8,8 @@ use super::host::GameHost;
 use crate::game::entity::{GEntity, HudState};
 use crate::game::profile::{TriggerWire, WeaponNumbering};
 use std::collections::BTreeMap;
+use vcod_common::game::Game;
+use vcod_common::movetrace::{Body, CONTENTS_BODY};
 use vcod_common::net::flags::{
     EF_FIRING, EF_NODRAW, EF_TELEPORT_BIT, ET_CORPSE, ET_FX, ET_ITEM, ET_MOVER, ET_PLAYER,
     ET_SCRIPTMOVER, ET_SOUND_BLEND_V22, ET_TURRET, SOLID_BMODEL,
@@ -472,6 +474,14 @@ fn build(
             seti(&mut e, EsField::EType, n.et_scriptmover);
             seti(&mut e, EsField::Index, model);
             seti(&mut e, EsField::EFlags, eflags_script(host, id));
+            // `SV_LinkEntity` packs the box of whatever holds SOLID or BODY (UO 0x8099dee).
+            let link = host.ents.get(id).and_then(|e| e.link);
+            if host.profile.game == Game::Cod1
+                && let Some(l) = link.filter(|l| l.contents as u32 & (CONTENTS_BODY | 1) != 0)
+            {
+                let solid = Body::pack_solid(l.mins.into(), l.maxs.into());
+                seti(&mut e, EsField::Solid, solid);
+            }
         }
         Kind::Mover(model) => {
             seti(&mut e, EsField::EType, n.et_mover);

@@ -322,9 +322,9 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.shot_models(cx))
     }
 
-    pub fn muzzle_boxes(&mut self, mask: i32) -> Vec<vcod_common::movetrace::ClipBox> {
+    pub fn model_bodies(&mut self) -> Vec<vcod_common::movetrace::Body> {
         let host = &mut self.host;
-        self.vm.with_cx(|cx| host.muzzle_boxes(cx, mask))
+        self.vm.with_cx(|cx| host.model_bodies(cx))
     }
 
     pub fn placed_script_models(&mut self) -> Vec<crate::game::combat::PlacedModel> {

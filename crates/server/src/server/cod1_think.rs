@@ -83,6 +83,10 @@ impl Cod1Module {
     /// The tick's tables, read off the clients and the host as the last end
     /// frame left them.
     fn think_tables(&mut self, eng: &mut Lend<'_>) -> Think {
+        let models = self
+            .script
+            .as_mut()
+            .map_or_else(Vec::new, |rt| rt.model_bodies());
         let area = self.script.as_ref().map(|rt| &rt.host.area);
         let bodies: Vec<Body> = eng
             .clients
@@ -90,6 +94,7 @@ impl Cod1Module {
             .enumerate()
             .filter(|(s, _)| area.is_none_or(|a| a.last_link(*s as u32).is_some()))
             .filter_map(|(s, c)| c.as_ref()?.sim.as_ref()?.body(s as u32))
+            .chain(models)
             .collect();
         let mount_boxes = self
             .script
@@ -1115,10 +1120,8 @@ impl Cod1Module {
             .as_ref()
             .and_then(|c| c.sim.as_ref())
             .is_some_and(|s| s.ps.deployed());
-        let muzzle_boxes = match self.script.as_mut() {
-            Some(rt) if eng.proto.is_uo() && deployed => {
-                rt.muzzle_boxes(vcod_common::pmove::aim::BIPOD_MASK)
-            }
+        let muzzle_models = match self.script.as_mut() {
+            Some(rt) if eng.proto.is_uo() && deployed => rt.model_bodies(),
             _ => Vec::new(),
         };
         let damageable = match (&attack, self.script.as_ref()) {
@@ -1174,7 +1177,7 @@ impl Cod1Module {
                                 shot.aim,
                                 &sims,
                                 collision,
-                                &muzzle_boxes,
+                                &muzzle_models,
                                 eng.rng,
                             );
                         }

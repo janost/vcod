@@ -1033,6 +1033,71 @@ mod tests {
         assert_eq!(w.field_i32(&PROTOCOL_V1, "speed"), 250);
     }
 
+    /// The trees of `_treefall_gmi.gsc`; the stop and the packed box are retail's on mp_foy
+    /// (coduo-diff.md 22.4.1).
+    #[test]
+    fn a_model_a_script_made_solid_stops_a_man_on_foot() {
+        use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
+        const TREE: &str = r#"
+            main() { level.tree = spawn("script_model", (100, 0, 0)); }
+            stand() {
+                level.tree setBounds((-6, -6, 0), (6, 6, 128));
+                level.tree setContents(1);
+            }
+            fall() { level.tree setContents(0); }"#;
+        let now = Instant::now();
+        let p = &vcod_common::net::protocol::PROTOCOL_V22;
+        let mut sv = Server::new(cfg(), now);
+        sv.set_protocol(p);
+        sv.load_world(World::bare(
+            test_world(&[]).under(vcod_common::patch::Arith::Stored),
+        ));
+        let uo = &crate::game::profile::COD1_UO;
+        install_script(
+            &mut sv,
+            ScriptRuntime::for_test_as(uo, CALLBACK_SETUP, TREE),
+        );
+        let _nc = begun(&mut sv, now);
+        sv.tick(now);
+        let mut ticks = 0;
+        for (thread, solid, from, to) in [
+            ("stand", 10486022, 10.0, Some(79.0)),
+            ("stand", 10486022, 190.0, Some(121.0)),
+            ("fall", 0, 10.0, None),
+        ] {
+            sv.place_client(
+                0,
+                [from, 0.0, 0.125],
+                if from < 100.0 { 0.0 } else { 180.0 },
+            );
+            let rt = sv.game.module.script.as_mut().unwrap();
+            rt.set_client_state_for_test(0, "playing");
+            let me = rt.client_entity(0).unwrap();
+            rt.start_thread_for_test(me, thread);
+            for _ in 0..30 {
+                ticks += 1;
+                let c = sv.core.clients[0].as_mut().unwrap();
+                let cmd = UserCmd {
+                    server_time: c.last_processed_st + 50,
+                    forward: 127,
+                    ..NULL_USERCMD
+                };
+                c.pending.push(cmd.into());
+                sv.tick(now + Duration::from_millis(50 * ticks));
+            }
+            let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();
+            let x = sim.ps.origin.x;
+            match to {
+                Some(to) => assert!((x - to).abs() < 0.2, "{thread} from {from}: {x}"),
+                None => assert!(x > 200.0, "{thread}: {x}"),
+            }
+            let f = sv.build_world_frame();
+            let tree = f.culled.values().find(|e| e.wire.origin(p)[0] == 100.0);
+            let sent = tree.map(|e| e.wire.field_i32(p, "solid"));
+            assert_eq!(sent, Some(solid), "{thread}");
+        }
+    }
+
     /// Past `MAX_CMDS_PER_TICK` only the newest cmd runs and covers the dropped
     /// span once.
     #[test]

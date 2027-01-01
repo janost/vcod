@@ -1439,7 +1439,7 @@ entity 170. INFERRED: only a script model whose origin a script put
 inside the swept box changes a bipod muzzle; brush entities clip through
 their brushes on the same arm (not measured). vcod: `bipod_muzzle` boxes
 the linked script models whose contents meet 0x11
-(`GameHost::muzzle_boxes`); `moveshot_ab`'s
+(`GameHost::model_bodies`); `moveshot_ab`'s
 `a_uo_bipod_muzzle_stops_on_a_script_model_as_on_retail` replays the
 point capture (`-moveshot-bipodpoint-uo.txt`, on the homepath with the
 steady mg30cal), every round on retail's unit, and fails with the world

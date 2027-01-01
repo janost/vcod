@@ -2383,6 +2383,7 @@ impl Cod4Level {
                 mins: crate::game::corpse::MINS,
                 maxs: c.maxs,
                 contents: CONTENTS_CORPSE_FRESH,
+                capsule: true,
             };
             let mut t = vcod_common::collision::Trace::clear(end);
             t.fraction = limit;

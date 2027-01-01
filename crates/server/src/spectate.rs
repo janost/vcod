@@ -1165,6 +1165,7 @@ impl ClientSim {
             mins: self.ps.mins(),
             maxs: self.ps.maxs(),
             contents: self.contents,
+            capsule: true,
         })
     }
 

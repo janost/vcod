@@ -105,6 +105,7 @@ impl Rider {
             mins: self.mins,
             maxs: self.maxs,
             contents: self.contents,
+            capsule: true,
         })
     }
 
@@ -469,6 +470,7 @@ fn first_named(
                     mins: Vec3::from(l.absmin) + 1.0,
                     maxs: Vec3::from(l.absmax) - 1.0,
                     contents: probe.mask,
+                    capsule: true,
                 };
                 body_trace(at, at, probe.mins, probe.maxs, &body).startsolid
             }),

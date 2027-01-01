@@ -96,8 +96,7 @@ pub struct HitEntity {
     /// A gentity with a client (a player body).
     pub client: bool,
     /// Classname `script_model` (scr_const 0x7e): the slide and the probes
-    /// notify it `trigger` with the vehicle. No writer yet
-    /// (coduo-vehicles.md 12, "Ported and unwired").
+    /// notify it `trigger` with the vehicle.
     pub script_model: bool,
     /// `eType` 12: a vehicle, which the step never climbs.
     pub vehicle: bool,
@@ -150,11 +149,8 @@ pub struct CollisionVehicleWorld<'a> {
     pub skip: Option<vcod_common::collision::Pusher>,
 }
 
-impl VehicleWorld for CollisionVehicleWorld<'_> {
-    fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> VehTrace {
-        let t = self
-            .world
-            .box_sweep(start, end, mins, maxs, mask, self.skip);
+impl CollisionVehicleWorld<'_> {
+    pub fn step_trace(&self, t: &vcod_common::collision::Trace) -> VehTrace {
         VehTrace {
             fraction: t.fraction,
             endpos: t.endpos,
@@ -162,8 +158,17 @@ impl VehicleWorld for CollisionVehicleWorld<'_> {
             surface_flags: t.surface_flags,
             startsolid: t.startsolid,
             allsolid: t.allsolid,
-            entity: self.world.entity_num(&t),
+            entity: self.world.entity_num(t),
         }
+    }
+}
+
+impl VehicleWorld for CollisionVehicleWorld<'_> {
+    fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> VehTrace {
+        let t = self
+            .world
+            .box_sweep(start, end, mins, maxs, mask, self.skip);
+        self.step_trace(&t)
     }
 
     fn entity(&self, _num: u32) -> HitEntity {
@@ -2124,7 +2129,7 @@ fn transpose_transform(v: Vec3, ax: &[Vec3; 3]) -> Vec3 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// coduo-vehicles.md 12.
@@ -2450,7 +2455,7 @@ mod tests {
         assert!(len(after) <= STEP * info.accel, "{before} -> {after}");
     }
 
-    fn panzer() -> VehicleInfo {
+    pub(in crate::game::vehicle) fn panzer() -> VehicleInfo {
         let mut i = VehicleInfo {
             kind: KIND_TANK,
             texture_scroll: true,
@@ -2474,7 +2479,7 @@ mod tests {
         i
     }
 
-    fn wheels() -> VehicleModel {
+    pub(in crate::game::vehicle) fn wheels() -> VehicleModel {
         let w = |x: f32, y: f32| Some(Vec3::new(x, y, 0.0));
         VehicleModel {
             wheels: [

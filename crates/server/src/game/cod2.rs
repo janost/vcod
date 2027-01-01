@@ -1399,6 +1399,7 @@ impl Cod2Level {
                     mins,
                     maxs,
                     contents: p.contents,
+                    capsule: true,
                 })
             })
             .collect()
