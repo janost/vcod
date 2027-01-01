@@ -409,6 +409,12 @@ So a player's feet box, `mins.z` 0, packs `zd` 1: the clamp, not the box,
 puts the byte there. A client decoding `mins.z = -zd` puts the box's floor
 one unit below the feet (section 5).
 
+1.5b (`cod_lnxded` 0x8098ea4) and UO (`coduo_lnxded` 0x8099dee) pack `1 -
+mins.z`, and their cgames decode `mins.z = 1 - zd` (1.5's beside its test of
+contents 0x2000000, UO's 0x300350d0), so there the floor is the feet's.
+1.5b's server is VERIFIED (the instructions). The other three are INFERRED
+(decompile).
+
 VERIFIED, the bump capture (`mp_carentan-dm-bump-walker.txt`, first at
 lines 27, 2644 and 4815): the target's `solid` reads 6684943 standing,
 5374223 crouched and 4063503 prone, which are `(maxs.z + 32) << 16 | 1 << 8 |
@@ -1464,8 +1470,9 @@ push's direction rides `rand()`, so the gate replays pmove only.
 
 ## 11. As implemented
 
-The shared layer is `crates/common/src/movetrace.rs`. `Body` is a player box
-at its feet with its contents; `Body::pack_solid` and `Body::from_solid` are
+The shared layer is `crates/common/src/movetrace.rs`. `Body` is a player's
+capsule at its feet, or a solid script model's box (`coduo-diff.md` 22.4.1),
+with its contents; `Body::pack_solid` and `Body::from_solid` are
 section 4.1's packing and section 5's decode. `MoveWorld` is the map plus a
 body list and a pass entity: `box_trace` runs the world trace, returns it at
 fraction 0, and otherwise clips every body whose contents the mask admits and
@@ -1690,14 +1697,10 @@ Open:
   is retail's rule too (section 4.2), not a divergence; the same holds for
   a client at intermission, whose contents go 0 without a relink.
 - **The spectator's clear** at `pm_type` 4 is `MASK_SPECTATOR`.
-- **The packing clamp.** VERIFIED: retail clamps all three bytes to `[1,
-  255]` (section 4.1). `Body::pack_solid` clamps `zd` to `[1, 255]` and `zu`
-  to `[0, 255]` and passes `x` through. No player box reaches the
-  difference.
 - **Noclip and ufo** have no contents arm: the CoD1 server has no such player
   state (CoD2's level has `noclip` and `ufo`).
-- **Other solid entities.** The predictor's body list holds capsule players
-  only: it logs and skips a solid entity without `eFlags` 0x10, and brush
+- **Other solid entities.** The predictor's body list holds the players'
+  capsules and, for a solid entity without `eFlags` 0x10, its box. Brush
   models clip through `pmove::movers` instead (`cod11-movers.md` 14).
 
 ## 13. A move that starts in a body, the touch list, 1.5's push

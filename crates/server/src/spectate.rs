@@ -1165,6 +1165,7 @@ impl ClientSim {
             mins: self.ps.mins(),
             maxs: self.ps.maxs(),
             contents: self.contents,
+            capsule: true,
         })
     }
 
@@ -2240,7 +2241,7 @@ impl ClientSim {
     }
 
     /// The weight step of `G_DObjUpdateServerTime` (1.1d 0x80bb130) and `G_XAnimUpdate` (UO
-    /// 0x69983), after the thread passes and before any end frame: a lower slot's round meets the
+    /// 0x59983), after the thread passes and before any end frame: a lower slot's round meets the
     /// new weights (cod11-turrets.md 13.9, 13.10). Returns the turret group and the one left.
     pub fn land_gunner_goals(&mut self) -> Option<TurretLegs> {
         let dt = (f64::from(0.001f32) * f64::from(crate::server::FRAME_MS)) as f32;

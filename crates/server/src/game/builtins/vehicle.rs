@@ -320,6 +320,7 @@ fn get_dismount_spot(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Valu
     let origin = host.vec_field(cx, id, "origin").to_array();
     let spot = crate::game::vehicle::dismount_spot(
         host,
+        cx,
         id,
         origin,
         ([-15.0, -15.0, 15.0], [15.0, 15.0, 70.0]),

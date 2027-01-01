@@ -494,7 +494,14 @@ fn server_and_predictor_agree_beside_a_body() {
     run.hold(input(|_| {}), 40, 0.0);
     let yaw = run.sim.view_angles()[1].to_radians();
     let at = run.sim.ps.origin + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 60.0;
-    run.bodies = vec![Body::from_solid(1, at, 6684943, CONTENTS_BODY)];
+    run.bodies = vec![Body::from_solid(
+        &PROTOCOL_V1,
+        1,
+        at,
+        6684943,
+        CONTENTS_BODY,
+        true,
+    )];
 
     let mut closest = f32::MAX;
     let mut push = |run: &mut Run, template: UserCmd, n: usize| {

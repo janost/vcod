@@ -332,6 +332,7 @@ impl ChunkWorld<'_> {
             mins: v.mins,
             maxs: v.maxs,
             contents: CONTENTS_BODY,
+            capsule: true,
         };
         let own = body_trace(start, end, -CHUNK_BOX, CHUNK_BOX, &body);
         if own.allsolid || own.fraction < t.fraction {
@@ -2388,6 +2389,7 @@ mod tests {
             mins: VICTIM.mins,
             maxs: VICTIM.maxs,
             contents: CONTENTS_BODY,
+            capsule: true,
         }
     }
 

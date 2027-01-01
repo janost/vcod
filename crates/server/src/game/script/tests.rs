@@ -2362,7 +2362,7 @@ fn two_presses_on_one_gun_mount_only_the_first() {
     assert_eq!(rt.host.turrets[&gun].owner, Some(0));
 }
 
-/// `turret_use` (game.mp.uo 0x6c919) and `G_ClientStopUsingTurret` (0x6bcc8). The other servers
+/// `turret_use` (game.mp.uo 0x5c919) and `G_ClientStopUsingTurret` (0x5bcc8). The other servers
 /// have neither word.
 #[test]
 fn a_uo_gun_tells_its_scripts_who_mans_it_and_when_he_lets_go() {

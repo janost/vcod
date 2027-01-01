@@ -600,16 +600,13 @@ pub fn solid_bodies(
         if n == own || solid == 0 || solid == SOLID_BMODEL || etype == ET_ITEM {
             continue;
         }
-        if e.get(p, EsField::EFlags) & EF_CAPSULE == 0 {
-            log::debug!("predict: solid entity {n} (eType {etype}) is no capsule, skipped");
-            continue;
-        }
         let origin = lerped
             .get(&n)
             .copied()
             .unwrap_or_else(|| Vec3::from(e.origin(p)));
         let contents = if etype == ET_PLAYER { CONTENTS_BODY } else { 1 };
-        out.push(Body::from_solid(n, origin, solid, contents));
+        let capsule = e.get(p, EsField::EFlags) & EF_CAPSULE != 0;
+        out.push(Body::from_solid(p, n, origin, solid, contents, capsule));
     }
     out
 }
@@ -730,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn solid_bodies_keeps_capsule_players_only() {
+    fn solid_bodies_keeps_capsules_and_boxes_but_no_item_or_brush() {
         let standing = 6684943;
         let at = Vec3::new(40.0, 0.0, 0.0);
         let ents: EntityMap<msg::EntityState> = [
@@ -749,18 +746,20 @@ mod tests {
 
         let bodies = solid_bodies(P, &ents, 5, &lerped);
 
-        let body = |entity, origin, contents| Body {
+        let body = |entity, origin, contents, capsule| Body {
             entity,
             origin,
             mins: Vec3::new(-15.0, -15.0, -1.0),
             maxs: Vec3::new(15.0, 15.0, 70.0),
             contents,
+            capsule,
         };
         assert_eq!(
             bodies,
             [
-                body(1, Vec3::new(100.0, 0.0, 0.0), CONTENTS_BODY),
-                body(7, at, 1),
+                body(1, Vec3::new(100.0, 0.0, 0.0), CONTENTS_BODY, true),
+                body(6, at, CONTENTS_BODY, false),
+                body(7, at, 1, true),
             ]
         );
     }
@@ -768,7 +767,14 @@ mod tests {
     #[test]
     fn prediction_stops_at_a_snapshot_player() {
         let world = test_world(&[]);
-        let body = Body::from_solid(9, Vec3::new(60.0, 0.0, 0.0), 6684943, CONTENTS_BODY);
+        let body = Body::from_solid(
+            P,
+            9,
+            Vec3::new(60.0, 0.0, 0.0),
+            6684943,
+            CONTENTS_BODY,
+            true,
+        );
         // 16 ms apart so the capped history still reaches the snapshot.
         let r = ring((5008..=6000).step_by(16), true);
         let v = Predictor::default()
@@ -802,10 +808,12 @@ mod tests {
         let r = ring((5008..=6000).step_by(16), true);
         let at = |x| {
             [Body::from_solid(
+                P,
                 9,
                 Vec3::new(x, 0.0, 0.0),
                 6684943,
                 CONTENTS_BODY,
+                true,
             )]
         };
         let mut pr = Predictor::default();
@@ -977,6 +985,7 @@ mod tests {
             mins: Vec3::new(-15.0, -15.0, -1.0),
             maxs: Vec3::new(15.0, 15.0, 70.0),
             contents: CONTENTS_BODY,
+            capsule: true,
         };
         let r = ring((5008..=5400).step_by(8), true);
         let v = Predictor::default()

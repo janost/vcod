@@ -103,7 +103,7 @@ pub(crate) fn identify_clients(
             let [pitch, yaw, _] = sim.view_angles();
             [pitch, yaw]
         };
-        let bipod = world.map(|world| super::combat::MuzzleWorld { world, boxes: &[] });
+        let bipod = world.map(|world| super::combat::MuzzleWorld { world, models: &[] });
         let eye =
             super::combat::muzzle_point_in(&sim.ps, bipod) + raise(playing, sim.ps.view_height());
         let end = eye + super::combat::aim_frame(aim)[0] * RANGE;
@@ -124,6 +124,7 @@ mod tests {
                 mins: Vec3::new(-15.0, -15.0, 0.0),
                 maxs: Vec3::new(15.0, 15.0, 70.0),
                 contents: CONTENTS_BODY,
+                capsule: true,
             },
             team,
             health,

@@ -512,6 +512,7 @@ impl Solids<'_> {
                         mins: bmin,
                         maxs: bmax,
                         contents,
+                        capsule: true,
                     };
                     t.fold_capsule(start, end, mins, maxs, &body);
                 }

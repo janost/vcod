@@ -1147,6 +1147,7 @@ impl Cod2Level {
                     mins,
                     maxs,
                     contents: CONTENTS_BODY,
+                    capsule: true,
                 };
                 let t =
                     vcod_common::movetrace::body_trace(start, end, Vec3::ZERO, Vec3::ZERO, &body);

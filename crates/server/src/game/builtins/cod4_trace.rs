@@ -176,6 +176,7 @@ fn locational_passing(
             mins: b.mins,
             maxs: b.maxs,
             contents: b.contents,
+            capsule: true,
         };
         t.fold_capsule(start, end, Vec3::ZERO, Vec3::ZERO, &body);
     }
@@ -188,6 +189,7 @@ fn locational_passing(
                 mins: Vec3::ZERO,
                 maxs: Vec3::ZERO,
                 contents: b.contents,
+                capsule: true,
             };
             t.fold_capsule(start, end, Vec3::ZERO, Vec3::ZERO, &body);
         } else if vcod_cod4::collision::sight_meets_point(start, end, b.origin) {

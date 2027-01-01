@@ -52,6 +52,7 @@ fn a_sweep_the_world_stops_at_once_meets_no_entity_but_on_a_cod1_client() {
         mins,
         maxs,
         contents: crate::movetrace::CONTENTS_BODY,
+        capsule: true,
     };
     for (what, entity) in [
         ("pose", 1022),
@@ -96,6 +97,7 @@ fn a_body_before_a_model_instance_is_what_the_sweep_hit() {
         mins,
         maxs,
         contents: crate::movetrace::CONTENTS_BODY,
+        capsule: true,
     };
     for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
         world = world.under(arith);

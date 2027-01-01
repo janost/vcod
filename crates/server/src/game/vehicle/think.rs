@@ -173,6 +173,7 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
         .filter(|b| !seated.contains(&b.slot))
         .map(|b| (b.slot as u32, b.origin, b.mins, b.maxs))
         .collect();
+    let models = host.model_bodies(cx);
     // The other vehicles the probes can strike and push.
     let others: Vec<OtherVehicle> = host
         .vehicles
@@ -238,6 +239,7 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
                     .map(|_| vcod_common::collision::Pusher::Copy(id.0)),
             },
             bodies: &bodies,
+            models: &models,
             vehicles: &others,
             pool: &pool,
         };
@@ -669,12 +671,13 @@ pub fn riders(host: &GameHost, id: EntId) -> [Option<usize>; MAX_SEATS + 1] {
         .map_or([None; MAX_SEATS + 1], |v| v.seats)
 }
 
-/// The collision world with the players' bodies in it, met only under `CONTENTS_BODY`. The other
-/// vehicles' collmaps are the world's own model instances.
+/// The collision world with the players' bodies in it, met only under `CONTENTS_BODY`, and the
+/// solid script models. The other vehicles' collmaps are the world's own model instances.
 struct BodiesWorld<'a> {
     inner: physics::CollisionVehicleWorld<'a>,
     /// Entity number, origin, mins, maxs.
     bodies: &'a [(u32, glam::Vec3, glam::Vec3, glam::Vec3)],
+    models: &'a [vcod_common::movetrace::Body],
     vehicles: &'a [OtherVehicle],
     pool: &'a [physics::PoolRecord],
 }
@@ -700,6 +703,26 @@ impl physics::VehicleWorld for BodiesWorld<'_> {
         mask: u32,
     ) -> physics::VehTrace {
         let mut t = self.inner.trace(start, end, mins, maxs, mask);
+        for m in self.models.iter().filter(|m| m.contents & mask != 0) {
+            let mut hit = vcod_common::collision::Trace::clear(end);
+            hit.fraction = t.fraction;
+            vcod_common::collision::clip_entity_box(
+                &mut hit,
+                start,
+                end,
+                mins,
+                maxs,
+                m.origin + m.mins,
+                m.origin + m.maxs,
+                m.contents,
+                m.entity,
+                self.inner.world.arith(),
+            );
+            if hit.startsolid || hit.fraction < t.fraction {
+                t = self.inner.step_trace(&hit);
+                t.endpos = start + (end - start) * t.fraction;
+            }
+        }
         if mask & CONTENTS_BODY == 0 {
             return t;
         }
@@ -759,6 +782,13 @@ impl physics::VehicleWorld for BodiesWorld<'_> {
                 ..physics::HitEntity::default()
             };
         }
+        if let Some(m) = self.models.iter().find(|m| m.entity == num) {
+            return physics::HitEntity {
+                origin: m.origin,
+                script_model: true,
+                ..physics::HitEntity::default()
+            };
+        }
         if let Some(v) = self.vehicles.iter().find(|v| v.num == num) {
             return physics::HitEntity {
                 origin: v.origin,
@@ -797,6 +827,7 @@ mod tests {
                 skip: None,
             },
             bodies: &bodies,
+            models: &[],
             vehicles: &[],
             pool: &[],
         };
@@ -816,6 +847,64 @@ mod tests {
         assert!(t.startsolid && !t.allsolid);
         let t = w.trace(inside, inside, lo, hi, CONTENTS_BODY);
         assert!(t.allsolid);
+    }
+
+    /// `_treefall_gmi.gsc`'s shape: the struck tree hears who struck it (0x8036e, 0x827ab) and
+    /// stands in nobody's way from then on.
+    #[test]
+    fn a_driven_tank_knocks_a_solid_script_model_over_and_drives_on() {
+        use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
+        let mut rt = ScriptRuntime::for_test_as(
+            &crate::game::profile::COD1_UO,
+            CALLBACK_SETUP,
+            r#"main() { thread tree(); }
+               tree() {
+                   tree = spawn("script_model", (400, 0, 0));
+                   tree setBounds((-6, -6, 0), (6, 6, 128));
+                   tree setContents(1);
+                   tree waittill("trigger", who);
+                   logPrint("struck by " + who getEntityNumber());
+                   tree setContents(0);
+               }"#,
+        );
+        rt.host.world = Some(std::rc::Rc::new(crate::world::World::bare(
+            vcod_common::collision::test_world(&[]).under(vcod_common::patch::Arith::Stored),
+        )));
+        rt.spawn_client_for_test(0, [0.0; 3]);
+        rt.set_client_health_for_test(0, 100);
+        let tank = rt.spawn_map_entity_for_test([0.0, 0.0, 0.125]);
+        let health = vcod_gsc::Value::Int(1000);
+        rt.with_host(|host, cx| super::super::set_field(host, cx, tank, "health", health));
+        let mut v = super::super::Vehicle::for_test(0);
+        v.phys = physics::Physics::spawn(
+            glam::Vec3::new(0.0, 0.0, 0.125),
+            glam::Vec3::ZERO,
+            physics::tests::wheels(),
+        );
+        v.driven = true;
+        v.seats[1] = Some(0);
+        let vehicles = &mut rt.host.vehicles;
+        vehicles.infos.list.push(physics::tests::panzer().into());
+        vehicles.slots[0] = Some(tank);
+        vehicles.live.insert(tank, v);
+        let inputs = [Some(RiderInput {
+            forward: 127,
+            alive: true,
+            ..Default::default()
+        })];
+        let mut struck_at = None;
+        for t in 1..=80 {
+            rt.run_frame(50 * t);
+            if struck_at.is_none() && !rt.script_log().is_empty() {
+                struck_at = Some(rt.host.vehicles.live[&tank].phys.s.origin.x);
+            }
+            rt.with_host(|host, cx| run_driven(host, cx, &inputs));
+        }
+        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+        assert_eq!(rt.script_log(), [format!("struck by {}", tank.0)]);
+        assert!(struck_at < Some(394.0), "stopped at {struck_at:?}");
+        let x = rt.host.vehicles.live[&tank].phys.s.origin.x;
+        assert!(x > 450.0, "drove on to {x}");
     }
 
     /// `snapshots-uo-overheat.bin`: a tank gunner's `mg42_turret_mp`, `fireHeat` 0.04,

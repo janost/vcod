@@ -337,7 +337,7 @@ impl GroupWeights {
 }
 
 /// A 1.5b or UO gunner's turret rows and leaves carried across frames (cod11-turrets.md 13.9.4):
-/// [`Self::place`] is the placement's two passes (game.mp.uo 0x6ac06), [`Self::step`]
+/// [`Self::place`] is the placement's two passes (game.mp.uo 0x5ac06), [`Self::step`]
 /// `G_XAnimUpdate`'s weight step, [`Self::rows`] what a pose reads in between.
 #[derive(Clone, Debug, Default)]
 pub struct GunnerTree {
@@ -370,7 +370,7 @@ impl GunnerTree {
             }
         }
         group.clear_strict();
-        // 0x6b0e6..0x6b70c: each goal over `1 / (1000 / frametime *
+        // 0x5b0e6..0x5b70c: each goal over `1 / (1000 / frametime *
         // |weight - goal|)`, 0 when that rate is 0.
         let over = |group: &GroupWeights, n: usize, goal: f32| -> f32 {
             let d = f64::from((group.weight(n) - goal).abs());
