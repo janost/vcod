@@ -210,8 +210,8 @@ the per-row counter at +0x10 that each pick bumps).
   `a secondaryAlias cannot have a secondary Alias of its own` and does not
   play. INFERRED (the order of the calls; the error string is VERIFIED).
 - A 3D row whose emitter is past `dist_max` does not start. INFERRED.
-- A looping alias already playing on the same entity is moved and re-pitched,
-  not restarted. INFERRED.
+- A looping alias already playing on the same entity is refreshed, not
+  restarted (5.4).
 - A row on a channel past `menu` (index above 2) with no secondary stops
   whatever plays on the same entity and channel. INFERRED.
 - Volume and pitch are drawn uniformly between the row's min and max. INFERRED
@@ -289,6 +289,76 @@ So, by sound:
 vcod: `Cod2Client::entity_positions` and `entity_angles` into
 `AudioSystem::step`, the rule 1.1 and CoD4 use. Gate:
 `play::cod2_soak::cod2_live_effects_and_sounds_ride_their_entities`.
+
+### 5.3 The pools
+
+From `CoD2MP_s.exe`.
+
+- 8 2D voices (0x4b6240) and 13 streams (0x4b624a), whose search starts at the
+  fourth (0x44ccd8), so 10. 3D voices: the Miles provider's `Maximum supported
+  samples` (0x4b638f..0x4b63a1), 32 at most (0x4b63ac..0x4b63b6). VERIFIED (the
+  instructions). The first three streams are the music's and the two ambients'.
+  INFERRED (nothing read here starts another sound on them).
+- The first voice of the pool that has ended is taken (0x44cb90 for the 2D
+  pool, 0x44cc30 for the 3D one, 0x44ccd0 for the streams). VERIFIED (the
+  instructions).
+- With none, 0x44cb10 chooses among the voices whose channel index is not above
+  the newcomer's: one on the newcomer's entity first, then the lowest channel,
+  then the earliest end. With no such voice the newcomer does not play. This is
+  1.1's 0x44c350 (`cod11-sound-system.md` 2). VERIFIED (the instructions).
+- The end is the start plus the length at the row's pitch, and for a loop the
+  start alone (0x4b6d92, 0x4b70b0, 0x4b73e1, stored at 0x44ca41). So of two
+  voices that are equal otherwise the loop goes first. VERIFIED (the
+  instructions).
+- The start is the frame's time (0xc94fac, written at 0x44f884), and only an
+  earlier end takes the choice from a lower slot (0x44cb64..0x44cb74). So the
+  sounds of one frame that end together lose the lowest slot each time, and the
+  rest of them play on. VERIFIED (the instructions).
+- A stream chosen this way that plays the newcomer's own row goes only when it
+  is farther off than the newcomer; else the newcomer does not play
+  (0x44d050..0x44d0af). VERIFIED (the instructions).
+- No row has a limit of its own, as CoD4's do: the play (0x44d5d0) counts
+  nothing. VERIFIED (the instructions).
+
+Recorded on the 1.3 client, each burst in one server frame, twice, each sound a
+noise and a length of its own: of 12 2D sounds 8 play to their end, of 40 3D
+ones 32, of 14 streams 10, and the ones cut are those the rule names. Its
+console prints `32 max 3D channels`, on `Miles Fast 2D Positional Audio`.
+VERIFIED (the recording). vcod cuts the same sounds of each burst.
+
+vcod: `voices::Pools`, `VoiceTable::add`, `earliest_to_end` and
+`keeps_its_stream`; gate
+`audio::tests::a_full_pool_gives_up_a_loop_then_the_first_to_end`.
+
+### 5.4 A loop's refresh
+
+From `CoD2MP_s.exe`, the play at 0x44d5d0 in order:
+
+- The secondary is played first, by the same function (0x44d5f6..0x44d63a), so
+  each of the two starts, is refreshed and ends by its own range. A primary past
+  its `dist_max` leaves its secondary playing. VERIFIED (the instructions).
+- Past `dist_max` nothing else happens (0x44d67f..0x44d6ea), and the end of the
+  frame ends every loop of the three pools without this frame's stamp
+  (0x44e720..0x44e8b3). VERIFIED (the instructions).
+- In range, a loop with the same two alias names on the same entity takes the
+  `vol_min` of the row picked this frame (+0x14; 0x44d2f8..0x44d314 for the 3D
+  pool, 0x44d392..0x44d3ae for the 2D one, 0x44d45e..0x44d47a for the streams),
+  and its rate is set again from the pitch its start drew
+  (0x44d31a..0x44d353). So from its second frame a loop plays at `vol_min` and
+  the drawn pitch, as 1.1's does (`cod11-sound-system.md` 2). VERIFIED (the
+  instructions).
+
+Recorded on the 1.3 client, a loop of 0.2 to 1 in volume and 0.5 to 1 in pitch,
+started six times: it opens at up to 11.8 dB over its steady level, then holds
+-30 dB, `vol_min`'s, at the 0.56, 0.69, 0.82, 0.90, 0.94 or 0.80 its start drew.
+A loop moved past its 700 stops there, and its secondary, of 8000, plays on at
+-22.4 dB. VERIFIED (the recording). vcod holds the same -30 dB and keeps each
+pitch.
+
+vcod: `AudioSystem::play_loop` and `refresh`; gates
+`audio::tests::loop_sounds_start_stop_with_entities` and
+`audio::tests::a_loops_secondary_ends_with_it`. A secondary that does not loop
+plays once, where retail starts it again each frame.
 
 ## 6. `loadspec`
 
@@ -590,8 +660,7 @@ the bold messages, 0x1d1895). The stock csvs carry 1826 subtitled rows, all in
 `iw_voiceovers2.csv` and all with single-player `loadspec`s (`88ridge`,
 `libya`, `toujane`, ...), so no stock MP level loads one. VERIFIED
 (iw_07.iwd). vcod reads the key from `localizedstrings/subtitle.str`
-(`localized_english_iw09.iwd`), and a stream's length is unknown before
-decode, so a streamed row shows for the minimum.
+(`localized_english_iw09.iwd`).
 
 ### 7.12 Reverb
 
@@ -734,8 +803,7 @@ as 1.1's does: vcod's `App::after_menu` for `Mode::Cod2` as for
   snapshot gives none.
 - The effects of the same events are `play::cod2_fx`'s.
 - A sound blend entity plays through UO's blend voice (7.10).
-- A streamed row's subtitle shows for `cg_subtitleMinTime` only (7.11); the
-  subtitle cvars are not registered, their defaults are fixed.
+- The subtitle cvars are not registered, their defaults are fixed (7.11).
 - `EV_SOUND_ALIAS_AS_MASTER` plays as `EV_SOUND_ALIAS`: only a row's `master`
   flag makes a master (5.1).
 - A non-looping `loopSound` alias plays once, not each frame.
