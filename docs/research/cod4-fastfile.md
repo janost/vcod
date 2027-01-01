@@ -536,12 +536,46 @@ vcod refuses a zone past these bounds before it allocates anything: a
 - So vcod limits no name. A record that points at an asset is charged the
   asset's name, and an index into the script strings that string, since the
   structs built off the walk copy them: with what offset tokens name again at
-  most 1 GiB a zone (`MAX_COPIED`). common_mp has the most, 52 MB; the most in a
+  most 320 MB a zone (`MAX_COPIED`). common_mp has the most, 52 MB; the most in a
   mod is 7 MB. VERIFIED (the census). The slots of the script string list have
   the same limit of their own.
 - A map with more than 65536 materials is refused: a soup names its material in
-  16 bits. 1.7 holds 2048 over all zones (the pool sizes at 0x7263a0, the type
-  names at 0x726840). VERIFIED (the tables).
+  16 bits.
+- 1.7 holds a fixed number of assets of each type over all its zones and ends the
+  load past it (0x488e60, `Exceeded limit of %d '%s' assets.`; the sizes at
+  0x7263a0, the type names at 0x726840): 64 physpresets, 4096 xanims, 1000
+  xmodels, 2048 materials, 1024 techsets, 2400 images, 16000 sounds, 64 sound
+  curves, 1200 loaded sounds, 1 of each map type (2 map_ents), 32 light defs, 16
+  fonts, 128 menufiles, 640 menus, 6144 localize, 128 weapons, 400 effects, 4
+  impact tables, 1024 rawfiles, 50 string tables. VERIFIED (the tables). vcod
+  refuses one zone with more map parts than that, and with more than four times
+  the pool of any other type: a CoD4x server's mod may bring more than 1.7
+  takes, by how much is not known here. What the wire can name stays as it is:
+  127 weapons, which the server refuses to pass when a script registers one. The
+  stock zones and the five mods' stay under 1.7's own numbers: 116 weapons in
+  common_mp, 728 xmodels in armada, 290 menus in ui_mp are nearest.
+  VERIFIED (a walk of each).
+
+### 11.2 How much a zone's records may list
+
+A record of some bytes becomes a struct of hundreds, and each reader copies it
+again, so vcod holds the counts below beside 1.7's pools. In the client's 72
+zones, four mods' and a user map the largest are (VERIFIED, a walk of each):
+
+| What | Most | Where | vcod takes |
+|---|---|---|---|
+| string table cells | 2244 | `mp/statstable.csv` | 65536 |
+| elements of an effect | 32 | `misc/hunted_vl_od_sml` | 256 |
+| items of a menu | 221 | `menu_cac_assault` | 2048 |
+| static models, drawn or clipped | 22916 | blackout | 262144 each |
+| primary lights | 140 | cargoship | 255, a byte names one |
+| lightmaps | 4 | jeepride | 31, each image named once |
+| reflection probes | 99 | launchfacility_b | 256, each image named once |
+| vertices of all models, each LOD | 1.4 million | common_mp | 10 million for the static models |
+| sound aliases | 12954 | jeepride | 320 MB with all that is named again |
+| a rawfile | 3 MB | a mod's `.wav` | what a pak's file of that name may hold |
+
+What 1.7 does past them is not known but for the pools (11.1).
 
 ## 12. Not walked or not decoded yet
 
