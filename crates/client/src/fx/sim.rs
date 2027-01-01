@@ -358,9 +358,10 @@ fn classify(kind: &Kind) -> Behavior {
 
 /// What a quad lies along, bolt-local while the particle's `bolt` is set
 /// (grammar doc R5).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 enum Lay {
     /// The view's axes, or the travel under a `length`.
+    #[default]
     View,
     /// A `Line`: from the origin to this point.
     To(Vec3),
@@ -384,6 +385,7 @@ impl Lay {
     }
 }
 
+#[derive(Default)]
 struct Particle {
     spawn: f64, // absolute seconds, after delay
     /// A delayed element's, until it falls due.
@@ -616,6 +618,41 @@ impl Start {
 }
 
 impl Particle {
+    /// Moves it into another frame, a tag's or the world.
+    fn map(&mut self, point: impl Fn(Vec3) -> Vec3, dir: impl Fn(Vec3) -> Vec3) {
+        self.pos = point(self.pos);
+        self.lay = self.lay.map(&point, &dir);
+        self.vel = dir(self.vel);
+        self.accel = dir(self.accel);
+        self.vel_clamp = dir(self.vel_clamp);
+        if let Some(l) = &mut self.cod2 {
+            l.carry(&point, &dir);
+        }
+        if let Some(e) = &mut self.emit {
+            (e.pos, e.vel) = (self.pos, self.vel);
+        }
+    }
+
+    /// Puts a fresh one that rides its play's tag, or waits on it, into the tag's frame.
+    fn take_to_tag(&mut self, em: &Emitter, cx: &SpawnCx) {
+        let ridden = cx.ridden(em);
+        let Some((id, pose)) = ridden.or_else(|| cx.held_on(self.spawn)) else {
+            return;
+        };
+        self.map(|p| pose.unpoint(p), |d| pose.unrotate(d));
+        self.bolt = Some(id);
+        if ridden.is_some() {
+            self.last_frame = Some(pose);
+            return;
+        }
+        if let Some(h) = &mut self.held {
+            h.repose = true;
+        }
+        if let Some(d) = self.debris.as_mut().filter(|d| d.cod4.is_none()) {
+            d.angles -= super::vectoangles(pose.axis[0]);
+        }
+    }
+
     /// Seconds since the spawn, off the f64 clock so it stays exact.
     fn age(&self, now: f64) -> f32 {
         (now - self.spawn) as f32
@@ -859,13 +896,17 @@ struct LiveRamp {
     share: f32,
 }
 
-impl LiveRamp {
-    const LINEAR: LiveRamp = LiveRamp {
-        ramp: Ramp::LINEAR,
-        parm: 0.0,
-        share: 1.0,
-    };
+impl Default for LiveRamp {
+    fn default() -> LiveRamp {
+        LiveRamp {
+            ramp: Ramp::LINEAR,
+            parm: 0.0,
+            share: 1.0,
+        }
+    }
+}
 
+impl LiveRamp {
     /// `peaks`: the channel reads `parm` under a bare `linear` ([`UoRules::peaks`]).
     fn sample(rng: &mut Rng, ramp: Ramp, peaks: bool) -> LiveRamp {
         let parm = match ramp.mode {
@@ -970,6 +1011,8 @@ pub(super) fn tangent_basis(axis: Vec3) -> [Vec3; 3] {
 /// Syscall 0xe3's fixed axis (CoDMP.exe 0x4936c0), what an effect played
 /// with no direction gets: forward up, then world x and y.
 const UP_AXIS: [Vec3; 3] = [Vec3::Z, Vec3::X, Vec3::Y];
+
+const WORLD_AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
 /// Rotate the 2D basis `(x, y)` by `rad` radians in their shared plane.
 fn rotate2(x: Vec3, y: Vec3, rad: f32) -> (Vec3, Vec3) {
@@ -1147,77 +1190,62 @@ fn element_origin(rng: &mut Rng, em: &Emitter, at: SpawnAt, frame: [Vec3; 3]) ->
     (center, center + spawn_offset(rng, em, frame))
 }
 
+impl SpawnCx {
+    /// The play's tag, where it poses.
+    fn posed(&self) -> Option<(Bolt, TagPose)> {
+        self.bolt.and_then(|(id, pose)| Some((id, pose?)))
+    }
+
+    /// The tag a `relative` element rides.
+    fn ridden(&self, em: &Emitter) -> Option<(Bolt, TagPose)> {
+        self.posed().filter(|_| em.flags & attr::RELATIVE != 0)
+    }
+
+    /// The tag in whose frame an element that starts at `spawn` waits until it falls due.
+    fn held_on(&self, spawn: f64) -> Option<(Bolt, TagPose)> {
+        self.posed().filter(|_| !due(spawn, self.now))
+    }
+
+    /// Tested at the play, and for good (CoDMP.exe 0x493a1f, grammar doc R9).
+    fn past_cullrange(&self, em: &Emitter) -> bool {
+        let from = self.cull_from.unwrap_or(spawn_pos(self.at));
+        let past = |view: Vec3| (from - view).length() > em.cullrange;
+        em.cullrange > 0.0 && self.view.is_some_and(past)
+    }
+
+    fn culled(&self, em: &Emitter) -> bool {
+        let at = spawn_pos(self.at);
+        let prim = em.cod2.as_ref().map(|el| &el.prim);
+        // `relative` on a tag that is gone (0x494050's 0x200000 branch, R10).
+        let tag_gone = em.flags & attr::RELATIVE != 0 && matches!(self.bolt, Some((_, None)));
+        // CoD2's `spawnRange` also has a near end (cod2-efx.md 4.1).
+        let too_near = |view: Vec3| prim.is_some_and(|p| (at - view).length() < p.spawn_range.0);
+        // `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90; cod4-effects.md 18).
+        let frustum_cull = prim.filter(|p| p.has_spawn(spawn::FRUSTUM_CULL));
+        let out_of_sight =
+            |f: &Frustum| frustum_cull.is_some_and(|p| f.culls(at, p.spawn_frustum_cull_radius));
+        tag_gone
+            || self.past_cullrange(em)
+            || self.view.is_some_and(too_near)
+            || self.frustum.as_ref().is_some_and(out_of_sight)
+    }
+}
+
 fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) {
-    let at = cx.at;
-    let now = cx.now;
     let behavior = classify(&em.kind);
     if behavior == Behavior::NoOp {
         return;
     }
-    // A CoD4 trail drops its cross-sections as the effect's tag moves; an
-    // effect on no tag never moves, so it draws none.
     if let Some(def) = &em.cod4_trail {
-        if let (Some((id, Some(f))), Some(el)) = (cx.bolt, &em.cod2) {
-            let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
-            let trail = cod4_trail::Trail::start(el.clone(), def.clone(), shader, f, now, rng);
-            out.trails.push((id, trail));
-            if out.trails.len() > MAX_TRAILS {
-                out.trails.remove(0);
-            }
-        }
+        start_trail(rng, out.trails, em, def, cx);
         return;
     }
-    // An element past its `cullrange` at the play is skipped for good
-    // (CoDMP.exe 0x493a1f, grammar doc R9).
-    if em.cullrange > 0.0
-        && let Some(view) = cx.view
-        && (cx.cull_from.unwrap_or(spawn_pos(at)) - view).length() > em.cullrange
-    {
-        return;
-    }
-    // A `relative` element rides the tag; with the tag gone it is not
-    // created (0x494050's 0x200000 branch, R10).
-    let bolt = match cx.bolt {
-        Some((id, frame)) if em.flags & attr::RELATIVE != 0 => match frame {
-            Some(frame) => Some((id, frame)),
-            None => return,
-        },
-        _ => None,
-    };
-    // The tag's frame a delayed element is held in until it falls due.
-    let posed = match cx.bolt {
-        Some((id, Some(frame))) => Some((id, frame)),
-        _ => None,
-    };
-    // CoD2's `spawnRange` also has a near end (cod2-efx.md 4.1).
-    if let Some(el) = &em.cod2
-        && el.prim.spawn_range.0 > 0.0
-        && let Some(view) = cx.view
-        && (spawn_pos(at) - view).length() < el.prim.spawn_range.0
-    {
-        return;
-    }
-    // `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90; cod4-effects.md 18).
-    if let Some(el) = &em.cod2
-        && el.prim.has_spawn(vcod_cod2::efx::spawn::FRUSTUM_CULL)
-        && let Some(f) = &cx.frustum
-        && f.culls(spawn_pos(at), el.prim.spawn_frustum_cull_radius)
-    {
+    if cx.culled(em) {
         return;
     }
     // Clamped so a malformed count (1e9) does not spin the loop.
     let count = (sample_r1(rng, em.count).round().max(0.0) as usize).min(MAX_PARTICLES);
-    // `evenDistribution` spreads the delays by the spawn's index
-    // (CoDMP.exe 0x493a6b, grammar doc R6; CoD2's FxScheduler::PlayEffect).
-    let span = match &em.cod2 {
-        Some(el) => el
-            .prim
-            .has_spawn(vcod_cod2::efx::spawn::EVEN_DISTRIBUTION)
-            .then(|| (el.prim.delay.1 - el.prim.delay.0).abs()),
-        None => (em.spawn_flags & spawn::EVEN_DISTRIBUTION != 0)
-            .then(|| (em.delay.b - em.delay.a).abs()),
-    };
-    let even = span.map(|span| span / count.max(1) as f32);
+    let even = even_step(em, count);
     let first = if cx.uo.even_from_min { em.delay.a } else { 0.0 };
     for index in 0..count {
         if *out.budget == 0 {
@@ -1229,428 +1257,415 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             None if em.cod4 => sample_r1(rng, em.delay) / 1000.0,
             None => sample_r1(rng, em.delay).trunc() / 1000.0,
         };
-        let spawn = now + f64::from(delay);
-        if behavior == Behavior::Runner {
-            // Case 10 of the spawner: the element's origin and frame, then
-            // PlayEffect on one `playfx` entry (0x492780 picks).
-            let (_, pos) = element_origin(rng, em, at, spawn_frame(at));
-            if let Some(fx) = pick(rng, &em.play_fx) {
-                let mut at = spawn_moved(at, pos);
-                let tag = posed.filter(|_| !due(spawn, now));
-                if let Some((_, f)) = tag {
-                    at = f.carry(at, false);
+        let spawn = cx.now + f64::from(delay);
+        match behavior {
+            Behavior::Runner => out.chains.extend(runner_chain(rng, em, cx, spawn)),
+            Behavior::Decal => out.marks.push(decal_mark(rng, em, cx, spawn)),
+            _ => {
+                let Some(mut p) = draw_particle(rng, em, cx, index as u32, spawn) else {
+                    continue;
+                };
+                p.take_to_tag(em, cx);
+                if p.held.is_some() && !p.cod4 {
+                    if out.waiting.len() < MAX_WAITING {
+                        out.waiting.push(p);
+                    }
+                } else if out.particles.len() < MAX_PENDING {
+                    out.particles.push_back(p);
                 }
-                out.chains.push(Chain {
-                    due: spawn,
-                    path: efx::chained_path(fx),
-                    at,
-                    depth: cx.depth + 1,
-                    bolt: cx.bolt.map(|(id, _)| id),
-                    repose: tag.is_some(),
-                    parent: Parent {
-                        runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
-                        stop: cx.stop,
-                        struck: cx.struck,
-                    },
-                });
             }
-            continue;
         }
-        let life = sample_r1(rng, em.life) / 1000.0;
-        if behavior == Behavior::Decal {
-            let fade = match cx.uo.late_fade {
+    }
+}
+
+/// A CoD4 trail drops its cross-sections as the effect's tag moves; an effect on no tag never
+/// moves, so it draws none.
+fn start_trail(
+    rng: &mut Rng,
+    trails: &mut Vec<(Bolt, cod4_trail::Trail)>,
+    em: &Emitter,
+    def: &cod4_trail::TrailDef,
+    cx: &SpawnCx,
+) {
+    let (Some((id, pose)), Some(el)) = (cx.posed(), &em.cod2) else {
+        return;
+    };
+    let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
+    let trail = cod4_trail::Trail::start(el.clone(), def.clone(), shader, pose, cx.now, rng);
+    trails.push((id, trail));
+    if trails.len() > MAX_TRAILS {
+        trails.remove(0);
+    }
+}
+
+/// `evenDistribution` spreads the delays by the spawn's index, this many ms apart (CoDMP.exe
+/// 0x493a6b, grammar doc R6; CoD2's `FxScheduler::PlayEffect`).
+fn even_step(em: &Emitter, count: usize) -> Option<f32> {
+    (em.spawn_flags & spawn::EVEN_DISTRIBUTION != 0)
+        .then(|| (em.delay.b - em.delay.a).abs() / count.max(1) as f32)
+}
+
+/// Case 10 of the spawner: the element's origin and frame, then PlayEffect on one `playfx` entry
+/// (0x492780 picks).
+fn runner_chain(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> Option<Chain> {
+    let (_, pos) = element_origin(rng, em, cx.at, spawn_frame(cx.at));
+    let fx = pick(rng, &em.play_fx)?;
+    let at = spawn_moved(cx.at, pos);
+    let tag = cx.held_on(spawn);
+    Some(Chain {
+        due: spawn,
+        path: efx::chained_path(fx),
+        at: tag.map_or(at, |(_, pose)| pose.carry(at, false)),
+        depth: cx.depth + 1,
+        bolt: cx.bolt.map(|(id, _)| id),
+        repose: tag.is_some(),
+        parent: Parent {
+            runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
+            stop: cx.stop,
+            struck: cx.struck,
+        },
+    })
+}
+
+/// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
+/// `size` is the radius.
+fn decal_mark(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> PendingMark {
+    let life = sample_r1(rng, em.life) / 1000.0;
+    let mut origin = spawn_pos(cx.at);
+    let mut dir = match cx.at {
+        SpawnAt::Surface { normal, .. } => normal,
+        SpawnAt::Directed { dir, .. } => dir,
+        SpawnAt::Oriented { axis, .. } => axis[0],
+        SpawnAt::Point { .. } => Vec3::Z,
+    };
+    let tag = cx.held_on(spawn);
+    if let Some((_, pose)) = tag {
+        (origin, dir) = (pose.unpoint(origin), pose.unrotate(dir));
+    }
+    let orientation = sample_r1(rng, em.rotation);
+    let (radius, _) = sample_curve(rng, &em.size);
+    let (alpha, _) = sample_curve(rng, &em.alpha);
+    let (rgb, _) = sample_curve_v3(rng, &em.rgb);
+    let shader = pick(rng, &em.shaders);
+    PendingMark {
+        due: spawn,
+        req: MarkRequest {
+            shader: shader.map_or_else(String::new, |s| s.to_string()),
+            origin,
+            dir,
+            orientation,
+            rgba: [rgb.x, rgb.y, rgb.z, alpha],
+            fade: match cx.uo.late_fade {
                 true => Fade::UoAlpha,
                 false => Fade::Alpha,
-            };
-            let mut req = decal_request(rng, em, at, life, cx.struck, fade);
-            let repose = posed.filter(|_| !due(spawn, now));
-            if let Some((_, f)) = repose {
-                req.origin = f.unpoint(req.origin);
-                req.dir = f.unrotate(req.dir);
-            }
-            out.marks.push(PendingMark {
-                due: spawn,
-                req,
-                repose: repose.map(|(id, _)| id),
-            });
-            continue;
-        }
-        if life <= 0.0 {
-            // An explicit `life 0` would make the age fraction 0/0.
-            continue;
-        }
+            },
+            radius,
+            life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
+            entity: cx.struck,
+        },
+        repose: tag.map(|(id, _)| id),
+    }
+}
 
-        let frame = spawn_frame(at);
-        let (center, base) = element_origin(rng, em, at, frame);
-        // axisFromSphere: the frame turns to the way the spread took the element.
-        let mut axes = frame;
-        if em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0
-            && let Some(radial) = (base - center).try_normalize()
-        {
-            axes = spread_axes(em.spawn_flags, radial);
+/// Element `index` of its play in the world, off any tag. `None` for an explicit `life 0`, which
+/// would make the age fraction 0/0.
+fn draw_particle(
+    rng: &mut Rng,
+    em: &Emitter,
+    cx: &SpawnCx,
+    index: u32,
+    spawn: f64,
+) -> Option<Particle> {
+    let at = cx.at;
+    let behavior = classify(&em.kind);
+    let life = sample_r1(rng, em.life) / 1000.0;
+    if life <= 0.0 {
+        return None;
+    }
+    let ridden = cx.ridden(em).map(|(_, pose)| pose);
+
+    let frame = spawn_frame(at);
+    let (center, pos) = element_origin(rng, em, at, frame);
+    // axisFromSphere: the frame turns to the way the spread took the element.
+    let spread = (pos - center)
+        .try_normalize()
+        .filter(|_| em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0)
+        .map(|radial| spread_axes(em.spawn_flags, radial));
+    let axes = spread.unwrap_or(frame);
+    // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
+    // vector world-space (grammar doc R6).
+    let turned = |v: Vec3| on_axes(&axes, v);
+    let mut vel = sample_r3(rng, em.velocity);
+    if em.flags & attr::ABSOLUTE_VEL == 0 {
+        vel = turned(vel);
+    }
+    let mut accel = sample_r3(rng, em.accel);
+    if em.flags & attr::ABSOLUTE_VEL2 == 0 {
+        accel = turned(accel);
+    }
+    let pose = em.cod4_frame.map(|run| match run {
+        efx::Cod4Frame::World => PoseFrame::Axes(WORLD_AXES),
+        // a bolted element turns with the tag as it stands
+        efx::Cod4Frame::Effect => PoseFrame::Axes(match ridden {
+            None => frame,
+            Some(_) => WORLD_AXES,
+        }),
+        efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
+            dir: ridden.map_or(pos - center, |f| f.unrotate(pos - center)),
+            sphere,
+        },
+    });
+    let lay = match em.kind {
+        // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
+        Kind::Line => {
+            let end = sample_r3(rng, em.origin2);
+            Lay::To(spawn_pos(at) + turned(end))
         }
-        // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
-        // vector world-space (grammar doc R6).
-        let turned = |v: Vec3| on_axes(&axes, v);
-        let mut vel = sample_r3(rng, em.velocity);
+        Kind::OrientedParticle => pose.map_or(Lay::Across(axes[0]), Lay::In),
+        Kind::Cylinder => Lay::Round(axes[0]),
+        _ => Lay::View,
+    };
+
+    let brakes = if cx.uo.brakes { em.brakes } else { 0 };
+    let start = Start {
+        wind: match em.cod2 {
+            None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
+            _ => 0.0,
+        },
+        oppose: brakes & brake::OPPOSITE_ACCEL != 0,
+        gravity: sample_r1(rng, em.gravity),
+    };
+    let held = !due(spawn, cx.now);
+    if !held {
+        start.join(&mut vel, &mut accel, cx.wind);
+    }
+    let clamped = BVec3::new(
+        brakes & brake::CLAMP_VELOCITY_X != 0,
+        brakes & brake::CLAMP_VELOCITY_Y != 0,
+        brakes & brake::CLAMP_VELOCITY_Z != 0,
+    );
+    // Turned with the velocity, though the flags name the axes it ends up on (0x4a7d2c).
+    let mut vel_clamp = Vec3::ZERO;
+    if clamped.any() {
+        vel_clamp = Vec3::select(clamped, sample_r3(rng, em.velocity_clamp), Vec3::ZERO);
         if em.flags & attr::ABSOLUTE_VEL == 0 {
-            vel = turned(vel);
+            vel_clamp = turned(vel_clamp);
         }
-        let mut accel = sample_r3(rng, em.accel);
-        if em.flags & attr::ABSOLUTE_VEL2 == 0 {
-            accel = turned(accel);
+    }
+    let rot = sample_r1(rng, em.rotation);
+    let mut rot_delta = sample_r1(rng, em.rotation_delta);
+    let (mut rot_accel, mut rot_clamp) = (0.0, None);
+    if cx.uo.brakes {
+        rot_accel = sample_r1(rng, em.rotation_accel);
+        if brakes & brake::OPPOSITE_ROTATION != 0 && rot_accel * rot_delta > 0.0 {
+            rot_accel = -rot_accel;
         }
-        let pose = em.cod4_frame.map(|run| match run {
-            efx::Cod4Frame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
-            // a bolted element turns with the tag as it stands
-            efx::Cod4Frame::Effect => PoseFrame::Axes(match bolt {
-                None => frame,
-                Some(_) => [Vec3::X, Vec3::Y, Vec3::Z],
-            }),
-            efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
-                dir: match bolt {
-                    Some((_, f)) => f.unrotate(base - center),
-                    None => base - center,
-                },
-                sphere,
-            },
-        });
-        let mut lay = match em.kind {
-            // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
-            Kind::Line => {
-                let end = sample_r3(rng, em.origin2);
-                Lay::To(spawn_pos(at) + turned(end))
+        if brakes & brake::CLAMP_ROTATION != 0 {
+            let clamp = sample_r1(rng, em.rotation_clamp);
+            // Already past it and going on (0x4a86d1).
+            if (rot_delta - clamp) * rot_accel > 0.0 {
+                (rot_delta, rot_accel) = (clamp, 0.0);
             }
-            Kind::OrientedParticle => pose.map_or(Lay::Across(axes[0]), Lay::In),
-            Kind::Cylinder => Lay::Round(axes[0]),
-            _ => Lay::View,
-        };
-
-        let mut pos = base;
-
-        let brakes = if cx.uo.brakes { em.brakes } else { 0 };
-        let start = Start {
-            wind: match em.cod2 {
-                None if em.flags & attr::AFFECTED_BY_WIND != 0 => sample_r1(rng, em.wind) * 0.01,
-                _ => 0.0,
-            },
-            oppose: brakes & brake::OPPOSITE_ACCEL != 0,
-            gravity: sample_r1(rng, em.gravity),
-        };
-        let held = !due(spawn, now);
-        if !held {
-            start.join(&mut vel, &mut accel, cx.wind);
+            rot_clamp = Some(clamp);
         }
-        let clamped = BVec3::new(
-            brakes & brake::CLAMP_VELOCITY_X != 0,
-            brakes & brake::CLAMP_VELOCITY_Y != 0,
-            brakes & brake::CLAMP_VELOCITY_Z != 0,
-        );
-        // Turned with the velocity, though the flags name the axes it ends up on (0x4a7d2c).
-        let mut vel_clamp = Vec3::ZERO;
-        if clamped.any() {
-            vel_clamp = Vec3::select(clamped, sample_r3(rng, em.velocity_clamp), Vec3::ZERO);
-            if em.flags & attr::ABSOLUTE_VEL == 0 {
-                vel_clamp = turned(vel_clamp);
-            }
-        }
-        let rot = sample_r1(rng, em.rotation);
-        let mut rot_delta = sample_r1(rng, em.rotation_delta);
-        let (mut rot_accel, mut rot_clamp) = (0.0, None);
-        if cx.uo.brakes {
-            rot_accel = sample_r1(rng, em.rotation_accel);
-            if brakes & brake::OPPOSITE_ROTATION != 0 && rot_accel * rot_delta > 0.0 {
-                rot_accel = -rot_accel;
-            }
-            if brakes & brake::CLAMP_ROTATION != 0 {
-                let clamp = sample_r1(rng, em.rotation_clamp);
-                // Already past it and going on (0x4a86d1).
-                if (rot_delta - clamp) * rot_accel > 0.0 {
-                    (rot_delta, rot_accel) = (clamp, 0.0);
-                }
-                rot_clamp = Some(clamp);
-            }
-        }
-        let (size0, size1) = sample_curve(rng, &em.size);
-        // The constructor copies `size` into `size2` without the flag
-        // (CoDMP.exe 0x49f360), but on a `Cylinder` (0x49ffb0).
-        let own_height = em.non_uniform_scale || em.kind == Kind::Cylinder;
-        let (height0, height1) = if own_height {
-            sample_curve(rng, &em.size2)
-        } else {
-            (size0, size1)
-        };
-        // A `Tail` and a `Cylinder` have a `length` (grammar doc R3); sprites
-        // carrying one (fx/muzzleflashes/heavy.efx) stay square.
-        let (len0, len1) = match sample_curve(rng, &em.length) {
-            l if behavior == Behavior::Stretch || em.kind == Kind::Cylinder => l,
-            _ => (0.0, 0.0),
-        };
-        let (alpha0, alpha1) = sample_curve(rng, &em.alpha);
-        let (rgb0, rgb1) = sample_curve_v3(rng, &em.rgb);
-        let height = if own_height {
-            em.size2.ramp
-        } else {
-            em.size.ramp
-        };
-        let ramps = [
-            em.size.ramp,
-            height,
-            em.length.ramp,
-            em.alpha.ramp,
-            em.rgb.ramp,
-        ];
-        let mut ramps = [
-            Ramped::Size,
-            Ramped::Height,
-            Ramped::Length,
-            Ramped::Alpha,
-            Ramped::Rgb,
-        ]
-        .map(|c| {
-            let peaks = cx.uo.peaks && !matches!(c, Ramped::Length);
-            LiveRamp::sample(rng, ramps[c as usize], peaks)
-        });
-        if !own_height {
-            ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
-        }
-        // `bounce` and an `impactfx` list each turn physics on (R9).
-        let physics =
-            em.flags & attr::USE_PHYSICS != 0 || em.bounce.is_some() || !em.impact_fx.is_empty();
-        let impact_kills = em.flags & attr::IMPACT_KILLS != 0;
-        let elasticity = em.bounce.map_or(0.0, |b| sample_r1(rng, b));
-        let impact_fx = pick(rng, &em.impact_fx).cloned();
-        let death_fx = pick(rng, &em.death_fx).map(|f| efx::chained_path(f));
-        let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
-        let debris = (behavior == Behavior::Emitter).then(|| {
-            // The models list turns `useModel` on (0x49cae0).
-            let model = pick(rng, &em.models).cloned();
-            let mut angles = sample_r3(rng, em.angle);
-            let angle_delta = sample_r3(rng, em.angle_delta);
-            if let Some(frame) = pose {
-                return Debris {
-                    model,
-                    angles: Vec3::ZERO,
-                    angle_delta: Vec3::ZERO,
-                    cod4: Some(Cod4Pose {
-                        angles,
-                        // degrees per second to per ms
-                        rate: angle_delta / 1000.0,
-                        frame,
-                        at_rest: 255,
-                    }),
-                };
-            }
-            // A bolted model's angles are in the tag's frame, whose forward
-            // is the spawn direction.
-            if bolt.is_none() {
-                angles += super::vectoangles(frame[0]);
-            }
-            Debris {
-                model,
-                angles,
-                angle_delta,
-                cod4: None,
-            }
-        });
-        // `CEmitter` (0x4a02c0) starts its cursor at its own origin and
-        // velocity; the first spacing is drawn like every later one.
-        let emit = match pick(rng, &em.emit_fx) {
-            Some(fx) if behavior == Behavior::Emitter && em.cod4_emit.is_none() => {
-                let density = sample_r1(rng, em.density);
-                let variance = sample_r1(rng, em.variance);
-                Some(Emit {
-                    fx: efx::chained_path(fx),
-                    pos,
-                    vel,
-                    last_ms: (spawn * 1000.0).round() as i64,
-                    spacing: emit_spacing(rng, density, variance),
-                    density,
-                    variance,
-                })
-            }
-            _ => None,
-        };
-        let mut emit = emit;
-        let mut debris = debris;
-        let emit4 = em.cod4_emit.and_then(|c| {
-            let fx = pick(rng, &em.emit_fx)?;
-            Some(Emit4 {
+    }
+    let (size0, size1) = sample_curve(rng, &em.size);
+    // The constructor copies `size` into `size2` without the flag
+    // (CoDMP.exe 0x49f360), but on a `Cylinder` (0x49ffb0).
+    let own_height = em.non_uniform_scale || em.kind == Kind::Cylinder;
+    let (height0, height1) = if own_height {
+        sample_curve(rng, &em.size2)
+    } else {
+        (size0, size1)
+    };
+    // A `Tail` and a `Cylinder` have a `length` (grammar doc R3); sprites
+    // carrying one (fx/muzzleflashes/heavy.efx) stay square.
+    let (len0, len1) = match sample_curve(rng, &em.length) {
+        l if behavior == Behavior::Stretch || em.kind == Kind::Cylinder => l,
+        _ => (0.0, 0.0),
+    };
+    let (alpha0, alpha1) = sample_curve(rng, &em.alpha);
+    let (rgb0, rgb1) = sample_curve_v3(rng, &em.rgb);
+    let height = if own_height {
+        em.size2.ramp
+    } else {
+        em.size.ramp
+    };
+    let ramps = [
+        em.size.ramp,
+        height,
+        em.length.ramp,
+        em.alpha.ramp,
+        em.rgb.ramp,
+    ];
+    let mut ramps = [
+        Ramped::Size,
+        Ramped::Height,
+        Ramped::Length,
+        Ramped::Alpha,
+        Ramped::Rgb,
+    ]
+    .map(|c| {
+        let peaks = cx.uo.peaks && !matches!(c, Ramped::Length);
+        LiveRamp::sample(rng, ramps[c as usize], peaks)
+    });
+    if !own_height {
+        ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
+    }
+    let elasticity = em.bounce.map_or(0.0, |b| sample_r1(rng, b));
+    let impact_fx = pick(rng, &em.impact_fx).cloned();
+    let death_fx = pick(rng, &em.death_fx).map(|f| efx::chained_path(f));
+    let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
+    let debris = (behavior == Behavior::Emitter)
+        .then(|| draw_debris(rng, em, pose, ridden.is_none().then_some(frame[0])));
+    // `CEmitter` (0x4a02c0) starts its cursor at its own origin and
+    // velocity; the first spacing is drawn like every later one.
+    let mut emit = match pick(rng, &em.emit_fx) {
+        Some(fx) if behavior == Behavior::Emitter && em.cod4_emit.is_none() => {
+            let density = sample_r1(rng, em.density);
+            let variance = sample_r1(rng, em.variance);
+            Some(Emit {
                 fx: efx::chained_path(fx),
-                gap: sample_r1(rng, c.dist) + c.variance_base,
-                spread: c.variance_amp,
-                at: pos,
-                owed: 0,
+                pos,
+                vel,
+                last_ms: (spawn * 1000.0).round() as i64,
+                spacing: emit_spacing(rng, density, variance),
+                density,
+                variance,
             })
-        });
-        // A CoD2 element moves on its curves from here, on the effect's axis or, under
-        // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
-        let mut live = em.cod2.as_ref().map(|el| {
-            let mut axis = match em.cod4_frame {
-                Some(efx::Cod4Frame::World) => [Vec3::X, Vec3::Y, Vec3::Z],
-                Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(base - center, sphere),
-                _ => frame,
-            };
-            if el.prim.has_spawn(vcod_cod2::efx::spawn::AXIS_FROM_SPHERE)
-                && let Some(radial) = (base - center).try_normalize()
-            {
-                axis = spread_axes(em.spawn_flags, radial);
-            }
-            let l = cod2::Live::spawn(
-                el.clone(),
-                rng,
-                (pos, axis),
-                Vec3::Z,
-                life * 1000.0,
-                &shader,
-                index as u32,
-            );
-            vel = (l.position(0.001) - l.position(0.0)) / 0.001;
-            if let Some(e) = &mut emit {
-                e.vel = vel;
-            }
-            Box::new(l)
-        });
-        // A delayed non-`relative` element waits in the tag's frame.
-        let repose = posed.filter(|_| bolt.is_none() && held);
-        if let Some((_, frame)) = repose {
-            if let Some(l) = &mut live {
-                l.carry(|p| frame.unpoint(p), |d| frame.unrotate(d));
-            }
-            pos = frame.unpoint(pos);
-            lay = lay.map(|p| frame.unpoint(p), |d| frame.unrotate(d));
-            vel = frame.unrotate(vel);
-            accel = frame.unrotate(accel);
-            vel_clamp = frame.unrotate(vel_clamp);
-            if let Some(e) = &mut emit {
-                e.pos = pos;
-                e.vel = vel;
-            }
-            if let Some(d) = debris.as_mut().filter(|d| d.cod4.is_none()) {
-                d.angles -= super::vectoangles(frame.axis[0]);
-            }
         }
-        if let Some((_, frame)) = bolt {
-            if let Some(l) = &mut live {
-                l.carry(|p| frame.unpoint(p), |d| frame.unrotate(d));
-            }
-            pos = frame.unpoint(pos);
-            lay = lay.map(|p| frame.unpoint(p), |d| frame.unrotate(d));
-            vel = frame.unrotate(vel);
-            accel = frame.unrotate(accel);
-            vel_clamp = frame.unrotate(vel_clamp);
-            if let Some(e) = &mut emit {
-                e.pos = pos;
-                e.vel = vel;
-            }
+        _ => None,
+    };
+    let emit4 = em.cod4_emit.and_then(|c| {
+        let fx = pick(rng, &em.emit_fx)?;
+        Some(Emit4 {
+            fx: efx::chained_path(fx),
+            gap: sample_r1(rng, c.dist) + c.variance_base,
+            spread: c.variance_amp,
+            at: pos,
+            owed: 0,
+        })
+    });
+    // A CoD2 element moves on its curves from here, on the effect's axis or, under
+    // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
+    let cod2 = em.cod2.as_ref().map(|el| {
+        let axis = spread.unwrap_or_else(|| match em.cod4_frame {
+            Some(efx::Cod4Frame::World) => WORLD_AXES,
+            Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(pos - center, sphere),
+            _ => frame,
+        });
+        let from = (pos, axis);
+        let l = cod2::Live::spawn(
+            el.clone(),
+            rng,
+            from,
+            Vec3::Z,
+            life * 1000.0,
+            &shader,
+            index,
+        );
+        vel = (l.position(0.001) - l.position(0.0)) / 0.001;
+        if let Some(e) = &mut emit {
+            e.vel = vel;
         }
+        Box::new(l)
+    });
+    Some(Particle {
+        spawn,
+        held: held.then_some(Held {
+            start,
+            repose: false,
+        }),
+        lay,
+        life,
+        pos,
+        vel,
+        accel,
+        vel_clamp,
+        clamped,
+        rot,
+        rot_delta,
+        rot_accel,
+        rot_clamp,
+        size0,
+        size1,
+        height0,
+        height1,
+        len0,
+        len1,
+        alpha0,
+        alpha1,
+        rgb0,
+        rgb1,
+        ramps,
+        use_alpha: em.flags & attr::USE_ALPHA != 0,
+        depth_hack: em.flags & attr::DEPTH_HACK != 0,
+        // `bounce` and an `impactfx` list each turn physics on (R9).
+        physics: em.flags & attr::USE_PHYSICS != 0
+            || em.bounce.is_some()
+            || !em.impact_fx.is_empty(),
+        bbox: em.bbox,
+        impact_kills: em.flags & attr::IMPACT_KILLS != 0,
+        elasticity,
+        impact_fx,
+        death_fx,
+        shader,
+        is_light: behavior == Behavior::Light,
+        debris,
+        emit,
+        emit4,
+        depth: cx.depth,
+        stop: cx.stop,
+        cod2,
+        cod4: em.cod4,
+        lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
+        order: Order {
+            instance: cx.instance,
+            owner: cx.owner,
+            effect: cx.sort.unwrap_or(em.sort_order[1]),
+            elem: em.sort_order[0],
+        },
+        played_at: spawn_pos(at),
+        ..Particle::default()
+    })
+}
 
-        let p = Particle {
-            spawn,
-            held: held.then_some(Held {
-                start,
-                repose: repose.is_some(),
+/// `forward` is the play's; `None` for a model on a tag, whose angles are in the tag's frame.
+fn draw_debris(
+    rng: &mut Rng,
+    em: &Emitter,
+    pose: Option<PoseFrame>,
+    forward: Option<Vec3>,
+) -> Debris {
+    // The models list turns `useModel` on (0x49cae0).
+    let model = pick(rng, &em.models).cloned();
+    let angles = sample_r3(rng, em.angle);
+    let angle_delta = sample_r3(rng, em.angle_delta);
+    match pose {
+        Some(frame) => Debris {
+            model,
+            angles: Vec3::ZERO,
+            angle_delta: Vec3::ZERO,
+            cod4: Some(Cod4Pose {
+                angles,
+                // degrees per second to per ms
+                rate: angle_delta / 1000.0,
+                frame,
+                at_rest: 255,
             }),
-            lay,
-            life,
-            pos,
-            vel,
-            accel,
-            vel_clamp,
-            clamped,
-            rot,
-            rot_delta,
-            rot_accel,
-            rot_clamp,
-            size0,
-            size1,
-            height0,
-            height1,
-            len0,
-            len1,
-            alpha0,
-            alpha1,
-            rgb0,
-            rgb1,
-            ramps,
-            use_alpha: em.flags & attr::USE_ALPHA != 0,
-            depth_hack: em.flags & attr::DEPTH_HACK != 0,
-            physics,
-            bbox: em.bbox,
-            impact_kills,
-            elasticity,
-            impact_fx,
-            death_fx,
-            shader,
-            is_light: behavior == Behavior::Light,
-            debris,
-            emit,
-            emit4,
-            depth: cx.depth,
-            stop: cx.stop,
-            bolt: bolt.or(repose).map(|(id, _)| id),
-            last_frame: bolt.map(|(_, f)| f),
-            cod2: live,
-            cod4: em.cod4,
-            lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
-            order: Order {
-                instance: cx.instance,
-                owner: cx.owner,
-                effect: cx.sort.unwrap_or(em.sort_order[1]),
-                elem: em.sort_order[0],
-            },
-            slot: None,
-            played_at: spawn_pos(at),
-            cluster: 0,
-        };
-
-        if held && !p.cod4 {
-            if out.waiting.len() < MAX_WAITING {
-                out.waiting.push(p);
-            }
-        } else if out.particles.len() < MAX_PENDING {
-            out.particles.push_back(p);
-        }
+        },
+        None => Debris {
+            model,
+            angles: forward.map_or(angles, |f| angles + super::vectoangles(f)),
+            angle_delta,
+            cod4: None,
+        },
     }
 }
 
 /// 0x4902a9; `CEmitter`'s constructor draws the first the same way.
 fn emit_spacing(rng: &mut Rng, density: f32, variance: f32) -> f32 {
     density + variance * (2.0 * rng.next_f32() - 1.0)
-}
-
-/// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
-/// `size` is the radius.
-fn decal_request(
-    rng: &mut Rng,
-    em: &Emitter,
-    at: SpawnAt,
-    life: f32,
-    entity: Option<u32>,
-    fade: Fade,
-) -> MarkRequest {
-    let dir = match at {
-        SpawnAt::Surface { normal, .. } => normal,
-        SpawnAt::Directed { dir, .. } => dir,
-        SpawnAt::Oriented { axis, .. } => axis[0],
-        SpawnAt::Point { .. } => Vec3::Z,
-    };
-    let orientation = sample_r1(rng, em.rotation);
-    let (radius, _) = sample_curve(rng, &em.size);
-    let (alpha, _) = sample_curve(rng, &em.alpha);
-    let (rgb, _) = sample_curve_v3(rng, &em.rgb);
-    let shader = pick(rng, &em.shaders);
-    MarkRequest {
-        shader: shader.map_or_else(String::new, |s| s.to_string()),
-        origin: spawn_pos(at),
-        dir,
-        orientation,
-        rgba: [rgb.x, rgb.y, rgb.z, alpha],
-        fade,
-        radius,
-        life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
-        entity,
-    }
 }
 
 /// One entry at random, as the shader, model and impact lists are drawn.
@@ -1741,14 +1756,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     return false;
                 };
                 p.bolt = None;
-                p.pos = f.point(p.pos);
-                p.lay = p.lay.map(|v| f.point(v), |d| f.rotate(d));
-                p.vel = f.rotate(p.vel);
-                p.accel = f.rotate(p.accel);
-                p.vel_clamp = f.rotate(p.vel_clamp);
-                if let Some(l) = &mut p.cod2 {
-                    l.carry(|v| f.point(v), |d| f.rotate(d));
-                }
+                p.map(|v| f.point(v), |d| f.rotate(d));
                 if let Some(e) = &mut p.emit4 {
                     e.at = p.pos;
                 }
@@ -2439,18 +2447,9 @@ fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
 fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width: f32) -> Particle {
     Particle {
         spawn,
-        held: None,
-        lay: Lay::View,
         life,
         pos: head,
         vel,
-        accel: Vec3::ZERO,
-        vel_clamp: Vec3::ZERO,
-        clamped: BVec3::FALSE,
-        rot: 0.0,
-        rot_delta: 0.0,
-        rot_accel: 0.0,
-        rot_clamp: None,
         size0: width,
         size1: width,
         height0: width,
@@ -2461,31 +2460,10 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         alpha1: 1.0,
         rgb0: Vec3::ONE,
         rgb1: Vec3::ONE,
-        ramps: [LiveRamp::LINEAR; 5],
-        use_alpha: false,
-        depth_hack: false,
-        physics: false,
-        bbox: [Vec3::ZERO; 2],
-        impact_kills: false,
-        elasticity: 0.0,
-        impact_fx: None,
-        death_fx: None,
         shader: TRACER_SHADER.into(),
-        is_light: false,
-        debris: None,
-        emit: None,
-        emit4: None,
-        depth: 0,
-        stop: f64::INFINITY,
-        bolt: None,
-        last_frame: None,
-        cod2: None,
-        cod4: false,
-        lit: Vec3::ONE,
-        order: Order::default(),
         slot: Some(NO_ELEMENT),
         played_at: head,
-        cluster: 0,
+        ..Particle::default()
     }
 }
 
@@ -3009,11 +2987,9 @@ impl FxSystem {
                 }
                 if em.kind == Kind::CameraShake {
                     let origin = spawn_pos(at);
-                    let culled = em.cullrange > 0.0
-                        && self.view.is_some_and(|v| {
-                            (cull_from.unwrap_or(origin) - v).length() > em.cullrange
-                        });
-                    if !culled && let Some(strength) = em.intensity.or(em.bounce) {
+                    if !cx.past_cullrange(em)
+                        && let Some(strength) = em.intensity.or(em.bounce)
+                    {
                         self.shakes.push(Shake {
                             scale: sample_r1(&mut self.rng, strength) * 0.05,
                             duration_ms: sample_r1(&mut self.rng, em.life),
