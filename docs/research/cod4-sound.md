@@ -154,14 +154,81 @@ restricted. VERIFIED (the zone). The promotion's `mp_level_up`,
 `MP_hit_alert`, `mp_killstreak_jet` and `mp_challenge_complete` ride
 `auto2d` (channel 7). VERIFIED (their alias flags).
 
-vcod plays a 2D row flat on its `Local`, `Menu`, `Music`, `Announcer` or
-`Shellshock` channel by name, an unrestricted 2D row on `Auto2d`, which never
-replaces a voice, and a 3D one on `Weapon`, `Voice`, `Item`, `Body` or `Auto`.
-The mapping is vcod's; retail's per-channel voice limits and priorities are
-not modelled. A shock record's volume, which `setChannelVolumes` and the held
-breath take too, is read by the row (`cod4-client-view.md` 8):
-`flashbang_explode_*` rides `nonshock`, 1.0 under `shock/flashbang.shock`
-where `auto` has 0.05. VERIFIED (the zones).
+The last column is set on four rows: `physics` 6, `bulletwhizby` 8,
+`bulletimpact` and `vehiclelimited` 10. VERIFIED (the zone). The parser
+(0x5c6800) gives the others 0x35 (0x5c6a32), and a row is an 80-byte
+record at 0xcc9303c: priority +0x40, is3d +0x44, restricted +0x45,
+pausable +0x46, the limit +0x48, the voices that play +0x4c
+(0x5c68a8..0x5c6ac1). VERIFIED (the instructions).
+
+vcod carries the row on each alias and voice (`ChannelRow`): its place, is3d,
+restricted and the priority. A shock record's volume, which
+`setChannelVolumes` and the held breath take too, is read by the row
+(`cod4-client-view.md` 8): `flashbang_explode_*` rides `nonshock`, 1.0 under
+`shock/flashbang.shock` where `auto` has 0.05. VERIFIED (the zones).
+
+### 3.1 What ends a voice when another starts
+
+That 0x5c38a0 is `SND_PlaySoundAlias_Internal` is INFERRED. What it does, in
+order, each VERIFIED (the instructions):
+
+- A 3D alias past its `distMax` starts nothing and ends nothing
+  (0x5c38d5..0x5c392b); its secondary is still tried (0x5c3aaf).
+- A looping voice on the same entity whose two alias names match is refreshed,
+  and nothing else happens to it (0x5c3660).
+- When the alias's row is restricted, every voice with its entity number and
+  its row ends, in all three pools (0x5c39b0, 0x5c3050). Nothing else is
+  compared: not the alias, not the place, and a master or a looping voice ends
+  like any other. So a landing (`body2d`) leaves a reload (`reload2d`) alone,
+  and a second blast on the world entity (0x3fe, `effects1`) ends the first
+  one's wherever it was.
+- A `null.wav` then returns, without its secondary (0x5c39cc..0x5c39d3,
+  0x5c3850). It has ended its row's voices by then: `weap_putaway_npc`
+  (`reload`) cuts another player's reload.
+- The voice starts (0x5c3a5e..0x5c3aa9), and the secondary after it through the
+  same function (0x5c3bdb). `weap_raise_npc` and its `weap_raise_layer_npc` both
+  ride `reload`, so the layer ends the primary at once. It is the only stock
+  pair on one restricted row beside the ambients, which have streams of their
+  own. VERIFIED (the zones of mp_crash).
+
+The start itself:
+
+- A row at its limit refuses the newcomer: 0x5c1a10 counts the row's voices
+  and the streams still to open, and no voice gives way (0x5c2df2, 0x5c2e62,
+  0x5c2edf). VERIFIED (the instructions).
+- The pools hold 8 2D voices, 32 3D ones and 8 streams, 13 less the 5 kept for
+  music and ambients (0x5735d1..0x5735e5, 0x5c2ef9). VERIFIED (the
+  instructions).
+- A full pool runs 0x5c2b90 over its voices. One that is no loop and past its
+  end goes at once. A voice with a subtitle does not go for an alias without
+  one, nor one of a higher row priority than the newcomer's. Of the rest the
+  newcomer's entity comes first, then the lowest priority, then the farthest
+  voice, for a 2D newcomer the quietest. With equal priorities it has to be
+  farther or quieter than the newcomer, else the newcomer does not start.
+  VERIFIED (the instructions).
+
+vcod: `VoiceTable::ended_by` and `add`, `AudioProfile::silent_row_ends`,
+`AudioSystem::play_pair`; gate
+`a_sound_ends_its_own_row_on_its_entity_alone`. It takes the priority off the
+row, and keeps 1.1's pool sizes and its choice among equals, the earliest to
+end. The limits of a row are not modelled.
+
+### 3.2 `musicPlay`'s second word
+
+- 1.7's server sends `o <alias> 1` (`%c %s 1`, 0x821bf44; `cod4_lnxded`
+  0x80bbe0c..0x80bbe49). VERIFIED (the instructions). vcod's server does too
+  (`music_play`).
+- The client's arm (0x44c140) hands `atoi` of that word, not 0, to the music's
+  start (0x5c47e0, 0x5c44d0), which stores it at +0x86 of the voice
+  (0x5c2b24). 0 when the word is missing. VERIFIED (the instructions).
+- A voice with that byte has its playback rate multiplied by 0xcc8e260
+  (0x57479a, 0x5c35e8), and by the change whenever that moves
+  (0x5c57f7..0x5c5874). The factor is `timescale` times `com_timescale`, or
+  `fixedtime` when that is set, 1 for 0 or less (0x5c5793..0x5c57d6).
+  VERIFIED (the instructions). So without the 1 a track keeps its speed while
+  the game runs at another `timescale`; at 1 there is no difference.
+- vcod's client does not read the word: none of its sounds follow
+  `timescale`.
 
 ## 4. The event sounds
 
