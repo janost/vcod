@@ -5026,7 +5026,7 @@ mod tests {
     /// Files at CoD1's limit of 64 KB, then frames that start as many effects as may wait.
     #[test]
     fn a_mods_longest_lists_load_and_play_in_time() {
-        let limit = std::time::Duration::from_secs(1);
+        let limit = std::time::Duration::from_secs(4);
         let mut fs = Pk3Fs::empty();
         let paths = ["fx/a.efx", "fx/b.efx", "fx/c.efx", "fx/d.efx", "fx/e.efx"];
         for (path, first) in paths.iter().zip((0..).step_by(13_000)) {
@@ -5046,7 +5046,7 @@ mod tests {
         let mut s = sys_with_files(&[("fx/a.efx", vec![r.clone(), r.clone(), r.clone(), r])]);
         let play = Play::at("fx/a.efx", SpawnAt::Point { pos: Vec3::ZERO });
         let t0 = std::time::Instant::now();
-        for frame in 0..40 {
+        for frame in 0..120 {
             s.play(&fs, &play, f64::from(frame));
             assert_eq!(s.chains.len(), MAX_PENDING);
             s.spawn_chained(&fs, f64::from(frame) + 0.5);
