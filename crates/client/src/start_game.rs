@@ -61,7 +61,7 @@ impl App {
     /// asks to start the game that the server runs.
     pub(crate) fn game_failed(&mut self, err: anyhow::Error) {
         let other = match &self.mode {
-            Mode::Online { net, .. } => net.other_game.zip(self.connect_addr.clone()),
+            Mode::Online(online) => online.net.other_game.zip(self.connect_addr.clone()),
             _ => None,
         };
         let Some((game, server)) = other else {
@@ -210,9 +210,10 @@ mod tests {
             };
             app.home = root.path().into();
             app.connect(addr.clone());
-            let Mode::Online { net, .. } = &mut app.mode else {
+            let Mode::Online(online) = &mut app.mode else {
                 panic!("no join");
             };
+            let net = &mut online.net;
             let refusal = format!("error\nEXE_SERVER_IS_DIFFERENT_VER\u{15}{version}\n");
             answer_connect(net, &server, &refusal);
             while net.state() != NetState::Disconnected {

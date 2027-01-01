@@ -558,17 +558,27 @@ enum Mode {
     /// first one.
     Cod2(FlyCamera),
     /// The client joins through the stock menus and plays or spectates as the snapshot says.
-    Online {
-        net: Box<net::NetClient<net::UdpTransport>>,
-        cam: FlyCamera,
-        input: Box<play::input::PlayInput>,
-        clock: play::cmds::CmdClock,
-        ring: play::cmds::CmdRing,
-        predictor: Box<play::predict::Predictor>,
-        view: Box<play::view::OnlineView>,
-        phase: Phase,
-        join: Box<play::join::Join>,
-    },
+    Online(Box<OnlineGame>),
+}
+
+/// A CoD1 or UO server joined, or a demo of one.
+struct OnlineGame {
+    net: net::NetClient<net::UdpTransport>,
+    phase: Phase,
+    /// Apart from the other two: a frame's steps change it while they hold `net`'s snapshots and
+    /// `phase`'s map.
+    player: LocalPlayer,
+}
+
+/// What this client's player does, sees and answers.
+struct LocalPlayer {
+    cam: FlyCamera,
+    input: play::input::PlayInput,
+    cmd_clock: play::cmds::CmdClock,
+    cmd_ring: play::cmds::CmdRing,
+    predictor: play::predict::Predictor,
+    view: play::view::OnlineView,
+    join: play::join::Join,
 }
 
 impl Mode {
@@ -582,7 +592,7 @@ impl Mode {
     fn menu_sounds(&self) -> bool {
         match self {
             Mode::Idle => true,
-            Mode::Online { phase, .. } => !matches!(phase, Phase::Live(_)),
+            Mode::Online(online) => !matches!(online.phase, Phase::Live(_)),
             Mode::Fly(_) | Mode::Cod2(_) => false,
         }
     }
@@ -833,13 +843,9 @@ fn hud_lines(
         Mode::Idle => {}
         Mode::Fly(cam) => lines.push(cam_line("fly", cam.pos, cam.yaw, cam.pitch)),
         Mode::Cod2(cam) => lines.push(cam_line(cam_tag, cam.pos, cam.yaw, cam.pitch)),
-        Mode::Online {
-            net,
-            cam,
-            predictor,
-            phase,
-            ..
-        } => {
+        Mode::Online(online) => {
+            let OnlineGame { net, phase, player } = &**online;
+            let LocalPlayer { cam, predictor, .. } = player;
             lines.push(cam_line("online", cam.pos, cam.yaw, cam.pitch));
             let error = predictor.drawn_error();
             lines.push(format!(
@@ -1934,17 +1940,19 @@ fn online_mode(
     team: Option<String>,
     weapon: Option<String>,
 ) -> Mode {
-    Mode::Online {
-        net: Box::new(net),
-        cam: FlyCamera::new(Vec3::ZERO, 0.0),
-        input: Box::default(),
-        clock: play::cmds::CmdClock::default(),
-        ring: play::cmds::CmdRing::default(),
-        predictor: Box::default(),
-        view: Box::default(),
+    Mode::Online(Box::new(OnlineGame {
+        net,
         phase: Phase::Connecting,
-        join: Box::new(play::join::Join::new(team, weapon)),
-    }
+        player: LocalPlayer {
+            cam: FlyCamera::new(Vec3::ZERO, 0.0),
+            input: Default::default(),
+            cmd_clock: Default::default(),
+            cmd_ring: Default::default(),
+            predictor: Default::default(),
+            view: Default::default(),
+            join: play::join::Join::new(team, weapon),
+        },
+    }))
 }
 
 /// (yaw, pitch, roll) in radians: the raw cmd angles plus `delta_angles`, the view the server
@@ -2716,8 +2724,8 @@ impl App {
         if let Some(soak) = &mut self.soak {
             soak.flush();
         }
-        if let Mode::Online { net, .. } = &mut self.mode {
-            net.disconnect();
+        if let Mode::Online(online) = &mut self.mode {
+            online.net.disconnect();
         }
         if let Some(l) = self.cod4_loading.take() {
             l.leave();
@@ -2759,7 +2767,7 @@ impl App {
             anglespeedkey: self.shell.cvar_f32("cl_anglespeedkey"),
         };
         match &mut self.mode {
-            Mode::Online { input, .. } => input.adjust_angles(frame_ms, speeds),
+            Mode::Online(online) => online.player.input.adjust_angles(frame_ms, speeds),
             Mode::Cod2(cam) => cam.look(self.session.turn_keys(frame_ms, speeds)),
             Mode::Idle | Mode::Fly(_) => {}
         }
@@ -2786,8 +2794,9 @@ impl App {
                 let moved = look.moves(dx, dy, zoom, mounted, mlook, strafe);
                 cam.look(self.session.mouse_move(moved));
             }
-            Mode::Online { join, .. } if join.stray_catcher() => {}
-            Mode::Online { input, .. } => {
+            Mode::Online(online) if online.player.join.stray_catcher() => {}
+            Mode::Online(online) => {
+                let input = &mut online.player.input;
                 let (mlook, strafe) = input.keys.mlook_strafe();
                 input.mouse_move(look.moves(dx, dy, zoom, mounted, mlook, strafe));
             }
@@ -2859,10 +2868,10 @@ impl App {
 
     /// The press `mp_QuickMessage`'s stray UI catcher swallows (`_UI_KeyEvent`, 0x4000d768).
     fn eat_stray_key(&mut self) -> bool {
-        let Mode::Online { join, .. } = &mut self.mode else {
+        let Mode::Online(online) = &mut self.mode else {
             return false;
         };
-        if !join.take_stray_key() {
+        if !online.player.join.take_stray_key() {
             return false;
         }
         self.clear_held_keys();
@@ -2878,7 +2887,7 @@ impl App {
                 self.input.release_all();
                 self.session.release_keys();
             }
-            Mode::Online { input, .. } => input.release_all(),
+            Mode::Online(online) => online.player.input.release_all(),
         }
         if let Some(hud) = &mut self.hud {
             hud.scoreboard.hide();
@@ -2900,7 +2909,7 @@ impl App {
         if let Some(taken) = self.session.chat_key(code, text) {
             return taken;
         }
-        let Mode::Online { net, .. } = &mut self.mode else {
+        let Mode::Online(online) = &mut self.mode else {
             return false;
         };
         let Some(hud) = &mut self.hud else {
@@ -2911,7 +2920,7 @@ impl App {
         };
         if let Some(line) = chat_field_key(field, code, text, vcod_common::game::Game::Cod1) {
             if let Some(cmd) = line.and_then(|l| play::cod2::chat_command(field.team, &l)) {
-                net.send_reliable(&cmd);
+                online.net.send_reliable(&cmd);
             }
             hud.chat_field = None;
         }
@@ -2982,18 +2991,15 @@ impl App {
             &self.mod_dir,
         );
         // The cgame starts again with the UI and loads its menus back.
-        if let Mode::Online {
-            net,
-            phase: Phase::Live(_),
-            ..
-        } = &self.mode
+        if let Mode::Online(online) = &self.mode
+            && let Phase::Live(_) = online.phase
         {
             return load_script_menus(
                 &mut self.ui,
                 &self.fs,
                 &self.shell,
-                net.configstrings(),
-                &net.protocol().cs,
+                online.net.configstrings(),
+                &online.net.protocol().cs,
             );
         }
         Ok(())
@@ -3008,7 +3014,7 @@ impl App {
         }
         match &mut self.mode {
             // CoD2's UI comes back closed too (cod2-sound.md section 9).
-            Mode::Online { .. } | Mode::Cod2(_) => self.after_menu(),
+            Mode::Online(_) | Mode::Cod2(_) => self.after_menu(),
             Mode::Idle => self.enter_menu(None),
             Mode::Fly(_) => {}
         }
@@ -3038,8 +3044,9 @@ impl App {
             match effect {
                 UiEffect::ScriptMenuResponse { menu, response } => {
                     if !self.session.menu_response(&menu, &response)
-                        && let Mode::Online { net, .. } = &mut self.mode
+                        && let Mode::Online(online) = &mut self.mode
                     {
+                        let net = &mut online.net;
                         let cmd = play::join::script_menu_response(
                             &menu,
                             &response,
@@ -3098,7 +3105,7 @@ impl App {
             return;
         }
         self.lookup = None;
-        if matches!(self.mode, Mode::Online { .. }) {
+        if matches!(self.mode, Mode::Online(_)) {
             self.disconnect(None);
         }
         self.stop_server();
@@ -3272,7 +3279,7 @@ impl App {
             }
         }
         let board = match (&mut self.hud, &self.mode) {
-            (Some(hud), Mode::Online { .. }) => Some(&mut hud.scoreboard),
+            (Some(hud), Mode::Online(_)) => Some(&mut hud.scoreboard),
             _ if self.session.live() => self.session.scoreboard_mut(),
             _ => None,
         };
@@ -3309,12 +3316,13 @@ impl App {
     /// 0x462d10): the view's pitch goes to 0.
     fn center_view(&mut self) {
         match &mut self.mode {
-            Mode::Online { input, net, .. } => {
+            Mode::Online(online) => {
+                let net = &online.net;
                 let delta = net
                     .snapshots()
                     .newest()
                     .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
-                input.center_view(delta);
+                online.player.input.center_view(delta);
             }
             Mode::Cod2(cam) => cam.pitch = 0.0,
             Mode::Idle | Mode::Fly(_) => {}
@@ -3365,7 +3373,9 @@ impl App {
                     };
                     let made = match (&mut self.mode, self.session.record(&dir, name.as_deref())) {
                         (_, Some(made)) => made,
-                        (Mode::Online { net, .. }, _) => start_record(net, &dir, name.as_deref()),
+                        (Mode::Online(online), _) => {
+                            start_record(&mut online.net, &dir, name.as_deref())
+                        }
                         _ => Err("You must be in a level to record.".into()),
                     };
                     match made {
@@ -3375,8 +3385,8 @@ impl App {
                 }
                 Effect::StopRecord => match (&mut self.mode, self.session.stop_record()) {
                     (_, Some(reply)) => console::log::print(&reply),
-                    (Mode::Online { net, .. }, _) if net.is_recording() => {
-                        match net.stop_recording() {
+                    (Mode::Online(online), _) if online.net.is_recording() => {
+                        match online.net.stop_recording() {
                             Ok(_) => console::log::print("Stopped demo."),
                             Err(e) => console::log::print(&format!("ERROR: {e}")),
                         }
@@ -3405,7 +3415,7 @@ impl App {
                 }
                 Effect::Quit => event_loop.exit(),
                 Effect::ShellShock(args) => match &mut self.mode {
-                    Mode::Online { view, .. } => view.shock_command = Some(args),
+                    Mode::Online(online) => online.player.view.shock_command = Some(args),
                     _ => {
                         if self.session.shellshock(args).is_err() {
                             console::log::print("Unknown command \"cg_shellshock\"")
@@ -3417,8 +3427,8 @@ impl App {
                 }
                 Effect::Rcon(args) => self.rcon(&args),
                 Effect::Forward(line) => match &mut self.mode {
-                    Mode::Online { net, .. } if net.state() != net::NetState::Disconnected => {
-                        net.send_reliable(&line)
+                    Mode::Online(online) if online.net.state() != net::NetState::Disconnected => {
+                        online.net.send_reliable(&line)
                     }
                     _ => console::log::print("Not connected to a server."),
                 },
@@ -3426,28 +3436,30 @@ impl App {
                 // a `+` one or one with no server is unknown.
                 Effect::Unknown { word, line } => match &mut self.mode {
                     _ if word.starts_with('-') => {}
-                    Mode::Online { net, .. }
-                        if net.state() != net::NetState::Disconnected && !word.starts_with('+') =>
+                    Mode::Online(online)
+                        if online.net.state() != net::NetState::Disconnected
+                            && !word.starts_with('+') =>
                     {
-                        net.send_reliable(&line)
+                        online.net.send_reliable(&line)
                     }
                     _ => console::log::print(&format!("Unknown command \"{word}\"")),
                 },
-                Effect::Button(action, down) if !matches!(self.mode, Mode::Online { .. }) => {
+                Effect::Button(action, down) if !matches!(self.mode, Mode::Online(_)) => {
                     self.input.key(action, down);
                 }
-                Effect::Impulse(action) if !matches!(self.mode, Mode::Online { .. }) => {
+                Effect::Impulse(action) if !matches!(self.mode, Mode::Online(_)) => {
                     self.input.stance_or_sight(action);
                 }
                 Effect::Button(action, down) => {
-                    if let Mode::Online { input, .. } = &mut self.mode {
-                        input.key(action, down);
+                    if let Mode::Online(online) = &mut self.mode {
+                        online.player.input.key(action, down);
                         self.mlook_up(&effect);
                     }
                 }
                 Effect::CenterView => self.center_view(),
                 Effect::Impulse(action) => {
-                    if let Mode::Online { input, net, .. } = &mut self.mode {
+                    if let Mode::Online(online) = &mut self.mode {
+                        let (net, input) = (&mut online.net, &mut online.player.input);
                         // A held board takes both first (cgame 0x30038040).
                         if let (
                             play::input::Action::NextWeapon | play::input::Action::PrevWeapon,
@@ -3531,7 +3543,8 @@ impl App {
                 // `weapon <name|number>` (0x30038130): no cycle delay, a name
                 // looked up in configstring 7 first.
                 Effect::Weapon(arg) => {
-                    if let Mode::Online { input, net, .. } = &mut self.mode {
+                    if let Mode::Online(online) = &mut self.mode {
+                        let (net, input) = (&mut online.net, &mut online.player.input);
                         let names = net.configstrings().get(7).map_or("", String::as_str);
                         let index = |name: &str| {
                             vcod_common::weapon_table::index_of(names, name)
@@ -3547,19 +3560,18 @@ impl App {
                 // The server never pushes scores: `score` goes out on the down edge, and every 2 s
                 // while the board is up (docs/research/cod11-hud-protocol.md, sections 3.1 and 4).
                 Effect::Scores(down) => {
-                    if let (Mode::Online { net, .. }, Some(hud)) = (&mut self.mode, &mut self.hud) {
+                    if let (Mode::Online(online), Some(hud)) = (&mut self.mode, &mut self.hud) {
                         let now = (Instant::now() - self.start).as_secs_f64();
                         if !down {
                             hud.scoreboard.release(now);
                         } else if hud.scoreboard.press(now) {
-                            net.send_reliable("score");
+                            online.net.send_reliable("score");
                         }
                     }
                 }
                 Effect::MessageMode { team } => {
-                    if let (Mode::Online { input, .. }, Some(hud)) = (&mut self.mode, &mut self.hud)
-                    {
-                        input.release_all();
+                    if let (Mode::Online(online), Some(hud)) = (&mut self.mode, &mut self.hud) {
+                        online.player.input.release_all();
                         hud.chat_field = Some(hud::ChatField {
                             team,
                             text: String::new(),
@@ -3575,8 +3587,8 @@ impl App {
                     console::log::print(&format!("culling {}", self.cull_mode));
                 }
                 Effect::Userinfo => {
-                    if let Mode::Online { net, .. } = &mut self.mode {
-                        net.set_userinfo(self.shell.userinfo());
+                    if let Mode::Online(online) = &mut self.mode {
+                        online.net.set_userinfo(self.shell.userinfo());
                     }
                     self.session.set_userinfo(&self.shell.userinfo());
                 }
@@ -3612,11 +3624,10 @@ impl App {
                         self.ui_pending.extend(out);
                         self.grab_before_console = false;
                         self.sync_menu_mouse();
-                    } else if let Mode::Online {
-                        net, join, phase, ..
-                    } = &mut self.mode
-                        && plays_own_view(net, phase)
+                    } else if let Mode::Online(online) = &mut self.mode
+                        && plays_own_view(&online.net, &online.phase)
                     {
+                        let join = &mut online.player.join;
                         let mut out = Vec::new();
                         if self.ui.open_quick_message(&self.shell, &mut out) {
                             join.quick_message_opened();
@@ -3666,7 +3677,7 @@ impl App {
         self.shell.apply_latched_video();
         // A Mods pick the listen server refused takes effect now
         // (`FS_Restart` on a modified `fs_game`, 0x40fd66).
-        if !matches!(self.mode, Mode::Online { .. }) {
+        if !matches!(self.mode, Mode::Online(_)) {
             self.switch_fs_game(self.fs_game_cvar(), self.fs_lists.clone());
         }
         check_language(&mut self.shell, &self.fs);
@@ -3800,7 +3811,7 @@ impl App {
             }
             // Offline there is no snapshot to place the brush models, so
             // every one stands where the map put it.
-            if !matches!(self.mode, Mode::Online { .. }) {
+            if !matches!(self.mode, Mode::Online(_)) {
                 r.set_submodels(
                     &(1..w.models)
                         .map(|m| (m, glam::Mat4::IDENTITY))
@@ -3829,10 +3840,8 @@ impl App {
             }
             Err(e) => return self.fail(event_loop, e),
         }
-        if let Mode::Online {
-            phase: Phase::Live(live),
-            ..
-        } = &mut self.mode
+        if let Mode::Online(online) = &mut self.mode
+            && let Phase::Live(live) = &mut online.phase
         {
             live.scene = entities::EntityScene::new();
             if let Some(r) = &mut self.renderer {
@@ -3900,10 +3909,9 @@ impl App {
             return self.session.frame_time();
         }
         match &self.mode {
-            Mode::Online {
-                phase: Phase::Live(live),
-                ..
-            } => live.clock.delta().map(|_| live.clock.server_time()),
+            Mode::Online(online) if let Phase::Live(live) = &online.phase => {
+                live.clock.delta().map(|_| live.clock.server_time())
+            }
             _ => None,
         }
     }
@@ -3936,7 +3944,7 @@ impl App {
                 return;
             }
         };
-        if matches!(self.mode, Mode::Online { .. }) {
+        if matches!(self.mode, Mode::Online(_)) {
             self.disconnect(None);
         }
         log::info!("playing {}", path.display());
@@ -4051,7 +4059,7 @@ impl App {
             return;
         }
         let joined = match &mut self.mode {
-            Mode::Online { net, .. } => Some(net).filter(|n| {
+            Mode::Online(online) => Some(&mut online.net).filter(|n| {
                 matches!(
                     n.state(),
                     net::NetState::LoadingGamestate | net::NetState::Active
@@ -4147,7 +4155,7 @@ impl App {
             self.tell_player(net::master::not_found(&addr));
             return;
         };
-        if matches!(self.mode, Mode::Online { .. }) {
+        if matches!(self.mode, Mode::Online(_)) {
             self.disconnect(None);
         }
         // Joining elsewhere ends Dedicated No's server, waiting or not.
@@ -4271,8 +4279,8 @@ impl App {
         if let Some(l) = self.cod4_loading.take() {
             l.cancel();
         }
-        if let Mode::Online { net, .. } = &mut self.mode {
-            net.disconnect();
+        if let Mode::Online(online) = &mut self.mode {
+            online.net.disconnect();
         }
         self.leave_cod2();
         self.config.flush(&self.shell);
@@ -4346,11 +4354,9 @@ impl App {
     /// view weapon.
     fn timedemo_step(&self) -> Option<std::time::Duration> {
         let timed = match &self.mode {
-            Mode::Online {
-                net,
-                phase: Phase::Live(_),
-                ..
-            } => net.is_demo() && self.shell.cvar_bool("timedemo"),
+            Mode::Online(online) if let Phase::Live(_) = online.phase => {
+                online.net.is_demo() && self.shell.cvar_bool("timedemo")
+            }
             _ => self.session.timedemo(),
         };
         timed.then_some(std::time::Duration::from_millis(
@@ -4362,7 +4368,7 @@ impl App {
     /// snapshot.
     fn client_active(&self) -> bool {
         match &self.mode {
-            Mode::Online { net, .. } => net.state() == net::NetState::Active,
+            Mode::Online(online) => online.net.state() == net::NetState::Active,
             _ => self.session.frame_time().is_some(),
         }
     }
@@ -4403,8 +4409,8 @@ impl App {
         if let Some(r) = &mut self.renderer {
             r.reopen(&self.fs);
         }
-        if let Mode::Online { view, .. } = &mut self.mode {
-            view.reopen();
+        if let Mode::Online(online) = &mut self.mode {
+            online.player.view.reopen();
         }
         Ok(())
     }
@@ -4489,7 +4495,7 @@ impl App {
             return;
         }
         self.vid_restart_stop_sounds();
-        if !matches!(self.mode, Mode::Online { .. }) {
+        if !matches!(self.mode, Mode::Online(_)) {
             self.switch_fs_game(game, self.fs_lists.clone());
             self.enter_menu(None);
             return;
@@ -4510,8 +4516,8 @@ impl App {
             return;
         }
         self.after_menu();
-        if let Mode::Online { view, .. } = &mut self.mode {
-            view.reopen();
+        if let Mode::Online(online) = &mut self.mode {
+            online.player.view.reopen();
         }
         self.restart_cgame();
     }
@@ -4519,18 +4525,15 @@ impl App {
     /// A live game's map read again, as the restarted cgame's `CG_Init` (0x30022f90) does: a mod's
     /// own `maps/mp/<map>.bsp` replaces the stock one.
     fn reload_live_map(&mut self) -> Result<()> {
-        let Mode::Online {
-            net,
-            phase: phase @ Phase::Live(_),
-            ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
+            return Ok(());
+        };
+        let OnlineGame { net, phase, .. } = &mut **online;
+        let Phase::Live(live) = phase else {
             return Ok(());
         };
         let (bsp, world, placed) = reread_live_map(&self.fs, net.configstrings())?;
-        if let Phase::Live(live) = phase {
-            live.world = world;
-        }
+        live.world = world;
         if let Some(r) = &mut self.renderer {
             r.load_world_placed(&bsp, &self.fs, Some(&placed))?;
         }
@@ -4549,18 +4552,17 @@ impl App {
     /// [`fresh_cgame`]), then `CL_SendPureChecksums` (0x40fac0) sends `cp`. Only past `CA_LOADING`,
     /// as retail.
     fn restart_cgame(&mut self) {
-        let Mode::Online {
-            net,
+        let Mode::Online(online) = &mut self.mode else {
+            return;
+        };
+        let OnlineGame { net, phase, player } = &mut **online;
+        let LocalPlayer {
             view,
             input,
             predictor,
-            phase,
             join,
             ..
-        } = &mut self.mode
-        else {
-            return;
-        };
+        } = player;
         if !restart_live_cgame(
             phase,
             view,
@@ -4759,16 +4761,14 @@ impl App {
     /// once live the menu `g_scriptMainMenu` names, before that the main menu, which vcod also
     /// opens when the server named none it loaded.
     fn escape_in_game(&mut self) {
-        let Mode::Online {
-            net, join, phase, ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
             return;
         };
+        let (net, join) = (&online.net, &online.player.join);
         let mut out = Vec::new();
         // A demo's Esc opens the main menu (`UI_SetActiveMenu` 1,
         // CoDMP.exe 0x40dc30).
-        if matches!(phase, Phase::Live(_)) && !net.is_demo() {
+        if matches!(online.phase, Phase::Live(_)) && !net.is_demo() {
             match join
                 .server_menu("g_scriptMainMenu", net.configstrings(), &self.shell)
                 .filter(|n| self.ui.has_menu(n))
@@ -4791,13 +4791,11 @@ impl App {
     /// UO's `mp_quickmap` (uo cgame 0x30017750; CoDUOMP.exe 0x403a31 opens nothing under a
     /// fullscreen menu): coduo-diff.md 15.1.
     fn quick_map(&mut self) {
-        let Mode::Online {
-            net, join, phase, ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
             return;
         };
-        if !net.protocol().is_uo() || !plays_own_view(net, phase) || self.ui.fullscreen() {
+        let (net, join) = (&online.net, &online.player.join);
+        if !net.protocol().is_uo() || !plays_own_view(net, &online.phase) || self.ui.fullscreen() {
             return;
         }
         let map = join.server_menu("g_scriptQuickMap", net.configstrings(), &self.shell);
@@ -4852,7 +4850,7 @@ impl App {
     }
 
     fn playing_demo(&self) -> bool {
-        matches!(&self.mode, Mode::Online { net, .. } if net.is_demo())
+        matches!(&self.mode, Mode::Online(online) if online.net.is_demo())
             || self.session.playing_demo()
     }
 
@@ -4877,7 +4875,7 @@ impl App {
         }
         if self.session.live() && !matches!(self.session, session::Session::Cod4(_)) {
             self.escape_in_cod2();
-        } else if matches!(self.mode, Mode::Online { .. }) {
+        } else if matches!(self.mode, Mode::Online(_)) {
             self.escape_in_game();
         } else {
             self.set_grab(false);
@@ -5787,11 +5785,14 @@ mod tests {
             app.center_view();
         };
         let pitch = |app: &mut App| match &mut app.mode {
-            Mode::Online { input, .. } => input.build(100, &Default::default()).angles[0],
+            Mode::Online(online) => {
+                let cmd = online.player.input.build(100, &Default::default());
+                cmd.angles[0]
+            }
             _ => unreachable!(),
         };
-        if let Mode::Online { input, .. } = &mut app.mode {
-            input.mouse([20.0, 0.0]);
+        if let Mode::Online(online) = &mut app.mode {
+            online.player.input.mouse([20.0, 0.0]);
         }
         assert_ne!(pitch(&mut app), 0);
         press(&mut app);
@@ -5868,7 +5869,7 @@ mod tests {
         // No name holds a NUL, so no name server is asked.
         app.connect("no\0where".into());
         settle(&mut app);
-        assert!(matches!(app.mode, Mode::Online { .. }));
+        assert!(matches!(app.mode, Mode::Online(_)));
         assert_eq!(app.connect_addr, None);
         assert!(app.told[0].starts_with("No server found under the name"));
 
@@ -5885,7 +5886,7 @@ mod tests {
         let name = format!("localhost:{}", other.local_addr().unwrap().port());
         app.connect(name.clone());
         settle(&mut app);
-        assert!(matches!(app.mode, Mode::Online { .. }));
+        assert!(matches!(app.mode, Mode::Online(_)));
         assert_eq!(app.connect_addr, Some(name));
     }
 
@@ -6270,7 +6271,7 @@ mod tests {
         let (mut app, server) = app_in_game();
         let addr = server.local_addr().unwrap().to_string();
         assert_eq!(ends(&mut app).as_deref(), Some("a bug"), "off");
-        assert!(matches!(app.mode, Mode::Online { .. }));
+        assert!(matches!(app.mode, Mode::Online(_)));
         vcod_common::contain::enable();
         assert_eq!(ends(&mut app), None);
         assert_eq!(ends(&mut app).as_deref(), Some("a bug"), "in the menu");

@@ -311,8 +311,8 @@ impl App {
                 return;
             }
             let notch = |app: &mut App, on| {
-                if let Mode::Online { input, .. } = &mut app.mode {
-                    input.notch = on;
+                if let Mode::Online(online) = &mut app.mode {
+                    online.player.input.notch = on;
                 }
             };
             notch(self, true);

@@ -38,13 +38,11 @@ impl App {
         demo_over: &mut bool,
     ) -> (renderer::Frame, Option<renderer::VmDraw>) {
         let Tick { now, local_ms, .. } = *tick;
-        let Mode::Online {
-            net, phase, input, ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
             unreachable!()
         };
-        input.update_select();
+        let OnlineGame { net, phase, player } = &mut **online;
+        player.input.update_select();
         // The player bodies inside `build_instances` are the stage `bodies`.
         let mut prof = frame_prof::span(frame_prof::Stage::Net);
         let mut vm = None;
@@ -87,9 +85,10 @@ impl App {
             }
             return (self.loading_frame(tick, hud_quads), None);
         }
-        let Mode::Online { net, phase, .. } = &mut self.mode else {
+        let Mode::Online(online) = &mut self.mode else {
             unreachable!()
         };
+        let OnlineGame { net, phase, .. } = &mut **online;
         match phase {
             // The net client gives up on a slow server, not the frame: a mod's
             // connect notice can hold the `connectResponse` back for seconds.
@@ -124,10 +123,11 @@ impl App {
     /// Always, but while a map loads only a gamestate for another level (a rotation during the
     /// download), which starts the load over.
     fn starts_load(&self) -> bool {
-        let Mode::Online { net, phase, .. } = &self.mode else {
+        let Mode::Online(online) = &self.mode else {
             return false;
         };
-        match phase {
+        let net = &online.net;
+        match &online.phase {
             Phase::Connecting | Phase::Live(_) => true,
             Phase::Loading { loader, .. } => loader.other_level(
                 net::info_value_for_key(net.configstring(0), "mapname").unwrap_or(""),
@@ -139,9 +139,10 @@ impl App {
     /// Leaves the live map. The load's first step waits for the next frame, so this one can say what
     /// loads.
     fn begin_load(&mut self) -> Result<()> {
-        let Mode::Online { net, phase, .. } = &mut self.mode else {
+        let Mode::Online(online) = &mut self.mode else {
             unreachable!()
         };
+        let OnlineGame { net, phase, .. } = &mut **online;
         let map = net::info_value_for_key(net.configstring(0), "mapname")
             .map(str::to_string)
             .context("the server sent no mapname in its serverinfo")?;
@@ -184,12 +185,11 @@ impl App {
 
     /// Does what the loader of `map` asked for.
     fn load_step(&mut self, tick: &Tick, map: &str, action: loading::Action) -> Result<()> {
-        let Mode::Online {
-            net,
-            phase: Phase::Loading { download, .. },
-            ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
+            unreachable!()
+        };
+        let OnlineGame { net, phase, .. } = &mut **online;
+        let Phase::Loading { download, .. } = phase else {
             unreachable!()
         };
         match action {
@@ -232,18 +232,17 @@ impl App {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
-        let Mode::Online {
-            net,
+        let Mode::Online(online) = &mut self.mode else {
+            unreachable!()
+        };
+        let OnlineGame { net, phase, player } = &mut **online;
+        let LocalPlayer {
             input,
             predictor,
             view,
-            phase,
             join,
             ..
-        } = &mut self.mode
-        else {
-            unreachable!()
-        };
+        } = player;
         r.set_image_gamma(image_gamma(
             &mut self.shell,
             self.ignore_hw_gamma,
@@ -309,9 +308,10 @@ impl App {
     /// The connect screen, or the loading screen once nothing is to be fetched, chat and the votes
     /// still flowing through the normal HUD build over it.
     fn loading_frame(&mut self, tick: &Tick, hud_quads: &mut Vec<hud::HudQuad>) -> renderer::Frame {
-        let (Mode::Online { net, phase, .. }, Some(r)) = (&mut self.mode, &self.renderer) else {
+        let (Mode::Online(online), Some(r)) = (&mut self.mode, &self.renderer) else {
             unreachable!()
         };
+        let OnlineGame { net, phase, .. } = &mut **online;
         let (loc, size) = (&self.localized, r.screen_size());
         let info = |k| net::info_value_for_key(net.configstring(0), k).unwrap_or("");
         let (download, loads) = match phase {
@@ -388,9 +388,10 @@ impl App {
     /// The search path of a gamestate's `fs_game` and pak lists (docs/research/cod11-front-end.md,
     /// section 16). A demo's systeminfo sets neither (CoDMP.exe 0x415eb0).
     fn gamestate_search_path(&mut self) -> Result<()> {
-        let Mode::Online { net, .. } = &self.mode else {
+        let Mode::Online(online) = &self.mode else {
             return Ok(());
         };
+        let net = &online.net;
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
         let (game, lists) = if net.is_demo() {
             (self.fs_game.clone(), self.fs_lists.clone())
@@ -444,18 +445,17 @@ impl App {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
-        let Mode::Online {
-            net,
+        let Mode::Online(online) = &mut self.mode else {
+            unreachable!()
+        };
+        let OnlineGame { net, phase, player } = &mut **online;
+        let LocalPlayer {
             input,
             predictor,
             view,
-            phase,
             join,
             ..
-        } = &mut self.mode
-        else {
-            unreachable!()
-        };
+        } = player;
         let mut gamestate_ready = false;
         // `cg.time` as the cgame reads the events at, 0 before its first snapshot.
         let cg_now = match &*phase {
@@ -753,22 +753,18 @@ impl App {
     #[cfg(feature = "testing")]
     fn soak_keys(&mut self, time: f32) {
         if let Some(soak) = &mut self.soak
-            && let Mode::Online {
-                net,
-                cam,
-                input,
-                phase,
-                ..
-            } = &mut self.mode
-            && !net.is_demo()
+            && let Mode::Online(online) = &mut self.mode
+            && !online.net.is_demo()
         {
+            let OnlineGame { net, phase, player } = &mut **online;
             let ps = match &*phase {
                 Phase::Live(_) => net.snapshots().newest().map(|s| &s.ps),
                 _ => None,
             };
             let menu_up = self.ui.active();
             let (wire, info) = (net.protocol(), net.configstring(0));
-            soak.act(input, ps, wire, info, cam.pos, time, menu_up);
+            let feet = player.cam.pos;
+            soak.act(&mut player.input, ps, wire, info, feet, time, menu_up);
         }
     }
 
@@ -782,21 +778,20 @@ impl App {
         #[cfg(feature = "testing")]
         self.soak_keys(tick.time as f32);
         let local_ms = tick.local_ms;
-        let Mode::Online {
-            net,
-            input,
-            clock: cmd_clock,
-            ring,
-            predictor,
-            phase,
-            ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
             unreachable!()
         };
+        let OnlineGame { net, phase, player } = &mut **online;
+        let LocalPlayer {
+            input,
+            cmd_clock,
+            cmd_ring,
+            predictor,
+            ..
+        } = player;
         if gamestate_ready {
             cmd_clock.reset();
-            ring.clear();
+            cmd_ring.clear();
             predictor.reset();
         }
         if net.is_demo()
@@ -860,14 +855,14 @@ impl App {
                     self.shell.int("cl_bypassMouseInput"),
                 );
                 for &t in &times {
-                    ring.push(input.build(t, &held));
+                    cmd_ring.push(input.build(t, &held));
                 }
             }
             let lan = net.transport().is_lan();
             let max_packets = self.shell.cvar_i32("cl_maxpackets");
-            if ring.packet_due(realtime, lan, max_packets) {
+            if cmd_ring.packet_due(realtime, lan, max_packets) {
                 let dup = self.shell.cvar_i32("cl_packetdup");
-                net.send_cmds(&ring.packet(realtime, dup));
+                net.send_cmds(&cmd_ring.packet(realtime, dup));
             }
         }
     }
@@ -1041,10 +1036,10 @@ mod tests {
         for _ in 0..2000 {
             served.step();
             let now = served.now;
-            let Mode::Online { net, .. } = &mut app.mode else {
+            let Mode::Online(online) = &mut app.mode else {
                 unreachable!()
             };
-            let events = net.pump_at(now);
+            let events = online.net.pump_at(now);
             if events.contains(&net::NetEvent::GamestateReady) {
                 app.gamestate_search_path().unwrap();
                 if app.starts_load() {
@@ -1052,15 +1047,13 @@ mod tests {
                     continue;
                 }
             }
-            let Mode::Online {
-                net,
-                phase: Phase::Loading { loader, .. },
-                ..
-            } = &mut app.mode
-            else {
+            let Mode::Online(online) = &mut app.mode else {
                 continue;
             };
-            match loader.step(&events, net.download_progress(), true, now) {
+            let Phase::Loading { loader, .. } = &mut online.phase else {
+                continue;
+            };
+            match loader.step(&events, online.net.download_progress(), true, now) {
                 loading::Action::Ready => return,
                 action => app.load_step(&tick(), "mp_x", action).unwrap(),
             }
@@ -1126,11 +1119,11 @@ mod tests {
             "{shares:?}"
         );
 
-        let Mode::Online { phase, .. } = &mut app.mode else {
+        let Mode::Online(online) = &mut app.mode else {
             unreachable!()
         };
         let live = LivePhase::new(vcod_common::collision::test_world(&[]), Vec::new());
-        *phase = Phase::Live(Box::new(live));
+        online.phase = Phase::Live(Box::new(live));
         let waits = |quads: &[hud::HudQuad]| {
             let first = quads.first();
             first.is_some_and(|q| &*q.texture == "levelshots/mp_x" && q.rgba[0] == 0.75)
@@ -1187,11 +1180,11 @@ mod tests {
     fn a_timedemo_steps_the_frame_clock_with_the_demo() {
         let step = Some(std::time::Duration::from_millis(50));
         let mut app = app_on(&PROTOCOL_V22, &[]);
-        let Mode::Online { phase, .. } = &mut app.mode else {
+        let Mode::Online(online) = &mut app.mode else {
             unreachable!()
         };
         let live = LivePhase::new(vcod_common::collision::test_world(&[]), Vec::new());
-        *phase = Phase::Live(Box::new(live));
+        online.phase = Phase::Live(Box::new(live));
         assert_eq!(app.timedemo_step(), None, "UO's demo");
         app.shell.execute("set timedemo 1");
         assert_eq!(app.timedemo_step(), step, "UO's timedemo");
@@ -1296,10 +1289,10 @@ mod tests {
                 }
                 let full = |q: &&hud::HudQuad| q.verts[2] == [64.0; 2] && q.rgba[..3] == [0.0; 3];
                 let black = quads.last().filter(full).map_or(0.0, |q| q.rgba[3]);
-                let Mode::Online { net, .. } = &app.mode else {
+                let Mode::Online(online) = &app.mode else {
                     unreachable!()
                 };
-                if let Some(s) = net.snapshots().newest().cloned() {
+                if let Some(s) = online.net.snapshots().newest().cloned() {
                     each(&s, &mut app, black);
                 }
             }
@@ -1314,12 +1307,11 @@ mod tests {
             let (mut seats, mut blacks, mut sways) = (Vec::new(), Vec::new(), Vec::new());
             let (mut hits, mut last) = (0, None::<Snapshot>);
             play_seat_demo("uo-shellveh", |s, app, black| {
-                let Mode::Online {
-                    cam,
-                    phase: Phase::Live(live),
-                    ..
-                } = &mut app.mode
-                else {
+                let Mode::Online(online) = &mut app.mode else {
+                    unreachable!()
+                };
+                let cam = &online.player.cam;
+                let Phase::Live(live) = &mut online.phase else {
                     unreachable!()
                 };
                 blacks.push(black);
@@ -1370,11 +1362,10 @@ mod tests {
             // capture never presses it, so the last frame's sight is put up here.
             let mut drawn = Vec::new();
             play_seat_demo("uo-jeep", |s, app, _| {
-                let Mode::Online {
-                    phase: Phase::Live(live),
-                    ..
-                } = &mut app.mode
-                else {
+                let Mode::Online(online) = &mut app.mode else {
+                    unreachable!()
+                };
+                let Phase::Live(live) = &mut online.phase else {
                     unreachable!()
                 };
                 if seat_of(s) == 1 {
@@ -1396,11 +1387,10 @@ mod tests {
                     app.audio.mock_mixer();
                     app.audio.on_gamestate("mp_cassino");
                 }
-                let Mode::Online {
-                    phase: Phase::Live(live),
-                    ..
-                } = &mut app.mode
-                else {
+                let Mode::Online(online) = &mut app.mode else {
+                    unreachable!()
+                };
+                let Phase::Live(live) = &mut online.phase else {
                     unreachable!()
                 };
                 for (id, source) in app.audio.voice_sources() {
@@ -1445,11 +1435,11 @@ mod tests {
             app.renderer = Some(Renderer::headless_sized(&app.fs, false, 1, (64, 64))?.0);
             app.hud = Some(hud::tests::bare_hud());
             app.mode = online_mode(net, None, None);
-            let Mode::Online { phase, .. } = &mut app.mode else {
+            let Mode::Online(online) = &mut app.mode else {
                 unreachable!()
             };
             let live = LivePhase::new(vcod_common::collision::test_world(&[]), weapons);
-            *phase = Phase::Live(Box::new(live));
+            online.phase = Phase::Live(Box::new(live));
             Some(app)
         }
     }

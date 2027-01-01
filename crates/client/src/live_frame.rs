@@ -25,20 +25,19 @@ impl App {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
-        let Mode::Online {
-            net,
-            cam,
-            input,
-            ring,
-            predictor,
-            view,
-            phase,
-            join,
-            ..
-        } = &mut self.mode
-        else {
+        let Mode::Online(online) = &mut self.mode else {
             unreachable!()
         };
+        let OnlineGame { net, phase, player } = &mut **online;
+        let LocalPlayer {
+            cam,
+            input,
+            cmd_ring,
+            predictor,
+            view,
+            join,
+            ..
+        } = player;
         let Phase::Live(live) = phase else {
             unreachable!()
         };
@@ -109,7 +108,7 @@ impl App {
             net,
             cam,
             input,
-            ring,
+            cmd_ring,
             predictor,
             view,
             join,
@@ -252,8 +251,9 @@ impl App {
         let client_cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
         let server_address = net.transport().peer().map(|a| a.to_string());
         let interrupted = !viewer.demo
-            && drawn
-                .is_some_and(|d| ring.interrupted(p, d.a.ps.get(p, PsField::CommandTime), d.now));
+            && drawn.is_some_and(|d| {
+                cmd_ring.interrupted(p, d.a.ps.get(p, PsField::CommandTime), d.now)
+            });
         let draw = hud::DrawToggles::read(&self.shell);
         let crosshair_client = newest.filter(|_| draw.names).and_then(|s| {
             let own = u32::try_from(viewer.ps_client).ok()?;
@@ -565,7 +565,7 @@ impl LiveCx<'_> {
         r: &mut Renderer,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        input: &mut Box<play::input::PlayInput>,
+        input: &mut play::input::PlayInput,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
@@ -693,11 +693,11 @@ impl LiveCx<'_> {
         r: &mut Renderer,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        input: &mut Box<play::input::PlayInput>,
-        ring: &mut play::cmds::CmdRing,
-        predictor: &mut Box<play::predict::Predictor>,
-        view: &mut Box<play::view::OnlineView>,
-        join: &mut Box<play::join::Join>,
+        input: &mut play::input::PlayInput,
+        cmd_ring: &play::cmds::CmdRing,
+        predictor: &mut play::predict::Predictor,
+        view: &mut play::view::OnlineView,
+        join: &mut play::join::Join,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
         walked: &play::walk::Walked,
@@ -763,7 +763,9 @@ impl LiveCx<'_> {
                 .and_then(|(s, movers)| {
                     let bodies =
                         play::predict::solid_bodies(p, &s.entities, client_num as u32, drawn_pos);
-                    predictor.predict(p, &s.ps, ring, world, &bodies, movers, weapons, local_ms)
+                    predictor.predict(
+                        p, &s.ps, cmd_ring, world, &bodies, movers, weapons, local_ms,
+                    )
                 })
         } else {
             predictor.reset();
@@ -877,9 +879,9 @@ impl LiveCx<'_> {
         r: &mut Renderer,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        input: &mut Box<play::input::PlayInput>,
-        view: &mut Box<play::view::OnlineView>,
-        join: &mut Box<play::join::Join>,
+        input: &mut play::input::PlayInput,
+        view: &mut play::view::OnlineView,
+        join: &mut play::join::Join,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
@@ -1187,7 +1189,7 @@ impl LiveCx<'_> {
         vm: &mut Option<renderer::VmDraw>,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        view: &mut Box<play::view::OnlineView>,
+        view: &mut play::view::OnlineView,
         weapons: &[Option<weapon::WeaponDef>],
         lerped: Option<&net::msg::PlayerState>,
         predicted: &Option<play::predict::PredictedView>,
@@ -1285,7 +1287,7 @@ impl LiveCx<'_> {
         prof: &mut frame_prof::Span,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        view: &mut Box<play::view::OnlineView>,
+        view: &mut play::view::OnlineView,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
@@ -1418,7 +1420,7 @@ impl LiveCx<'_> {
         vm: &Option<renderer::VmDraw>,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        input: &mut Box<play::input::PlayInput>,
+        input: &mut play::input::PlayInput,
         world: &mut collision::CollisionWorld,
         weapons: &Vec<Option<weapon::WeaponDef>>,
         scene: &mut entities::EntityScene,
@@ -1704,7 +1706,7 @@ impl LiveCx<'_> {
         prof: &mut frame_prof::Span,
         r: &mut Renderer,
         net: &net::NetClient<net::UdpTransport>,
-        view: &mut Box<play::view::OnlineView>,
+        view: &mut play::view::OnlineView,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
@@ -1800,7 +1802,7 @@ impl LiveCx<'_> {
         r: &mut Renderer,
         net: &net::NetClient<net::UdpTransport>,
         cam: &mut FlyCamera,
-        input: &mut Box<play::input::PlayInput>,
+        input: &mut play::input::PlayInput,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
         built: &entities::BuiltScene,

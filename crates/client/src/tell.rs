@@ -54,8 +54,8 @@ impl App {
     /// `text` in the game's message window; false before the game draws one.
     fn message_line(&mut self, text: &str) -> bool {
         match &self.mode {
-            Mode::Online { phase, .. } => {
-                let live = matches!(phase, Phase::Live(_));
+            Mode::Online(online) => {
+                let live = matches!(online.phase, Phase::Live(_));
                 if let Some(hud) = self.hud.as_mut().filter(|_| live) {
                     let now = Instant::now() - self.start;
                     hud.game_message(text, (now.as_secs_f64() * 1000.0) as i32);
@@ -178,8 +178,8 @@ mod tests {
         assert_eq!(app.told, ["not saved"], "no map yet");
         let cs = [String::from("\\mapname\\mp_harbor")];
         let (_, world, _) = crate::reread_live_map(&fs, &cs).unwrap();
-        if let Mode::Online { phase, .. } = &mut app.mode {
-            *phase = Phase::Live(Box::new(crate::LivePhase::new(world, Vec::new())));
+        if let Mode::Online(online) = &mut app.mode {
+            online.phase = Phase::Live(Box::new(crate::LivePhase::new(world, Vec::new())));
         }
         app.show_told();
         assert!(app.told.is_empty() && !app.ui.active());
