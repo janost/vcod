@@ -22,6 +22,8 @@ pub use super::msg::{
 
 /// `PACKET_BACKUP`.
 const RING_CAP: usize = 32;
+/// Slots of each ring snapshots are parsed into, one of entities and one of clients.
+const PARSE_RING: usize = 2048;
 
 /// One frame. `E` holds an entity and `C` the roster: owned in a client, shared where a server
 /// sends one frame's states to every client ([`SentSnapshot`]).
@@ -251,6 +253,28 @@ impl SnapshotRing {
     pub fn newest(&self) -> Option<&Snapshot> {
         self.newest_num
             .and_then(|n| self.slots[Self::slot(n)].as_ref())
+    }
+
+    /// The frames newer than message `after`, oldest first, that `CL_GetSnapshot` still returns
+    /// (CoDMP.exe 0x401120, 1.5's and UO's 0x401260): of the last 32 messages, with their entities
+    /// and clients not yet overwritten.
+    pub fn newer_than(&self, after: u32) -> Vec<&Snapshot> {
+        let Some(newest) = self.newest_num else {
+            return Vec::new();
+        };
+        let (mut entities, mut clients) = (0, 0);
+        let mut out: Vec<_> = (0..RING_CAP as u32)
+            .map_while(|back| newest.checked_sub(back))
+            .take_while(|&num| num > after)
+            .filter_map(|num| self.get(num))
+            .take_while(|s| {
+                entities += s.entities.len();
+                clients += s.clients.len();
+                entities < PARSE_RING && clients < PARSE_RING
+            })
+            .collect();
+        out.reverse();
+        out
     }
 
     /// Parse from after the `svc_snapshot` op. A frame whose base is missing is read to its end
@@ -818,6 +842,28 @@ pub(crate) mod tests {
         // 9 == 40 - 31 is the oldest still in its own slot; 40 reused 8's
         assert!(ring.get(9).is_some(), "oldest still-live base resolves");
         assert!(ring.get(8).is_none(), "slot reused by a newer frame");
+    }
+
+    /// 0x401145, 0x401166: message 36 is lost, and its slot still holds message 4.
+    #[test]
+    fn a_stalled_frame_reads_what_cl_getsnapshot_returns() {
+        let p = &PROTOCOL_V1;
+        for (entities, oldest) in [(0, 9), (100, 20)] {
+            let mut ring = SnapshotRing::new();
+            for n in (1..=40).filter(|&n| n != 36) {
+                let mut s = snap(n, n as i32 - 1, n as i32 * 50);
+                s.entities = (0..entities).map(|e| (e, EntityState::null(p))).collect();
+                ring.insert(s);
+            }
+            let nums = |after| -> Vec<u32> {
+                let newer = ring.newer_than(after);
+                newer.iter().map(|s| s.message_num).collect()
+            };
+            let all: Vec<u32> = (oldest..=40).filter(|&n| n != 36).collect();
+            assert_eq!(nums(0), all, "{entities} entities each");
+            assert_eq!(nums(37), [38, 39, 40]);
+            assert!(nums(40).is_empty());
+        }
     }
 
     #[test]
