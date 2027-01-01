@@ -7,6 +7,7 @@ use super::walk::TraceInput;
 use super::{BoxTree, CollisionWorld, ModelTri, Prim, Trace};
 use crate::bounds::Bounds;
 use crate::clipmap::ClipTrace;
+use crate::treecheck::spend;
 use glam::{Mat3, Vec3};
 use std::ops::Range;
 use std::sync::Arc;
@@ -76,6 +77,10 @@ pub(super) struct StaticPlacement {
     surfs: Range<usize>,
 }
 
+/// The most collision surfaces a map's placements may have, each model's once for each of its
+/// placements: 3,018 on the map with the most.
+const MAX_PLACED_SURFS: u64 = 1 << 24;
+
 /// Each placement's BVH prim, boxing every surface's stored bounds (its
 /// triangles where it has none), and the placements.
 pub(super) fn static_prims(
@@ -83,7 +88,14 @@ pub(super) fn static_prims(
 ) -> (Vec<(Prim, Vec3, Vec3)>, Vec<StaticPlacement>) {
     let mut prims = Vec::with_capacity(statics.placed.len());
     let mut placed = Vec::with_capacity(statics.placed.len());
+    let mut left = MAX_PLACED_SURFS;
     for p in &statics.placed {
+        if !spend(&mut left, p.surfs.len() as u64) {
+            log::warn!(
+                "the placed models have over {MAX_PLACED_SURFS} surfaces, the rest stop nothing"
+            );
+            break;
+        }
         let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
         let mut grow = |v: Vec3| {
             let w = p.axis * v + p.origin;
@@ -237,5 +249,32 @@ impl CollisionWorld {
             // (0x80663e4), then normalized (0x8065a38).
             trace.normal = (s.to_model.transpose() * trace.normal).normalize();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placed_surfaces_stop_at_their_budget() {
+        let surf = ModelSurf {
+            tris: 0..0,
+            rot: glam::Quat::IDENTITY,
+            pos: Vec3::ZERO,
+            mins: Vec3::ZERO,
+            maxs: Vec3::ONE,
+        };
+        let placed = StaticModel {
+            origin: Vec3::ZERO,
+            axis: Mat3::IDENTITY,
+            surfs: 0..1 << 14,
+        };
+        let statics = StaticModels {
+            tris: Vec::new(),
+            surfs: vec![surf; 1 << 14],
+            placed: vec![placed; 1500],
+        };
+        assert_eq!(static_prims(&statics).1.len(), 1 << 10);
     }
 }
