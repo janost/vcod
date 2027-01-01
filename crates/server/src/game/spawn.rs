@@ -112,32 +112,7 @@ pub fn spawn_entities_from_string(
         );
         let trig = crate::tick_profile::phase("spawn/trigger");
         if let Some(kind) = (host.profile.trigger_kind)(classname).or(mount) {
-            if let Some(round) = round_trigger(host, &pairs, classname)? {
-                let (shape, round) = round;
-                // No `G_SpawnFloat("wait")` in cod2_lnxded: the field.
-                let wait_ms = field_value(&pairs, "wait")
-                    .map(atof)
-                    .map_or(crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS, |s| {
-                        (s * 1000.0) as i32
-                    });
-                host.triggers.register_round(id, shape, wait_ms, round);
-            } else {
-                register_trigger(host, &pairs, id, kind);
-            }
-            if kind == crate::game::trigger::TriggerKind::Hurt {
-                crate::game::trigger::default_hurt_dmg(host, cx, id);
-            }
-            if kind == crate::game::trigger::TriggerKind::Damage {
-                // `SP_trigger_damage`'s `health` 32000 (1.1d 0x65337).
-                let health = cx.intern_folded("health");
-                host.set_field(
-                    cx,
-                    id,
-                    health,
-                    Value::Int(crate::game::damage_trigger::FULL_HEALTH),
-                )?;
-            }
-            crate::game::trigger::link(host, cx, id, spawnflags);
+            spawn_trigger(host, cx, &pairs, id, classname, kind)?;
         }
         drop(trig);
         let p = crate::tick_profile::phase("spawn/link");
@@ -230,15 +205,19 @@ pub fn spawn_from_vars(
 /// with before the spawn function writes its own (`cod_lnxded` 0x8089544).
 const CONTENTS_BRUSH_SET: i32 = -1;
 
-/// The submodel's box as `trap_SetBrushModel` sets `r.mins`/`r.maxs`. A
-/// block with no `*N` leaves `s.index` 0, the world's model (movers doc 19).
-fn brush_shape(host: &GameHost, block: &[(String, String)]) -> ([f32; 3], [f32; 3]) {
-    let n = field_value(block, "model")
+/// A block's `s.index` as a brush entity: the `N` of its `"model" "*N"`, or 0, the world's model
+/// (movers doc 19).
+fn model_index_of(block: &[(String, String)]) -> usize {
+    field_value(block, "model")
         .and_then(|m| m.strip_prefix('*'))
-        .and_then(|n| n.parse::<usize>().ok())
-        .unwrap_or(0);
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+/// The submodel's box as `trap_SetBrushModel` sets `r.mins`/`r.maxs`.
+fn brush_shape(host: &GameHost, block: &[(String, String)]) -> ([f32; 3], [f32; 3]) {
     host.model_bounds
-        .get(n)
+        .get(model_index_of(block))
         .copied()
         .unwrap_or(([0.0; 3], [0.0; 3]))
 }
@@ -330,8 +309,43 @@ fn trigger_hurt_sound(block: &[(String, String)]) -> String {
         .to_string()
 }
 
-/// A trigger's row off its submodel and keys, the `wait` key in seconds. With no brush model it has
-/// a zero box and touches nothing. A `trigger_hurt`'s cadence and damage are read at each touch
+/// A trigger's spawn function, off a map block or a script `spawn`'s keys.
+pub fn spawn_trigger(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    pairs: &[(String, String)],
+    id: EntId,
+    classname: &str,
+    kind: crate::game::trigger::TriggerKind,
+) -> Result<(), ErrorKind> {
+    if let Some(round) = round_trigger(host, pairs, classname)? {
+        let (shape, round) = round;
+        // No `G_SpawnFloat("wait")` in cod2_lnxded: the field.
+        let wait_ms = field_value(pairs, "wait")
+            .map(atof)
+            .map_or(crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS, |s| {
+                (s * 1000.0) as i32
+            });
+        host.triggers.register_round(id, shape, wait_ms, round);
+    } else {
+        register_trigger(host, pairs, id, kind);
+    }
+    if kind == crate::game::trigger::TriggerKind::Hurt {
+        crate::game::trigger::default_hurt_dmg(host, cx, id);
+    }
+    if kind == crate::game::trigger::TriggerKind::Damage {
+        // `SP_trigger_damage`'s `health` 32000 (1.1d 0x65337).
+        let health = cx.intern_folded("health");
+        let full = Value::Int(crate::game::damage_trigger::FULL_HEALTH);
+        host.set_field(cx, id, health, full)?;
+    }
+    let spawnflags = field_value(pairs, "spawnflags").map_or(0, atoi);
+    crate::game::trigger::link(host, cx, id, spawnflags);
+    Ok(())
+}
+
+/// A trigger's row off its submodel and keys, the `wait` key in seconds. With no `model` its shape is
+/// the world's (movers doc 19.1). A `trigger_hurt`'s cadence and damage are read at each touch
 /// ([`Triggers::arm_hurt`](crate::game::trigger::Triggers::arm_hurt)).
 fn register_trigger(
     host: &mut GameHost,
@@ -339,17 +353,15 @@ fn register_trigger(
     id: EntId,
     kind: crate::game::trigger::TriggerKind,
 ) {
-    let model = field_value(block, "model")
-        .and_then(|m| m.strip_prefix('*'))
-        .and_then(|n| n.parse::<u32>().ok())
-        .filter(|n| host.model_bounds.get(*n as usize).is_some());
-    let bounds = model
-        .and_then(|n| host.model_bounds.get(n as usize).copied())
-        .unwrap_or(([0.0; 3], [0.0; 3]));
+    let model = model_index_of(block);
+    // A brush `trigger_mount` is its box here ([`mount_boxes`](crate::game::trigger::mount_boxes)).
+    let mount = matches!(kind, crate::game::trigger::TriggerKind::Mount { .. });
+    let bounds = (host.model_bounds.get(model).copied()).filter(|_| model != 0 || !mount);
+    let (mins, maxs) = bounds.unwrap_or_default();
     let shape = crate::game::trigger::TriggerShape {
-        mins: bounds.0,
-        maxs: bounds.1,
-        model,
+        mins,
+        maxs,
+        model: bounds.map(|_| model as u32),
     };
     // `SP_trigger_multiple`'s `G_SpawnFloat("wait")` (1.1d 0x64c6f).
     let secs_ms = |key: &str, default: i32| -> i32 {

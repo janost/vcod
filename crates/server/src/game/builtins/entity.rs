@@ -565,16 +565,9 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
         host.triggers
             .register_round(id, shape, MULTIPLE_DEFAULT_WAIT_MS, Round { radius: r });
         crate::game::trigger::link(host, cx, id, flags);
-    } else if name == "trigger_damage" {
-        crate::game::damage_trigger::spawn_scripted(host, cx, id, flags);
-    } else if name == "trigger_hurt" {
-        crate::game::trigger::spawn_scripted_hurt(host, cx, id, flags);
-    } else if let Some(
-        kind @ (crate::game::trigger::TriggerKind::Multiple
-        | crate::game::trigger::TriggerKind::Once),
-    ) = crate::game::trigger::kind_of(&name)
-    {
-        crate::game::trigger::spawn_scripted_multi(host, cx, id, kind, flags);
+    } else if let Some(kind) = (host.profile.trigger_kind)(&name) {
+        let pairs = [("spawnflags".to_string(), flags.to_string())];
+        crate::game::spawn::spawn_trigger(host, cx, &pairs, id, &name, kind)?;
     } else if !crate::game::mover::door::spawn(host, cx, id, &name, &[]) {
         crate::game::mover::spawn_sine(host, cx, id, &name, None);
     }
