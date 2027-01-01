@@ -634,7 +634,7 @@ mod tests {
     /// efx-grammar.md 3, `depthHack`.
     #[test]
     fn a_depth_hack_element_lies_over_what_stands_before_it() {
-        use crate::fx::sim::{FxSystem, SpawnAt};
+        use crate::fx::sim::{FxSystem, Play, SpawnAt};
         let mut fs = fs_with(0xe0);
         let wall = "gfx/wall\n{\n{\nmap gfx/a.tga\nrgbGen const ( 0 0 1 )\n}\n}\n";
         fs.overlay("scripts/t.shader", wall.as_bytes().to_vec());
@@ -648,8 +648,8 @@ mod tests {
             );
             let mut fx = FxSystem::new();
             let pos = Vec3::X * 50.0;
-            let effect = crate::fx::efx::parse(efx.as_bytes());
-            fx.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+            fx.insert("fx/a.efx", crate::fx::efx::parse(efx.as_bytes()));
+            fx.play(&fs, &Play::at("fx/a.efx", SpawnAt::Point { pos }), 0.0);
             let mut quads = fx.build_quads(Vec3::ZERO, Vec3::NEG_Y, Vec3::Z, 0.1);
             assert_eq!(quads.len(), 1);
             let mut wall = fx_quad();
@@ -727,7 +727,7 @@ mod tests {
             0.0,
             Vec3::Z,
             [1.0; 4],
-            "flake",
+            "flake".into(),
             (right, up),
         );
         let list = vec![flakes];

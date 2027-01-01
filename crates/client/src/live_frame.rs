@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::frontend::connect::map_picture;
+use crate::fx::sim::{On, Play};
 use crate::play::third_person;
 use crate::redraw::Tick;
 use vcod_common::fguard;
@@ -1247,16 +1248,16 @@ impl LiveCx<'_> {
             },
         );
         for play in trails {
-            let sounds = self.fx.spawn(self.fs, play.path, play.at, time);
+            let play = Play::at(play.path, play.at);
+            let sounds = self.fx.play(self.fs, &play, time);
             self.audio.play_fx(self.fs, sounds);
         }
         // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose
         // entities are drawn, `cg.nextSnap`, on the drawn server time.
         if let Some(Drawn { now, b, .. }) = drawn {
             for play in looped_fx.frame(b, p, now, cam.pos, net.configstrings()) {
-                let sounds = self
-                    .fx
-                    .spawn_marked(self.fs, &play.path, play.at, None, time, true);
+                let play = Play::at(&play.path, play.at);
+                let sounds = self.fx.play(self.fs, &play, time);
                 self.audio.play_fx(self.fs, sounds);
             }
             let slot = fx::registry::BOLT_MISSILE;
@@ -1266,16 +1267,11 @@ impl LiveCx<'_> {
             });
             for (entity, path, pose) in trails {
                 let bolt = fx::sim::TagBolt { entity, slot };
-                let from = scene.drawn_origin(entity);
-                let sounds = self.fx.spawn_on_tag_from(
-                    self.fs,
-                    &path,
-                    bolt,
-                    pose,
-                    time,
-                    from,
-                    fx::sim::Parent::default(),
-                );
+                let play = Play {
+                    cull_from: scene.drawn_origin(entity),
+                    ..Play::new(&path, On::Tag(bolt, pose))
+                };
+                let sounds = self.fx.play(self.fs, &play, time);
                 self.audio.play_fx(self.fs, sounds);
             }
         }
@@ -1402,7 +1398,7 @@ impl LiveCx<'_> {
                         &round,
                         def,
                         &pose,
-                        Some(view),
+                        view,
                         &round_trace,
                         &vehicle_trace,
                     ) {
@@ -1426,9 +1422,14 @@ impl LiveCx<'_> {
                             ));
                         }
                         Some(fx::client_bullet::Outcome::Miss { start, end }) => {
-                            let heavy = def.is_some_and(fx::registry::heavy_round);
-                            self.fx
-                                .spawn_tracer((start, end), false, (heavy, true), time, dt);
+                            let shot = fx::sim::TracerShot {
+                                muzzle: start,
+                                impact: end,
+                                flesh: false,
+                                heavy: def.is_some_and(fx::registry::heavy_round),
+                                roll: true,
+                            };
+                            self.fx.spawn_tracer(&shot, time, dt);
                         }
                         None => {}
                     }
@@ -1491,16 +1492,12 @@ impl LiveCx<'_> {
                                     .and_then(|n| scene.drawn_origin(n))
                             };
                             let start = if with_draw { time } else { last_time };
-                            let sounds = self.fx.spawn_marked_from(
-                                self.fs,
-                                &path,
-                                at,
-                                bolt,
-                                start,
-                                !nomarks,
+                            let play = Play {
+                                marks: !nomarks,
                                 cull_from,
-                                fx::sim::Parent::default(),
-                            );
+                                ..Play::new(&path, bolt.map_or(On::At(at), |n| On::Muzzle(n, at)))
+                            };
+                            let sounds = self.fx.play(self.fs, &play, start);
                             self.audio.play_fx(self.fs, sounds);
                         }
                         fx::registry::Resolved::OnTag {
@@ -1516,30 +1513,19 @@ impl LiveCx<'_> {
                             };
                             // `cullrange` from its `lerpOrigin`
                             // (cgame 0x3001db80).
-                            let origin = scene.drawn_origin(entity);
+                            let cull_from = scene.drawn_origin(entity);
                             if let Some(pose) = scene.tag_pose(self.fs, entity, &tag) {
                                 let bolt = fx::sim::TagBolt { entity, slot };
-                                let sounds = self.fx.spawn_on_tag_from(
-                                    self.fs,
-                                    &path,
-                                    bolt,
-                                    pose,
-                                    last_time,
-                                    origin,
-                                    fx::sim::Parent::default(),
-                                );
+                                let play = Play {
+                                    cull_from,
+                                    ..Play::new(&path, On::Tag(bolt, pose))
+                                };
+                                let sounds = self.fx.play(self.fs, &play, last_time);
                                 self.audio.play_fx(self.fs, sounds);
                             }
                         }
-                        fx::registry::Resolved::Tracer {
-                            muzzle,
-                            impact,
-                            flesh,
-                            heavy,
-                            roll,
-                        } => {
-                            self.fx
-                                .spawn_tracer((muzzle, impact), flesh, (heavy, roll), time, dt);
+                        fx::registry::Resolved::Tracer(shot) => {
+                            self.fx.spawn_tracer(&shot, time, dt);
                         }
                         fx::registry::Resolved::Known => {}
                         fx::registry::Resolved::Unknown => {

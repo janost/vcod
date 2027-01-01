@@ -6,6 +6,7 @@
 //! The renderer's `fx_cloud` pass draws it.
 
 use glam::{Vec2, Vec3};
+use std::sync::Arc;
 
 /// Flakes in the buffer: 8 x 8 x 16 cells of the unit cube.
 pub const FLAKES: usize = 8 * 8 * 16;
@@ -37,7 +38,7 @@ pub struct FxCloud {
     pub matrix: [f32; 4],
     /// `particleCloudColor`, 0..1.
     pub rgba: [f32; 4],
-    pub shader: String,
+    pub shader: Arc<str>,
     /// `Cloud::Cull`'s sphere radius about `origin`: the size plus the
     /// larger of the flake's width and length.
     pub cull_radius: f32,
@@ -100,7 +101,7 @@ impl FxCloud {
         rot_deg: f32,
         spin_axis: Vec3,
         rgba: [f32; 4],
-        shader: &str,
+        shader: Arc<str>,
         (right, up): (Vec3, Vec3),
     ) -> FxCloud {
         let motion = (width != length && vel.length_squared() > 1e-12).then(|| {
@@ -113,7 +114,7 @@ impl FxCloud {
             origin: pos,
             matrix: cloud_matrix(width, length, motion),
             rgba,
-            shader: shader.to_string(),
+            shader,
             cull_radius: size + width.max(length),
         }
     }
@@ -224,7 +225,7 @@ mod tests {
             0.0,
             Vec3::Z,
             [1.0; 4],
-            "cloud_snowflake01",
+            "cloud_snowflake01".into(),
             (Vec3::NEG_Y, Vec3::Z),
         );
         assert_eq!(c.cull_radius, 301.5);

@@ -4,7 +4,7 @@
 
 use crate::fx::cod2_tracer;
 use crate::fx::registry::{csv_cells, effect_path, fx_tag};
-use crate::fx::sim::{FxSystem, Rng, SpawnAt, TagBolt, TagPose};
+use crate::fx::sim::{self, FxSystem, On, Rng, SpawnAt, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_sound::muzzle_point;
 use crate::play::cod2_weapons::LevelWeapons;
@@ -155,7 +155,7 @@ impl FxPlay {
         match &self.play {
             Play::Effect { path, at } => {
                 log::debug!("cod2 fx {path} ({})", self.why);
-                fx.spawn(fs, path, *at, start);
+                fx.play(fs, &sim::Play::at(path, *at), start);
             }
             &Play::Tracer {
                 muzzle,
@@ -164,7 +164,7 @@ impl FxPlay {
             } => fx.spawn_local_tracer(crate::fx::cod2_tracer::COD2, muzzle, hit, now, back_ms),
             Play::OnTag { path, bolt, pose } => {
                 log::debug!("cod2 fx {path} on {bolt:?} ({})", self.why);
-                fx.spawn_on_tag(fs, path, *bolt, *pose, start);
+                fx.play(fs, &sim::Play::new(path, On::Tag(*bolt, *pose)), start);
             }
             Play::Smokes(burning) => {
                 fx.clear();
@@ -172,12 +172,8 @@ impl FxPlay {
                 for &(pos, age) in burning {
                     let lit = now - f64::from(age) / 1000.0;
                     fx.warp(fs, at, lit);
-                    fx.spawn(
-                        fs,
-                        SMOKE_GRENADE,
-                        SpawnAt::Directed { pos, dir: Vec3::Z },
-                        lit,
-                    );
+                    let at_grenade = SpawnAt::Directed { pos, dir: Vec3::Z };
+                    fx.play(fs, &sim::Play::at(SMOKE_GRENADE, at_grenade), lit);
                     at = lit;
                 }
                 fx.warp(fs, at, now);
@@ -871,7 +867,7 @@ mod tests {
         cs.apply_command(b"d 847 fx/script.efx");
         let paths = Cod2Fx::default().level_effects(&cs, &weapons, &fs);
         let built = crate::fx::sim::FxSystem::new().preload(&fs, paths.iter().map(String::as_str));
-        assert_eq!(built.order, ["flash", "chained", "script", "impact"]);
+        assert_eq!(built.order.join(" "), "flash chained script impact");
     }
 
     /// The retail spectator session (crates/cod2/tests/replay.rs): every effect played and every
@@ -1039,7 +1035,11 @@ mod tests {
         assert_eq!(frame(&mut fx, 11_000, 0, false), 1, "the first snapshot");
         for t in 0..20 {
             let now = 11.0 + f64::from(t) * 0.05;
-            fx.spawn(&fs, plume, SpawnAt::Point { pos: Vec3::ZERO }, now);
+            fx.play(
+                &fs,
+                &sim::Play::at(plume, SpawnAt::Point { pos: Vec3::ZERO }),
+                now,
+            );
             fx.step(0.05, now, None);
         }
         assert_eq!(frame(&mut fx, 12_000, 0, false), 0, "no killcam");

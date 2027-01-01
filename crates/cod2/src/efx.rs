@@ -29,6 +29,8 @@ pub enum Kind {
     CameraShake = 10,
     Flash = 11,
     Cloud = 12,
+    /// CoD1's alone: no CoD2 keyword names it.
+    Sound,
 }
 
 impl Kind {
@@ -65,6 +67,7 @@ impl Kind {
             Kind::CameraShake => "CameraShake",
             Kind::Flash => "Flash",
             Kind::Cloud => "Cloud",
+            Kind::Sound => "Sound",
         }
     }
 

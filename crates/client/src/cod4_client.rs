@@ -2103,7 +2103,7 @@ impl Cod4Client {
         // 0x498380), off the zones' xmodels.
         let phys = self.session.physics.fx_models(scene.render_time);
         for m in cx.fx.models(cx.time).into_iter().chain(phys) {
-            let handle = (self.found).model(cx, &m.model, || self.models.get(&m.model));
+            let handle = (self.found).model(cx, &m.model, || self.models.get(&*m.model));
             let Some(model) = handle else {
                 continue;
             };
