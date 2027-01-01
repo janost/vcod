@@ -132,9 +132,12 @@ impl Cod2Level {
             ps!("offHandIndex"),
             u32::from(host.cod2().clients[slot].offhand),
         );
+        // `ClientEndFrame`'s playing arm alone copies `setViewModel`'s word (0x80f76b2).
+        let watches = (pm_type::SPECTATOR..=pm_type::INTERMISSION).contains(&p.ps.pm_type);
+        let hands = host.clients.get(slot).filter(|_| !watches);
         set(
             ps!("viewmodelIndex"),
-            host.clients.get(slot).map(|c| c.viewmodel).unwrap_or(0) as u32,
+            hands.map_or(0, |c| c.viewmodel) as u32,
         );
         let shock = host.clients.get(slot).map_or([0; 3], |c| c.life.shellshock);
         set(ps!("shellshockIndex"), shock[0] as u32);
@@ -142,7 +145,7 @@ impl Cod2Level {
         set(ps!("shellshockDuration"), shock[2] as u32);
         // The use pass runs in the playing arm only: a spectator keeps `ClientSpawn`'s 0
         // (cod2-protocol.md 15.6). A dead body's pass resets it to -1 (cod2-turrets.md 14).
-        if (pm_type::SPECTATOR..=pm_type::INTERMISSION).contains(&p.ps.pm_type) {
+        if watches {
             set(ps!("cursorHintString"), 0);
         }
         // `PM_Weapon`'s half of the playerstate.

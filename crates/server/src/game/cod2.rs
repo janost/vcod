@@ -1661,8 +1661,8 @@ impl Cod2Level {
         };
         self.rt.host.set_following(slot, None);
         // `ClientSpawn` ends in `ClientThink_real` on the last cmd, `commandTime` 100 ms back
-        // (0x80f9492): the first anims with no weapon up yet, a dead one's eye on its way down.
-        if matches!(pm, pm_type::NORMAL | pm_type::DEAD) {
+        // (0x80f9492): a spectator's eye at 0, a dead one's on its way down, none at the intermission.
+        if pm != pm_type::INTERMISSION {
             let cmd = UserCmd2 {
                 server_time: now,
                 ..p.oldcmd

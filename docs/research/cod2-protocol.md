@@ -3722,6 +3722,16 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   brush trigger but a look-at one the bit.
 - A spectator's `groundEntityNum` reads 0 (no ground trace runs for it).
   VERIFIED live. vcod sends 0, not pmove's 1023.
+- His first snapshot reads `viewHeightCurrent` and `viewHeightTarget` 0,
+  `offHandIndex` 0 and `viewmodelIndex` 0, the intermission's 60, 60, 0 and 0.
+  VERIFIED (recordings off retail's server). `ClientSpawn` clears the
+  `gclient` but for 0x26a8..0x27a8 (0x80f928f), stores 60 (0x80f9396) and ends
+  in `ClientThink_real` on the last cmd (0x80f9492). That runs
+  `SpectatorThink`'s pmove, which holds the eye at 0 (0x80e4711), and returns
+  early at the intermission (0x80f5e1b). `setViewModel`'s word (+0x273c)
+  outlives the spawn; only `ClientEndFrame`'s playing arm copies it into the
+  playerstate (0x80f76b2), and the other two store 0 (0x80f68b5, 0x80f6998).
+  VERIFIED (the instructions).
 - A playing client's `viewmodelIndex` is its `setViewModel` model (103 on
   mp_carentan's axis player: configstring 437,
   `xmodel/viewmodel_hands_german`), and its `cursorHintString` -1, from

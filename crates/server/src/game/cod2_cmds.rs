@@ -977,6 +977,46 @@ mod tests {
         assert_eq!(forced.as_deref(), Some("-1"), "he left");
     }
 
+    /// `ClientSpawn` (0x80f910e): the first snapshot after a life, recordings off retail's server.
+    #[test]
+    fn a_player_who_leaves_the_world_starts_afresh() {
+        use crate::game::script::MenuRef;
+        let Some((mut level, now)) = level() else {
+            return;
+        };
+        let sent = |level: &Cod2Level| {
+            let w = level.wire_playerstate(0, 2).unwrap();
+            let height = f32::from_bits(w.f[vcod_cod2::ps!("viewHeightCurrent")]);
+            let rest = [
+                w.f[vcod_cod2::ps!("pm_type")],
+                w.f[vcod_cod2::ps!("viewHeightTarget")],
+                w.f[vcod_cod2::ps!("offHandIndex")],
+                w.f[vcod_cod2::ps!("viewmodelIndex")],
+            ];
+            (height, rest)
+        };
+        let (height, [pm, target, offhand, hands]) = sent(&level);
+        assert_eq!((height, pm, target), (60.0, 0, 60), "alive");
+        assert!(offhand != 0 && hands != 0, "alive: {offhand} {hands}");
+        level.menu_response(0, &MenuRef::Name("team_britishgerman".into()), "spectator");
+        level.run_frame(now + 50);
+        assert_eq!(sent(&level), (0.0, [4, 0, 0, 0]), "a spectator");
+        level.rt.set_client_state_for_test(0, "intermission");
+        level
+            .rt
+            .host
+            .client_spawns
+            .push(crate::game::host::SpawnRequest {
+                slot: 0,
+                origin: [0.0; 3],
+                yaw_deg: 0.0,
+                angles: [0.0; 3],
+                mode: crate::game::host::SpawnMode::Intermission,
+            });
+        level.run_frame(now + 100);
+        assert_eq!(sent(&level), (60.0, [5, 60, 0, 0]), "the intermission");
+    }
+
     /// A move's first cmd is a delta off the playerstate its client was sent.
     #[test]
     fn the_cmd_source_is_the_sent_playerstates() {
