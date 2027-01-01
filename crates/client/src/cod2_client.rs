@@ -297,6 +297,7 @@ impl Cod2Client {
             laps.finish();
         }
         self.draw.light_limit = Some(cx.shell.cvar_i32("r_dlightLimit").max(0) as usize);
+        s.passed().for_each(|snap| self.draw.pass(snap));
         self.draw.draw(&f, weapons, cx.fs, cx.r);
         cod2_world_hud::read_depth_tests(self.icon_depth.of(cx.fs), f.configstrings, cx.fs);
         let vm_prof = crate::frame_prof::span(crate::frame_prof::Stage::Vm);
@@ -345,6 +346,9 @@ impl Cod2Client {
         self.hud.dvars = cod2_hud::HudDvars::read(shell, |c| shell.key_text(c, cx.localized));
         self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
         self.hud.address = s.server().map(|a| a.to_string());
+        if !s.predicting() {
+            self.hud.player.pass(s.passed(), self.hud.view.1, f.time_ms);
+        }
         self.hud.objective = shell
             .cvar("cg_objectiveText")
             .unwrap_or_default()
