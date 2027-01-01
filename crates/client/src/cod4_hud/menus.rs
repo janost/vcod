@@ -3,6 +3,7 @@
 //! mantle line and its icon, 113 the invalid command line.
 
 use vcod_cod4::menuexp;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::pmove::pmf;
 use vcod_cod4::ps_word;
@@ -51,15 +52,14 @@ const BUTTON_HOLD_BREATH: u32 = 0x2000;
 /// `weapClass` 9, an item.
 const WEAPCLASS_ITEM: i32 = 9;
 
-/// `CG_SetInvalidCmdHint`'s type: 67 `EV_NO_FRAG_GRENADE_HINT`, 68 `_SPECIAL_`, 69
-/// `EV_TARGET_TOO_CLOSE_HINT`, 70 `EV_TARGET_NOT_ENOUGH_CLEARANCE`, 71 `EV_LOCKON_REQUIRED_HINT`.
-fn invalid_cmd_of_event(id: u32) -> Option<u8> {
-    Some(match id {
-        67 => 2,
-        68 => 3,
-        69 => 7,
-        70 => 9,
-        71 => 8,
+/// `CG_SetInvalidCmdHint`'s type.
+fn invalid_cmd_of_event(event: Event) -> Option<u8> {
+    Some(match event {
+        Event::NoFragGrenadeHint => 2,
+        Event::NoSpecialGrenadeHint => 3,
+        Event::TargetTooCloseHint => 7,
+        Event::TargetNotEnoughClearance => 9,
+        Event::LockonRequiredHint => 8,
         _ => return None,
     })
 }
@@ -149,7 +149,7 @@ impl Cod4Hud {
     /// `cg_invalidCmdHintDuration`.
     pub(super) fn update_hints(&mut self, fired: &[Fired], now: i32) {
         for f in fired.iter().filter(|f| f.entity.is_none()) {
-            if let Some(k) = invalid_cmd_of_event(f.id)
+            if let Some(k) = invalid_cmd_of_event(f.event)
                 && self.invalid_cmd.map(|(old, _)| old) != Some(k)
             {
                 self.invalid_cmd = Some((k, now));

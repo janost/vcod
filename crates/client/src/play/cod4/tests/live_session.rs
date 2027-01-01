@@ -208,7 +208,7 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
             fired_late += s
                 .take_fired()
                 .iter()
-                .filter(|f| shed && f.name.starts_with("EV_FIRE_WEAPON"))
+                .filter(|f| shed && f.event.is_shot())
                 .count();
             max_len = max_len.max(s.client().snapshots.len());
             let scene = s.scene();

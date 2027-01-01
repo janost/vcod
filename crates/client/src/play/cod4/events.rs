@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use glam::Vec3;
 use vcod_cod4::net::delta::EntityState;
-use vcod_cod4::net::events::event_name;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
 use vcod_cod4::net::parse::{Client, Snapshot};
 use vcod_cod4::pmove as pm;
@@ -14,8 +14,8 @@ use vcod_cod4::{es_word, ps_word};
 
 use super::scene::{self, APOS, POS, predicts, trajectory, weapon_name};
 use super::{
-    Cod4Session, ET_EVENTS, ET_GENERAL, ET_MG42, ET_MISSILE, ET_PLAYER, EV_OBITUARY, Source,
-    client_name, client_perks, weapon_list,
+    Cod4Session, ET_EVENTS, ET_GENERAL, ET_MG42, ET_MISSILE, ET_PLAYER, Source, client_name,
+    client_perks, weapon_list,
 };
 use crate::cod4_fx::Aim;
 use crate::play::cod4_input::Cod4Input;
@@ -24,8 +24,7 @@ use crate::play::cod4_predict::{Ring, ShotAim, new_events};
 /// One event fired this step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fired {
-    pub id: u32,
-    pub name: &'static str,
+    pub event: Event,
     /// The entity it rode, `None` for the playerstate's ring.
     pub entity: Option<u32>,
     pub server_time: i32,
@@ -52,10 +51,10 @@ pub struct Fired {
 pub(super) fn force_stance(input: &mut Cod4Input, fired: &[Fired]) {
     use crate::play::cod4_input::Stance;
     for f in fired.iter().filter(|f| f.entity.is_none()) {
-        input.set_stance(match f.name {
-            "EV_STANCE_FORCE_STAND" => Stance::Stand,
-            "EV_STANCE_FORCE_CROUCH" => Stance::Crouch,
-            "EV_STANCE_FORCE_PRONE" => Stance::Prone,
+        input.set_stance(match f.event {
+            Event::StanceForceStand => Stance::Stand,
+            Event::StanceForceCrouch => Stance::Crouch,
+            Event::StanceForceProne => Stance::Prone,
             _ => continue,
         });
     }
@@ -138,10 +137,7 @@ impl Cod4Session {
                 l.ps.command_time
             });
         let dt = now.server_time - prev.server_time;
-        for f in fired
-            .iter_mut()
-            .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
-        {
+        for f in fired.iter_mut().filter(|f| f.event.is_shot()) {
             let Some(d) = self.level_def(f.weapon) else {
                 continue;
             };
@@ -245,10 +241,9 @@ fn walk_snapshot(
     let t = s.server_time.raw();
     // One ring slot's event and parm, of `ent`'s ring or the playerstate's.
     let slot = |(id, parm): (u32, u32), ent: Option<&EntityState>| {
-        let name = event_name(id).filter(|_| id != 0)?;
+        let event = Event::from_wire(id).filter(|_| id != 0)?;
         Some(Fired {
-            id,
-            name,
+            event,
             entity: ent.map(EntityState::number),
             server_time: t,
             parm,
@@ -293,10 +288,10 @@ fn walk_snapshot(
                 continue;
             }
             let id = e.etype() - ET_EVENTS;
-            if let Some(name) = event_name(id) {
+            let event = Event::from_wire(id);
+            if let Some(event) = event {
                 fired.push(Fired {
-                    id,
-                    name,
+                    event,
                     entity: Some(n),
                     server_time: t,
                     parm: e.0[es_word!(ET_EVENTS, "eventParm")],
@@ -308,7 +303,7 @@ fn walk_snapshot(
                     ps_eflags: s.ps.word(ps_word!("eFlags")),
                 });
             }
-            if id == EV_OBITUARY {
+            if event == Some(Event::Obituary) {
                 let who = |k: u32| {
                     s.client(k)
                         .map_or_else(|| format!("entity {k}"), client_name)
@@ -380,7 +375,7 @@ mod tests {
     #[test]
     fn a_new_view_starts_from_the_ring_it_finds() {
         let fire = (1..)
-            .find(|&id| event_name(id) == Some("EV_FIRE_WEAPON"))
+            .find(|&id| Event::from_wire(id) == Some(Event::FireWeapon))
             .unwrap();
         let snap = |client: u32, spawn: i32, seq: u32| {
             let mut ps = vcod_cod4::net::delta::PlayerState::default();

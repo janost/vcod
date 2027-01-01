@@ -4,6 +4,7 @@
 //! 0x44fe20) and the gun spring keep its constants.
 
 use glam::Vec3;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::pmove::aim::{self, AimKeys, AimState, DamageKick, ViewKick};
 use vcod_cod4::pmove::weapon::WeaponDefs;
 use vcod_cod4::pmove::{Bob, PlayerState};
@@ -30,14 +31,6 @@ pub fn kick_def(raw: &[u8]) -> KickDef {
             .unwrap_or_default()
     };
     KickDef::from_lookup(&field, [1828, 1756].map(|o| f32::from_le_bytes(word(o))))
-}
-
-/// `G_PlayerEvent`'s list, whose events run `CG_FireWeapon`'s recoil for the own body.
-pub fn is_fire(name: &str) -> bool {
-    matches!(
-        name,
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42"
-    )
 }
 
 /// `otherFlags` 4: the playerstate is our own view, whose kick steps
@@ -84,18 +77,20 @@ impl Cod4Kick {
 
     /// `CG_EntityEvent` (0x435e43 and 0x435eb7): a plain landing dips by its parm, a hurt one by
     /// the fall height its parm's share of the fall damage range gives.
-    pub fn land(&mut self, name: &str, parm: u32, fall_heights: (f32, f32), now: i32) {
-        if name.starts_with("EV_LANDING_PAIN_") {
-            let (lo, hi) = fall_heights;
-            let h = (hi - lo) * parm as f32 * 0.01 + lo;
-            if h > 12.0 {
-                let dip = (((h - 12.0) / 26.0 * 4.0 + 4.0) as i32).min(24);
-                if dip > 0 {
-                    self.land = (-(dip as f32), now);
+    pub fn land(&mut self, event: Event, parm: u32, fall_heights: (f32, f32), now: i32) {
+        match event.landing() {
+            Some((_, true)) => {
+                let (lo, hi) = fall_heights;
+                let h = (hi - lo) * parm as f32 * 0.01 + lo;
+                if h > 12.0 {
+                    let dip = (((h - 12.0) / 26.0 * 4.0 + 4.0) as i32).min(24);
+                    if dip > 0 {
+                        self.land = (-(dip as f32), now);
+                    }
                 }
             }
-        } else if name.starts_with("EV_LANDING_") {
-            self.land = (-(parm as f32), now);
+            Some((_, false)) => self.land = (-(parm as f32), now),
+            None => {}
         }
     }
 
@@ -275,13 +270,13 @@ mod tests {
     #[test]
     fn the_landing_dips() {
         let mut k = Cod4Kick::default();
-        k.land("EV_LANDING_DIRT", 8, (128.0, 300.0), 1000);
+        k.land(Event::LandingDirt, 8, (128.0, 300.0), 1000);
         assert_eq!(eye_dip(k.landing(1150)), -8.0);
         assert_eq!(gun_dip(k.landing(1150)), -2.0);
         assert_eq!(eye_dip(k.landing(1450)), 0.0);
-        k.land("EV_LANDING_PAIN_DIRT", 100, (128.0, 300.0), 2000);
+        k.land(Event::LandingPainDirt, 100, (128.0, 300.0), 2000);
         assert_eq!(k.landing(2000).0, -24.0);
-        k.land("EV_LANDING_DIRT", 8, (128.0, 300.0), i32::MAX);
+        k.land(Event::LandingDirt, 8, (128.0, 300.0), i32::MAX);
         assert_eq!(eye_dip(k.landing(i32::MIN + 149)), -8.0, "over the wrap");
     }
 }
