@@ -1296,6 +1296,15 @@ fn directed(pos: Vec3, dir: Vec3) -> SpawnAt {
     }
 }
 
+/// An effect along the normal of a bounce or a blast, which no chance turns (0x436af0, 0x436b9b,
+/// 0x55fa30).
+fn on_normal(pos: Vec3, normal: Vec3) -> SpawnAt {
+    SpawnAt::Oriented {
+        pos,
+        axis: offset_frame(normal, true),
+    }
+}
+
 /// Over a body's origin, where its weapon flash plays when no posed body gives a `tag_flash`.
 const FLASH_HEIGHT: f32 = 56.0;
 
@@ -1396,7 +1405,7 @@ pub fn event_effects(
         "EV_GRENADE_BOUNCE" => {
             let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(n)) = impacts.nonflesh.get(8).and_then(|r| r.get(surf)) {
-                out.push((n.clone(), directed(f.origin, normal), None));
+                out.push((n.clone(), on_normal(f.origin, normal), None));
             }
         }
         "EV_GRENADE_EXPLODE"
@@ -1415,10 +1424,10 @@ pub fn event_effects(
                     )
                 })
             {
-                out.push((n, directed(f.origin, normal), None));
+                out.push((n, on_normal(f.origin, normal), None));
             }
             if let Some(n) = weapon.and_then(|w| w.effects.get("projExplosionEffect")) {
-                out.push((n.clone(), directed(f.origin, normal), None));
+                out.push((n.clone(), on_normal(f.origin, normal), None));
             }
         }
         "EV_PLAY_FX" => {
@@ -2292,7 +2301,7 @@ impl Cod4Effects {
         self.rand.unit()
     }
 
-    /// 0x458810: an effect along a normal is turned about it by chance.
+    /// 0x458810: a bullet's impact is turned about the normal by chance.
     fn rolled(&mut self, at: SpawnAt) -> SpawnAt {
         let SpawnAt::Directed { pos, dir } = at else {
             return at;
@@ -3416,13 +3425,18 @@ pub(crate) mod tests {
         e
     }
 
-    /// `EV_PLAY_FX` hands on all three axes of its entity's angles; a hit has a normal alone, and
-    /// each is turned about it by chance (0x458810).
+    /// `EV_PLAY_FX` hands on all three axes of its entity's angles; the others have a normal alone.
+    /// Chance turns a bullet's impact about it (0x458810), no bounce or blast (0x55fa30).
     #[test]
     fn an_event_gives_its_effect_its_axes() {
         let mut e = Cod4Effects::new(&[], Arc::new(HashMap::new()), "");
         e.names.insert(key("t"));
-        e.impacts.nonflesh = vec![vec![Some("t".into())]; 9];
+        e.impacts.nonflesh = vec![vec![Some("t".into())]; 12];
+        let bullet = WeaponAv {
+            impact_type: 1,
+            ..WeaponAv::default()
+        };
+        e.weapons = Arc::new(HashMap::from([("w".to_string(), bullet)]));
         let mut axes = |name: &'static str| {
             let yaw = 110f32.to_bits();
             let f = Fired {
@@ -3433,12 +3447,12 @@ pub(crate) mod tests {
                 parm: 5,
                 origin: Vec3::ZERO,
                 state: Some(ent(0, 70, &[("lerp.apos.trBase[1]", yaw)])),
-                weapon: 0,
+                weapon: 1,
                 perks: 0,
                 aim: None,
                 ps_eflags: 0,
             };
-            let p = e.plays(&f, &[], &|_| "t".into(), &HashMap::new(), None);
+            let p = e.plays(&f, &["w".into()], &|_| "t".into(), &HashMap::new(), None);
             let SpawnAt::Oriented { axis, .. } = p[0].at else {
                 panic!("{name}: {:?}", p[0].at);
             };
@@ -3446,7 +3460,13 @@ pub(crate) mod tests {
         };
         let [_, left, up] = axes("EV_PLAY_FX");
         assert!(left.abs_diff_eq(Vec3::new(-0.9397, -0.342, 0.0), 1e-3) && up == Vec3::Z);
-        let hits = [0; 8].map(|_| axes("EV_GRENADE_BOUNCE"));
+        for name in ["EV_GRENADE_BOUNCE", "EV_GRENADE_EXPLODE"] {
+            for _ in 0..2 {
+                // the frame a retail client had for a frag on the ground
+                assert_eq!(axes(name), [Vec3::Z, -Vec3::Y, Vec3::X], "{name}");
+            }
+        }
+        let hits = [0; 8].map(|_| axes("EV_BULLET_HIT"));
         for [f, l, u] in hits {
             assert!(
                 f == hits[0][0] && f.cross(l).abs_diff_eq(u, 1e-5),
