@@ -46,6 +46,7 @@ impl App {
             world,
             weapons,
             scene,
+            walk,
             events,
             predicted_events,
             clock,
@@ -67,6 +68,7 @@ impl App {
         let Viewer { p, drawn, .. } = viewer;
         let render_time = drawn.map(|d| d.now);
         let newest = net.snapshots().newest();
+        let walked = walk.frame(net.snapshots(), drawn.map(|d| (d.a, d.b)));
         // The newest snapshot's movers, which the prediction and the cgame's entity clip meet.
         let movers = newest.map(|s| {
             let movers = pmove::movers::SnapshotMovers::from_entities(p, &s.entities);
@@ -96,7 +98,7 @@ impl App {
             intermission_roll,
             death,
         } = cx.pose(
-            prof, r, net, cam, input, world, weapons, scene, drawn_pos, seat_frac, viewer,
+            prof, r, net, cam, input, world, weapons, scene, drawn_pos, seat_frac, viewer, &walked,
         );
 
         let (seat_now, predicted, view_ps, evs) = cx.predict(
@@ -113,6 +115,7 @@ impl App {
             join,
             world,
             weapons,
+            &walked,
             events,
             predicted_events,
             drawn_pos,
@@ -206,6 +209,7 @@ impl App {
             looped_fx,
             missile_trails,
             vehicle_trails,
+            &walked,
             &mut built,
             view_roll,
         );
@@ -557,6 +561,7 @@ struct LiveCx<'a> {
 
 impl LiveCx<'_> {
     /// Poses the drawn pair's entities and puts the camera on it.
+    #[expect(clippy::too_many_arguments)]
     fn pose(
         &mut self,
         prof: &mut frame_prof::Span,
@@ -570,6 +575,7 @@ impl LiveCx<'_> {
         drawn_pos: &mut HashMap<u32, Vec3>,
         seat_frac: &mut f32,
         viewer: Viewer,
+        walked: &play::walk::Walked,
     ) -> Posed {
         let Viewer {
             drawn,
@@ -607,14 +613,22 @@ impl LiveCx<'_> {
             let seat_body = b.ps.get(p, PsField::PmType) != 5
                 && play::seat::of_snapshot(p, b)
                     .is_some_and(|(seat, ..)| play::seat::own_body_drawn(seat, *seat_frac));
-            let view_body = b.ps.get(p, PsField::PmFlags) & net::flags::PMF_VIEW_BODY != 0;
-            let own_pair = view_body.then(|| {
+            let view_body = |s: &net::snapshot::Snapshot| {
+                s.ps.get(p, PsField::PmFlags) & net::flags::PMF_VIEW_BODY != 0
+            };
+            let own_pair = view_body(b).then(|| {
                 (
                     play::seat::own_body(p, &a.ps),
                     play::seat::own_body(p, &b.ps),
                 )
             });
             let view = |s, own| entities::SnapView { snap: s, own };
+            let own_bodies: Vec<_> = (walked.next.iter())
+                .map(|s| view_body(s).then(|| play::seat::own_body(p, &s.ps)))
+                .collect();
+            let next: Vec<_> = (walked.next.iter().zip(&own_bodies))
+                .map(|(s, own)| view(s, own.as_ref()))
+                .collect();
             let mut built = entities::build_instances(
                 scene,
                 (
@@ -622,6 +636,7 @@ impl LiveCx<'_> {
                     view(b, own_pair.as_ref().map(|o| &o.1)),
                     f,
                 ),
+                (&walked.current, &next),
                 now,
                 net.snapshots()
                     .newest()
@@ -688,6 +703,7 @@ impl LiveCx<'_> {
         join: &mut Box<play::join::Join>,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
+        walked: &play::walk::Walked,
         events: &mut play::events::SnapshotEvents,
         predicted_events: &mut play::events::PredictedEvents,
         drawn_pos: &mut HashMap<u32, Vec3>,
@@ -801,24 +817,27 @@ impl LiveCx<'_> {
         if let (Some(hud), Some(newest)) = (&mut self.hud, net.snapshots().newest()) {
             let own = pmove::predict::on_foot(pm_type) && predicted.is_some();
             let cg_snap = drawn.map_or(newest, |d| d.a);
+            let now = drawn.map_or(0, |d| d.now);
+            let spawn = |s: &net::snapshot::Snapshot| {
+                (s.ps.get(p, PsField::ClientNum), s.ps.arrays.stats[5])
+            };
+            // Of a followed player each snapshot's hit, but for those his spawn cleared.
+            for s in (walked.current.iter()).filter(|s| !own && spawn(s) == spawn(newest)) {
+                hud.feed_damage(p, &s.ps, now, s.server_time.raw());
+            }
             let fed = if own { newest } else { cg_snap };
-            hud.feed_damage(
-                p,
-                &fed.ps,
-                drawn.map_or(0, |d| d.now),
-                cg_snap.server_time.raw(),
-            );
+            hud.feed_damage(p, &fed.ps, now, cg_snap.server_time.raw());
         }
         // Before the view: a quake or a landing moves the frame it arrives on (cgame 0x30033c14,
         // 0x30033d9b).
         prof.next(frame_prof::Stage::Events);
         let mut evs = Vec::new();
-        if let Some(newest) = net.snapshots().newest() {
+        if net.snapshots().newest().is_some() {
             let own = ps_client == client_num && !demo;
             evs = play::events::frame_events(
                 predicted_events,
                 events,
-                (newest, drawn.map(|d| d.a)),
+                walked,
                 p,
                 (!demo).then_some(client_num),
                 own && pmove::predict::predictable(pm_type),
@@ -841,9 +860,7 @@ impl LiveCx<'_> {
                     .get(&ev.entity_num)
                     .copied()
                     .unwrap_or(Vec3::from(ev.pos));
-                if let Some(q) =
-                    play::quake::from_event(p, ev, newest.entities.get(&ev.entity_num), body)
-                {
+                if let Some(q) = play::quake::from_event(p, ev, body) {
                     view.start_quake(q, now);
                 }
                 if ev.client_num == ps_client
@@ -1281,6 +1298,7 @@ impl LiveCx<'_> {
         looped_fx: &mut fx::looped::LoopedFx,
         missile_trails: &mut fx::missile_trails::MissileTrails,
         vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
+        walked: &play::walk::Walked,
         built: &mut entities::BuiltScene,
         view_roll: f32,
     ) -> (Vec3, Vec3, Vec3, Instant) {
@@ -1377,7 +1395,9 @@ impl LiveCx<'_> {
             }
             let slot = fx::registry::BOLT_MISSILE;
             let tag = fx::registry::bolt_tag(&[], &p.cs, slot).expect("a fixed tag");
-            let trails = missile_trails.frame(b, p, weapons, |n| scene.tag_pose(self.fs, n, tag));
+            let trails = missile_trails.frame(b, &walked.next, p, weapons, |n| {
+                scene.tag_pose(self.fs, n, tag)
+            });
             for (entity, path, pose) in trails {
                 let bolt = fx::sim::TagBolt { entity, slot };
                 let from = scene.drawn_origin(entity);

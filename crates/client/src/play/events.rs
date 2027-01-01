@@ -8,6 +8,7 @@ use vcod_common::net::snapshot::{Snapshot, ViewOwner};
 use vcod_common::pmove::predict::Predicted;
 
 use super::input::Stance;
+use super::walk::Walked;
 
 /// How many sequences back a played event is remembered: Q3's
 /// `MAX_PREDICTED_EVENTS`. Divides 256, so `seq % REMEMBERED` survives the wrap.
@@ -106,7 +107,7 @@ impl PredictedEvents {
     }
 }
 
-/// One pass over the snapshots' events.
+/// What one pass over the snapshots' events has played.
 #[derive(Default)]
 struct Pass {
     tracker: EventTracker,
@@ -114,16 +115,16 @@ struct Pass {
 }
 
 impl Pass {
-    /// A view that starts over plays nothing of the ring it comes with
+    /// The playerstate's ring. A view that starts over plays nothing of the one it comes with
     /// (cod11-spectator-follow.md 11.1).
-    fn drain(&mut self, snap: &Snapshot, p: &Cod1Wire) -> Vec<(Option<i32>, GameEvent)> {
+    fn drain_ps(&mut self, snap: &Snapshot, p: &Cod1Wire) -> Vec<(i32, GameEvent)> {
         let owner = ViewOwner::of(p, snap);
         let was = self.owner.replace(owner);
-        let mut out = self.tracker.drain_seq(snap, p);
-        if was.is_some_and(|was| owner.starts_over(was)) {
-            out.retain(|(seq, _)| seq.is_none());
+        let out = self.tracker.drain_ps(snap, p);
+        match was {
+            Some(was) if owner.starts_over(was) => Vec::new(),
+            _ => out,
         }
-        out
     }
 }
 
@@ -133,31 +134,53 @@ impl Pass {
 pub struct SnapshotEvents {
     next: Pass,
     current: Pass,
-    /// The message `current` last read: `cg.snap` never goes back.
-    reached: Option<u32>,
 }
 
 impl SnapshotEvents {
-    /// `own` is our clientNum, whose ring the prediction reads as it arrives; `None` in a demo.
+    /// `own` is our clientNum, `None` in a demo. The prediction reads our ring, once a frame and
+    /// off the newest snapshot alone (`CG_PredictPlayerState`, 0x30029a3f), as it arrives.
     fn drain(
         &mut self,
-        newest: &Snapshot,
-        cg_snap: Option<&Snapshot>,
+        walked: &Walked,
         p: &Cod1Wire,
         own: Option<i32>,
     ) -> Vec<(Option<i32>, GameEvent)> {
-        let ahead = |(seq, ev): &(Option<i32>, GameEvent)| match seq {
-            Some(_) => own == Some(ev.client_num),
-            None => plays_ahead(ev.event),
-        };
         let mut out = Vec::new();
-        if let Some(snap) = cg_snap.filter(|s| self.reached.is_none_or(|m| s.message_num > m)) {
-            self.reached = Some(snap.message_num);
-            out = self.current.drain(snap, p);
-            out.retain(|e| !ahead(e));
+        let mut reached = walked.current.iter().copied().peekable();
+        for (i, snap) in walked.arrived.iter().enumerate() {
+            while let Some(s) = reached.next_if(|s| s.message_num < snap.message_num) {
+                self.reach(s, p, own, &mut out);
+            }
+            let ents = self.next.tracker.drain_entities(snap, p).into_iter();
+            out.extend(ents.filter(|e| plays_ahead(e.event)).map(|e| (None, e)));
+            if i + 1 == walked.arrived.len() {
+                let ring = self.next.drain_ps(snap, p).into_iter();
+                out.extend(
+                    ring.filter(|(_, e)| own == Some(e.client_num))
+                        .map(|(seq, e)| (Some(seq), e)),
+                );
+            }
         }
-        out.extend(self.next.drain(newest, p).into_iter().filter(ahead));
+        for s in reached {
+            self.reach(s, p, own, &mut out);
+        }
         out
+    }
+
+    fn reach(
+        &mut self,
+        snap: &Snapshot,
+        p: &Cod1Wire,
+        own: Option<i32>,
+        out: &mut Vec<(Option<i32>, GameEvent)>,
+    ) {
+        let ents = self.current.tracker.drain_entities(snap, p).into_iter();
+        out.extend(ents.filter(|e| !plays_ahead(e.event)).map(|e| (None, e)));
+        let ring = self.current.drain_ps(snap, p).into_iter();
+        out.extend(
+            ring.filter(|(_, e)| own != Some(e.client_num))
+                .map(|(seq, e)| (Some(seq), e)),
+        );
     }
 }
 
@@ -167,7 +190,7 @@ impl SnapshotEvents {
 pub fn frame_events(
     tracked: &mut PredictedEvents,
     snaps: &mut SnapshotEvents,
-    (newest, cg_snap): (&Snapshot, Option<&Snapshot>),
+    walked: &Walked,
     p: &Cod1Wire,
     own: Option<i32>,
     predicting: bool,
@@ -187,7 +210,11 @@ pub fn frame_events(
                 .map(|(_, event, parm)| game_event(pred, ps_client, event, parm)),
         );
     }
-    for (seq, ev) in snaps.drain(newest, cg_snap, p, own) {
+    for (seq, mut ev) in snaps.drain(walked, p, own) {
+        // The view left him since: what was the view's plays on his body.
+        if seq.is_some() && ev.client_num != ps_client {
+            ev.entity_num = ev.client_num as u32;
+        }
         let own_slot = seq.filter(|_| ours && ev.client_num == ps_client);
         if own_slot.is_some_and(|s| !tracked.filter_snapshot(s, ev.event)) {
             continue;
@@ -282,8 +309,10 @@ pub fn game_event(pred: &Predicted, client_num: i32, event: i32, parm: i32) -> G
 
 #[cfg(test)]
 mod tests {
+    use super::super::walk::SnapshotWalk;
     use super::*;
     use crate::fx::registry::{EV_FIRE_WEAPON as FIRE, EV_PAIN as PAIN, EV_RELOAD as RELOAD};
+    use vcod_common::net::snapshot::SnapshotRing;
 
     const PICKUP: i32 = 20;
 
@@ -425,7 +454,8 @@ mod tests {
     fn events_wait_for_the_drawn_snapshot_but_for_shots_and_our_own_ring() {
         use vcod_common::net::event_ids::{EV_BULLET_HIT_LARGE, EV_PLAY_FX};
         use vcod_common::net::msg::{EntityState, EsField, PlayerState, PsField};
-        let p = &vcod_common::net::protocol::PROTOCOL_V1;
+        use vcod_common::net::protocol::PROTOCOL_V1;
+        let p = &PROTOCOL_V1;
         let snap = |num: u32, ps: i32| {
             let mut ps_now = PlayerState::null(p);
             ps_now.set(p, PsField::ClientNum, ps);
@@ -447,19 +477,25 @@ mod tests {
                 clients: Default::default(),
             }
         };
+        // A frame that reads `arrives` and draws from message `at` on.
+        #[derive(Default)]
+        struct Frames(SnapshotRing, SnapshotWalk, SnapshotEvents);
+        impl Frames {
+            fn frame(&mut self, arrives: Vec<Snapshot>, at: u32, own: Option<i32>) -> Vec<i32> {
+                let Frames(ring, walk, snaps) = self;
+                arrives.into_iter().for_each(|s| ring.insert(s));
+                let at = ring.get(at).unwrap();
+                let walked = walk.frame(ring, Some((at, ring.newest().unwrap())));
+                let evs = snaps.drain(&walked, &PROTOCOL_V1, own);
+                evs.iter().map(|(_, ev)| ev.event).collect()
+            }
+        }
         let events = |own: i32, ps: i32| {
-            let (mut snaps, first, second) = (SnapshotEvents::default(), snap(0, ps), snap(1, ps));
-            assert!(snaps.drain(&first, Some(&first), p, Some(own)).is_empty());
-            let frame = |snaps: &mut SnapshotEvents, at| {
-                let evs = snaps.drain(&second, Some(at), p, Some(own));
-                evs.iter().map(|(_, ev)| ev.event).collect::<Vec<_>>()
-            };
-            let arrived = frame(&mut snaps, &first);
-            let reached = frame(&mut snaps, &second);
-            assert!(
-                frame(&mut snaps, &first).is_empty(),
-                "the clock stepped back"
-            );
+            let (mut f, own) = (Frames::default(), Some(own));
+            assert!(f.frame(vec![snap(0, ps)], 0, own).is_empty());
+            let arrived = f.frame(vec![snap(1, ps)], 0, own);
+            let reached = f.frame(vec![], 1, own);
+            assert!(f.frame(vec![], 0, own).is_empty(), "the clock stepped back");
             (arrived, reached)
         };
         assert_eq!(
@@ -474,7 +510,7 @@ mod tests {
         );
 
         for own in [None, Some(3)] {
-            let mut snaps = SnapshotEvents::default();
+            let mut f = Frames::default();
             for (num, seq, ps, spawns, plays, case) in [
                 (2, 40, 5, 0, 0, "the first view"),
                 (3, 41, 5, 0, 1, "his shot"),
@@ -489,10 +525,54 @@ mod tests {
                     s.ps.set(p, f, RELOAD);
                 }
                 s.ps.arrays.stats[5] = spawns;
-                let played = snaps.drain(&s, Some(&s), p, own).len();
+                let played = f.frame(vec![s], num, own).len();
                 assert_eq!(played, plays, "{case}, own {own:?}");
             }
         }
+
+        // Frames longer than a snapshot (0x300302c0). Message 1 alone has the effect and the hit.
+        let at = |num: u32, mut s: Snapshot, seq: i32| {
+            s.message_num = num;
+            s.ps.set(p, PsField::EventSequence, seq);
+            s
+        };
+        let both = [EV_BULLET_HIT_LARGE, EV_PLAY_FX];
+        let mut f = Frames::default();
+        assert_eq!(f.frame(vec![at(1, snap(1, 5), 0)], 1, None), both);
+        assert_eq!(
+            f.frame(vec![at(2, snap(0, 5), 0), at(3, snap(1, 5), 0)], 3, None),
+            both,
+            "gone and back at its number in one frame"
+        );
+        assert_eq!(
+            f.frame(
+                vec![
+                    at(4, snap(0, 5), 0),
+                    at(5, snap(1, 5), 0),
+                    at(6, snap(0, 5), 0)
+                ],
+                6,
+                None
+            ),
+            both,
+            "come and gone in one frame"
+        );
+        let stall = |f: &mut Frames, own| {
+            let ring = (7..27).map(|n| at(n, snap(0, 5), n as i32 - 6)).collect();
+            f.frame(ring, 26, own).len()
+        };
+        assert_eq!(
+            stall(&mut f, None),
+            20,
+            "a followed player's ring, each snapshot's"
+        );
+        let mut f = Frames::default();
+        f.frame(vec![at(6, snap(0, 5), 0)], 6, Some(5));
+        assert_eq!(
+            stall(&mut f, Some(5)),
+            4,
+            "ours, the newest snapshot's four"
+        );
     }
 
     const FOOTSTEP: i32 = 1;
