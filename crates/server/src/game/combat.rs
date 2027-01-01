@@ -1200,12 +1200,13 @@ impl Bullet<'_> {
 
 /// The pair `finishPlayerDamage` raises at `point` for a bullet's hit (combat doc 4.5): the plain
 /// impact for everyone but the victim, the client one for him alone. `dir` is the callback's `vDir`
-/// normalized, or zero; no `attacker` is the world.
+/// normalized, or zero; no `attacker` is the world. `weapon` is what both carry, 0 but on UO.
 pub fn flesh_impacts(
     point: [f32; 3],
     dir: [f32; 3],
     rifle_bullet: bool,
     attacker: u32,
+    weapon: i32,
     victim: usize,
 ) -> [TempEntity; 2] {
     let (plain, client) = if rifle_bullet {
@@ -1220,7 +1221,7 @@ pub fn flesh_impacts(
         surf_type: SURF_FLESH,
         other: attacker,
         attacker: 0,
-        weapon: 0,
+        weapon,
         client_num: 0,
         scale: byte,
         origin: point,
@@ -3814,7 +3815,7 @@ mod tests {
     /// Combat doc 4.5.
     #[test]
     fn a_flesh_hit_is_a_plain_copy_for_others_and_a_client_copy_for_the_victim() {
-        let [plain, client] = flesh_impacts([85.5, 0.0, 40.0], [1.0, 0.0, 0.0], false, 3, 1);
+        let [plain, client] = flesh_impacts([85.5, 0.0, 40.0], [1.0, 0.0, 0.0], false, 3, 0, 1);
         let x = dir_to_byte([1.0, 0.0, 0.0]);
         assert_eq!(
             (
@@ -3839,7 +3840,7 @@ mod tests {
         );
         assert_eq!((client.client_num, client.scope), (1, Scope::Only(1)));
         assert_eq!(plain.origin, client.origin);
-        let [plain, client] = flesh_impacts([0.0; 3], [0.0; 3], true, 1022, 0);
+        let [plain, client] = flesh_impacts([0.0; 3], [0.0; 3], true, 1022, 0, 0);
         assert_eq!((plain.event, client.event), (174, 176));
     }
 

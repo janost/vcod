@@ -2,6 +2,7 @@
 //! log; `iPrintLn` is a reliable command to the clients.
 
 use crate::game::host::GameHost;
+use crate::game::profile::LostWord;
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -40,17 +41,33 @@ fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 /// "<message>"`, to the receiver alone when there is one. The log line is vcod's: the probe reads
 /// it.
 pub fn iprint_line(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    let text = super::message::construct(host, cx, args)?;
+    let text = game_message(host, cx, recv, args, "f")?;
     log::info!("script: iprintln {text}");
+    Ok(Value::Undefined)
+}
+
+/// Sends the message of `args` under the command `word` and returns it.
+pub(super) fn game_message(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Recv,
+    args: &[Value],
+    word: &str,
+) -> Result<String, ErrorKind> {
+    let text = super::message::construct(host, cx, args)?;
     let is_player = |a: &&Value| match a {
         Value::Entity(id) => host.ents.get(*id).is_some_and(|e| e.client.is_some()),
         _ => false,
     };
-    let word = if host.profile.print.one_player_print_has_no_word {
-        cod2_print_word(args.iter().filter(is_player).count())
-    } else {
-        "f"
+    // With two players retail sends a player's name for the word, a command he could pick for
+    // every client, so vcod keeps the letter (cod2-protocol.md 15.5).
+    let one_player = args.iter().filter(is_player).count() == 1;
+    let lost = match host.profile.print.lost_word {
+        LostWord::None => false,
+        LostWord::PrintLn => word == "f",
+        LostWord::ToAll => recv.is_none(),
     };
+    let word = if one_player && lost { "" } else { word };
     // The same rewrite `setClientCvar` does: the message is the line's only
     // quoted argument, so a `"` in it would close that argument early.
     let cmd = format!("{word} \"{}\"", text.replace('"', "'"));
@@ -65,14 +82,7 @@ pub fn iprint_line(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
             }
         }
     }
-    Ok(Value::Undefined)
-}
-
-/// The word CoD2's and CoD4's `iPrintLn` sends. With one player retail's reads empty; with two it
-/// reads as a player's name, a command he could pick for every client, so vcod sends `f`
-/// (cod2-protocol.md 15.5).
-fn cod2_print_word(players: usize) -> &'static str {
-    if players == 1 { "" } else { "f" }
+    Ok(text)
 }
 
 /// `announcement(message [, args...])` (0x5f0f0) and `clientAnnouncement(player, message [,
@@ -162,10 +172,17 @@ mod iprintln_tests {
         );
     }
 
+    /// The table of cod2-protocol.md 15.5, by the player arguments past the key.
     #[test]
-    fn a_print_that_names_two_players_keeps_the_names_in_the_quotes() {
-        use crate::game::profile::{COD2, COD4};
-        for profile in [&COD2, &COD4] {
+    fn a_print_that_names_a_player_goes_out_under_retails_word() {
+        use super::super::uo::iprint_line_bold;
+        use crate::game::profile::{COD1_11, COD2, COD4};
+        // `iPrintLn` and `iPrintLnBold` to all, then the two to one player
+        for (profile, one) in [
+            (&COD1_11, ["f", "g", "f", "g"]),
+            (&COD2, ["", "g", "", "g"]),
+            (&COD4, ["", "", "f", "g"]),
+        ] {
             let mut vm = vcod_gsc::Vm::new();
             let mut host = GameHost::new(profile, vec![String::new(); 2048]);
             let players: Vec<Value> = ["a", "w x", "v cg_fov 1", "d 5 x"]
@@ -177,21 +194,33 @@ mod iprintln_tests {
                     })
                 })
                 .collect();
-            let key = vm.with_cx(|cx| cx.intern_exact("MP_CONNECTED"));
-            let mut print = |args: &[Value]| {
-                vm.with_cx(|cx| iprint_line(&mut host, cx, None, args).unwrap());
-                let sent = std::mem::take(&mut host.client_commands);
-                assert_eq!(sent.len(), 4);
-                sent[0].1.clone()
+            let Value::Entity(me) = players[0] else {
+                unreachable!()
             };
-            for n in [0, 2, 3, 4] {
-                let cmd = print(&players[..n]);
-                assert!(cmd.starts_with("f \""), "{n} players: {cmd:?}");
+            let key = vm.with_cx(|cx| Value::Localized(cx.intern_exact("MP_CONNECTED")));
+            let forms: [(Builtin, Recv); 4] = [
+                (iprint_line, None),
+                (iprint_line_bold, None),
+                (iprint_line, Some(Target::Entity(me))),
+                (iprint_line_bold, Some(Target::Entity(me))),
+            ];
+            for (k, (print, recv)) in forms.into_iter().enumerate() {
+                let mut word = |args: &[Value]| {
+                    vm.with_cx(|cx| print(&mut host, cx, recv, args).unwrap());
+                    let sent = std::mem::take(&mut host.client_commands);
+                    assert_eq!(sent.len(), if recv.is_some() { 1 } else { 4 });
+                    sent[0].1.split(" \"").next().unwrap().to_string()
+                };
+                let letter = ["f", "g", "f", "g"][k];
+                let game = profile.game;
+                for named in [0, 2, 3, 4] {
+                    let args = [&[key], &players[..named]].concat();
+                    assert_eq!(word(&args), letter, "{game:?}, form {k}, {named} players");
+                }
+                assert_eq!(word(&[key, players[1]]), one[k], "{game:?}, form {k}");
+                let args = [key, players[1], Value::Int(30)];
+                assert_eq!(word(&args), one[k], "{game:?}, form {k}, and a number");
             }
-            assert_eq!(
-                print(&[Value::Localized(key), players[1]]),
-                " \"MP_CONNECTED\u{15}w x^7\""
-            );
         }
     }
 

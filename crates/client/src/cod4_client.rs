@@ -3348,7 +3348,7 @@ mod new_map_tests {
             return;
         };
         app.renderer = Some(r);
-        app.mode = crate::Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        app.mode = crate::Mode::Session(FlyCamera::new(Vec3::ZERO, 0.0));
         let s = Cod4Session::play_demo(data, false).unwrap();
         let c = Cod4Client::new(s, Default::default());
         app.session = crate::session::Session::Cod4(Box::new(c));

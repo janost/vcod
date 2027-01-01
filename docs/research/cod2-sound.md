@@ -776,7 +776,7 @@ that bit is set and `cl_bypassMouseInput` is 0 (`testb $0x8` at 0x187f77), and
 otherwise adds it to the cmd's mouse deltas. INFERRED (the branch).
 `CL_InitCGame` sets no catcher. INFERRED (no write to `cl` +4 in it). So after
 a `vid_restart` in a game the menus are closed and the mouse turns the view,
-as 1.1's does: vcod's `App::after_menu` for `Mode::Cod2` as for
+as 1.1's does: vcod's `App::after_menu` for `Mode::Session` as for
 `Mode::Online`. INFERRED.
 
 ## 10. vcod divergences

@@ -795,6 +795,7 @@ impl Cod4Level {
                 wev::PREP_OFFHAND | wev::PULLBACK_WEAPON => self.grenade_pullback(slot, parm),
                 wev::RELOAD_START_NOTIFY => self.notify_player(slot, "reload_start"),
                 wev::RELOAD_ADDAMMO => self.notify_player(slot, "reload"),
+                wev::DETONATE => self.notify_player(slot, "detonate"),
                 wev::GRENADE_SUICIDE => self.grenade_suicide(slot, parm),
                 wev::SWITCH_OFFHAND => self.attempt_live_grenade_pickup(slot, parm),
                 e if (LANDING_PAIN_FIRST..=LANDING_PAIN_LAST).contains(&e) => {
@@ -1198,7 +1199,7 @@ impl Cod4Level {
     }
 
     /// A bare notify on the player off its event: `reload_start` on
-    /// `EV_RELOAD_START_NOTIFY`, `reload` on `EV_RELOAD_ADDAMMO`
+    /// `EV_RELOAD_START_NOTIFY`, `reload` on `EV_RELOAD_ADDAMMO`, `detonate` on `EV_DETONATE`
     /// (cod4-combat.md 15), `weapon_fired` on a fire.
     fn notify_player(&mut self, slot: usize, event: &'static str) {
         if let Some(id) = self.rt.client_entity(slot) {
