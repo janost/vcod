@@ -524,8 +524,13 @@ impl Cod4Bots {
     }
 
     /// The tick's top: every client's playerstate, read once, and each
-    /// bot's weapons numbered for its brain ([`Arms`]).
+    /// bot's weapons numbered for its brain ([`Arms`]); nothing while the
+    /// server has no bot.
     pub(crate) fn refresh(&mut self, level: &Cod4Level) {
+        if !self.driver.has_bots() {
+            self.own.heard.clear();
+            return;
+        }
         self.own.pass.states = (0..level.players.len())
             .filter_map(|s| Some((s, level.pm_state(s)?)))
             .collect();
@@ -886,10 +891,9 @@ impl Cod4Bots {
     }
 
     /// The frame's noises since the last tick: each client's fire events chest high, its steps
-    /// ([`step_event`]) at its feet as one while the server has a bot, and each burst as a blast
+    /// ([`step_event`]) at its feet as one, and each burst as a blast
     /// ([`blasts`]). Each ring is read once.
     pub(crate) fn listen(&mut self, level: &Cod4Level) -> Vec<super::Noise> {
-        let has_bots = self.driver.has_bots();
         let mut noises = Vec::new();
         let mut slots: Vec<usize> = self.own.pass.states.keys().copied().collect();
         slots.sort_unstable();
@@ -917,7 +921,7 @@ impl Cod4Bots {
                 ps.event_sequence,
                 &ps.events,
                 &fire,
-                |e| step_event(*e).filter(|_| has_bots),
+                |e| step_event(*e),
             );
             if let Some(sprint) = stepped {
                 noises.push(super::step(ps.origin.into(), i, sprint));
@@ -2265,6 +2269,21 @@ pub(crate) mod tests {
         let facing = |p: Vec3| (p - from).y.atan2((p - from).x).to_degrees();
         assert!(mantle_walk(&clip, rules, from, facing(land)).is_some());
         assert!(mantle_walk(&clip, rules, from, facing(g.nodes[b as usize])).is_none());
+    }
+
+    #[test]
+    fn a_cod4_server_with_no_bot_reads_no_player() {
+        let Some(mut rig) = rig::Cod4Rig::start(1) else {
+            return;
+        };
+        let slot = rig.slots[0];
+        let bots = rig.sv.bots_mut().unwrap();
+        assert_eq!(bots.own.heard.len(), 1);
+        bots.remove(slot);
+        bots.admin.manual = 0;
+        rig.step();
+        let own = &rig.sv.bots_mut().unwrap().own;
+        assert!(own.heard.is_empty() && own.pass.states.is_empty());
     }
 
     /// Its keys off the path (a fight's footwork, a held cover spot), or with a frag up.

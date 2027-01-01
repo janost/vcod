@@ -117,11 +117,22 @@ impl GunState {
         self.throw_backs = old.throw_backs;
     }
 
-    /// A bot gone.
+    /// A bot gone. Every field named, so a new one is placed.
     pub(crate) fn forget(&mut self, slot: usize) {
-        self.tasks.remove(&slot);
-        self.throws.remove(&slot);
-        self.released.remove(&slot);
+        let GunState {
+            tasks,
+            released,
+            far_rest: _,
+            last_enemy,
+            lanes: _,
+            throws,
+            mounts: _,
+            throw_backs: _,
+        } = self;
+        tasks.remove(&slot);
+        released.remove(&slot);
+        last_enemy.remove(&slot);
+        throws.remove(&slot);
     }
 }
 
@@ -555,6 +566,24 @@ mod tests {
         assert!(!covers(&g, Vec3::new(-1200.0, 68.0, 290.0)));
         let spot = mount_spot(&g, BACK);
         assert!((spot - Vec3::new(-768.0, 68.0, 290.0)).length() < 1e-3);
+    }
+
+    /// A bot that joins in the slot is calm.
+    #[test]
+    fn a_bot_gone_leaves_nothing_in_its_slot() {
+        let mut g = GunState::default();
+        for slot in [2, 3] {
+            g.tasks.insert(slot, GunTask::default());
+            g.released.insert(slot, 0);
+            g.last_enemy.insert(slot, 0);
+            g.throws.insert(slot, ([0.0; 2], 0));
+        }
+        g.forget(2);
+        let left = |m: Vec<&usize>| assert_eq!(m, [&3]);
+        left(g.tasks.keys().collect());
+        left(g.released.keys().collect());
+        left(g.last_enemy.keys().collect());
+        left(g.throws.keys().collect());
     }
 
     /// 1.7 rounds `view - delta_angles` to the short (cmd base `cod4_lnxded` 0x8130adc).

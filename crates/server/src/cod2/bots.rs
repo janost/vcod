@@ -345,13 +345,10 @@ impl BotWorld for Cod2Server {
         self.enter_bots();
     }
 
-    /// No bot: the pass still stamps its packet and sends what the frame
-    /// queued.
+    /// No bot: the pass still stamps its packet.
     fn idle(&mut self) {
-        if let Some(level) = self.game.level.as_mut() {
-            level.packet();
-        }
-        self.flush_game_commands();
+        self.bot_packet();
+        self.tick_done();
     }
 
     fn nav_tick(&mut self) {
@@ -597,8 +594,8 @@ impl BotWorld for Cod2Server {
     }
 
     fn tick_done(&mut self) {
-        if let Some(b) = self.game.bots.as_mut() {
-            b.tick_done();
+        if let (Some(b), Some(level)) = (self.game.bots.as_mut(), self.game.level.as_ref()) {
+            b.tick_done(level.level_time());
         }
         self.flush_game_commands();
     }

@@ -7,6 +7,8 @@
 //! `game::cod2_use`). A gun not taken in [`GIVE_UP_MS`] is passed over
 //! for [`SHUN_MS`].
 
+use std::collections::HashMap;
+
 use glam::Vec3;
 use vcod_common::fguard;
 use vcod_gsc::EntId;
@@ -30,13 +32,15 @@ const CONTENTS_USE: i32 = 0x20_0000;
 const WALK_MINS: Vec3 = Vec3::new(-15.0, -15.0, 18.0);
 const WALK_MAXS: Vec3 = Vec3::new(15.0, 15.0, 70.0);
 
-/// One bot's fetch: the gun, when it set off, the last cmd's use, and
-/// the guns it passed over with when each is fair game again.
+/// One bot's fetch: the gun, when it set off, the last cmd's use, how long
+/// it was after each gun in the walks cut short, ms, and the guns it passed
+/// over with when each is fair game again.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Fetch {
     item: Option<(EntId, Vec3)>,
     since: i32,
     pressed: bool,
+    tried: HashMap<EntId, i32>,
     shunned: Vec<(EntId, i32)>,
 }
 
@@ -79,11 +83,12 @@ impl Cod2Bots {
             && !view.linked
             && self.shoots();
         if !wants {
+            // A fight, a hop or a gun come to hand cuts the walk short.
+            if let Some((id, _)) = task.item.take() {
+                task.tried.insert(id, now.wrapping_sub(task.since));
+            }
             if !playing(level, slot) {
-                task.item = None;
-            } else if task.item.is_some() {
-                // A fight or a gun come to hand ends the walk.
-                task.item = None;
+                task.tried.clear();
             }
             self.own.fetches.insert(slot, task);
             return None;
@@ -94,6 +99,7 @@ impl Cod2Bots {
         {
             if lying.iter().any(|l| l.0 == id) {
                 task.shunned.push((id, now));
+                task.tried.remove(&id);
             }
             task.item = None;
         }
@@ -121,7 +127,8 @@ impl Cod2Bots {
                 })
                 .min_by(|a, b| a.1.distance(feet).total_cmp(&b.1.distance(feet)))
                 .copied();
-            task.since = now;
+            let tried = (task.item).and_then(|(id, _)| task.tried.get(&id));
+            task.since = now.wrapping_sub(tried.copied().unwrap_or(0));
             task.pressed = false;
         }
         let Some((id, at)) = task.item else {
@@ -216,13 +223,15 @@ fn weapon_items(level: &Cod2Level, at: Vec3, wanted: &dyn Fn(u8) -> bool) -> Vec
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_dry_bot_fetches_a_dropped_gun() {
-        use crate::bots::cod2::rig::Cod2Rig;
-        use glam::Vec3;
-        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
-            return;
-        };
+    use super::{WALK_MAXS, WALK_MINS};
+    use crate::bots::cod2::rig::Cod2Rig;
+    use glam::Vec3;
+    use vcod_gsc::EntId;
+
+    /// A bot dry of its one primary, a loaded gun of another kind lying `off` units from it
+    /// along a clear walk: the rig, the bot's slot, its feet, and the gun.
+    fn dry_by_a_gun(off: f32) -> Option<(Cod2Rig, usize, Vec3, (usize, EntId))> {
+        let mut rig = Cod2Rig::start("mp_toujane", "dm", 1, true)?;
         let slot = rig.slots[0];
         rig.play_in(slot);
         let level = rig.sv.level_mut().unwrap();
@@ -236,24 +245,31 @@ mod tests {
         };
         let mine = (1..64).find(|&w| held >> w & 1 == 1 && primary(w)).unwrap();
         let other = (1..64).find(|&w| held >> w & 1 == 0 && primary(w)).unwrap();
-        // A spot 150 units off along a clear walk.
         let w = &level.world.collision;
-        let (lo, hi) = (Vec3::new(-15.0, -15.0, 18.0), Vec3::new(15.0, 15.0, 70.0));
+        let (lo, hi, mask) = (WALK_MINS, WALK_MAXS, vcod_cod2::pmove::MASK_PLAYERSOLID);
         let drop = (0..8)
             .map(|i| {
                 let (s, c) = (i as f32 * 45.0).to_radians().sin_cos();
-                origin + Vec3::new(c, s, 0.0) * 150.0
+                origin + Vec3::new(c, s, 0.0) * off
             })
-            .find(|&to| w.move_trace(origin, to, lo, hi, 1).fraction >= 1.0)
+            .find(|&to| w.move_trace(origin, to, lo, hi, mask).fraction >= 1.0)
             .unwrap();
         let d = defs[mine].as_ref().unwrap();
         let (ci, ai) = (d.clip_index, d.ammo_index);
-        level.rt.with_host(|host, cx| {
+        let id = level.rt.with_host(|host, cx| {
             host.clients[slot].ammo.clip[ci] = 0;
             host.clients[slot].ammo.ammo[ai] = 0;
             crate::game::item::launch(host, cx, other, drop + Vec3::Z * 16.0, Vec3::ZERO, None)
-                .unwrap();
+                .unwrap()
         });
+        Some((rig, slot, origin, (other, id)))
+    }
+
+    #[test]
+    fn a_dry_bot_fetches_a_dropped_gun() {
+        let Some((mut rig, slot, _, (other, _))) = dry_by_a_gun(150.0) else {
+            return;
+        };
         let mut fetched = false;
         for _ in 0..200 {
             rig.step();
@@ -265,5 +281,25 @@ mod tests {
             }
         }
         panic!("never took weapon {other} (fetching {fetched})");
+    }
+
+    /// Lifted off the ground twice a second, back where it set off from.
+    #[test]
+    fn a_fetch_cut_short_over_and_over_passes_the_gun_over() {
+        let Some((mut rig, slot, from, (_, gun))) = dry_by_a_gun(300.0) else {
+            return;
+        };
+        for tick in 0..300 {
+            if tick % 10 == 0 {
+                rig.pin(slot, from + Vec3::Z * 5.0);
+            }
+            rig.step();
+            let fetch = &rig.sv.bots_mut().unwrap().own.fetches[&slot];
+            if fetch.shunned.iter().any(|s| s.0 == gun) {
+                return;
+            }
+        }
+        let bots = rig.sv.bots_mut().unwrap();
+        panic!("still after the gun: {:?}", bots.own.fetches[&slot]);
     }
 }

@@ -672,9 +672,9 @@ impl Cod2Bots {
         crouch
     }
 
-    /// The tick's end: the missiles burst since now are the next tick's.
-    pub(crate) fn tick_done(&mut self) {
-        self.own.last_tick = self.own.pass.now;
+    /// The end of the tick at `now`: the missiles burst since are the next tick's.
+    pub(crate) fn tick_done(&mut self, now: i32) {
+        self.own.last_tick = now;
         self.own.pass = Pass::default();
     }
 
@@ -1027,12 +1027,16 @@ impl Cod2Bots {
 
     /// The frame's noises and clouds since the last tick: each client's fire events
     /// (`EV_FIRE_WEAPON`, `_LASTSHOT`) chest high, its steps ([`step_event`]) at its feet as one,
-    /// and each missile's burst, a smoke grenade's as a cloud. Each ring is read once.
+    /// and each missile's burst, a smoke grenade's as a cloud. Each ring is read once, and none
+    /// while the server has no bot.
     pub(crate) fn listen(&mut self, level: &Cod2Level) -> Vec<super::Noise> {
         use vcod_cod2::pmove::weapon::ev;
         // The tick's top, ahead of `frame`: the pass holds no time yet.
         let now = level.level_time();
         let has_bots = self.driver.has_bots();
+        if !has_bots {
+            self.own.heard.clear();
+        }
         let mut noises = Vec::new();
         let chests = |not: usize| {
             (level.players.iter().enumerate())
@@ -1041,7 +1045,7 @@ impl Cod2Bots {
                 .map(|p| super::chest(p.ps.origin.into(), p.ps.view_height_current).into())
         };
         let w = &level.world.collision;
-        for (i, p) in level.players.iter().enumerate() {
+        for (i, p) in (level.players.iter().enumerate()).filter(|_| has_bots) {
             let Some(p) = p.as_ref().filter(|_| playing(level, i)) else {
                 self.own.heard.remove(&i);
                 continue;
@@ -1053,7 +1057,7 @@ impl Cod2Bots {
                 p.ps.event_sequence,
                 &p.ps.events,
                 &fire,
-                |e| step_event(*e).filter(|_| has_bots),
+                |e| step_event(*e),
             );
             if let Some(sprint) = stepped {
                 noises.push(super::step(p.ps.origin.into(), i, sprint));
@@ -2158,6 +2162,29 @@ mod tests {
         assert!(b.smoked(eye, far, 1000 + SMOKE_FORM_MS));
         assert!(!b.smoked(eye, Vec3::new(0.0, 900.0, 60.0), 1000 + SMOKE_FORM_MS));
         assert!(!b.smoked(eye, far, 1000 + SMOKE_GONE_MS));
+    }
+
+    /// The first bot to join is blind through the smoke, and hears no shot fired before it.
+    #[test]
+    fn a_server_with_no_bot_keeps_a_burst_smoke_once_and_hears_nothing() {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
+            return;
+        };
+        let slot = rig.slots[0];
+        rig.play_in(slot);
+        let bots = rig.sv.bots_mut().unwrap();
+        bots.remove(slot);
+        bots.admin.manual = 0;
+        let at = rig.ps(slot).origin;
+        let level = rig.sv.level_mut().unwrap();
+        let smoke = (level.combat.weapons.iter())
+            .position(|d| (d.as_ref()).is_some_and(|d| d.offhand_class == OFFHAND_SMOKE))
+            .expect("a smoke grenade");
+        (level.fire_grenade(Some(slot), smoke as u8, at, Vec3::ZERO, 100)).unwrap();
+        rig.steps(10);
+        let own = &rig.sv.bots_mut().unwrap().own;
+        assert_eq!(own.clouds.len(), 1, "{:?}", own.clouds);
+        assert!(own.heard.is_empty());
     }
 
     /// The props stand in a world of their own beside the level's, which `SV_Trace` clips after it
