@@ -103,8 +103,9 @@ source 0.5 to each front speaker and a stereo one whole, except
 `amb_rear`, which halves the stereo source; its rows are the maps'
 2D `_sur` ambients (`ambient_crash_sur`). 588 rows carry an LFE send and
 895 a centre one. VERIFIED (the census). vcod mixes to stereo: a 2D row
-plays at its map's stereo level against the default's
-(`cod4_audio::stereo_speaker_gain`, gate
+plays a mono file at half on each side and a stereo one whole
+(`audio::spatial::Miles::sides`, row `Cod4`), at its map's stereo level
+against the default's (`cod4_audio::stereo_speaker_gain`, gate
 `a_speaker_map_scales_a_2d_stereo_row`), so the `_sur` rows play at
 half, and the LFE and centre sends do nothing, as on a stereo retail
 output. VERIFIED (ours).
@@ -493,8 +494,12 @@ replay gate resolves each it meets).
   Miles down (`AIL_shutdown`, 0x57340e), starts it again (0x573413) and
   reopens the driver with spec 0x20 (0x573429..0x573439). VERIFIED (the
   instructions). So a stereo Windows layout under `Windows default`
-  plays as `Stereo` does; that both are Miles' headphone mode is
-  INFERRED (the header name above).
+  plays as `Stereo` does. In 1.7's `mss32.dll` (md5
+  `548f39629f991713624527757afc5284`) spec 0x20 puts its two speakers at
+  (-1, 0, 0) and (1, 0, 0), straight to the sides (0x2111332a, handed to
+  `AIL_set_speaker_configuration` from 0x211134f6), where a plain
+  two-speaker layout has them 45 degrees ahead with a third, silent
+  receiver behind (0x211302f1, 0x21128290). VERIFIED (the instructions).
 - The speaker numbers: the speaker map parser (0x568690) looks each
   keyword up in the table at 0x720154 (`MONOSOURCE`, `LEFTSOURCE`,
   `RIGHTSOURCE`, `LEFTSPEAKER`, `RIGHTSPEAKER`, `CENTERSPEAKER`,
@@ -531,6 +536,31 @@ replay gate resolves each it meets).
   (0x573e60..0x573e75). VERIFIED (the instructions). So on a stereo
   output a 3D voice is Miles' own stereo pan of its position and a 2D one
   its map's stereo-output row, which is what vcod plays (section 2).
+- The stereo pan of a 3D voice. The exe hands Miles the position as (right,
+  up, forward) (0x573b36..0x573b50), a rolloff factor of 0 (0x573587), so
+  the volume alone carries the distance, and a falloff power of 3
+  (0x573599..0x5735ad, the float at 0x6c6310). A mono file's volume is
+  halved first (0x574d50, 0x574d7f, a stream's 0x574e20..0x574e7a, the
+  double at 0x70ace8), a stereo one's not. The panner (0x21128620) weighs
+  each speaker by the angle away from its opposite, `w = pi - acos(dir .
+  speaker)`, and gives it `sqrt(w^3 / sum of w)` over the root of 3, held
+  to 1 (0x211288d1..0x21128912). VERIFIED (the instructions). Over the
+  headphone mode's two speakers that is `min(1, pi / sqrt(3) * q^1.5)`, `q`
+  going from 0 on the far axis over 0.5 ahead to 1 on the near one: a mono
+  sound ahead at volume 1 plays at -9.9 dB on each side, one 45 degrees to
+  the right at -18.9 and -6.0, and nothing changes behind.
+- The mixer holds each side at 1 (0x2112d07d..0x2112d0df). VERIFIED (the
+  instructions).
+- A recording of a ring of eight directions, four distances, three guns'
+  shots, a 2D sound and the stereo ambient fits all this within 0.4 dB.
+  VERIFIED (the recording). How a stereo file on a 3D channel is panned was
+  not recorded: vcod gives its two channels the two sides' gains. INFERRED.
+- A voice within 0.0001 of the listener plays at `sqrt(1/2)` on each side
+  (0x2112867c..0x2112869d), 0.9 dB over one ahead. VERIFIED (the
+  instructions). vcod does not: it pins the followed player's own voices to
+  the listener, which retail plays from his origin below the eye.
+- vcod: `audio::spatial::Miles::sides`, row `Cod4`; gate
+  `each_game_plays_a_voice_at_its_miles_gains`.
 - How Miles pans a 3D voice over five or seven speakers is inside
   `mss32.dll`, not `iw3mp.exe`. INFERRED (no such code in the exe).
 
@@ -588,7 +618,7 @@ replay gate resolves each it meets).
 
 ### 5.1 The options for a multichannel output
 
-Each needs per-speaker gains per voice in place of the one `pan` the
+Each needs per-speaker gains per voice in place of the two sides the
 voices carry now (`audio::voices`, `audio::handle`), the 2D rows off
 the maps' `[source][1]` rows, and a pan law of vcod's own for 3D voices.
 

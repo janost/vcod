@@ -404,9 +404,11 @@ unconditional. INFERRED: a `vol_min 1` alias plays at 80% of Miles full scale be
 
 VERIFIED (the calls): `AIL_set_3D_sample_distances(sample, dist_max, dist_max)` (in
 `FUN_0044cb90` @ `0x44cb90`) and `AIL_set_3D_distance_factor(provider,
-0.0254)` at init (float constant `0x3cd013a9`, inches to metres). INFERRED: Miles applies **no**
-rolloff of its own inside `dist_max`; the curve is the engine's linear one
-above, with no dB or inverse-square component.
+0.0254)` at init (float constant `0x3cd013a9`, inches to metres). With both
+distances at `dist_max`, Miles adds no rolloff of its own inside it: the
+provider divides only past the first of the two. VERIFIED (the
+instructions, `msssoft.m3d` `0x224010be..0x224010e5`). `vol` is not the
+amplitude, though: Miles raises it to a power (below).
 
 Worked examples, INFERRED (the csv rows put through the formula above; scale only, `v` and multipliers excluded):
 
@@ -421,8 +423,8 @@ Worked examples, INFERRED (the csv rows put through the formula above; scale onl
 
 **Position and pan for 3D samples.** VERIFIED (the decompilation): `FUN_0044bf70` @ `0x44bf70` gives Miles
 the emitter in listener space: `x = -(rel . axis[1])` (right), `y = rel .
-axis[2]` (up), `z = rel . axis[0]` (forward), `rel = emitter - listener`. INFERRED: Miles
-does the panning from that, and the engine does not compute a pan for 3D samples.
+axis[2]` (up), `z = rel . axis[0]` (forward), `rel = emitter - listener`. Miles
+pans from that (below); the engine computes no pan for 3D samples.
 VERIFIED (absence in the decompilation): the listener orientation is not separately set. INFERRED: Miles' default listener looks
 down +z, which is why the engine rotates the emitter instead.
 
@@ -432,6 +434,41 @@ down +z, which is why the engine rotates the emitter instead.
 left gives `0.0` (Miles full left), straight right `1.0`, ahead or behind `0.5`.
 No front/back cue. Volume uses the same linear `scale`. Updated per frame by
 `FUN_0044f100` @ `0x44f100`.
+
+### What Miles makes of the volume and the pan
+
+`mss32.dll` (md5 `299be9656aec687795e429a7000facc9`, `0x211xxxxx` below) and
+the provider the game opens, `miles/msssoft.m3d` (md5
+`3e9029826d8cb962874584ab795a9d31`, "Miles Fast 2D Positional Audio",
+`0x224xxxxx`), are the same files in 1.1, 1.5, United Offensive and CoD2 1.3.
+VERIFIED (the md5s).
+
+- A 3D sample: `g = vol ^ (5/3)` (`0x22401094`, the double at `0x2240e340`),
+  times 0.75 when the emitter is behind, its dot with forward below 0
+  (`0x22401187..0x2240119c`, `0x2240e34c`). With `p` the arc cosine of the
+  direction's cosine to the side axis over pi, 0 on the left axis and 1 on
+  the right one, and 0.5 within 0.0001 of the listener
+  (`0x22401141..0x22401181`), the left side plays at `g * (1 - p)` and the
+  right at `g * p` (`0x224011a2..0x224011b7`). VERIFIED (the instructions).
+  So a sound straight ahead at volume 1 plays at half, -6.0 dB, on each
+  side, and one straight to the right at full on the right alone.
+- A 2D sample and every stream go through `AIL_set_sample_volume_pan`
+  (`0x2112a930`): `g = vol ^ (5/3)` (the double at `0x2114bd50`), the left
+  side at `g * (1 - pan) ^ 0.3`, the right at `g * pan ^ 0.3`
+  (`0x2114bd48`). VERIFIED (the instructions). At pan 0.5 each side plays at
+  -1.8 dB. The engine's own pan reaches Miles here, so a positional stream
+  has the cosine pan and no change behind.
+- The mixer holds each side at 1 (`0x2112bdde..0x2112be39`, 0x800 of
+  0x800). VERIFIED (the instructions).
+- The exponent makes the distance curve steep: half the volume is -10 dB,
+  not -6, and the master fade and a shellshock's channel volumes go through
+  it too.
+
+Recordings of the retail 1.1, 1.5 and United Offensive clients on one demo each,
+with noise of a known level in place of every sound, fit these within 1 dB: a
+ring of eight directions at 250 units, four distances to 1400, a 2D stream and
+an ambient. VERIFIED (the recordings). vcod: `audio::spatial::Miles::sides`, row
+`Cod1`; gate `each_game_plays_a_voice_at_its_miles_gains`.
 
 **Entity tracking.** VERIFIED (the decompilation): when a 3D-channel sound starts with an entity number
 below `0x400`, `FUN_0044c040` @ `0x44c040` asks the cgame for that entity's
@@ -1336,8 +1373,8 @@ the ambients are 2D loops (`local`).
   `FUN_0044fa40(0)` again. With a rate of 0 the update returns early unless
   the volume cvar changed. Then the master `0x8e078c` = clamp(cvar, 0, 1)
   `* level`. VERIFIED, `0x44ec28`..`0x44ed52`. The level itself is never
-  clamped, so `q 2 0` doubles the master (INFERRED: Miles' handling of a
-  volume above 1 is unread).
+  clamped, so `q 2 0` doubles the master; Miles raises it to 5/3 with the
+  rest and holds each side at 1 (section 3).
 - The master multiplies every voice: 3D samples (`0x44eea0`), 2D samples
   (`0x44f070`), streams (`0x44f100`, `0x44cf50`) and the cinematic sample
   stream (`0x44dd90`, `0x44df40`). VERIFIED. The per-frame loops call
@@ -1353,9 +1390,9 @@ the ambients are 2D loops (`local`).
   sound. VERIFIED, every store to `0x8e0790..0x8e0798` in the disassembly.
   `ui_mp_x86.dll`'s wrapper for syscall 40 (`0x400193f0`)
   has no caller. VERIFIED, no call, jump or pointer to it.
-- vcod ignores a `q` whose level is infinite or NaN, and caps the gain at +12
-  dB and a playback rate at 8 (`audio/handle.rs`): bounds on a hostile server,
-  above `q 2 0` on a full alias.
+- vcod ignores a `q` whose level is infinite or NaN, and caps a playback
+  rate at 8 (`audio/handle.rs`): bounds on a hostile server. The gain stops
+  at Miles' own 1 a side.
 
 ---
 
@@ -1445,10 +1482,6 @@ vaddrs. The 1.5 `cgame_mp_x86.dll` was not diffed for sound.
 
 What vcod knowingly does differently, and why.
 
-- **One pan law for every voice.** Retail hands Miles a listener-space
-  position for a 3D sample and lets Miles pan it (section 3, open item 3); only
-  positional streams use the engine's own `(1 - u . axis[1]) * 0.5`. vcod uses
-  that stream formula for every voice.
 - **`null.wav` picks start no voice.** Retail plays the silent file on a real
   voice (section 1f), so it can end a same-channel voice on the same entity.
   vcod advances the pick counter and starts nothing, so a same-channel voice
@@ -1489,10 +1522,8 @@ What vcod knowingly does differently, and why.
    slot as the loader's default flag; not pinned whether blank rows load for
    the menu set. Irrelevant to vcod.
 2. Per-channel volumes: section 2 and `cod11-shellshock.md` section 4.
-3. **Miles panning law for 3D samples.** Section 3 gives the position handed
-   to Miles; the pan curve inside the Miles 3D software provider is unread.
-   The stream pan formula `(1 - u . left) / 2` is the engine's own and the
-   safe model for both.
+3. Miles' panning law for 3D samples: read, section 3 ("What Miles makes of
+   the volume and the pan").
 4. **`ambientStop` client no-op** is INFERRED from the null-record early return
    in `FUN_0044dc80`; not observed live.
 5. Quick-chat id to alias table: `cod11-quick-chat.md`.
