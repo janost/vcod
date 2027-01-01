@@ -1480,7 +1480,7 @@ impl GameHost {
 
     /// Puts a brush entity's clip at `origin` and `angles`: a trace reads `r.currentOrigin` and
     /// `r.currentAngles` as it finds them, linked or not (movers doc 22).
-    pub fn pose_clip(&self, id: EntId, origin: glam::Vec3, angles: glam::Vec3) {
+    pub fn pose_clip(&mut self, id: EntId, origin: glam::Vec3, angles: glam::Vec3) {
         let Some(e) = self.ents.get(id) else {
             return;
         };
@@ -1490,6 +1490,12 @@ impl GameHost {
         if let (Some(world), Some(shape)) = (self.world_copy_of(id), e.link) {
             let pose = (origin, angles, shape.contents);
             world.collision.set_world_copy(id.0, Some(pose));
+        }
+        if let Some(c4) = self.as_cod4_mut()
+            && let Ok(i) = c4.brushes.binary_search_by_key(&id.0, |b| b.entity)
+        {
+            let b = &mut Rc::make_mut(&mut c4.brushes)[i];
+            (b.origin, b.angles) = (origin, angles);
         }
     }
 

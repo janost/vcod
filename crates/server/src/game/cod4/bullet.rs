@@ -352,7 +352,11 @@ impl Cod4Level {
             }
         }
         if let Some(c) = &self.clip {
-            for b in self.brushes.iter().filter(|b| Some(b.entity) != bp.ignore) {
+            for b in self
+                .brushes()
+                .iter()
+                .filter(|b| Some(b.entity) != bp.ignore)
+            {
                 if b.model == 0 || b.model >= c.submodels.len() {
                     continue;
                 }

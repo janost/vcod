@@ -678,7 +678,7 @@ impl Cod4Level {
 pub(crate) fn bare_point_level_for_test(at: Vec3) -> Option<(Cod4Level, EntId)> {
     static PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
-    let mut level = super::level::probe_level(std::path::Path::new(&*PROBE))?;
+    let mut level = super::level::probe_level("mp_crash", std::path::Path::new(&*PROBE))?;
     let id = level.rt.with_host(|h, cx| {
         let name = Value::String(cx.intern_exact("script_model"));
         let args = [name, Value::Vector(at.to_array())];
