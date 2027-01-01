@@ -2,8 +2,8 @@
 //! 0x80ef1ac) and what it calls (docs/research/cod2-combat.md 1). The state lives beside the
 //! movement's [`PlayerState`] in a [`WeaponState`], so the server can mirror its ammo arrays and
 //! held weapons in and out of the script's tables. Not ported: the weapon slots' alt-weapon
-//! bookkeeping (`ps+0x555`). The prone sight flag (`pm_flags` 0x800) is cleared by `PmoveSingle`'s
-//! prone check (cod2-movement.md 17.3), `jump_spreadAdd` is `moves.rs`'s.
+//! bookkeeping (`ps+0x555`). `PmoveSingle`'s prone check clears the flag that holds a prone body
+//! still (`pm_flags` 0x800, cod2-movement.md 4.1), `jump_spreadAdd` is `moves.rs`'s.
 
 use crate::net::UserCmd2;
 use crate::pmove::aim::diff_track;
@@ -587,6 +587,14 @@ fn start_anim(ps: &PlayerState, ws: &mut WeaponState, n: i32) {
     }
 }
 
+/// `PM_SetProneMovementOverride` (0x80e7f44): a weapon action holds a prone body still
+/// (cod2-movement.md 4.1).
+fn hold_prone(ps: &mut PlayerState) {
+    if ps.pm_flags & pmf::PRONE != 0 {
+        ps.pm_flags |= pmf::PRONE_STILL;
+    }
+}
+
 /// `PM_ContinueWeaponAnim(ps, 0)`: back to idle unless already there.
 fn idle_anim(ps: &PlayerState, ws: &mut WeaponState) {
     if ws.weap_anim & !0x200 != 0 {
@@ -597,7 +605,7 @@ fn idle_anim(ps: &PlayerState, ws: &mut WeaponState) {
 /// The weapon interrupt's playerstate half (lnxded 0x80ef946, Mac 0x7cbb2); from `state` 17..22 the
 /// binoculars are left at once (`PM_ExitBinocularsQuick` 0x80effda).
 pub(crate) fn interrupt_flags(ps: &mut PlayerState, state: i32) {
-    ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_SIGHT);
+    ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_STILL);
     if in_binoculars(state) {
         exit_sight(ps);
         ps.pm_flags &= !wpf::BINOCULARS;
@@ -697,7 +705,7 @@ pub(crate) fn update_sight_flag(
     if before & pmf::PRONE == 0 {
         ps.pm_flags |= pmf::SIGHT;
     } else if oldcmd.buttons & button::ADS == 0 || (cmd.forward_move == 0 && cmd.right_move == 0) {
-        ps.pm_flags |= pmf::SIGHT | pmf::PRONE_SIGHT;
+        ps.pm_flags |= pmf::SIGHT | pmf::PRONE_STILL;
     }
 }
 
@@ -1112,11 +1120,13 @@ fn begin_change(
             torso_event(ps, ws, c, defs, Event::DropWeapon, false);
         }
         ws.state = state::DROPPING;
+        hold_prone(ps);
         ws.weapon_time = if alt { w.alt_drop_time } else { w.drop_time };
         return;
     }
     ws.weapon_time = 0;
     ws.state = state::DROPPING;
+    hold_prone(ps);
     ws.grenade_time_left = 0;
 }
 
@@ -1338,10 +1348,12 @@ pub(crate) fn pm_weapon(
                     ws.weapon_time = ws.weapon_time.max(w.melee_time - w.melee_delay);
                     ps.add_event(ev::FIRE_MELEE, 0);
                     ws.state = state::MELEE_RELAX;
+                    hold_prone(ps);
                 } else {
                     ws.weapon_time = w.melee_time;
                     ws.weapon_delay = w.melee_delay;
                     ws.state = state::MELEE_INIT;
+                    hold_prone(ps);
                 }
             }
         }
@@ -1414,6 +1426,7 @@ fn prepare_offhand(ps: &mut PlayerState, ws: &mut WeaponState, defs: &dyn Weapon
     ps.pm_flags |= wpf::OFFHAND;
     ps.add_event(ev::PREP_OFFHAND, i32::from(ws.offhand));
     start_anim(ps, ws, 0x13);
+    hold_prone(ps);
 }
 
 /// `PM_Weapon`'s closing switch on `weaponstate` once both timers ran out.
@@ -1444,6 +1457,7 @@ fn run_state(
                 let w = defs.get(new);
                 let alt = new != 0 && defs.get(old).is_some_and(|o| o.alt_index == new);
                 ws.state = state::RAISING;
+                hold_prone(ps);
                 ws.weapon_time = w.map_or(0, |w| if alt { w.alt_raise_time } else { w.raise_time });
                 if old != 0 && !alt {
                     ps.add_event(ev::RAISE_WEAPON, 0);
@@ -1503,6 +1517,7 @@ fn run_state(
             }
             ps.add_event(ev::FIRE_MELEE, 0);
             ws.state = state::MELEE_RELAX;
+            hold_prone(ps);
         }
         state::OFFHAND_INIT => prepare_offhand(ps, ws, defs),
         state::OFFHAND_PREPARE => {
@@ -1551,10 +1566,10 @@ fn run_state(
                 }
             }
             ws.state = state::OFFHAND;
-            ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_SIGHT);
+            ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_STILL);
         }
         state::OFFHAND => {
-            ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_SIGHT);
+            ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_STILL);
             ws.weapon_time = 0;
             ws.weapon_delay = 0;
             to_ready(ps, ws);
@@ -1786,6 +1801,7 @@ fn fire(
         }
     }
     ws.state = state::FIRING;
+    hold_prone(ps);
     // 0x80ef380: an empty clip reloads or clicks.
     if ws.clip_of(w) < 1 {
         let dry = ws.ammo_of(w) < 1;

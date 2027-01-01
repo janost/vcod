@@ -967,8 +967,8 @@ tests the same mask before taking its turret branch and the fire path skips the
 clip decrement when it is set.
 
 `pm_flags` 0x800 is `PMF_RESPAWNED` (16.5; `cod11-mantle.md`, State
-reference) and 0x4000 has its own section in `cod11-mantle.md`; what 0x400
-means is open (section 10). VERIFIED: `BG_GetMinSpreadForWeapon` tests
+reference) and 0x4000 has its own section in `cod11-mantle.md`; 0x400 is
+in section 10. VERIFIED: `BG_GetMinSpreadForWeapon` tests
 `pm_flags & 1` and
 `pm_flags & 2` and loads `hipSpreadProneMin`, `hipSpreadDuckedMin` and
 `hipSpreadStandMin` off those tests, and the weapon-change check tests
@@ -5819,13 +5819,17 @@ server ran.
 - Settled, INFERRED: retail labels `head` at 47 to 51 units above the origin
   on a victim hit 200 to 400 ms earlier, though his `legsAnim` is back at
   634, because the knockback's run is still fading out of his legs (3.4).
-- UNVERIFIED: what `pm_flags 0x400` means. (0x800, which stops `PM_Weapon`
-  outright, is `PMF_RESPAWNED`: 16.5 and `cod11-mantle.md`'s State
-  reference give its set and clear; 0x4000 is `cod11-mantle.md`,
-  "`pm_flags` 0x4000".) INFERRED for `0x400`: set
-  whenever a fire, a melee finish or a weapon change happens while
-  `pm_flags & 1`, and ORed in by the ADS flag update's prone arm (1.13), so
-  it is prone-specific.
+- Settled, VERIFIED (the instructions): `pm_flags` 0x400 holds a prone body still.
+  `PM_SetProneMovementOverride` (1.1d 0x34460, 1.5b 0x271e1) sets it with 0x1.
+  1.1d calls it at 0x37b51 and 0x37c4f (`weaponstate` 2), 0x37ea7 and 0x37ec2 (1),
+  0x38bab (3), 0x38f09 (11), 0x39093 (10) and 0x390d3 (11, no `meleeDelay`);
+  1.5b and UO at seven places each, for 1, 2, 3, 10 and 11. `PmoveSingle` then
+  zeroes both move keys (1.1d 0x34191, 1.5b 0x285c6, UO 0x2dcb7) and clears it
+  with no sight in `weaponstate` 0, 1, 2 or 5 (1.1d 0x33f00..0x33f22). So a prone
+  player does not crawl while he fires or swings. vcod zeroes the keys under the
+  sight alone. (0x800, which stops `PM_Weapon` outright, is `PMF_RESPAWNED`: 16.5
+  and `cod11-mantle.md`'s State reference give its set and clear; 0x4000 is
+  `cod11-mantle.md`, "`pm_flags` 0x4000".)
 - UNVERIFIED: the meaning of bit `0x10` of the trace word at offset 32, which
   makes a bullet continue through a surface at full damage.
 - UNVERIFIED: which 1.1d function calls `Bullet_Endpos` (`0x69624`). Its
