@@ -3684,11 +3684,30 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   that is the word's own buffer, and the word reads empty:
   `iprintln(&"MP_CONNECTED", self)` arrives as
   ` "MP_CONNECTED\x15vcodspec^7"`. VERIFIED live (8): the client sees a
-  command whose letter is a space. That two player arguments send the last
-  even one's `"<name>^7"` as the word is INFERRED from the same buffers
-  (0x80b7fa6 toggles the two). vcod sends `f` there on purpose, on CoD4 too: a
+  command whose letter is a space. Two player arguments send the
+  second's `"<name>^7"` as the word. VERIFIED live: `iprintln(key, foe, me)`
+  arrives with the word `me^7`. vcod sends `f` there on purpose, on CoD4 too: a
   player named `w x` would drop every client, as the name would stand where
   the command word does.
+- Which prints lose the word. VERIFIED live, the same script on both games'
+  dedicated servers, `key` an `&"KEY"` and `p` a player:
+
+  | Call | CoD2 1.3 | CoD4 1.7 |
+  |---|---|---|
+  | `iprintln(key, p)` | none | none |
+  | `p iprintln(key, p)` | none | `f` |
+  | `iprintlnbold(key, p)` | none | none |
+  | `p iprintlnbold(key, p)` | none | `g` |
+
+  1.7 loads the `f` in two places, for one receiver (0x81251e0) and for all
+  (0x81252c6, `cod4_lnxded`). VERIFIED (the instructions). Its client logs
+  `Unknown client game command` for a line without the word and shows
+  nothing. VERIFIED live. So the stock lines that one player gets, such as
+  `MP_WAR_RADAR_ACQUIRED` and `MP_HELICOPTER_INBOUND`, do show.
+- CoD4's `G_Say` names the team by the dvars `g_TeamName_Allies` (0x80aeb6f)
+  and `g_TeamName_Axis` (0x80aeba9), which `_scoreboard.gsc` sets to
+  `MPUI_MARINES_SHORT` and the like. VERIFIED (the instructions, and live
+  on `mp_crash`). CoD2's sends `GAME_ALLIES` and `GAME_AXIS`. VERIFIED live.
 - `giveWeapon` (0x80f9b8c) sends `I "1"` after `G_GivePlayerWeapon`
   (0x8120b26) returns 1, which it does for a weapon the player lacked (not
   class 7 or 8); a first offhand inside it sends `C <index>` (0x8120e44)
