@@ -38,16 +38,9 @@ const EMIT_STEP_MS: i64 = 12;
 pub const MAX_SCENE_LIGHTS: usize = 32;
 
 // Bullet tracers are hardcoded in the retail client: `CG_Tracer` 0x30039590,
-// `CG_DrawTracer` 0x300390c0 (grammar doc R8). Addresses below are cgame VAs.
+// `CG_DrawTracer` 0x300390c0 (grammar doc R8). Addresses below are cgame VAs. The plain streak's
+// numbers are CoD2's (`cod2_tracer`).
 
-/// `cg_tracerchance` default, cvar row @ 0x30074e54.
-const TRACER_CHANCE: f32 = 0.4;
-/// `cg_tracerwidth` default, cvar row @ 0x30074e64. A half-width.
-const TRACER_WIDTH: f32 = 0.8;
-/// `cg_tracerSpeed` default, cvar row @ 0x30074e74. Units/sec.
-const TRACER_SPEED: f32 = 4500.0;
-/// `cg_tracerlength` default, cvar row @ 0x30074e84. The full streak length.
-const TRACER_LENGTH: f32 = 160.0;
 /// United Offensive's `cg_tracer*lmg` defaults, for an lmg, hmg or umg round
 /// (uo cgame vmCvars 0x30455900, 0x304506e0, 0x304407c0; coduo-diff.md 19.2).
 const TRACER_CHANCE_HEAVY: f32 = 0.7;
@@ -62,8 +55,6 @@ const TRACER_FLESH_MIN_DIST: f32 = 100.0;
 /// (0x300393a0).
 const TRACER_FLESH_NEAR: f32 = 50.0;
 const TRACER_FLESH_SPREAD_CUT: f32 = 60.0;
-/// Registered in CG_RegisterGraphics @ 0x30020da0.
-pub(crate) const TRACER_SHADER: &str = "gfx/misc/tracer";
 
 /// Where an effect is planted; decides emitter orientation.
 #[derive(Clone, Copy, Debug)]
@@ -340,7 +331,7 @@ enum Behavior {
 }
 
 /// [`Lay`] turns the sprites that do not face the camera.
-fn classify(kind: &Kind) -> Behavior {
+fn classify(kind: Kind) -> Behavior {
     match kind {
         // CoD2's `Cloud` lives as a sprite does and draws through
         // `FxSystem::clouds` (docs/research/cod2-efx.md 5).
@@ -352,7 +343,7 @@ fn classify(kind: &Kind) -> Behavior {
         Kind::Light => Behavior::Light,
         Kind::Emitter => Behavior::Emitter,
         Kind::FxRunner => Behavior::Runner,
-        Kind::Sound | Kind::CameraShake | Kind::Flash | Kind::Other => Behavior::NoOp,
+        Kind::Sound | Kind::CameraShake | Kind::Flash => Behavior::NoOp,
     }
 }
 
@@ -1232,7 +1223,7 @@ impl SpawnCx {
 }
 
 fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) {
-    let behavior = classify(&em.kind);
+    let behavior = classify(em.kind);
     if behavior == Behavior::NoOp {
         return;
     }
@@ -1377,7 +1368,7 @@ fn draw_particle(
     spawn: f64,
 ) -> Option<Particle> {
     let at = cx.at;
-    let behavior = classify(&em.kind);
+    let behavior = classify(em.kind);
     let life = sample_r1(rng, em.life) / 1000.0;
     if life <= 0.0 {
         return None;
@@ -2437,7 +2428,7 @@ fn push_quads<'a>(
 fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
     let dir = (impact - muzzle).normalize_or_zero();
     let travel = (impact - dir * len - muzzle).length();
-    (travel * 1000.0 / TRACER_SPEED).trunc() / 1000.0
+    (travel * 1000.0 / cod2_tracer::SPEED).trunc() / 1000.0
 }
 
 /// A tracer as a stretch particle: `head` leads, the tail trails `len` back
@@ -2458,7 +2449,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         alpha1: 1.0,
         rgb0: Vec3::ONE,
         rgb1: Vec3::ONE,
-        shader: TRACER_SHADER.into(),
+        shader: cod2_tracer::MATERIAL.into(),
         slot: Some(NO_ELEMENT),
         played_at: head,
         ..Particle::default()
@@ -3086,7 +3077,7 @@ impl FxSystem {
         crate::frame_digest::u32(crate::frame_digest::Part::Fx, flags);
         let (chance, len, mut width) = match heavy {
             true => (TRACER_CHANCE_HEAVY, TRACER_LENGTH_HEAVY, TRACER_WIDTH_HEAVY),
-            false => (TRACER_CHANCE, TRACER_LENGTH, TRACER_WIDTH),
+            false => (cod2_tracer::CHANCE, cod2_tracer::LENGTH, cod2_tracer::WIDTH),
         };
         if roll && self.rng.next_f32() >= chance {
             return false;
@@ -3123,7 +3114,7 @@ impl FxSystem {
             } else {
                 ((self.rng.next_u64() % frame_ms) / 2) as f32 / 1000.0
             };
-            let vel = dir * TRACER_SPEED;
+            let vel = dir * cod2_tracer::SPEED;
             tracer_particle(
                 now - f64::from(back),
                 moving_tracer_life(muzzle, impact, len),

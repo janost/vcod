@@ -110,8 +110,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
     let atlas = p.materials.iter().map(|m| (m.clone(), atlas(m))).collect();
     let names = |v: &[String]| v.iter().map(|n| fx_name(n)).collect();
     Emitter {
-        kind: p.kind.into(),
-        name: Some(p.name.clone()),
+        kind: p.kind,
         flags: p.flags,
         spawn_flags: p.spawn_flags,
         count: r1(p.count),

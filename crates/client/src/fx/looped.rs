@@ -106,7 +106,7 @@ impl LoopedFx {
                 }
                 // The loop adds the period at least once and until at most
                 // one period is left.
-                let steps = ((behind - period + period - 1) / period).max(1);
+                let steps = ((behind - 1) / period).max(1);
                 *last += steps * period;
             }
         } else {

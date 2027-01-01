@@ -1534,7 +1534,7 @@ impl LiveCx<'_> {
                         &round,
                         def,
                         &pose,
-                        Some(view),
+                        view,
                         &round_trace,
                         &vehicle_trace,
                     ) {
