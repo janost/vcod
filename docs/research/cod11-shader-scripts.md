@@ -1830,6 +1830,13 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   under 128. mp_berlin's `textures/notexture` has no file: retail draws the
   default image there opaque and unlit (32, 32, 32), vcod times the lightmap.
   VERIFIED (live).
+- VERIFIED, pak4 `shadertypes/world/metal_objective.stype`, the one world type
+  with stages past the lightmap: a white image added at `rgbGen constLighting
+  ( 0.10 0.079 0.031 )`, then once more with `alphaGen wave sin -0.1 1.1 0 .5`
+  under `GL_SRC_ALPHA GL_ONE`. Of the stock MP maps UO's mp_streets alone has
+  such a surface. vcod draws it by its template; over one pulse of 2 s the
+  frame there is in step with retail's, each colour within 2 of 255. VERIFIED
+  (live).
 - VERIFIED, pak4 `shadertypes/world/` and UO's `pakuo01`: `cloth_blend`,
   `glass_blend_in`, `glass_blend_out`, `foliage_blend` and UO's
   `dirt_blend` are one stage, `map $texturename`, `rgbGen exactVertex`,

@@ -2282,6 +2282,7 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
     let decal = "{\n\tpolygonOffset\n\t{\n\t\tmap $texturename\n\t\tblendFunc blend\n\t}\n}\n";
     let fence =
         "{\n\tnomipmaps\n\t{\n\t\tmap $texturename\n\t\talphaFunc GE128\n\t\tdepthWrite\n\t}\n}\n";
+    let objective = "{\n\t{\n\t\tmap $texturename\n\t\trgbGen exactVertex\n\t}\n\t{\n\t\tmap $lightmap\n\t\tblendFunc filter\n\t}\n\t{\n\t\tmap $whiteimage\n\t\trgbgen constLighting ( 0.10 0.079 0.031 )\n\t\tblendFunc add\n\t}\n\t{\n\t\tmap $whiteimage\n\t\talphaGen wave sin -0.1 1.1 0 .5\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n\t}\n}\n";
     let mut fs = Pk3Fs::empty();
     for (kind, text) in [
         ("cloth_blend", cloth),
@@ -2289,6 +2290,7 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
         ("wood", wood),
         ("decal", decal),
         ("metal_fence", fence),
+        ("metal_objective", objective),
     ] {
         fs.overlay(
             &format!("shadertypes/world/{kind}.stype"),
@@ -2303,6 +2305,7 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
         "textures/decals/decal@stone_cracked1",
         "textures/scripted/cloth_blend@curtain",
         "textures/industrial/metal_fence@fencing1",
+        "textures/battleship/metal_objective@ship_panel_side",
     ];
     let bsp = MapWorld {
         materials: names
@@ -2324,10 +2327,15 @@ fn a_world_type_draws_its_template_where_the_world_pass_differs() {
     );
     let got = templated_world_types(&fs, &bsp, &lib, 4);
     let got: Vec<&str> = got.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(got, [names[0], names[2], names[4]], "a decal blends too");
+    let want = [names[0], names[2], names[4], names[7]];
+    assert_eq!(got, want, "a decal blends too, an objective glows");
     let single = templated_world_types(&fs, &bsp, &lib, 1);
     let got: Vec<&str> = single.iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(got, [names[0], names[2], names[4], names[6]], "one sample");
+    let want = [names[0], names[2], names[4], names[6], names[7]];
+    assert_eq!(got, want, "one sample");
+    let drawn: Vec<_> = (single[4].stages.iter().map(|st| st.blend)).collect();
+    assert_eq!(drawn.len(), 3, "the lightmap folds in, both glows stay");
+    assert!(drawn[0].is_none() && drawn[1].is_some() && drawn[2].is_some());
     assert!(single[3].nomipmaps, "a fence samples its full image");
     let m = &templated_world_types(&fs, &bsp, &lib, 4)[0];
     assert_eq!(m.cull, Cull::None);
