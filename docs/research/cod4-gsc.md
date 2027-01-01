@@ -3402,6 +3402,10 @@ gate's `GAPS`.
   `say` reads `h "\x15\x15^8walker^7: ^7vcod probe here"` to itself and
   `^9walker` to the spectator. VERIFIED live. The rule is `G_SayTo`'s `^8`
   on the speaker's team, `^9` off it. INFERRED.
+- `.headicon` and `.headiconteam` are the player entity's `iHeadIcon` and
+  `iHeadIconTeam`, the setter writing `ent->s` (+0x94, 0x808b43e). VERIFIED
+  (the instructions). On mp_crash's `war` a friend icon reads 1 and 2, a quick
+  message's `talkingicon` 3 and 2. VERIFIED (recordings off retail's server).
 - `waittill` order: the mate connects a frame before the spectator. With
   both in one frame the spectator reads `v ui_xpText` (`_persistence`)
   before `_rank`'s unlock dvars; retail's reads it after them, the
