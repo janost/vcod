@@ -394,6 +394,14 @@ impl NetView {
             .find(|s| self.readable(s))
     }
 
+    /// Every snapshot past message `after` up to `last` that `CL_GetSnapshot` still returns, oldest
+    /// first: the cgame takes each for its `cg.nextSnap` on the way.
+    pub fn passed(&self, after: i32, last: i32) -> impl Iterator<Item = &SnapshotView> {
+        self.chain()
+            .filter(move |s| s.message_num > after && s.message_num <= last)
+            .filter(|s| self.readable(s))
+    }
+
     /// `CG_ProcessSnapshots` (Mac 0x1df762) at cg time `t`: the cursor `from` leaves and the
     /// frame's time. A `SNAPFLAG_SERVERCOUNT` flip starts over on that snapshot
     /// (`CG_SetInitialSnapshot`); with none to read, the time is held at least at `cg.snap`'s.

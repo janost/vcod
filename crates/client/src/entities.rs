@@ -339,8 +339,8 @@ pub struct EntityScene {
     clips: HashMap<String, Option<Arc<XAnim>>>,
     states: HashMap<u32, EntityAnim>,
     bodies_seen: BodiesSeen,
-    /// The last `cg.snap` the pass drew from: its message number and the clients it listed.
-    cg_snap: Option<(u32, Vec<u32>)>,
+    /// The clients the last `cg.snap` listed.
+    listed: Vec<u32>,
     /// Turret models by xmodel name. `None` is a failed load, warned once.
     turret_rigs: HashMap<String, Option<TurretRig>>,
     /// Per turret entity: which of its two anims plays, and since when.
@@ -699,7 +699,7 @@ impl EntityScene {
             clips: HashMap::new(),
             states: HashMap::new(),
             bodies_seen: BodiesSeen::default(),
-            cg_snap: None,
+            listed: Vec::new(),
             turret_rigs: HashMap::new(),
             turret_anims: HashMap::new(),
             shake: MsvcRand::default(),
@@ -1013,20 +1013,19 @@ impl EntityAnim {
     }
 }
 
-/// The players and corpses of the last snapshot the pass drew towards, which `CG_SetNextSnap`
-/// compares the next one's with.
+/// The players and corpses of the last snapshot, which `CG_SetNextSnap` compares the next one's
+/// with.
 #[derive(Default)]
 struct BodiesSeen {
-    message_num: Option<u32>,
     /// The client whose view it was.
     view: i32,
     /// Each body's `eFlags` teleport bit by its entity number.
     bits: HashMap<u32, i32>,
 }
 
-/// `CG_ResetEntity` (1.1 cgame 0x3002f840) on the bodies of a new `b` that were not in the last
-/// one, whose teleport bit flipped or whom the view went onto or left (0x3002fc80), ahead of all
-/// that reads their clips. The times are the last pass's and this one's, `view` a body's angles.
+/// `CG_ResetEntity` (1.1 cgame 0x3002f840) on the bodies of the next snapshot `b` that were not in
+/// the last, whose teleport bit flipped or whom the view went onto or left (0x3002fc80), ahead of
+/// all that reads their clips. The times are the last pass's and this one's, `view` a body's angles.
 fn reset_bodies(
     states: &mut HashMap<u32, EntityAnim>,
     seen: &mut BodiesSeen,
@@ -1035,9 +1034,6 @@ fn reset_bodies(
     (last_ms, now_ms): (i32, i32),
     view: impl Fn(u32, &EntityState) -> Vec3,
 ) {
-    if seen.message_num == Some(b.snap.message_num) {
-        return;
-    }
     let bodies = || {
         b.entities()
             .filter(|(_, e)| matches!(e.get(p, EsField::EType), ET_PLAYER | ET_CORPSE))
@@ -1045,7 +1041,6 @@ fn reset_bodies(
     let was = std::mem::replace(
         seen,
         BodiesSeen {
-            message_num: Some(b.snap.message_num),
             view: b.snap.ps.get(p, PsField::ClientNum),
             bits: bodies()
                 .map(|(n, e)| (n, e.get(p, EsField::EFlags) & EF_TELEPORT_BIT))
@@ -1454,25 +1449,13 @@ impl<'a> SnapView<'a> {
 }
 
 /// `CG_TransitionSnapshot`'s client pass (cgame 0x3002faf0..0x3002fb68, 1.5 0x300311f0, UO
-/// 0x3003ca80; cod11-movers.md 15): a client that left `cg.snap` loses his lerp frames. `prev` is
-/// the last pass's snapshot number and clients.
-fn drop_departed<V>(
-    states: &mut HashMap<u32, V>,
-    prev: &mut Option<(u32, Vec<u32>)>,
-    snap: &Snapshot,
-) {
-    if prev
-        .as_ref()
-        .is_some_and(|(num, _)| *num == snap.message_num)
-    {
-        return;
+/// 0x3003ca80; cod11-movers.md 15): a client that left `cg.snap` loses his lerp frames. `listed`
+/// is the last one's clients.
+fn drop_departed<V>(states: &mut HashMap<u32, V>, listed: &mut Vec<u32>, snap: &Snapshot) {
+    for c in listed.iter().filter(|c| !snap.clients.contains_key(c)) {
+        states.remove(c);
     }
-    if let Some((_, old)) = prev.take() {
-        for c in old.into_iter().filter(|c| !snap.clients.contains_key(c)) {
-            states.remove(&c);
-        }
-    }
-    *prev = Some((snap.message_num, snap.clients.keys().copied().collect()));
+    *listed = snap.clients.keys().copied().collect();
 }
 
 /// The older snapshot of the drawn pair with its movers, retail's `cg.snap`, and the newer one's
@@ -1629,12 +1612,13 @@ fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
     at
 }
 
-/// `latest_snapshot_ms` is the newest received snapshot's `serverTime`, the clock a body's anim
-/// rate is measured on. `skip_num` is the entity the camera is inside
-/// (docs/research/cod11-events-and-fx.md, section 7).
+/// `current` and `next` are [`crate::play::walk::Walked`]'s, `latest_snapshot_ms` the newest
+/// snapshot's `serverTime`, the clock a body's anim rate is measured on. `skip_num` is the entity
+/// the camera is inside (docs/research/cod11-events-and-fx.md, section 7).
 pub fn build_instances(
     scene: &mut EntityScene,
     (a, b, f): (SnapView, SnapView, f32),
+    (current, next): (&[&Snapshot], &[SnapView]),
     render_time: i32,
     latest_snapshot_ms: i32,
     skip_num: i32,
@@ -1655,7 +1639,7 @@ pub fn build_instances(
         clips,
         states,
         bodies_seen,
-        cg_snap,
+        listed,
         turret_rigs,
         turret_anims,
         shake,
@@ -1669,7 +1653,9 @@ pub fn build_instances(
     } = scene;
     drawn.clear();
     vehicle_worlds.clear();
-    drop_departed(states, cg_snap, a.snap);
+    for snap in current {
+        drop_departed(states, listed, snap);
+    }
     let last_ms = last_render_ms.replace(render_time).unwrap_or(render_time);
     let frametime_ms = (render_time - last_ms).max(0);
     let anims = anims.get_or_insert_with(|| load_anims(fs)).as_ref();
@@ -1690,14 +1676,10 @@ pub fn build_instances(
         movers: SnapshotMovers::from_entities(p, &a.snap.entities),
         to_ms: b.snap.server_time.raw(),
     };
-    reset_bodies(
-        states,
-        bodies_seen,
-        b,
-        p,
-        (last_ms, render_time),
-        |num, ent| lerp_pos_angles(num, ent, &from, f, render_time, p).1,
-    );
+    for &snap in next {
+        let angles = |num, ent: &_| lerp_pos_angles(num, ent, &from, f, render_time, p).1;
+        reset_bodies(states, bodies_seen, snap, p, (last_ms, render_time), angles);
+    }
     let fr = Frame {
         a,
         b,
@@ -2750,8 +2732,7 @@ mod tests {
     /// left alone.
     #[test]
     fn a_client_leaving_the_snapshot_loses_his_lerp_frames() {
-        let snap = |num: u32, clients: &[u32]| Snapshot {
-            message_num: num,
+        let snap = |clients: &[u32]| Snapshot {
             clients: clients
                 .iter()
                 .map(|&c| {
@@ -2765,19 +2746,18 @@ mod tests {
         };
         let mut states: HashMap<u32, &str> =
             [(2, "a"), (5, "b"), (70, "corpse")].into_iter().collect();
-        let mut prev = None;
-        drop_departed(&mut states, &mut prev, &snap(10, &[2, 5]));
+        let mut listed = Vec::new();
+        drop_departed(&mut states, &mut listed, &snap(&[2, 5]));
         assert_eq!(states.len(), 3);
-        // Slot 5 empties; the same `cg.snap` drawn again changes nothing.
-        drop_departed(&mut states, &mut prev, &snap(11, &[2]));
-        drop_departed(&mut states, &mut prev, &snap(11, &[2]));
+        // Slot 5 empties.
+        drop_departed(&mut states, &mut listed, &snap(&[2]));
         assert_eq!(
             states.keys().copied().collect::<HashSet<_>>(),
             [2, 70].into()
         );
         // A new player in slot 5 starts from nothing.
         states.insert(5, "new");
-        drop_departed(&mut states, &mut prev, &snap(12, &[2, 5]));
+        drop_departed(&mut states, &mut listed, &snap(&[2, 5]));
         assert_eq!(states.get(&5), Some(&"new"));
     }
 
@@ -2866,7 +2846,6 @@ mod tests {
             let mut states = HashMap::new();
             let mut reset = |states: &mut _, msg: u32, view, bodies: &[(u32, i32)]| {
                 let mut snap = Snapshot {
-                    message_num: msg,
                     ps: PlayerState::null(p),
                     ..Snapshot::default()
                 };

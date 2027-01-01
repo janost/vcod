@@ -2455,8 +2455,7 @@ mod uo_capture_gates {
                         .map(|path| (s.server_time.raw(), path)),
                 );
                 if ev.event == EV_EARTHQUAKE {
-                    let q = quake::from_event(p, &ev, s.entities.get(&ev.entity_num), Vec3::ZERO)
-                        .unwrap();
+                    let q = quake::from_event(p, &ev, Vec3::ZERO).unwrap();
                     quakes.push((s.server_time.raw(), q.scale, q.duration_ms, q.radius));
                 }
             }

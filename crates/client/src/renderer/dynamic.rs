@@ -2342,7 +2342,7 @@ pub(super) fn encode_entity_sprite(
         v.uv = d.uv;
         v.normal = d.normal;
         v.color = d.color;
-        v.tangent = [d.lm_uv[0], 0.0, 0.0];
+        v.tangent = [glam::Vec3::from(d.normal).length(), 0.0, 0.0];
     }
 }
 
@@ -2454,7 +2454,7 @@ mod light_tests {
         let d = vcod_common::mapworld::DrawVert {
             pos: v[0].pos,
             uv: v[0].uv,
-            lm_uv: [v[0].tangent[0], 0.0],
+            lm_uv: [0.0; 2],
             normal: v[0].normal,
             color: v[0].color,
         };
@@ -2472,9 +2472,9 @@ mod light_tests {
         assert_eq!(idx, vec![0, 1, 2, 0, 2, 3]);
         assert_eq!([v[0].pos, v[3].pos], [[0.0; 3]; 2]);
         assert_eq!([v[1].pos, v[2].pos], [[100.0, 0.0, 0.0]; 2]);
-        assert!(v.iter().all(|x| x.normal[0].abs() == 100.0));
-        assert!(v.iter().all(|x| x.tangent[0].abs() == 2.0));
-        assert_eq!(v[0].tangent[0], -v[3].tangent[0]);
+        assert!(v.iter().all(|x| x.normal[0].abs() == 2.0));
+        assert!(v.iter().all(|x| x.tangent[0] == 2.0));
+        assert_eq!(v[0].normal[0], -v[3].normal[0]);
 
         let mut odd: Vec<VmVert> = (0..3).map(|i| sprite_vert([i as f32, 0., 0.], 0)).collect();
         let mut idx = vec![0, 1, 2];

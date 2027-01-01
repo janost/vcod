@@ -23,11 +23,12 @@ use vcod_common::pmove::predict;
 use vcod_common::weapon::WeaponDef;
 
 use super::bad_link::{self, Run};
-use super::clock::{ServerClock, SnapTimes};
+use super::clock::{Rules, ServerClock, SnapTimes};
 use super::cmds::{CmdClock, CmdRing};
 use super::events::{self, PredictedEvents};
 use super::predict::{Predictor, solid_bodies};
 use super::recoil::{self, Recoil};
+use super::walk::SnapshotWalk;
 
 // The server tests' in-process client: the queues, the connect and the
 // stock menu join.
@@ -205,12 +206,13 @@ fn run(level: &Level, mut c: Conditions, weapon: &str) -> (Outcome, Run) {
     };
 
     let mut rng = Rng(c.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let mut clock = ServerClock::default();
+    let mut clock = ServerClock::new(Rules::cod1(p));
     let mut cmd_clock = CmdClock::default();
     let mut ring = CmdRing::default();
     let mut predictor = Predictor::default();
     let mut tracked = PredictedEvents::default();
     let mut snaps = events::SnapshotEvents::default();
+    let mut snapshot_walk = SnapshotWalk::default();
     let mut recoil = Recoil::default();
     let mut out = Outcome {
         rounds: 0,
@@ -302,7 +304,7 @@ fn run(level: &Level, mut c: Conditions, weapon: &str) -> (Outcome, Run) {
             realtime,
             SnapTimes {
                 newest: snap.server_time.raw(),
-                prev: None,
+                prev: net.snapshots().before_newest().map(|s| s.server_time.raw()),
                 num: snap.message_num,
             },
             0,
@@ -362,7 +364,7 @@ fn run(level: &Level, mut c: Conditions, weapon: &str) -> (Outcome, Run) {
         let evs = events::frame_events(
             &mut tracked,
             &mut snaps,
-            (&snap, Some(&snap)),
+            &snapshot_walk.frame(net.snapshots(), Some((&snap, &snap))),
             p,
             Some(client_num),
             predicting,

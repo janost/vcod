@@ -5279,7 +5279,8 @@ still return (`NetView::push`, the 32-message and parse-ring windows),
 `NetView::process` runs the walk above once a frame from `Cod2Session::fly`
 and leaves a `Cursor` (`cg.snap`, `cg.nextSnap`, `processedSnapshotNum`), and
 `NetView::frame` hands out `snap` as `cg.nextSnap`, `prev` as `cg.snap`
-(`None` when they are one), `time_ms` as `cg.time` and `frac`. Events, the
+(`None` when they are one), `time_ms` as `cg.time` and `frac`. The events are
+those of every snapshot the walk took for `cg.nextSnap` (`NetView::passed`); the
 sound cues and the predicted playerstate ride the frame's `snap`;
 `Cod2Session::interrupted` reads its `prev`.
 `the_cgame_lerps_the_pair_around_its_time` and
