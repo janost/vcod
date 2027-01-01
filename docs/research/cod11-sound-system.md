@@ -172,8 +172,14 @@ contain only alphanumerics and `_` (`FUN_00432a20` @ `0x432a20`, warning
 
 ### 1d. `loadspec`
 
-`VERIFIED` from `FUN_00432d20` @ `0x432d20` (this-pointer = the lowercased map
-name, argument = the cell). The cell is copied, lowercased, then:
+`VERIFIED` from `FUN_00432d20` @ `0x432d20` (this-pointer = the level's name,
+argument = the cell). The level's name is its BSP's path less `maps/` in front
+and `.bsp` behind, lowercased (`0x402861..0x4028c7`), so an MP map is
+`mp/mp_carentan` and a single-player one `airfield`. VERIFIED (the
+instructions). 1.5 has both: the name at `0x4028c7..0x40292f`, the compare at
+`0x434f40`. VERIFIED (the instructions). UO compares the bare name
+(coduo-diff.md 16), CoD2 too (cod2-sound.md 6). The cell is copied, lowercased,
+then:
 
 - **Cell starts with `!`**. Skip the `!` and every following character `<= ' '`
   (so `! Airfield` and `!airfield` are the same), then compare the remainder
@@ -197,8 +203,10 @@ parse struct `+0x10f4` is set. Retail usage counts in `iw_sound.csv`
 (1936 rows): blank 708 (plus 191 rows with the column missing), `!Truckride`
 429, `Truckride` 429, `all_mp` 31, `all_sp` 17, `! burnville` 17, per-map names
 for the rest. The `all_mp` exact-match rule means a cell like `all_mp
-mp_carentan` would only load on `mp_carentan` (INFERRED edge case, no retail row
-does this).
+mp/mp_carentan` would only load on mp_carentan (INFERRED edge case, no retail row
+does this). No stock row names an MP map, so a custom map's shows the `mp/`:
+the third-party `panzermine.pk3` gives its ambient `mp/mp_panzermine`. VERIFIED
+(the csvs). vcod: `AliasTable::for_map`, gate `for_map_applies_loadspec`.
 
 The menu set loads with the name `menu` (`FUN_00433e90(&"menu", 0)` from
 `0x418f18`). The blank flag's default on that path is unread (the call at
