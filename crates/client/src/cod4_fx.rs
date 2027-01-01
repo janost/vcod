@@ -11,6 +11,7 @@ use vcod_cod4::assets::fx::{Fx, FxVisual};
 use vcod_cod4::es_word;
 use vcod_cod4::fx::{ElemDef, ElemType, Range, Role, flags, roles};
 use vcod_cod4::map::stub_name;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_common::net::events::byte_to_dir;
@@ -19,8 +20,8 @@ use crate::cod4_audio::WeaponAv;
 use crate::cod4_hud::in_killcam;
 use crate::fx::efx::{self, Effect};
 use crate::fx::sim::{
-    FxLight, FxSound, FxSystem, FxWorld, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose, due,
-    offset_frame,
+    self, FxLight, FxSound, FxSystem, FxWorld, On, Parent, SAME_MS_S, SpawnAt, TagBolt, TagPose,
+    due, offset_frame,
 };
 use crate::fx::tags::axis_of;
 use crate::play::cod4::{ET_EVENTS, ET_FX, ET_GENERAL, ET_LOOP_FX, Fired, ent_f32, origin_of};
@@ -467,10 +468,13 @@ fn emitter(
         });
     }
     // The runner names effects as the chains look them up.
-    em.play_fx = em.play_fx.iter().map(|n| key(n)).collect();
-    em.impact_fx = em.impact_fx.iter().map(|n| key(n)).collect();
-    em.death_fx = em.death_fx.iter().map(|n| key(n)).collect();
-    em.emit_fx = em.emit_fx.iter().map(|n| key(n)).collect();
+    let lists = [
+        &mut em.play_fx,
+        &mut em.impact_fx,
+        &mut em.death_fx,
+        &mut em.emit_fx,
+    ];
+    lists.into_iter().flatten().for_each(|n| *n = key(n).into());
     em
 }
 
@@ -908,10 +912,12 @@ impl Cod4Effects {
         parent: Parent,
         t: f64,
     ) -> Vec<FxSound> {
-        match bolt.and_then(|b| Some((b, *self.running.tags.get(&b)?))) {
-            Some((b, pose)) => fx.spawn_on_tag_from(fs, key, b, pose, t, None, parent),
-            None => fx.spawn_marked_from(fs, key, at, None, t, true, None, parent),
-        }
+        let tag = bolt.and_then(|b| Some(On::Tag(b, *self.running.tags.get(&b)?)));
+        let play = sim::Play {
+            parent,
+            ..sim::Play::new(key, tag.unwrap_or(On::At(at)))
+        };
+        fx.play(fs, &play, t)
     }
 
     /// `now` is on the fx clock, seconds. A looper ends past its count, or once its tag stops
@@ -1333,8 +1339,8 @@ pub fn event_effects(
     let state_u32 = |w: usize| f.state.as_ref().map_or(0, |e| e.0[w]);
     let normal = Vec3::from(byte_to_dir(f.parm as i32));
     let mut out = Vec::new();
-    match f.name {
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" => {
+    match f.event {
+        Event::FireWeapon | Event::FireWeaponLastshot | Event::FireWeaponMg42 => {
             let yaw = f
                 .state
                 .as_ref()
@@ -1381,7 +1387,7 @@ pub fn event_effects(
             }
             // `CG_EjectWeaponBrass`: the last shot's own eject when the
             // weapon has one.
-            let last = f.name == "EV_FIRE_WEAPON_LASTSHOT"
+            let last = f.event == Event::FireWeaponLastshot
                 && weapon.is_some_and(|w| w.effects.contains_key(last_shell));
             let eject = if last { last_shell } else { shell };
             if let (Some(n), Some(tag)) = (
@@ -1391,7 +1397,7 @@ pub fn event_effects(
                 out.push((n.clone(), on_tag(tag), bolt(slot::BRASS)));
             }
         }
-        "EV_BULLET_HIT" => {
+        Event::BulletHit => {
             if let Some(n) = weapon.and_then(|w| {
                 impact_effect(
                     impacts,
@@ -1403,19 +1409,14 @@ pub fn event_effects(
                 out.push((n, directed(f.origin, normal), None));
             }
         }
-        "EV_GRENADE_BOUNCE" => {
+        Event::GrenadeBounce => {
             let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(n)) = impacts.nonflesh.get(8).and_then(|r| r.get(surf)) {
                 out.push((n.clone(), on_normal(f.origin, normal), None));
             }
         }
-        "EV_GRENADE_EXPLODE"
-        | "EV_ROCKET_EXPLODE"
-        | "EV_ROCKET_EXPLODE_NOMARKS"
-        | "EV_CUSTOM_EXPLODE"
-        | "EV_CUSTOM_EXPLODE_NOMARKS"
-        | "EV_FLASHBANG_EXPLODE" => {
-            if f.name != "EV_FLASHBANG_EXPLODE"
+        e if e.is_blast() || e == Event::FlashbangExplode => {
+            if e != Event::FlashbangExplode
                 && let Some(n) = weapon.and_then(|w| {
                     impact_effect(
                         impacts,
@@ -1431,7 +1432,7 @@ pub fn event_effects(
                 out.push((n.clone(), on_normal(f.origin, normal), None));
             }
         }
-        "EV_PLAY_FX" => {
+        Event::PlayFx => {
             let name = configstring(CS_EFFECT_NAMES + f.parm as u16);
             if !name.is_empty() {
                 let angles = f.state.as_ref().map_or([0.0; 3], angles_of);
@@ -1924,9 +1925,7 @@ impl LastFlash {
         tags: &HashMap<u32, WeaponTags>,
     ) -> LastFlash {
         let mut out = LastFlash::default();
-        let shots = fired
-            .iter()
-            .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"));
+        let shots = fired.iter().filter(|f| f.event.is_shot());
         for n in shots.filter_map(|f| f.entity) {
             let body = src.and_then(|src| players.flash_in_body(src, n));
             out.bodies.extend(body.map(|at| (n, at)));
@@ -2030,10 +2029,7 @@ pub fn client_bullets(
     own: Option<&OwnView>,
     world: ShotWorld,
 ) -> Vec<BulletHit> {
-    if !matches!(
-        f.name,
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42"
-    ) {
+    if !f.event.is_shot() {
         return Vec::new();
     }
     let Some(w) = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w))
@@ -2182,9 +2178,9 @@ pub fn server_round<'a>(
     client_side: bool,
     shooter_state: &dyn Fn(u32) -> Option<&'a vcod_cod4::net::delta::EntityState>,
 ) -> Option<ServerRound> {
-    let exit_flag = match f.name {
-        "EV_BULLET_HIT" => 4,
-        "EV_BULLET_HIT_CLIENT_SMALL" | "EV_BULLET_HIT_CLIENT_LARGE" => 0,
+    let exit_flag = match f.event {
+        Event::BulletHit => 4,
+        Event::BulletHitClientSmall | Event::BulletHitClientLarge => 0,
         _ => return None,
     };
     let e = f.state.as_ref()?;
@@ -2417,7 +2413,7 @@ pub fn drawn_lights(
 /// `CG_StartShakeCamera`: `lerp.u.earthquake` is float scale, float radius, int duration ms
 /// (cod4-effects.md 7).
 pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
-    if f.name != "EV_EARTHQUAKE" {
+    if f.event != Event::Earthquake {
         return None;
     }
     let e = f.state.as_ref()?;
@@ -2684,7 +2680,7 @@ pub(crate) mod tests {
             (c.dist.a, c.dist.b, c.variance_base, c.variance_amp),
             (4.0, 4.0, 1.0, 11.0)
         );
-        assert_eq!(em.emit_fx, vec![key("impacts/brickimpact_em2")]);
+        assert_eq!(em.emit_fx, [key("impacts/brickimpact_em2").into()]);
         // One emitter an element: the copies stay out.
         assert_eq!(all.len(), hit.looping as usize + hit.one_shot as usize);
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -2692,14 +2688,14 @@ pub(crate) mod tests {
             pos: Vec3::ZERO,
             dir: Vec3::X,
         };
-        fx.spawn(&fs, &key("impacts/large_brick"), at, 0.0);
+        fx.play(&fs, &sim::Play::at(&key("impacts/large_brick"), at), 0.0);
         for i in 1..=60 {
             let now = f64::from(i) / 60.0;
             fx.step(1.0 / 60.0, now, None);
             fx.spawn_chained(&fs, now);
         }
         let dust = key("impacts/brickimpact_em2");
-        let emits = fx.chained.iter().filter(|p| **p == dust).count();
+        let emits = fx.chained.iter().filter(|p| ***p == *dust).count();
         println!("{emits} dust plays");
         assert!(emits > 0, "the chunks emitted nothing");
     }
@@ -2760,7 +2756,9 @@ pub(crate) mod tests {
                 pos: Vec3::new(sky.x, sky.y, floor + 20.0),
                 dir: Vec3::Z,
             };
-            fx.spawn_effect_for_test(effect, at, 0.0);
+            let fs = vcod_common::pk3::Pk3Fs::empty();
+            fx.insert("fx/test.efx", effect);
+            fx.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
             let (mut lowest, mut last) = (f32::MAX, 0);
             for i in 1..=frames {
                 let now = f64::from(i) / 60.0;
@@ -2776,7 +2774,9 @@ pub(crate) mod tests {
             assert_eq!(last == 0, ends, "{name}: ended");
             assert_eq!(lowest < floor - 5.0, falls_through, "{name}: fell through");
             fx.spawn_chained(&vcod_common::pk3::Pk3Fs::empty(), f64::from(frames) / 60.0);
-            let impact = fx.chained.contains(&key("fire/firelp_small_pm_spawner"));
+            let impact = fx
+                .chained
+                .contains(&key("fire/firelp_small_pm_spawner").into());
             assert_eq!(impact, ends, "{name}: impact effect");
         }
     }
@@ -2804,7 +2804,11 @@ pub(crate) mod tests {
         };
         fx.set_tag_bolts(&HashMap::from([(bolt, pose(0.0))]));
         let trail_key = one_shot_key(&key("smoke/smoke_geotrail_rpg"));
-        fx.spawn_on_tag(&fs, &trail_key, bolt, pose(0.0), 0.0);
+        fx.play(
+            &fs,
+            &sim::Play::new(&trail_key, On::Tag(bolt, pose(0.0))),
+            0.0,
+        );
         let trail = |fx: &FxSystem, now: f64| -> Vec<crate::fx::sim::FxQuad> {
             fx.build_quads(Vec3::new(500.0, -500.0, 100.0), Vec3::X, Vec3::Z, now)
                 .into_iter()
@@ -3043,7 +3047,8 @@ pub(crate) mod tests {
         };
         let pose = TagPose::along(Vec3::new(1700.0, 1800.0, 20.0), Vec3::X);
         sim.set_tag_bolts(&HashMap::from([(tag, pose)]));
-        sim.spawn_on_tag(&fs, &key("muzzleflashes/saw_flshview_a"), tag, pose, 1.0);
+        let flash = key("muzzleflashes/saw_flshview_a");
+        sim.play(&fs, &sim::Play::new(&flash, On::Tag(tag, pose)), 1.0);
         sim.step(0.05, 1.0, None);
         let quads = sim.build_quads(pose.origin - Vec3::X * 40.0, -Vec3::Y, Vec3::Z, 1.0);
         let out: Vec<f32> = (quads.iter())
@@ -3276,7 +3281,8 @@ pub(crate) mod tests {
                 dir: Vec3::Z,
             };
             for _ in 0..plays {
-                sim.spawn(&fs, &key("explosions/small_vehicle_explosion"), at, 0.0);
+                let name = key("explosions/small_vehicle_explosion");
+                sim.play(&fs, &sim::Play::at(&name, at), 0.0);
             }
             for i in 1..=6 {
                 let now = f64::from(i) * 0.025;
@@ -3325,7 +3331,9 @@ pub(crate) mod tests {
             let mut sim = FxSystem::new();
             sim.light = light.map(|l| -> vcod_cod4::mapworld::PointLight { Arc::new(move |_| l) });
             let at = SpawnAt::Point { pos: Vec3::ZERO };
-            sim.spawn_effect_for_test(elements(&a, def), at, 0.0);
+            sim.insert("fx/test.efx", elements(&a, def));
+            let fs = vcod_common::pk3::Pk3Fs::empty();
+            sim.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
             sim.step(0.5, 0.5, None);
             let quads = sim.build_quads(Vec3::X * 500.0, Vec3::Y, Vec3::Z, 0.5);
             let smoke = quads.iter().find(|q| q.rgba[0] < 1.0);
@@ -3351,7 +3359,9 @@ pub(crate) mod tests {
         let fx = a.fx.iter().find(|f| f.name == name).unwrap();
         let mut sim = FxSystem::new();
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        sim.spawn_effect_for_test(elements(&a, fx), at, 0.0);
+        sim.insert("fx/test.efx", elements(&a, fx));
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        sim.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
         sim.step(0.1, 0.1, None);
         let clouds = sim.clouds(Vec3::X * 100.0, Vec3::Y, Vec3::Z, 0.1);
         Some(clouds.list.into_iter().next().expect("a cloud"))
@@ -3383,8 +3393,7 @@ pub(crate) mod tests {
     #[test]
     fn server_rounds_leave_the_shooters_muzzle() {
         let f = |shooter: u32| Fired {
-            id: 41,
-            name: "EV_BULLET_HIT",
+            event: Event::BulletHit,
             entity: Some(300),
             server_time: 0,
             parm: 0,
@@ -3477,11 +3486,10 @@ pub(crate) mod tests {
             ..WeaponAv::default()
         };
         e.weapons = Arc::new(HashMap::from([("w".to_string(), bullet)]));
-        let mut axes = |name: &'static str| {
+        let mut axes = |event: Event| {
             let yaw = 110f32.to_bits();
             let f = Fired {
-                id: 0,
-                name,
+                event,
                 entity: Some(70),
                 server_time: 0,
                 parm: 5,
@@ -3494,19 +3502,19 @@ pub(crate) mod tests {
             };
             let p = e.plays(&f, &["w".into()], &|_| "t".into(), &HashMap::new(), None);
             let SpawnAt::Oriented { axis, .. } = p[0].at else {
-                panic!("{name}: {:?}", p[0].at);
+                panic!("{event:?}: {:?}", p[0].at);
             };
             axis
         };
-        let [_, left, up] = axes("EV_PLAY_FX");
+        let [_, left, up] = axes(Event::PlayFx);
         assert!(left.abs_diff_eq(Vec3::new(-0.9397, -0.342, 0.0), 1e-3) && up == Vec3::Z);
-        for name in ["EV_GRENADE_BOUNCE", "EV_GRENADE_EXPLODE"] {
+        for event in [Event::GrenadeBounce, Event::GrenadeExplode] {
             for _ in 0..2 {
                 // the frame a retail client had for a frag on the ground
-                assert_eq!(axes(name), [Vec3::Z, -Vec3::Y, Vec3::X], "{name}");
+                assert_eq!(axes(event), [Vec3::Z, -Vec3::Y, Vec3::X], "{event:?}");
             }
         }
-        let hits = [0; 8].map(|_| axes("EV_BULLET_HIT"));
+        let hits = [0; 8].map(|_| axes(Event::BulletHit));
         for [f, l, u] in hits {
             assert!(
                 f == hits[0][0] && f.cross(l).abs_diff_eq(u, 1e-5),

@@ -9,6 +9,7 @@ use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::weapon::Weapon;
 use vcod_cod4::es_word;
 use vcod_cod4::map::stub_name;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::sound::{Alias, ChannelDef, SURFACES, SoundSet};
 use vcod_cod4::weapon_file::TextWeapon;
 
@@ -343,7 +344,7 @@ pub(crate) enum SoundOp {
 /// `f`'s cues placed as retail places them (cod4-sound.md 4): our own ring's on our entity, a shot
 /// at the shooter's `tag_flash`, the master and stop arms as their own ops.
 pub(crate) fn place(f: &Fired, cues: Vec<Cue>, at: &Placement) -> Vec<SoundOp> {
-    if f.name == "EV_STOPSOUNDS" {
+    if f.event == Event::Stopsounds {
         return f
             .entity
             .or(at.own)
@@ -351,10 +352,7 @@ pub(crate) fn place(f: &Fired, cues: Vec<Cue>, at: &Placement) -> Vec<SoundOp> {
             .into_iter()
             .collect();
     }
-    let shot = matches!(
-        f.name,
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" | "EV_USE_OFFHAND"
-    );
+    let shot = f.event.is_shot() || f.event == Event::UseOffhand;
     let flash = shot.then(|| (at.flash)(f.entity)).flatten();
     cues.into_iter()
         .map(|mut c| {
@@ -368,7 +366,7 @@ pub(crate) fn place(f: &Fired, cues: Vec<Cue>, at: &Placement) -> Vec<SoundOp> {
             if let (Some(flash), Source::Entity { num, .. }) = (flash, c.source) {
                 c.source = Source::Tag { num, pos: flash };
             }
-            if f.name == "EV_SOUND_ALIAS_AS_MASTER" {
+            if f.event == Event::SoundAliasAsMaster {
                 SoundOp::PlayAsMaster(c)
             } else {
                 SoundOp::Play(c)
@@ -510,14 +508,11 @@ pub fn event_cues(
     };
     let state_u32 = |w: usize| f.state.as_ref().map_or(0, |e| e.0[w]);
     let mut out = Vec::new();
-    match f.id {
-        // EV_LANDING_DEFAULT..EV_LANDING_PAINTEDMETAL, then the pain ones.
-        77..=105 => out.push(on_ent(surface(&surf_of("land"), f.id - 77))),
-        106..=134 => {
-            out.push(on_ent(surface(&surf_of("land"), f.id - 106)));
+    if let Some((surf, pain)) = f.event.landing() {
+        out.push(on_ent(surface(&surf_of("land"), surf)));
+        if pain {
             out.push(on_ent("land_damage".into()));
         }
-        _ => {}
     }
     let gear = |kind: &str| {
         if plr {
@@ -526,26 +521,26 @@ pub fn event_cues(
             format!("{q}gear_rattle_{kind}")
         }
     };
-    match f.name {
-        "EV_FOOTSTEP_SPRINT" => {
+    match f.event {
+        Event::FootstepSprint => {
             out.push(on_ent(surface(&surf_of("step_sprint"), f.parm)));
             out.push(on_ent(gear("sprint")));
         }
-        "EV_FOOTSTEP_RUN" | "EV_JUMP" => {
+        Event::FootstepRun | Event::Jump => {
             out.push(on_ent(surface(&surf_of("step_run"), f.parm)));
             out.push(on_ent(gear("run")));
         }
-        "EV_FOOTSTEP_WALK" => {
+        Event::FootstepWalk => {
             out.push(on_ent(surface(&surf_of("step_walk"), f.parm)));
             out.push(on_ent(gear("walk")));
         }
-        "EV_FOOTSTEP_PRONE" => {
+        Event::FootstepProne => {
             out.push(on_ent(surface(&surf_of("step_prone"), f.parm)));
             out.push(on_ent(gear("walk")));
         }
-        "EV_FOLIAGE_SOUND" => out.push(on_ent("movement_foliage".into())),
+        Event::FoliageSound => out.push(on_ent("movement_foliage".into())),
         // A script `playSound` on the entity, at its `trBase`.
-        "EV_SOUND_ALIAS" | "EV_SOUND_ALIAS_AS_MASTER" if f.parm != 0 => {
+        Event::SoundAlias | Event::SoundAliasAsMaster if f.parm != 0 => {
             let alias = configstring(CS_SOUND_ALIASES + f.parm as u16);
             if !alias.is_empty() {
                 out.push(on_ent(alias));
@@ -553,7 +548,7 @@ pub fn event_cues(
         }
         // `CG_FireWeapon`: on the last shot `lastShotSoundPlayer`, else `lastShotSound`, wins over
         // both.
-        "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" => {
+        Event::FireWeapon | Event::FireWeaponLastshot | Event::FireWeaponMg42 => {
             let either = |npc: &str, player: &str| {
                 let w = weapon?;
                 plr.then(|| w.sound(player))
@@ -561,35 +556,35 @@ pub fn event_cues(
                     .or_else(|| w.sound(npc))
                     .map(str::to_string)
             };
-            let last = (f.name == "EV_FIRE_WEAPON_LASTSHOT")
+            let last = (f.event == Event::FireWeaponLastshot)
                 .then(|| either("lastShotSound", "lastShotSoundPlayer"))
                 .flatten();
             if let Some(a) = last.or_else(|| either("fireSound", "fireSoundPlayer")) {
                 out.push(on_ent(a));
             }
         }
-        "EV_RELOAD" => out.extend(pick("reloadSound", "reloadSoundPlayer").map(on_ent)),
-        "EV_RELOAD_FROM_EMPTY" => {
+        Event::Reload => out.extend(pick("reloadSound", "reloadSoundPlayer").map(on_ent)),
+        Event::ReloadFromEmpty => {
             out.extend(pick("reloadEmptySound", "reloadEmptySoundPlayer").map(on_ent))
         }
-        "EV_RELOAD_START" => {
+        Event::ReloadStart => {
             out.extend(pick("reloadStartSound", "reloadStartSoundPlayer").map(on_ent))
         }
-        "EV_RELOAD_END" => out.extend(pick("reloadEndSound", "reloadEndSoundPlayer").map(on_ent)),
-        "EV_RAISE_WEAPON" => out.extend(pick("raiseSound", "raiseSoundPlayer").map(on_ent)),
-        "EV_FIRST_RAISE_WEAPON" => {
+        Event::ReloadEnd => out.extend(pick("reloadEndSound", "reloadEndSoundPlayer").map(on_ent)),
+        Event::RaiseWeapon => out.extend(pick("raiseSound", "raiseSoundPlayer").map(on_ent)),
+        Event::FirstRaiseWeapon => {
             out.extend(pick("firstRaiseSound", "firstRaiseSoundPlayer").map(on_ent))
         }
-        "EV_PUTAWAY_WEAPON" => out.extend(pick("putawaySound", "putawaySoundPlayer").map(on_ent)),
-        "EV_WEAPON_ALT" => out.extend(pick("altSwitchSound", "altSwitchSoundPlayer").map(on_ent)),
-        "EV_PULLBACK_WEAPON" => {
+        Event::PutawayWeapon => out.extend(pick("putawaySound", "putawaySoundPlayer").map(on_ent)),
+        Event::WeaponAlt => out.extend(pick("altSwitchSound", "altSwitchSoundPlayer").map(on_ent)),
+        Event::PullbackWeapon => {
             out.extend(pick("pullbackSound", "pullbackSoundPlayer").map(on_ent))
         }
         // The pin and the swing, for the thrower's own view alone (`iw3mp.exe` 0x4367b9, 0x45a9d0).
-        "EV_PREP_OFFHAND" | "EV_USE_OFFHAND" if plr => {
+        Event::PrepOffhand | Event::UseOffhand if plr => {
             let offhand = crate::play::cod4::weapon_name(weapons, f.parm).and_then(|w| defs.get(w));
-            let field = match f.name {
-                "EV_PREP_OFFHAND" => "pullbackSound",
+            let field = match f.event {
+                Event::PrepOffhand => "pullbackSound",
                 _ => "fireSound",
             };
             out.extend(
@@ -598,16 +593,16 @@ pub fn event_cues(
                     .map(|a| on_ent(a.into())),
             );
         }
-        "EV_RECHAMBER_WEAPON" => {
+        Event::RechamberWeapon => {
             out.extend(pick("rechamberSound", "rechamberSoundPlayer").map(on_ent))
         }
-        "EV_MELEE_SWIPE" => {
+        Event::MeleeSwipe => {
             out.extend(pick("meleeSwipeSound", "meleeSwipeSoundPlayer").map(on_ent))
         }
         // On a body the struck entity plays, off the world the point (cod4-sound.md 4; the names
         // registered at iw3mp.exe 0x6cba98..0x6cbacc).
-        "EV_MELEE_HIT" | "EV_MELEE_MISS" => {
-            let hit = f.name == "EV_MELEE_HIT";
+        Event::MeleeHit | Event::MeleeMiss => {
+            let hit = f.event == Event::MeleeHit;
             let own = weapon.and_then(|w| {
                 w.sound(if hit {
                     "meleeHitSound"
@@ -629,13 +624,13 @@ pub fn event_cues(
                 f.origin,
             ));
         }
-        "EV_NOAMMO" if !weapon.is_some_and(|w| w.quiet_empty) => {
+        Event::Noammo if !weapon.is_some_and(|w| w.quiet_empty) => {
             out.extend(pick("emptyFireSound", "emptyFireSoundPlayer").map(on_ent))
         }
-        "EV_DETONATE" => out.extend(pick("detonateSound", "detonateSoundPlayer").map(on_ent)),
+        Event::Detonate => out.extend(pick("detonateSound", "detonateSoundPlayer").map(on_ent)),
         // The goggles (`iw3mp.exe` 0x436963, 0x4369b9, cod4-sound.md 4.3).
-        "EV_NIGHTVISION_WEAR" | "EV_NIGHTVISION_REMOVE" => {
-            let wear = f.name == "EV_NIGHTVISION_WEAR";
+        Event::NightvisionWear | Event::NightvisionRemove => {
+            let wear = f.event == Event::NightvisionWear;
             let anim = weapon.is_some_and(|w| w.night_vision_anims[usize::from(!wear)]);
             let on_gun = f.ps_eflags & vcod_cod4::net::flags::EF_TURRET != 0;
             if plr && (on_gun || !anim) {
@@ -648,9 +643,9 @@ pub fn event_cues(
             };
             out.extend(pick(npc, player).map(on_ent));
         }
-        "EV_ITEM_PICKUP" | "EV_AMMO_PICKUP" => {
+        Event::ItemPickup | Event::AmmoPickup => {
             let item = crate::play::cod4::weapon_name(weapons, f.parm).and_then(|w| defs.get(w));
-            let (npc, player) = if f.name == "EV_ITEM_PICKUP" {
+            let (npc, player) = if f.event == Event::ItemPickup {
                 ("pickupSound", "pickupSoundPlayer")
             } else {
                 ("ammoPickupSound", "ammoPickupSoundPlayer")
@@ -660,32 +655,28 @@ pub fn event_cues(
                 out.extend(s.or_else(|| w.sound(npc)).map(|s| on_ent(s.to_string())));
             }
         }
-        "EV_BULLET_HIT" => {
+        Event::BulletHit => {
             let surf = state_u32(es_word!(ET_EVENTS, "surfType"));
             let flags = state_u32(es_word!(ET_EVENTS, "un1"));
             if let Some(a) = weapon.and_then(|w| impact_sound(w, surf, flags)) {
                 out.push(at_point(a, f.origin));
             }
         }
-        "EV_BULLET_HIT_CLIENT_SMALL" => out.push(at_point(
+        Event::BulletHitClientSmall => out.push(at_point(
             surface("bullet_small", state_u32(es_word!(ET_EVENTS, "surfType"))),
             f.origin,
         )),
-        "EV_BULLET_HIT_CLIENT_LARGE" => out.push(at_point(
+        Event::BulletHitClientLarge => out.push(at_point(
             surface("bullet_large", state_u32(es_word!(ET_EVENTS, "surfType"))),
             f.origin,
         )),
-        "EV_GRENADE_BOUNCE" => {
+        Event::GrenadeBounce => {
             let surf = state_u32(es_word!(ET_EVENTS, "surfType")) as usize;
             if let Some(Some(a)) = weapon.and_then(|w| w.bounce.get(surf)) {
                 out.push(at_point(a.clone(), f.origin));
             }
         }
-        "EV_GRENADE_EXPLODE"
-        | "EV_ROCKET_EXPLODE"
-        | "EV_ROCKET_EXPLODE_NOMARKS"
-        | "EV_CUSTOM_EXPLODE"
-        | "EV_CUSTOM_EXPLODE_NOMARKS" => {
+        e if e.is_blast() => {
             let surf = state_u32(es_word!(ET_EVENTS, "surfType"));
             if let Some(a) = weapon.and_then(|w| impact_sound(w, surf, 0)) {
                 out.push(at_point(a, f.origin));
@@ -694,7 +685,7 @@ pub fn event_cues(
                 out.push(at_point(a.to_string(), f.origin));
             }
         }
-        "EV_FLASHBANG_EXPLODE" => {
+        Event::FlashbangExplode => {
             if let Some(a) = weapon.and_then(|w| w.sound("projExplosionSound")) {
                 out.push(at_point(a.to_string(), f.origin));
             }
@@ -911,8 +902,7 @@ mod tests {
     #[test]
     fn events_place_their_voices_as_the_cgame_does() {
         let f = Fired {
-            id: 73,
-            name: "EV_FOOTSTEP_RUN",
+            event: Event::FootstepRun,
             entity: None,
             server_time: 0,
             parm: 22,
@@ -936,7 +926,7 @@ mod tests {
             "our own step"
         );
         let shot = Fired {
-            name: "EV_FIRE_WEAPON",
+            event: Event::FireWeapon,
             entity: Some(7),
             ..f.clone()
         };
@@ -955,7 +945,7 @@ mod tests {
             "our view's flash"
         );
         let own_throw = Fired {
-            name: "EV_USE_OFFHAND",
+            event: Event::UseOffhand,
             ..own_shot.clone()
         };
         assert_eq!(
@@ -964,7 +954,7 @@ mod tests {
             "our grenade's swing"
         );
         let master = Fired {
-            name: "EV_SOUND_ALIAS_AS_MASTER",
+            event: Event::SoundAliasAsMaster,
             entity: Some(9),
             ..f.clone()
         };
@@ -973,7 +963,7 @@ mod tests {
             SoundOp::PlayAsMaster(cue(9, Vec3::X))
         );
         let stop = Fired {
-            name: "EV_STOPSOUNDS",
+            event: Event::Stopsounds,
             entity: Some(9),
             ..f.clone()
         };
@@ -1005,8 +995,7 @@ mod tests {
     #[test]
     fn a_footstep_names_its_surface() {
         let f = Fired {
-            id: 73,
-            name: "EV_FOOTSTEP_RUN",
+            event: Event::FootstepRun,
             entity: Some(2),
             server_time: 0,
             parm: 22,
@@ -1036,8 +1025,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["qstep_run_asphalt", "qgear_rattle_run"]);
         let land = Fired {
-            id: 77 + 22,
-            name: "EV_LANDING_ASPHALT",
+            event: Event::LandingAsphalt,
             entity: None,
             ..quiet
         };
@@ -1062,8 +1050,7 @@ mod tests {
             .word();
         e.0[other] = 3;
         let f = Fired {
-            id: 35,
-            name: "EV_MELEE_HIT",
+            event: Event::MeleeHit,
             entity: Some(120),
             server_time: 0,
             parm: 1,
@@ -1079,8 +1066,7 @@ mod tests {
         assert_eq!(cues[0].alias, "melee_knife_hit_body");
         assert!(matches!(cues[0].source, Source::Entity { num: 3, .. }));
         let miss = Fired {
-            id: 36,
-            name: "EV_MELEE_MISS",
+            event: Event::MeleeMiss,
             ..f.clone()
         };
         let cues = event_cues(&miss, &[], &HashMap::new(), &|_| String::new());
@@ -1120,8 +1106,7 @@ mod tests {
         let defs = HashMap::from([("goggles_mp".to_string(), w)]);
         let weapons = ["goggles_mp".to_string()];
         let wear = Fired {
-            id: 0x40,
-            name: "EV_NIGHTVISION_WEAR",
+            event: Event::NightvisionWear,
             entity: None,
             server_time: 0,
             parm: 0,
@@ -1133,8 +1118,7 @@ mod tests {
             ps_eflags: 0,
         };
         let remove = Fired {
-            id: 0x41,
-            name: "EV_NIGHTVISION_REMOVE",
+            event: Event::NightvisionRemove,
             ..wear.clone()
         };
         let names = |f: &Fired| -> Vec<String> {
@@ -1193,7 +1177,7 @@ mod tests {
                 let Some(gs) = s.gamestate() else { continue };
                 let weapons = crate::play::cod4::weapon_list(gs);
                 let cs = |k: u16| gs.text(k);
-                for f in fired.iter().filter(|f| f.name.contains(kind)) {
+                for f in fired.iter().filter(|f| f.event.name().contains(kind)) {
                     let cues = sounds.cues(f, &weapons, &cs);
                     assert!(f.entity.is_none() || cues.is_empty(), "{f:?}");
                     heard.extend(cues.into_iter().map(|c| c.alias));
@@ -1236,8 +1220,7 @@ mod tests {
         );
         assert_eq!(loops[&1024].1.as_deref(), Some("emt_wind"));
         let f = Fired {
-            id: 1,
-            name: "EV_SOUND_ALIAS",
+            event: Event::SoundAlias,
             entity: Some(70),
             server_time: 0,
             parm: 2,
@@ -1396,10 +1379,9 @@ mod tests {
         };
         let defs = HashMap::from([("ak47_mp".to_string(), gun)]);
         let weapons = ["ak47_mp".to_string()];
-        let mut fire = |id, name, entity| -> Vec<String> {
+        let mut fire = |event, entity| -> Vec<String> {
             let f = Fired {
-                id,
-                name,
+                event,
                 entity,
                 server_time: 0,
                 parm: 0,
@@ -1417,23 +1399,23 @@ mod tests {
             live.sort();
             live
         };
-        fire(0, "EV_RELOAD", None);
+        fire(Event::Reload, None);
         let both = ["bolt", "land_plr_default"];
-        let land = "EV_LANDING_DEFAULT";
-        assert_eq!(fire(77, land, None), both, "a landing in our own reload");
-        assert_eq!(fire(77, land, None), both, "the next landing ends the last");
+        let land = Event::LandingDefault;
+        assert_eq!(fire(land, None), both, "a landing in our own reload");
+        assert_eq!(fire(land, None), both, "the next landing ends the last");
         let him = Some(4);
-        fire(0, "EV_RELOAD", him);
+        fire(Event::Reload, him);
         let four = ["bolt", "bolt_npc", "land_default", "land_plr_default"];
-        assert_eq!(fire(77, land, him), four, "another man's");
+        assert_eq!(fire(land, him), four, "another man's");
         let raised = ["bolt", "land_default", "land_plr_default", "raise_layer"];
-        let raise = "EV_RAISE_WEAPON";
-        assert_eq!(fire(0, raise, him), raised, "the layer ends its primary");
+        let raise = Event::RaiseWeapon;
+        assert_eq!(fire(raise, him), raised, "the layer ends its primary");
         let quiet = ["bolt", "land_default", "land_plr_default"];
-        let drop = "EV_PUTAWAY_WEAPON";
-        assert_eq!(fire(0, drop, him), quiet, "a silent row ends its row");
-        fire(0, "EV_GRENADE_EXPLODE", Some(60));
-        let blasts = fire(0, "EV_GRENADE_EXPLODE", Some(61));
+        let drop = Event::PutawayWeapon;
+        assert_eq!(fire(drop, him), quiet, "a silent row ends its row");
+        fire(Event::GrenadeExplode, Some(60));
+        let blasts = fire(Event::GrenadeExplode, Some(61));
         let blasts = blasts.iter().filter(|n| n.starts_with("grenade"));
         assert_eq!(blasts.count(), 1, "the world holds one blast");
 

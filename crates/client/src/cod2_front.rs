@@ -21,7 +21,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 impl App {
     /// A game is up: a CoD1 connection or a CoD2 session.
     pub(crate) fn in_game(&self) -> bool {
-        matches!(self.mode, Mode::Online { .. }) || self.session.live()
+        matches!(self.mode, Mode::Online(_)) || self.session.live()
     }
 
     /// Any game up ends first; the handshake runs off the main thread until
@@ -186,7 +186,7 @@ impl App {
         self.reopen_cod2_fs()?;
         let (bsp, outdoor) = self.load_cod2_map(&map)?;
         if entering {
-            self.mode = Mode::Cod2(spawn_camera(&bsp));
+            self.mode = Mode::Session(spawn_camera(&bsp));
             self.set_grab(true);
         }
         if let Some(r) = &mut self.renderer {

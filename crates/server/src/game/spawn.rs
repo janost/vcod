@@ -392,9 +392,7 @@ fn register_trigger(
     }
     // Only `Touch_Multi` reads `wait` (movers doc 17); `random` is read by
     // nothing a script can see.
-    use crate::game::trigger::{
-        HINT_ACTIVATE, MULTIPLE_DEFAULT_WAIT_MS, ONCE_WAIT_MS, TriggerKind,
-    };
+    use crate::game::trigger::{MULTIPLE_DEFAULT_WAIT_MS, ONCE_WAIT_MS, TriggerKind};
     let wait_ms = match kind {
         TriggerKind::Multiple => secs_ms("wait", MULTIPLE_DEFAULT_WAIT_MS),
         TriggerKind::Once => ONCE_WAIT_MS,
@@ -404,7 +402,7 @@ fn register_trigger(
     if kind == TriggerKind::Use
         && let Some(e) = host.ents.get_mut(id)
     {
-        e.cursor_hint = HINT_ACTIVATE;
+        e.cursor_hint = host.profile.spawn.use_trigger_hint;
     }
 }
 

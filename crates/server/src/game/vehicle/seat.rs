@@ -615,7 +615,7 @@ pub fn unlink_player(
     if voluntary {
         if c.blocked_at != Some(now) {
             let velocity = host.vehicles.live[&id].velocity;
-            spot = super::dismount_spot(host, id, from, bounds, Some(velocity), Some(slot));
+            spot = super::dismount_spot(host, cx, id, from, bounds, Some(velocity), Some(slot));
         }
         if spot.is_none() {
             clock(host, slot).blocked_at = Some(now);

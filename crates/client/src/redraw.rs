@@ -166,12 +166,10 @@ impl App {
         let level_pending = self.session.level_pending();
         let (mut frame, vm) = match &mut self.mode {
             Mode::Idle => (empty_frame(&tick), None),
-            Mode::Cod2(_) if level_pending => (empty_frame(&tick), None),
+            Mode::Session(_) if level_pending => (empty_frame(&tick), None),
             Mode::Fly(_) => self.fly_frame(&tick, &mut hud_quads),
-            Mode::Cod2(_) => self.cod2_frame(&tick, &mut hud_quads),
-            Mode::Online { .. } => {
-                self.online_frame(&tick, &mut hud_quads, &mut fatal, &mut demo_over)
-            }
+            Mode::Session(_) => self.cod2_frame(&tick, &mut hud_quads),
+            Mode::Online(_) => self.online_frame(&tick, &mut hud_quads, &mut fatal, &mut demo_over),
         };
         // A drop or a failed load ends the session, not the program:
         // retail falls back to its console and menus.
@@ -468,7 +466,7 @@ impl App {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
-        let Mode::Cod2(cam) = &mut self.mode else {
+        let Mode::Session(cam) = &mut self.mode else {
             unreachable!()
         };
         let mut cx = session::ClientFrame {
@@ -512,15 +510,12 @@ impl App {
         let ui_span = frame_prof::span(frame_prof::Stage::Ui);
         // Over the game, under the menus (CoDMP.exe 0x416b10, drawn
         // in `CA_ACTIVE` with no fullscreen menu up, cod11-demos.md 8).
-        if let Mode::Online {
-            net,
-            phase: Phase::Live(_),
-            ..
-        } = &self.mode
+        if let Mode::Online(online) = &self.mode
+            && let Phase::Live(_) = online.phase
             && !self.ui.fullscreen()
-            && let Some((name, bytes)) = net.recording_status()
+            && let Some((name, bytes)) = online.net.recording_status()
         {
-            let v1 = net.protocol().is_v1();
+            let v1 = online.net.protocol().is_v1();
             let show_name = v1 || self.shell.cvar_i32("cg_showdemoname") == 1;
             let text = console::recording_text(name, bytes, show_name);
             let (w, h) = r.screen_size();
@@ -558,7 +553,8 @@ impl App {
                     rows.into_iter().map(|(n, name, _)| (n, name)).collect()
                 });
             }
-            if lists && let Mode::Online { net, .. } = &self.mode {
+            if lists && let Mode::Online(online) = &self.mode {
+                let net = &online.net;
                 self.ui.offer_players(now, || {
                     let protocol = net.protocol();
                     net.snapshots()

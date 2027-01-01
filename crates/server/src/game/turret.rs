@@ -384,6 +384,11 @@ pub fn use_by(
     };
     let view = mount(rec, slot, origin, stance, [aim[0], aim[1], 0.0], angles);
     let stance = rec.def.stance;
+    if host.defs.proto.is_uo() {
+        let activated = cx.intern_exact("activated");
+        let gunner = vec![vcod_gsc::Value::Entity(user)];
+        cx.notify(vcod_gsc::Target::Entity(id), activated, gunner);
+    }
     let field = cx.intern_folded("angles");
     let _ = host.write_field(cx, user, field, vcod_gsc::Value::Vector(view));
     host.client_sim_ops.push((
@@ -398,7 +403,7 @@ pub fn use_by(
 }
 
 /// `turret_use`'s player half: the view lock, the mounted bits and the view
-/// snapped onto the barrel. UO's (game.mp.uo 0x6c919) writes no
+/// snapped onto the barrel. UO's (game.mp.uo 0x5c919) writes no
 /// `viewlocked`, only its entity number.
 pub fn mount_sim(
     sim: &mut ClientSim,
@@ -446,7 +451,7 @@ pub enum AimRule {
     V1,
     /// 1.5's 0x620d3: arc clamp only, skipped in a match timeout.
     V15,
-    /// UO's 0x6b950: arc clamp only, and no `viewlocked` anywhere.
+    /// UO's 0x5b950: arc clamp only, and no `viewlocked` anywhere.
     Uo,
 }
 
@@ -978,7 +983,7 @@ mod tests {
         assert_eq!(forced, [0.0, 244.0, 0.0]);
     }
 
-    /// 1.5 0x620d3, UO 0x6b950.
+    /// 1.5 0x620d3, UO 0x5b950.
     #[test]
     fn a_1_5_or_uo_barrel_jumps_to_the_clamped_view() {
         for rule in [AimRule::V15, AimRule::Uo] {

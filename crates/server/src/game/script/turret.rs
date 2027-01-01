@@ -30,6 +30,12 @@ impl ScriptRuntime {
             };
             let view = crate::game::turret::mount(rec, s, origin, stance, view, angles);
             out.push((turret.0, rec.def.stance, view));
+            if self.host.defs.proto.is_uo()
+                && let Some(gunner) = self.host.ents.handle(s as u32)
+            {
+                let args = vec![Value::Entity(gunner)];
+                self.host.engine_notifies.push((turret, "activated", args));
+            }
         }
         out
     }
@@ -249,6 +255,11 @@ impl ScriptRuntime {
             .find(|(_, r)| r.owner == Some(slot))?;
         let id = *id;
         let (_, origin, stance) = crate::game::turret::release(rec)?;
+        if self.host.defs.proto.is_uo() {
+            self.host
+                .engine_notifies
+                .push((id, "deactivated", Vec::new()));
+        }
         if let Some(ent) = self.host.ents.get_mut(id) {
             ent.loop_sound = 0;
         }

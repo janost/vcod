@@ -13,7 +13,7 @@ use vcod_cod4::assets::fx::FxTrail;
 
 use super::cod2::{Element, Live};
 use super::efx::R1;
-use super::sim::{FxQuad, Rng};
+use super::sim::{FxQuad, Rng, TagPose};
 
 /// vcod's cap on the sections one trail holds; the oldest goes first.
 const MAX_SECTIONS: usize = 512;
@@ -83,16 +83,13 @@ impl Section {
     }
 }
 
-/// A pose of the effect the trail rides: origin and axes.
-type Pose = (Vec3, [Vec3; 3]);
-
 /// A trail running on a moving effect.
 pub(crate) struct Trail {
     el: Arc<Element>,
     def: TrailDef,
     shader: Arc<str>,
     /// The pose and fx time the last advance saw.
-    prev_pose: Pose,
+    prev_pose: TagPose,
     prev_time: f64,
     /// Units the effect has travelled since the trail started.
     travelled: f32,
@@ -109,7 +106,7 @@ impl Trail {
         el: Arc<Element>,
         def: TrailDef,
         shader: Arc<str>,
-        pose: Pose,
+        pose: TagPose,
         now: f64,
         rng: &mut Rng,
     ) -> Trail {
@@ -132,13 +129,13 @@ impl Trail {
 
     /// Appends a section dropped at `pose` and fx time `at`, `along` units
     /// down the trail; its life and delay are the element's draws.
-    fn push_section(&mut self, (origin, axes): Pose, at: f64, along: f32, rng: &mut Rng) {
+    fn push_section(&mut self, pose: TagPose, at: f64, along: f32, rng: &mut Rng) {
         let life_ms = rng.range(self.def.life_ms.a, self.def.life_ms.b).max(1.0);
         let delay_s = rng.range(self.def.delay_ms.a, self.def.delay_ms.b) * 0.001;
         let live = Live::spawn(
             self.el.clone(),
             rng,
-            (origin, axes),
+            (pose.origin, pose.axis),
             Vec3::Z,
             life_ms,
             &self.shader,
@@ -152,8 +149,8 @@ impl Trail {
             start: at + f64::from(delay_s),
             along,
             ordinal: self.dropped,
-            right: axes[1],
-            up: axes[2],
+            right: pose.axis[1],
+            up: pose.axis[2],
         });
         self.dropped += 1;
     }
@@ -161,7 +158,7 @@ impl Trail {
     /// `None` stops the trail's growth: the effect's tag is gone. Each multiple of
     /// `splitDist` drops a section at the pose and time interpolated there. Spent
     /// sections leave but the newest, which the tail still reaches back to.
-    pub(crate) fn advance(&mut self, pose: Option<Pose>, now: f64, rng: &mut Rng) {
+    pub(crate) fn advance(&mut self, pose: Option<TagPose>, now: f64, rng: &mut Rng) {
         match pose {
             Some(pose) if !self.ended => self.travel(pose, now, rng),
             _ => self.ended = true,
@@ -171,10 +168,10 @@ impl Trail {
         }
     }
 
-    fn travel(&mut self, pose: Pose, now: f64, rng: &mut Rng) {
-        let (from, from_axes) = self.prev_pose;
+    fn travel(&mut self, pose: TagPose, now: f64, rng: &mut Rng) {
+        let from = self.prev_pose;
         let (from_t, from_d) = (self.prev_time, self.travelled);
-        let step = from.distance(pose.0);
+        let step = from.origin.distance(pose.origin);
         let split = self.def.def.split_dist.max(1) as f32;
         let to_d = from_d + step;
         let first_mark = (from_d / split).floor() as u64 + 1;
@@ -184,9 +181,13 @@ impl Trail {
             .take(MAX_SECTIONS);
         for mark in marks {
             let f = (mark - from_d) / step;
-            let axes = std::array::from_fn(|k| from_axes[k].lerp(pose.1[k], f).normalize_or_zero());
+            let axis = |k: usize| from.axis[k].lerp(pose.axis[k], f).normalize_or_zero();
+            let section = TagPose {
+                origin: from.origin.lerp(pose.origin, f),
+                axis: std::array::from_fn(axis),
+            };
             let at = from_t + (now - from_t) * f64::from(f);
-            self.push_section((from.lerp(pose.0, f), axes), at, mark, rng);
+            self.push_section(section, at, mark, rng);
         }
         self.prev_pose = pose;
         self.prev_time = now;
@@ -336,6 +337,13 @@ mod tests {
     use vcod_cod2::efx::{Kind, Primitive};
     use vcod_cod4::assets::fx::FxTrailVertex;
 
+    fn at(x: f32) -> TagPose {
+        TagPose {
+            origin: Vec3::X * x,
+            axis: [Vec3::X, Vec3::Y, Vec3::Z],
+        }
+    }
+
     /// A flat ribbon: two points across, one index pair.
     fn ribbon() -> TrailDef {
         TrailDef {
@@ -374,15 +382,14 @@ mod tests {
             atlas: Default::default(),
         });
         let mut rng = Rng::new(1);
-        let axis = [Vec3::X, Vec3::Y, Vec3::Z];
         let mut def = ribbon();
         def.falloff = Some(Falloff {
             parms: [11.517542, -0.34729624],
             begin: [1.0; 4],
             end: [1.0, 1.0, 1.0, 0.5],
         });
-        let mut t = Trail::start(el, def, "trail".into(), (Vec3::ZERO, axis), 0.0, &mut rng);
-        t.advance(Some((Vec3::new(100.0, 0.0, 0.0), axis)), 0.1, &mut rng);
+        let mut t = Trail::start(el, def, "trail".into(), at(0.0), 0.0, &mut rng);
+        t.advance(Some(at(100.0)), 0.1, &mut rng);
         let alpha = |eye: Vec3| {
             let mut q = Vec::new();
             t.quads(0.1, eye, &mut q);
@@ -405,17 +412,9 @@ mod tests {
             atlas: Default::default(),
         });
         let mut rng = Rng::new(1);
-        let axis = [Vec3::X, Vec3::Y, Vec3::Z];
-        let mut t = Trail::start(
-            el,
-            ribbon(),
-            "trail".into(),
-            (Vec3::ZERO, axis),
-            0.0,
-            &mut rng,
-        );
+        let mut t = Trail::start(el, ribbon(), "trail".into(), at(0.0), 0.0, &mut rng);
         assert_eq!(t.sections.len(), 2);
-        t.advance(Some((Vec3::new(100.0, 0.0, 0.0), axis)), 0.1, &mut rng);
+        t.advance(Some(at(100.0)), 0.1, &mut rng);
         // Two at the start, then 10, 20, .. 90: the next falls at 100,
         // where the move ends.
         assert_eq!(

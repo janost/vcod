@@ -150,7 +150,7 @@ fn cod2_live_effects_models_and_view_weapons_build_nothing_in_play() {
         let brass = (rig.fx)
             .preload(&rig.fs, effects.iter().map(String::as_str))
             .models;
-        let missing: Vec<&String> = brass.iter().filter(|m| !c.draw.model_loaded(m)).collect();
+        let missing: Vec<_> = brass.iter().filter(|m| !c.draw.model_loaded(m)).collect();
         assert!(
             !brass.is_empty() && missing.is_empty(),
             "not loaded for a new renderer: {missing:?}"

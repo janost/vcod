@@ -168,7 +168,13 @@ impl Cod2Players {
             let live = u32::try_from(p.frame.client_num)
                 .ok()
                 .and_then(|n| self.bodies.get(&n))
-                .map(|b| (b.character.clone(), b.body.clone(), b.seen_ms - still_ms));
+                .map(|b| {
+                    (
+                        b.character.clone(),
+                        b.body.clone(),
+                        b.seen_ms.wrapping_sub(still_ms),
+                    )
+                });
             if let Some((character, body, seen_ms)) = live {
                 self.bodies.insert(
                     p.number,
@@ -628,7 +634,8 @@ mod tests {
                 entity: 4,
                 slot: -1,
             };
-            fx.spawn_on_tag(&fs, &path, bolt, flash, 0.0);
+            let on = crate::fx::sim::On::Tag(bolt, flash);
+            fx.play(&fs, &crate::fx::sim::Play::new(&path, on), 0.0);
             fx.step(0.01, 0.01, None);
             let quads = fx.build_quads(Vec3::new(0.0, 0.0, 60.0), Vec3::X, Vec3::Z, 0.01);
             assert!(!quads.is_empty(), "{weapon}: {path} drew nothing");
@@ -909,5 +916,11 @@ mod tests {
                 "one that came into view turned, frame {k}"
             );
         }
+        // A server clock at its lowest, the corpse's clips a frame behind it.
+        let mut scene = Cod2Players::default();
+        let low = i32::MIN;
+        scene.posed(&none, &fs, &[view(2, 127, 0, 2)], low, 50, low);
+        scene.posed(&none, &fs, &[view(70, 153, fresh, 2)], low, 50, low);
+        assert!(scene.bodies.contains_key(&70));
     }
 }

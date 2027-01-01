@@ -3402,6 +3402,10 @@ gate's `GAPS`.
   `say` reads `h "\x15\x15^8walker^7: ^7vcod probe here"` to itself and
   `^9walker` to the spectator. VERIFIED live. The rule is `G_SayTo`'s `^8`
   on the speaker's team, `^9` off it. INFERRED.
+- `.headicon` and `.headiconteam` are the player entity's `iHeadIcon` and
+  `iHeadIconTeam`, the setter writing `ent->s` (+0x94, 0x808b43e). VERIFIED
+  (the instructions). On mp_crash's `war` a friend icon reads 1 and 2, a quick
+  message's `talkingicon` 3 and 2. VERIFIED (recordings off retail's server).
 - `waittill` order: the mate connects a frame before the spectator. With
   both in one frame the spectator reads `v ui_xpText` (`_persistence`)
   before `_rank`'s unlock dvars; retail's reads it after them, the
@@ -3820,7 +3824,14 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 - The bomb zones of `sd` and `sab` and `sd`'s `bombDefuseTrig` are
   `trigger_use_touch` (`createUseObject` reads the class name's `use` for
   `triggerType "use"`). VERIFIED (`_gameobjects.gsc` `createUseObject`,
-  `sd.gsc` `bombs`, `sab.gsc` `createBombZone`).
+  `sd.gsc` `bombs`, `sab.gsc` `createBombZone`). They are the only use
+  triggers a stock script gives a text.
+- `SP_trigger_use`, which `trigger_use` and `trigger_use_touch` share
+  (0x8098902), stores hint 1 (`HINT_NOICON`, 0x80989c0) and then reads a
+  `cursorhint` key. So the text at a bomb zone stands alone. VERIFIED (the
+  instructions, recordings off retail's server). No stock script calls
+  `setCursorHint` (the rawfiles of `common_mp`). CoD1's and CoD2's store 2
+  (`SpawnRules::use_trigger_hint`).
 - `useHoldThink` `linkTo`s the player to the trigger, gives and switches
   to the `useWeapon` (`briefcase_bomb_mp`, `briefcase_bomb_defuse_mp`),
   and counts the use time only while that weapon is in hand, waiting at

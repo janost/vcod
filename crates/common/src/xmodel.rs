@@ -686,6 +686,10 @@ mod tests {
         let m = load(&fs, "crate_misc1a").unwrap();
         let counts: Vec<usize> = m.collision.iter().map(|s| s.tris.len()).collect();
         assert_eq!(counts, [16, 12]);
+        let within = |held| crate::model::load_within(&fs, "crate_misc1a", held);
+        let bytes = within(crate::model::MAX_MESHES - 1).unwrap().mesh_bytes();
+        assert!(bytes > 0);
+        assert!(within(crate::model::MAX_MESHES - 1 + bytes).is_err());
         assert!(
             m.collision
                 .iter()

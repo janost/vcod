@@ -187,15 +187,16 @@ impl Window {
         self.slots[self.current] = Some(Line {
             body,
             start: now,
-            end: now + life_ms,
+            end: now.wrapping_add(life_ms),
         });
         self.current = (self.current + 1) % SLOTS;
         for i in 0..FORCED {
             if let Some(l) = &mut self.slots[(self.current + i) % SLOTS]
-                && now < l.end - FADE_OUT_MS
+                && l.end.wrapping_sub(now) > FADE_OUT_MS
             {
-                l.start += FADE_OUT_MS - l.end + now;
-                l.end = now + FADE_OUT_MS;
+                let cut = FADE_OUT_MS.wrapping_sub(l.end.wrapping_sub(now));
+                l.start = l.start.wrapping_add(cut);
+                l.end = now.wrapping_add(FADE_OUT_MS);
             }
         }
     }
@@ -210,23 +211,25 @@ impl Window {
             Kind::Subtitle => (120.0, 400.0),
         });
         for l in self.slots.iter().flatten() {
-            if (0..SLIDE_MS).contains(&(now - l.start)) {
-                y += ((1.0 - (now - l.start) as f32 / SLIDE_MS as f32) * h).round();
+            let age = now.wrapping_sub(l.start);
+            if (0..SLIDE_MS).contains(&age) {
+                y += ((1.0 - age as f32 / SLIDE_MS as f32) * h).round();
             }
         }
         let pen = self.kind.pen(fonts, self.style, v);
         for k in 1..=SLOTS {
             let slot = &mut self.slots[(self.current + SLOTS - k) % SLOTS];
             let Some(l) = slot else { continue };
-            if now >= l.end {
+            if now.wrapping_sub(l.end) >= 0 {
                 *slot = None;
                 continue;
             }
-            let age = now - l.start;
+            let age = now.wrapping_sub(l.start);
+            let left = l.end.wrapping_sub(now);
             let alpha = if age < FADE_IN_MS {
                 age.max(0) as f32 / FADE_IN_MS as f32
-            } else if l.end - now < FADE_OUT_MS {
-                (l.end - now) as f32 / FADE_OUT_MS as f32
+            } else if left < FADE_OUT_MS {
+                left as f32 / FADE_OUT_MS as f32
             } else {
                 1.0
             };
@@ -508,6 +511,17 @@ mod tests {
         assert_eq!(first.2, 1005 + FADE_OUT_MS);
         let second = live(&w).into_iter().find(|l| l.0 == "m1").unwrap();
         assert_eq!(second.2, 1001 + 5000);
+        let at = |ms: i32| (i32::MAX - 100).wrapping_add(ms);
+        let mut w = Window::new(Kind::Game);
+        for i in 0..6 {
+            w.push(&format!("m{i}"), at(i));
+        }
+        let first = live(&w).into_iter().find(|l| l.0 == "m0").unwrap();
+        assert_eq!(first.2, at(5 + FADE_OUT_MS), "across the wrap");
+        let mut out = Vec::new();
+        let v = Virtual::new((640.0, 480.0));
+        w.build(&test_fonts(), at(150), &v, &mut out);
+        assert!(!out.is_empty(), "the lines still draw");
     }
 
     #[test]

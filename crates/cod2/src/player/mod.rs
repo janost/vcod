@@ -320,7 +320,8 @@ impl PlayerRig {
                 };
                 (m, base)
             } else {
-                (model::load(fs, name)?, Vec::new())
+                let held = parts.values().map(|p| p.model.mesh_bytes()).sum();
+                (model::load_within(fs, name, held)?, Vec::new())
             };
             if no_hits {
                 for b in &mut m.bones {

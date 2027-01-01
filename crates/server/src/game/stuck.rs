@@ -35,6 +35,10 @@ pub enum StuckRules {
     Cod2 {
         eject: f32,
     },
+    /// `cod4_lnxded` 0x80a559e (cod4-combat.md 17), `eject` the same dvar.
+    Cod4 {
+        eject: f32,
+    },
 }
 
 pub struct Push {
@@ -50,13 +54,15 @@ fn jitter(rules: StuckRules, rand: &mut impl FnMut() -> u32) -> f64 {
     let r = rand() as f64;
     match rules {
         StuckRules::V1_1 => -1.0 - r / 1073741824.0,
-        StuckRules::V1_5 | StuckRules::Cod2 { .. } => r / 2147483648.0 * 2.0 - 1.0,
+        StuckRules::V1_5 | StuckRules::Cod2 { .. } | StuckRules::Cod4 { .. } => {
+            r / 2147483648.0 * 2.0 - 1.0
+        }
     }
 }
 
-/// The separation plus the jitter, summed on the x87 stack and stored, then `VectorNormalize2D`:
-/// 1.1d's keeps all but the length on the stack, 1.5b's and UO's store the squared length and the
-/// reciprocal as floats (player-clip doc 13.4), CoD2's (0x80a44c2) the squared length alone.
+/// The separation plus the jitter, stored, then `VectorNormalize2D`: 1.1d's stores the length, 1.5b's
+/// and UO's its square and the reciprocal (player-clip doc 13.4), CoD2's (0x80a44c2) the square,
+/// CoD4's (0x81915d8) none of them.
 fn push_dir(rules: StuckRules, d: Vec2, jx: f64, jy: f64) -> Vec2 {
     let x = (d.x as f64 + jx) as f32;
     let y = (d.y as f64 + jy) as f32;
@@ -86,6 +92,14 @@ fn push_dir(rules: StuckRules, d: Vec2, jx: f64, jy: f64) -> Vec2 {
             let il = 1.0 / f64::from(len);
             Vec2::new((xd * il) as f32, (yd * il) as f32)
         }
+        StuckRules::Cod4 { .. } => {
+            let len = (xd * xd + yd * yd).sqrt();
+            if len == 0.0 {
+                return Vec2::new(x, y);
+            }
+            let il = 1.0 / len;
+            Vec2::new((xd * il) as f32, (yd * il) as f32)
+        }
     }
 }
 
@@ -95,7 +109,7 @@ fn push_dir(rules: StuckRules, d: Vec2, jx: f64, jy: f64) -> Vec2 {
 fn overlaps(rules: StuckRules, me: &StuckView, other: &StuckView) -> bool {
     let grown = match rules {
         StuckRules::V1_1 => Vec3::ZERO,
-        StuckRules::V1_5 | StuckRules::Cod2 { .. } => Vec3::ONE,
+        StuckRules::V1_5 | StuckRules::Cod2 { .. } | StuckRules::Cod4 { .. } => Vec3::ONE,
     };
     let bounds = |v: &StuckView| (v.origin + v.mins - grown, v.origin + v.maxs + grown);
     let ((my_min, my_max), (o_min, o_max)) = (bounds(me), bounds(other));
@@ -113,8 +127,8 @@ fn overlaps(rules: StuckRules, me: &StuckView, other: &StuckView) -> bool {
     d.length_squared() <= r * r
 }
 
-/// `StuckInClient` (1.1 0x40934, 1.5 0x3a449, UO 0x4258c, CoD2 0x80f6e9e) for `me`; `None` in a
-/// slot is a free slot.
+/// `StuckInClient` (1.1 0x40934, 1.5 0x3a449, UO 0x4258c, CoD2 0x80f6e9e, CoD4 0x80a559e) for
+/// `me`; `None` in a slot is a free slot.
 pub fn stuck_in_client(
     me: usize,
     views: &[Option<StuckView>],
@@ -147,7 +161,7 @@ pub fn stuck_in_client(
         let dir = push_dir(rules, d, jx, jy);
         let pushed = |v: &StuckView| match rules {
             _ if v.vel_xy.length_squared() <= 0.0 => 0.0,
-            StuckRules::Cod2 { eject } => eject,
+            StuckRules::Cod2 { eject } | StuckRules::Cod4 { eject } => eject,
             _ => v.speed,
         };
         let (mut s_me, mut s_other) = (pushed(&my), pushed(other));
@@ -207,7 +221,8 @@ mod tests {
     #[test]
     fn apart_is_not_stuck() {
         let cod2 = StuckRules::Cod2 { eject: 25.0 };
-        for rules in [StuckRules::V1_1, StuckRules::V1_5, cod2] {
+        let cod4 = StuckRules::Cod4 { eject: 25.0 };
+        for rules in [StuckRules::V1_1, StuckRules::V1_5, cod2, cod4] {
             let stuck = |other| {
                 let views = [Some(view(0.0, 0.0)), Some(other)];
                 stuck_in_client(0, &views, rules, || MID).is_some()
@@ -480,17 +495,21 @@ mod tests {
         assert_eq!(j(StuckRules::V1_5, i32::MAX as u32), 1.0 - 2f64.powi(-30));
     }
 
-    /// 0x80f6e9e.
+    /// CoD2's 0x80f6e9e, CoD4's 0x80a559e.
     #[test]
-    fn cod2_pushes_overlapping_players_apart_at_the_eject_speed() {
-        let push = |vx: f32| {
-            let views = [Some(view(0.0, 0.0)), Some(view(20.0, vx))];
-            let rules = StuckRules::Cod2 { eject: 25.0 };
-            let p = stuck_in_client(0, &views, rules, || 1 << 30).unwrap();
-            (p.self_vel, p.other_vel)
-        };
-        let x = |v: f32| Vec2::new(v, 0.0);
-        assert_eq!(push(0.0), (x(-190.0), x(190.0)));
-        assert_eq!(push(50.0), (Vec2::ZERO, x(25.0)));
+    fn cod2_and_cod4_push_overlapping_players_apart_at_the_eject_speed() {
+        for rules in [
+            StuckRules::Cod2 { eject: 25.0 },
+            StuckRules::Cod4 { eject: 25.0 },
+        ] {
+            let push = |vx: f32| {
+                let views = [Some(view(0.0, 0.0)), Some(view(20.0, vx))];
+                let p = stuck_in_client(0, &views, rules, || 1 << 30).unwrap();
+                (p.self_vel, p.other_vel)
+            };
+            let x = |v: f32| Vec2::new(v, 0.0);
+            assert_eq!(push(0.0), (x(-190.0), x(190.0)));
+            assert_eq!(push(50.0), (Vec2::ZERO, x(25.0)));
+        }
     }
 }

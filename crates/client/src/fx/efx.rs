@@ -2,9 +2,12 @@
 //! evaluated; that is `fx::sim`. Grammar and defaults: `docs/research/efx-grammar.md`.
 
 use glam::Vec3;
+use std::sync::Arc;
+pub use vcod_cod2::efx::Kind;
 use vcod_cod2::efx::{Group, MAX_PRIMITIVES, Value, attr, parse_tree, range, range3, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::game::Game;
+use vcod_common::shader::MAX_NAME;
 use vcod_common::text::atoi_msvc;
 
 pub struct Effect {
@@ -15,12 +18,12 @@ pub struct Effect {
 /// [`crate::fx::cod2::load`]. Uncached: `FxSystem` keeps its own cache.
 impl Asset for Effect {
     fn find(src: &dyn AssetSource, path: &str) -> anyhow::Result<Self> {
-        let Some(bytes) = src.read(&chained_path(path)) else {
-            anyhow::bail!("not found");
-        };
         if src.game() != Game::Cod1 {
             return crate::fx::cod2::load(src, path).map_err(anyhow::Error::msg);
         }
+        let Some(bytes) = src.read(&chained_path(path)) else {
+            anyhow::bail!("not found");
+        };
         // CoDMP.exe 0x4930cf, CoDUOMP.exe 0x4a682d.
         if bytes.len() >= 0xffff {
             anyhow::bail!("file too large");
@@ -125,68 +128,12 @@ pub struct CurveV3 {
     pub ramp: Ramp,
 }
 
-/// A block's keyword, as CoD1 spells it (CoD2's [`vcod_cod2::efx::Kind`]
-/// maps onto it).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Kind {
-    Particle,
-    OrientedParticle,
-    Cylinder,
-    Cloud,
-    Decal,
-    Tail,
-    Line,
-    Light,
-    Emitter,
-    FxRunner,
-    Sound,
-    CameraShake,
-    Flash,
-    /// A keyword vcod does not draw, as written.
-    #[default]
-    Other,
-}
-
-impl Kind {
-    /// The block keyword in any letter case (CoDMP.exe 0x4931b0); anything unknown is
-    /// [`Kind::Other`].
-    pub fn parse(word: &str) -> Kind {
-        match word.to_ascii_lowercase().as_str() {
-            "particle" => Kind::Particle,
-            "orientedparticle" => Kind::OrientedParticle,
-            "cylinder" => Kind::Cylinder,
-            "decal" => Kind::Decal,
-            "tail" => Kind::Tail,
-            "line" => Kind::Line,
-            "light" => Kind::Light,
-            "emitter" => Kind::Emitter,
-            "fxrunner" => Kind::FxRunner,
-            "sound" => Kind::Sound,
-            "camerashake" => Kind::CameraShake,
-            "flash" => Kind::Flash,
-            _ => Kind::Other,
-        }
+/// A block's keyword in any letter case (CoDMP.exe 0x4931b0). CoD1 has a `Sound` and no `Cloud`.
+fn block_kind(word: &str) -> Option<Kind> {
+    if word.eq_ignore_ascii_case("sound") {
+        return Some(Kind::Sound);
     }
-}
-
-impl From<vcod_cod2::efx::Kind> for Kind {
-    fn from(k: vcod_cod2::efx::Kind) -> Kind {
-        use vcod_cod2::efx::Kind as K;
-        match k {
-            K::Particle => Kind::Particle,
-            K::Line => Kind::Line,
-            K::Tail => Kind::Tail,
-            K::Cylinder => Kind::Cylinder,
-            K::Emitter => Kind::Emitter,
-            K::Decal => Kind::Decal,
-            K::OrientedParticle => Kind::OrientedParticle,
-            K::FxRunner => Kind::FxRunner,
-            K::Light => Kind::Light,
-            K::CameraShake => Kind::CameraShake,
-            K::Flash => Kind::Flash,
-            K::Cloud => Kind::Cloud,
-        }
-    }
+    Kind::from_name(word).filter(|k| *k != Kind::Cloud)
 }
 
 /// United Offensive's flags on how an element slows down, as its templates hold them (grammar doc
@@ -260,7 +207,6 @@ pub fn trace_box(flags: u32, [min, max]: [Vec3; 2]) -> [Vec3; 2] {
 #[derive(Clone, Debug)]
 pub struct Emitter {
     pub kind: Kind,
-    pub name: Option<String>,
     /// `flags` (and CoD1's `spawnFlags` `absoluteVel`, `absoluteAccel`) as
     /// CoD2's attribute bits ([`attr`]).
     pub flags: u32,
@@ -301,18 +247,18 @@ pub struct Emitter {
     /// first, so this one wins.
     pub intensity: Option<R1>,
     /// `Emitter` debris, `xmodel/...` paths.
-    pub models: Vec<String>,
+    pub models: Vec<Arc<str>>,
     /// Effects a physics particle plays where it hits; the list turns on
-    /// `usePhysics` and `impactFx` (R9).
-    pub impact_fx: Vec<String>,
+    /// `usePhysics` and `impactFx` (R9). Named, as the lists below, by [`chained_path`].
+    pub impact_fx: Vec<Arc<str>>,
     /// `Emitter` only: effects it plays every `density` units along its path;
     /// the list turns on `emitFx` (R10).
-    pub emit_fx: Vec<String>,
+    pub emit_fx: Vec<Arc<str>>,
     /// Effects played where the life runs out; the list turns on `deathFx`
     /// (R10).
-    pub death_fx: Vec<String>,
+    pub death_fx: Vec<Arc<str>>,
     /// `FxRunner` only: the effects it starts (R10).
-    pub play_fx: Vec<String>,
+    pub play_fx: Vec<Arc<str>>,
     /// `Emitter` only: units between two `emitfx` plays, and the jitter
     /// on that spacing, both in units (R10).
     pub density: R1,
@@ -328,11 +274,11 @@ pub struct Emitter {
     pub alpha: Curve,
     pub rgb: CurveV3,
     /// Shared with every particle and quad drawn from them.
-    pub shaders: Vec<std::sync::Arc<str>>,
+    pub shaders: Vec<Arc<str>>,
     pub sounds: Vec<String>,
     pub unknown_keys: Vec<String>,
     /// A CoD2 element's channels (`fx::cod2`); `None` for a CoD1 file.
-    pub cod2: Option<std::sync::Arc<crate::fx::cod2::Element>>,
+    pub cod2: Option<Arc<crate::fx::cod2::Element>>,
     /// A CoD4 element's `effectEmitted` spacing: any type plays
     /// [`Self::emit_fx`] along the path it moved (docs/research/cod4-effects.md
     /// 15).
@@ -395,8 +341,7 @@ impl Default for Emitter {
             b: [0.0; 3],
         };
         Emitter {
-            kind: Kind::Other,
-            name: None,
+            kind: Kind::Particle,
             flags: 0,
             spawn_flags: 0,
             brakes: 0,
@@ -541,13 +486,18 @@ fn first(v: &Value) -> &str {
     }
 }
 
-/// What a list key reads: its entries, or the one value on its line.
+/// What a list key reads: its entries, or the one value on its line, but no name over
+/// [`MAX_NAME`] bytes: each particle and play hashes its own.
 fn entries(v: &Value) -> impl Iterator<Item = &String> {
     let one = match v {
         Value::Text(t) => std::slice::from_ref(t),
         Value::List(items) => items.as_slice(),
     };
-    one.iter().filter(|e| !e.is_empty())
+    one.iter().filter(|e| !e.is_empty() && e.len() <= MAX_NAME)
+}
+
+fn chained(v: &Value) -> impl Iterator<Item = Arc<str>> {
+    entries(v).map(|e| chained_path(e).into())
 }
 
 /// One `key value` line or list of a block (0x49d8b0). A repeated list or flag key adds to the
@@ -555,7 +505,7 @@ fn entries(v: &Value) -> impl Iterator<Item = &String> {
 fn key_value(em: &mut Emitter, key: &str, value: &Value) {
     let text = first(value);
     match key.to_ascii_lowercase().as_str() {
-        "name" => em.name = Some(text.to_string()),
+        "name" => {}
         "flags" | "flag" => {
             for v in text.split_ascii_whitespace().take(MAX_FLAGS) {
                 match FLAG_BITS.iter().find(|(n, ..)| n.eq_ignore_ascii_case(v)) {
@@ -611,11 +561,11 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "wind" => r1(&mut em.wind, text),
         "shaders" | "shader" => (em.shaders).extend(entries(value).map(|e| e.as_str().into())),
         "sounds" | "sound" => em.sounds.extend(entries(value).cloned()),
-        "models" | "model" => em.models.extend(entries(value).cloned()),
-        "impactfx" => em.impact_fx.extend(entries(value).cloned()),
-        "emitfx" => em.emit_fx.extend(entries(value).cloned()),
-        "deathfx" => em.death_fx.extend(entries(value).cloned()),
-        "playfx" => em.play_fx.extend(entries(value).cloned()),
+        "models" | "model" => (em.models).extend(entries(value).map(|e| e.as_str().into())),
+        "impactfx" => em.impact_fx.extend(chained(value)),
+        "emitfx" => em.emit_fx.extend(chained(value)),
+        "deathfx" => em.death_fx.extend(chained(value)),
+        "playfx" => em.play_fx.extend(chained(value)),
         _ => em.unknown_keys.push(key.to_string()),
     }
 }
@@ -633,9 +583,7 @@ pub fn chained_path(name: &str) -> String {
 /// passed over, and a syntax error loses only what follows it.
 pub fn parse(text: &[u8]) -> Effect {
     let (tree, _) = parse_tree(text);
-    let blocks = (tree.groups.iter())
-        .map(|g| (Kind::parse(&g.name), g))
-        .filter(|(kind, _)| *kind != Kind::Other);
+    let blocks = (tree.groups.iter()).filter_map(|g| Some((block_kind(&g.name)?, g)));
     let read = |(kind, g): (Kind, &Group)| {
         let mut em = Emitter {
             kind,
@@ -744,7 +692,6 @@ Tail
         assert_eq!(e.emitters.len(), 1);
         let em = &e.emitters[0];
         assert_eq!(em.kind, Kind::Tail);
-        assert_eq!(em.name.as_deref(), Some("tracer"));
         // `absoluteAccel` is a spawnFlags token CoD2 keeps as an attribute bit.
         assert_eq!(em.flags, attr::USE_ALPHA | attr::ABSOLUTE_VEL2);
         assert_eq!(
@@ -874,14 +821,19 @@ Tail
 
     #[test]
     fn chained_lists_and_emit_spacing_parse() {
-        let text = "Emitter\n{\n\tflags\temitFx\n\tdensity\t4\n\tvariance\t1 5\n\temitfx\n\t[\n\t\tfx/smoke/a\n\t\tfx/smoke/b\n\t]\n\tdeathfx\n\t[\n\t\tfx/c\n\t]\n}\nFxRunner\n{\n\tplayfx\n\t[\n\t\tfx/d\n\t]\n}\n";
-        let e = parse(text);
+        let long = "x".repeat(257);
+        let text = "Emitter\n{\n\tflags\temitFx\n\tdensity\t4\n\tvariance\t1 5\n\temitfx\n\t[\n\t\tfx/smoke/a\n\t\tLONG\n\t\tfx/smoke/b\n\t]\n\tdeathfx\n\t[\n\t\tfx/c\n\t]\n}\nFxRunner\n{\n\tplayfx\n\t[\n\t\tfx/d\n\t]\n}\n";
+        let e = parse(&text.replace("LONG", &long));
         let em = &e.emitters[0];
-        assert_eq!(em.emit_fx, vec!["fx/smoke/a", "fx/smoke/b"]);
-        assert_eq!(em.death_fx, vec!["fx/c"]);
+        assert_eq!(
+            em.emit_fx.join(" "),
+            "fx/smoke/a.efx fx/smoke/b.efx",
+            "the name too long is left out"
+        );
+        assert_eq!(em.death_fx.join(" "), "fx/c.efx");
         assert_eq!(em.density, R1::fixed(4.0));
         assert_eq!(em.variance, R1 { a: 1.0, b: 5.0 });
-        assert_eq!(e.emitters[1].play_fx, vec!["fx/d"]);
+        assert_eq!(e.emitters[1].play_fx.join(" "), "fx/d.efx");
         assert_eq!(chained_path("fx/d"), "fx/d.efx");
         assert_eq!(chained_path("fx/d.efx"), "fx/d.efx");
     }
@@ -978,10 +930,9 @@ Tail
                     *unknown.entry(k.clone()).or_default() += 1;
                 }
                 let lists = [&em.impact_fx, &em.emit_fx, &em.death_fx, &em.play_fx];
-                for target in lists.into_iter().flatten() {
+                for path in lists.into_iter().flatten() {
                     chained += 1;
-                    let path = chained_path(target);
-                    assert!(fs.read(&path).is_some(), "{name}: {path} is missing");
+                    assert!(fs.read(path).is_some(), "{name}: {path} is missing");
                 }
             }
         }
@@ -1004,7 +955,7 @@ Tail
                 let size = &em.size;
                 let zero = |r: R1| r.a == 0.0 && r.b == 0.0;
                 let ends = zero(size.end) || size.ramp == Ramp::HOLD;
-                assert!(zero(size.start) && ends, "{name}: {:?}", em.name);
+                assert!(zero(size.start) && ends, "{name}: {size:?}");
             }
         }
         // 1.1: boom_dirt's `Particle {}` and fx/test/modeltest.efx.

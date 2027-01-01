@@ -395,6 +395,11 @@ impl Renderer {
         )
     }
 
+    /// What the meshes uploaded since the map load take.
+    pub fn model_bytes(&self) -> usize {
+        self.dynamic.pool.held()
+    }
+
     pub fn vis_counts(&self) -> &VisCounts {
         &self.level.vis_counts
     }

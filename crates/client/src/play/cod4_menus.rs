@@ -1920,7 +1920,7 @@ mod tests {
                    setfromdvar r_picmip_manual ui_r_picmip_manual";
         (c.session.menus.cfgs).insert("options_graphics_set.cfg".into(), cfg.into());
         app.session = crate::session::Session::Cod4(Box::new(c));
-        app.mode = crate::Mode::Cod2(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
+        app.mode = crate::Mode::Session(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
 
         assert!(open(&mut app, "mod").is_empty(), "no quit, no lasting set");
         assert!(!app.session.take_refused_quit(), "the menu's own");

@@ -296,10 +296,10 @@ impl App {
         // The fly camera's wheel sets its speed, a vcod control no bind holds.
         let flying = match self.mode {
             Mode::Fly(_) => true,
-            Mode::Cod2(_) => !self.session.live(),
+            Mode::Session(_) => !self.session.live(),
             _ => false,
         };
-        if flying && let Mode::Fly(cam) | Mode::Cod2(cam) = &mut self.mode {
+        if flying && let Mode::Fly(cam) | Mode::Session(cam) = &mut self.mode {
             cam.adjust_speed(scroll);
         } else if self.plays_binds() && self.grabbed && scroll != 0.0 {
             let key = if scroll < 0.0 {
@@ -311,8 +311,8 @@ impl App {
                 return;
             }
             let notch = |app: &mut App, on| {
-                if let Mode::Online { input, .. } = &mut app.mode {
-                    input.notch = on;
+                if let Mode::Online(online) = &mut app.mode {
+                    online.player.input.notch = on;
                 }
             };
             notch(self, true);

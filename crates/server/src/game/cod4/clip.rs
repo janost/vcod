@@ -53,6 +53,7 @@ impl PmWorld for Cod4Clip<'_> {
                     mins: b.mins,
                     maxs: b.maxs,
                     contents: b.contents,
+                    capsule: true,
                 };
                 t.fold_capsule(start, end, mins, maxs, &body);
             } else {
