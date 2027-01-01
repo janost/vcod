@@ -1599,7 +1599,7 @@ mod tests {
         });
     }
 
-    /// Retail CoD2's and CoD4's rows (cod2-gsc-diff.md 5.2.0): a standing player at eight offsets.
+    /// Retail CoD2's and CoD4's rows (cod2-gsc-diff.md 5.2.0): a standing player at nine offsets.
     #[test]
     fn a_script_spawns_a_radius_trigger() {
         use crate::game::profile::{COD1_11, COD2, COD4};
@@ -1612,15 +1612,16 @@ mod tests {
             [79.1, 0.0, 0.0],
             [0.0, 0.0, 40.0],
             [0.0, 0.0, 75.0],
+            [0.0, 0.0, 69.9],
         ];
         // The radius, the height, where it is touched and whether the touch notifies.
         let rows = [
-            (64.0, 64.0, [1, 1, 1, 0, 1, 0, 1, 0], true),
-            (30.5, 64.0, [1, 1, 0, 0, 0, 0, 1, 0], true),
-            (0.0, 64.0, [1, 0, 0, 0, 0, 0, 1, 0], true),
-            (-64.0, 64.0, [1, 1, 0, 0, 0, 0, 1, 0], false),
-            (64.0, 0.0, [0, 0, 0, 0, 0, 0, 1, 0], true),
-            (64.0, -64.0, [0; 8], true),
+            (64.0, 64.0, [1, 1, 1, 0, 1, 0, 1, 0, 1], true),
+            (30.5, 64.0, [1, 1, 0, 0, 0, 0, 1, 0, 1], true),
+            (0.0, 64.0, [1, 0, 0, 0, 0, 0, 1, 0, 1], true),
+            (-64.0, 64.0, [1, 1, 0, 0, 0, 0, 1, 0, 1], false),
+            (64.0, 0.0, [0, 0, 0, 0, 0, 0, 1, 0, 1], true),
+            (64.0, -64.0, [0, 0, 0, 0, 0, 0, 0, 0, 1], true),
         ];
         for profile in [&COD2, &COD4, &COD1_11] {
             let mut vm = vcod_gsc::Vm::new();
@@ -1664,7 +1665,9 @@ mod tests {
                             assert_eq!(got, Ok(Value::Int(touch)), "{r} by {h} at {at:?}");
                         }
                         let fires = crate::game::trigger::touched(&mut host, cx, 0, [0.0; 3]);
-                        let want = touch == 1 && notifies;
+                        // 1.7 alone looks past 52 over his origin.
+                        let listed = at[2] < 52.0 || std::ptr::eq(profile, &COD4);
+                        let want = touch == 1 && notifies && listed;
                         assert_eq!(
                             fires.contains(&id),
                             want,
