@@ -9,6 +9,7 @@ use vcod_common::fguard;
 
 use anyhow::anyhow;
 use vcod_common::asset_source::{Asset, AssetSource};
+use vcod_common::shader::MAX_NAME;
 use vcod_common::text::{latin1, scan_floats};
 
 /// `FX_ParseEffect` keeps at most this many primitives (Mac 0x5d218).
@@ -1017,11 +1018,14 @@ fn legacy_rotation_delta(p: &mut Primitive, r: Range) {
     };
 }
 
+/// The names of a list but those over [`MAX_NAME`] bytes: each particle and play hashes its own.
 fn list(v: &Value) -> Vec<String> {
-    match v {
+    let mut names: Vec<String> = match v {
         Value::List(items) => items.clone(),
         Value::Text(t) => t.split_ascii_whitespace().map(String::from).collect(),
-    }
+    };
+    names.retain(|n| n.len() <= MAX_NAME);
+    names
 }
 
 /// `ParsePrimitiveInternal` (Mac 0x5f778): the pairs, then the channel
@@ -1372,6 +1376,8 @@ pub(crate) mod tests {
         assert!(parse(bad_flag).is_err());
         let no_material = b"Tail\n{\n\tlife 10\n}\n";
         assert!(parse(no_material).is_err());
+        let long = latin1(CURVE).replace("gfx_x", &"x".repeat(MAX_NAME + 1));
+        assert!(parse(long.as_bytes()).is_err(), "a name too long");
         // An unknown block is skipped.
         assert!(parse(b"Sound\n{\n\tsounds\n\t[\n\t\ta\n\t]\n}\n").is_ok());
     }
