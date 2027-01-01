@@ -574,6 +574,88 @@ fn a_demos_own_rounds_spread_as_retails() {
     assert!(aims.iter().all(from), "{aims:?}");
 }
 
+/// Each round of another player as `iw3mp.exe` fires it (`fixtures/rounds`), but those a frame
+/// after their shooter's clip started (cod4-effects.md 12.2.1).
+#[test]
+fn another_players_rounds_leave_where_retails_do() {
+    use crate::cod4_fx::{LastFlash, ShotWorld, client_bullets};
+    use crate::play::cod4_players::Cod4Players;
+    let names = ["kill-target", "sway-target"];
+    let files = names.map(|n| format!("play-1.7-{n}.txt"));
+    let Some((_, (_, models, src))) =
+        super::capture_bullets::captures(files.each_ref().map(|f| &**f))
+    else {
+        return;
+    };
+    let (world, defs) = (crash_world().unwrap(), crash_weapons().unwrap());
+    // The frame's ms: 20 and 30 a second, the second between the snapshots.
+    for ((name, file), (ms, held, blended)) in
+        (names.iter().zip(&files)).zip([(50.0, 19, 11), (33.0, 54, 0)])
+    {
+        let text = std::fs::read_to_string(format!("{FIXTURES}/../rounds/{name}.txt")).unwrap();
+        let mut retail = text.lines().map(|l| {
+            let w: Vec<f32> = l.split(' ').skip(2).map(|w| w.parse().unwrap()).collect();
+            let at: Vec<i32> = l.split(' ').take(2).map(|w| w.parse().unwrap()).collect();
+            (at, Vec3::from_slice(&w), Vec3::from_slice(&w[3..]))
+        });
+        let mut s = Cod4Session::play_demo(capture_demo(file).0, false).unwrap();
+        s.set_world(world.clone());
+        let mut players = Cod4Players::default();
+        s.legs_movetypes = players.legs_movetypes(&src);
+        // Each body's clips on the last two frames.
+        let mut clips: [HashMap<u32, (i32, i32)>; 2] = Default::default();
+        let (mut now, mut compared, mut left_out) = (0.0, 0, 0);
+        while !s.finished() && now < 600_000.0 {
+            s.step(now).unwrap();
+            now += ms;
+            s.take_commands();
+            let fired = s.take_fired();
+            let flash = LastFlash::of(&fired, &mut players, Some(&src), &HashMap::new());
+            let Some(scene) = s.scene() else { continue };
+            let weapons = weapon_list(s.gamestate().unwrap());
+            let shot_world = ShotWorld {
+                clip: &world.clip,
+                solids: &s.level.shot_solids,
+            };
+            for f in fired.iter().filter(|f| f.entity.is_some()) {
+                let Some(hit) = client_bullets(f, &weapons, &defs, &flash, None, shot_world).pop()
+                else {
+                    continue;
+                };
+                let (at, start, forward) = retail.next().expect("a round retail never fired");
+                let aim = f.aim.unwrap();
+                assert_eq!(at, [scene.render_time, aim.seed], "{name}");
+                if clips[0].get(&f.entity.unwrap()) != clips[1].get(&f.entity.unwrap()) {
+                    left_out += 1;
+                    continue;
+                }
+                let ours = vcod_common::x87::angle_vectors(aim.body.unwrap().1)[0];
+                let off = (hit.start.distance(start), ours.distance(forward));
+                assert!(off.0 < 0.1 && off.1 < 2e-5, "{name} {at:?}: off by {off:?}");
+                compared += 1;
+            }
+            let views: Vec<(u32, &BodyView)> = (scene.entities.iter())
+                .filter_map(|d| Some((d.number, d.body.as_ref()?)))
+                .collect();
+            let anims = |(n, v): &(u32, &BodyView)| (*n, (v.frame.legs_anim, v.frame.torso_anim));
+            clips = [
+                std::mem::take(&mut clips[1]),
+                views.iter().map(anims).collect(),
+            ];
+            players.posed(
+                &src,
+                &models,
+                &views,
+                &[],
+                scene.render_time,
+                scene.server_time,
+            );
+        }
+        assert_eq!(retail.next(), None, "{name}: a round vcod never fired");
+        assert_eq!((compared, left_out), (held, blended), "{name}");
+    }
+}
+
 /// 0x468f90.
 #[test]
 fn a_demo_record_past_the_limit_drops_the_playback_with_its_reason() {

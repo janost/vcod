@@ -271,7 +271,7 @@ pub(crate) struct Level {
     temps: HashSet<u32>,
     /// Entities the snapshots stopped naming, with the first that did (0x44dfeb).
     gone: Vec<(u32, i32)>,
-    fired: Vec<Fired>,
+    pub(crate) fired: Vec<Fired>,
     /// The recoil and the landing dip, and how many of [`Self::fired`] they have taken.
     kick: cod4_kick::Cod4Kick,
     kick_seen: usize,
