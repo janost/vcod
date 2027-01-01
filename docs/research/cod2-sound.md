@@ -210,8 +210,8 @@ the per-row counter at +0x10 that each pick bumps).
   `a secondaryAlias cannot have a secondary Alias of its own` and does not
   play. INFERRED (the order of the calls; the error string is VERIFIED).
 - A 3D row whose emitter is past `dist_max` does not start. INFERRED.
-- A looping alias already playing on the same entity is moved and re-pitched,
-  not restarted. INFERRED.
+- A looping alias already playing on the same entity is refreshed, not
+  restarted (5.4).
 - A row on a channel past `menu` (index above 2) with no secondary stops
   whatever plays on the same entity and channel. INFERRED.
 - Volume and pitch are drawn uniformly between the row's min and max. INFERRED
@@ -289,6 +289,36 @@ So, by sound:
 vcod: `Cod2Client::entity_positions` and `entity_angles` into
 `AudioSystem::step`, the rule 1.1 and CoD4 use. Gate:
 `play::cod2_soak::cod2_live_effects_and_sounds_ride_their_entities`.
+
+### 5.4 A loop's refresh
+
+From `CoD2MP_s.exe`, the play at 0x44d5d0 in order:
+
+- The secondary is played first, by the same function (0x44d5f6..0x44d63a), so
+  each of the two starts, is refreshed and ends by its own range. A primary past
+  its `dist_max` leaves its secondary playing. VERIFIED (the instructions).
+- Past `dist_max` nothing else happens (0x44d67f..0x44d6ea), and the end of the
+  frame ends every loop of the three pools without this frame's stamp
+  (0x44e720..0x44e8b3). VERIFIED (the instructions).
+- In range, a loop with the same two alias names on the same entity takes the
+  `vol_min` of the row picked this frame (+0x14; 0x44d2f8..0x44d314 for the 3D
+  pool, 0x44d392..0x44d3ae for the 2D one, 0x44d45e..0x44d47a for the streams),
+  and its rate is set again from the pitch its start drew
+  (0x44d31a..0x44d353). So from its second frame a loop plays at `vol_min` and
+  the drawn pitch, as 1.1's does (`cod11-sound-system.md` 2). VERIFIED (the
+  instructions).
+
+Recorded on the 1.3 client, a loop of 0.2 to 1 in volume and 0.5 to 1 in pitch,
+started six times: it opens at up to 11.8 dB over its steady level, then holds
+-30 dB, `vol_min`'s, at the 0.56, 0.69, 0.82, 0.90, 0.94 or 0.80 its start drew.
+A loop moved past its 700 stops there, and its secondary, of 8000, plays on at
+-22.4 dB. VERIFIED (the recording). vcod holds the same -30 dB and keeps each
+pitch.
+
+vcod: `AudioSystem::play_loop` and `refresh`; gates
+`audio::tests::loop_sounds_start_stop_with_entities` and
+`audio::tests::a_loops_secondary_ends_with_it`. A secondary that does not loop
+plays once, where retail starts it again each frame.
 
 ## 6. `loadspec`
 
