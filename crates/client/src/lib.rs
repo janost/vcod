@@ -475,10 +475,12 @@ fn live_phase(
     bsp: &MapWorld,
     placed: &props::Placed,
     weapons_cs: &str,
+    p: &net::protocol::Cod1Wire,
 ) -> Result<Phase> {
     let world = client_world(fs, bsp, placed)?;
     Ok(Phase::Live(Box::new(LivePhase {
         model_bounds: bsp.model_bounds(),
+        clock: play::clock::ServerClock::new(play::clock::Rules::cod1(p)),
         ..LivePhase::new(world, live_weapons(fs, weapons_cs))
     })))
 }
@@ -2402,7 +2404,7 @@ fn load_map(
     }
     laps.lap("ambient");
     let placed = props::Placed::load(fs, &bsp.entities);
-    let phase = live_phase(fs, &bsp, &placed, net.configstring(7))
+    let phase = live_phase(fs, &bsp, &placed, net.configstring(7), net.protocol())
         .with_context(|| format!("cannot load map '{map}'"))?;
     laps.lap("collision and weapons");
     steps.draw(r, fs, 0.08);

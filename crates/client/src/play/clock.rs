@@ -1,6 +1,8 @@
 //! The client's server time, retail's `cl.serverTime`: what every entity, the HUD and the usercmds
 //! are stamped and drawn at (docs/protocol-1.1.md, "The client's clock").
 
+use vcod_common::net::protocol::Cod1Wire;
+
 /// `CL_AdjustTimeDelta`'s thresholds (CoDMP.exe 0x404bf0): past this the
 /// delta is reset to the snapshot's.
 const RESET_TIME: i32 = 500;
@@ -39,9 +41,12 @@ pub struct DemoClock {
 /// Whose `CL_AdjustTimeDelta` runs.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Rules {
-    /// 1.1's, 1.5's and UO's.
+    /// 1.1's.
     #[default]
     Cod1,
+    /// 1.5's and UO's: 1.1's, but for snapshots that come far apart
+    /// (docs/research/cod15-protocol-diff.md 16).
+    Cod15,
     /// The delta aims one snapshot behind the newest and slews either way
     /// (docs/research/cod2-protocol.md 18.1).
     Cod2,
@@ -56,7 +61,7 @@ pub struct SnapTimes {
     /// Its serverTime.
     pub newest: i32,
     /// The time `cl.snap` held before it (`cl` +0x2700, stored by `CL_ParseSnapshot`, Mac
-    /// 0x1d5cb2); CoD1's rules read none.
+    /// 0x1d5cb2; 1.5 0x148dcb0, UO 0x495c6e8); 1.1's rules read none.
     pub prev: Option<i32>,
     /// Its message number, which tells a new one: a 1.5 match timeout sends snapshots whose time
     /// stands still (docs/research/cod15-protocol-diff.md, "Match timeout").
@@ -90,6 +95,12 @@ impl DemoClock {
     /// `cl.serverTime` stands, at 0 before a frame ran, so `cg.frametime` is 0 on every frame.
     pub fn held(self) -> bool {
         self.freeze && self.timedemo_frames.is_none()
+    }
+}
+
+impl Rules {
+    pub fn cod1(p: &Cod1Wire) -> Rules {
+        if p.is_v1() { Rules::Cod1 } else { Rules::Cod15 }
     }
 }
 
@@ -202,15 +213,30 @@ impl ServerClock {
         self.extrapolated = false;
     }
 
-    /// `CL_AdjustTimeDelta` (CoDMP.exe 0x404bf0).
+    /// `CL_AdjustTimeDelta` (CoDMP.exe 1.1 0x404bf0, 1.5 0x404d00, UO 0x405560).
     fn adjust_delta(&mut self, realtime: i32, snaps: SnapTimes) {
-        if self.rules != Rules::Cod1 {
+        if matches!(self.rules, Rules::Cod2 | Rules::Cod4) {
             return self.adjust_delta_cod2(realtime, snaps);
         }
         let snap = snaps.newest;
-        let Some(delta) = self.delta else { return };
+        let Some(mut delta) = self.delta else { return };
         let new_delta = snap.wrapping_sub(realtime);
-        let off = new_delta.wrapping_sub(delta).wrapping_abs();
+        let ahead = new_delta.wrapping_sub(delta);
+        let mut off = ahead.wrapping_abs();
+        if self.rules == Rules::Cod15
+            && ahead > 0
+            && let Some(prev) = snaps.prev
+        {
+            let interval = snap.wrapping_sub(prev);
+            if (0..=RESET_TIME).contains(&interval) {
+                off = (off - interval).max(0);
+            }
+            if interval == 0 {
+                delta = new_delta;
+                self.server_time = snap;
+                self.old_server_time = snap;
+            }
+        }
         let delta = if off > RESET_TIME {
             self.stats.resets += 1;
             self.server_time = snap;
@@ -323,7 +349,7 @@ mod tests {
     /// Snapshot times wrap as retail's ints do.
     #[test]
     fn a_snapshot_time_at_the_i32_edges_does_not_overflow() {
-        for mut c in [Rules::Cod1, Rules::Cod2, Rules::Cod4].map(ServerClock::new) {
+        for mut c in [Rules::Cod1, Rules::Cod15, Rules::Cod2, Rules::Cod4].map(ServerClock::new) {
             let (mut n, mut prev) = (0, None);
             for (rt, snap) in [
                 (0, i32::MIN),
@@ -439,10 +465,39 @@ mod tests {
         assert_eq!(c.cmd_time(10_000), 15_000);
     }
 
-    /// 20 Hz snapshots over a jittery, lossy link at 125 fps.
+    /// A jittery, lossy link at 125 fps, a snapshot every 50 ms or less often.
     #[test]
     fn settles_behind_the_newest_snapshot_under_jitter() {
-        let mut c = ServerClock::default();
+        for (rules, gap) in [
+            (Rules::Cod1, 50),
+            (Rules::Cod15, 50),
+            (Rules::Cod15, 100),
+            (Rules::Cod15, 150),
+        ] {
+            let c = jittery_link(rules, gap);
+            assert_eq!(c.resets, 0, "{gap} ms apart");
+            assert!(c.jump <= 8 + 2, "jumped {}, {gap} ms apart", c.jump);
+            assert!(c.past < 0.05, "{} past, {gap} ms apart", c.past);
+            assert!((0.1..1.2).contains(&c.behind), "{} behind", c.behind);
+        }
+        // 1.1 takes the interval for an error.
+        let c = jittery_link(Rules::Cod1, 100);
+        assert!(c.jump > 25 && c.past > 0.1, "{} {}", c.jump, c.past);
+    }
+
+    /// The drawn time over a minute, the first ten seconds left out.
+    struct Link {
+        resets: u32,
+        /// The longest step between two frames, ms.
+        jump: i32,
+        /// The share of frames at or past the newest snapshot.
+        past: f64,
+        /// The mean time behind the newest, in snapshot intervals.
+        behind: f64,
+    }
+
+    fn jittery_link(rules: Rules, gap: i32) -> Link {
+        let mut c = ServerClock::new(rules);
         let mut rng = 12345u64;
         let mut rand = || {
             rng ^= rng << 13;
@@ -452,56 +507,45 @@ mod tests {
         };
         // (arrival local ms, snapshot time)
         let mut arrivals = Vec::new();
-        for i in 0..1200 {
+        for i in 0..60_000 / gap {
             if rand() < 0.02 {
                 continue;
             }
-            let sent = 1000 + i * 50;
-            let at = sent as f64 + 50.0 + (rand() - 0.5) * 20.0;
-            arrivals.push((at as i32, 10_000 + i * 50));
+            let sent = 1000 + i * gap;
+            let at = f64::from(sent) + 50.0 + (rand() - 0.5) * 20.0;
+            arrivals.push((at as i32, 10_000 + i * gap));
         }
         let mut next = 0;
-        let mut snap = None;
-        let mut last = None;
+        let (mut snap, mut prev) = (None, None);
+        let (mut last, mut jump) = (None, 0);
         let mut behind = Vec::new();
         for realtime in (1000..61_000).step_by(8) {
-            let mut new = false;
             while next < arrivals.len() && arrivals[next].0 <= realtime {
-                snap = Some(arrivals[next].1);
+                prev = snap.replace(arrivals[next].1);
                 next += 1;
-                new = true;
             }
             let Some(s) = snap else { continue };
-            let t = frame(&mut c, realtime, s, new, 0);
-            if let Some(l) = last {
-                assert!(t >= l, "ran back");
-                assert!(t - l <= 8 + 2, "jumped {} at {realtime}", t - l);
-            }
-            last = Some(t);
+            let t = c.update(realtime, snaps(s, prev, next as u32), 0);
+            let step = t - last.replace(t).unwrap_or(t);
+            assert!(step >= 0, "ran back");
             if realtime > 11_000 {
+                jump = jump.max(step);
                 behind.push(s - t);
             }
         }
-        assert_eq!(c.stats.resets, 0);
-        let past = behind.iter().filter(|&&b| b <= 0).count();
-        assert!(
-            past * 20 < behind.len(),
-            "past the newest snapshot on {past} of {} frames",
-            behind.len()
-        );
-        let mean = behind.iter().sum::<i32>() as f64 / behind.len() as f64;
-        eprintln!(
-            "past {past} of {} frames, mean lag {mean:.1} ms, {:?}",
-            behind.len(),
-            c.stats
-        );
-        assert!((5.0..60.0).contains(&mean), "mean lag {mean}");
+        let frames = behind.len() as f64;
+        Link {
+            resets: c.stats.resets,
+            jump,
+            past: behind.iter().filter(|&&b| b <= 0).count() as f64 / frames,
+            behind: f64::from(behind.iter().sum::<i32>()) / frames / f64::from(gap),
+        }
     }
 
     #[test]
     fn a_frozen_snapshot_clock_holds_the_drawn_time() {
         // The 1.5b server during a match timeout: 20 snapshots a second, all at 43600.
-        let mut c = ServerClock::default();
+        let mut c = ServerClock::new(Rules::Cod15);
         let mut num = 100;
         let mut drawn = 0;
         for frame in 0..15_000 / 8 {
@@ -509,7 +553,7 @@ mod tests {
             if realtime % 50 < 8 {
                 num += 1;
             }
-            drawn = c.update(realtime, snaps(43_600, None, num), 0);
+            drawn = c.update(realtime, snaps(43_600, Some(43_600), num), 0);
         }
         assert!((43_600..43_800).contains(&drawn), "{drawn}");
     }

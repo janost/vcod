@@ -255,6 +255,16 @@ impl SnapshotRing {
             .and_then(|n| self.slots[Self::slot(n)].as_ref())
     }
 
+    /// The snapshot kept last before the newest one.
+    pub fn before_newest(&self) -> Option<&Snapshot> {
+        let n = self.newest_num?;
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|s| s.message_num < n)
+            .max_by_key(|s| s.message_num)
+    }
+
     /// The frames newer than message `after`, oldest first, that `CL_GetSnapshot` still returns
     /// (CoDMP.exe 0x401120, 1.5's and UO's 0x401260): of the last 32 messages, with their entities
     /// and clients not yet overwritten.
@@ -770,6 +780,7 @@ pub(crate) mod tests {
         assert_eq!(s.delta_num, 10);
         assert_eq!(s.entities[&5].field_f32(p, "pos.trBase[0]"), 300.0);
         assert_eq!(ring.newest().unwrap().message_num, 11);
+        assert_eq!(ring.before_newest().unwrap().message_num, 10);
     }
 
     /// A demo's sequence is any word: frame 2^31 deltas from 2^31 - 1 as
