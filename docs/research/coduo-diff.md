@@ -3977,6 +3977,24 @@ ours handed the struck player the blast point 4 units off the face.
   as many frames as retail's heat rose. 1.1 and 1.5 do not compile these
   methods, so the probe is UO's alone.
 
+#### 21.3.3 A flesh hit names the gun
+
+- `finishPlayerDamage` copies the attacker's `s.weapon` (`+0xcc`) into both
+  events of a `weaponType` 0 hit, 178 (0x478e0) and 179 or 180 (0x47993); 1.1's
+  and 1.5's leave the field 0 (VERIFIED (the instructions)).
+- The others' cgame takes 178's effect row and its sound off that weapon's
+  `ammoType` (19.1), so a rifle hit sent with weapon 0 is an
+  smg's to them (INFERRED (decompile), 0x30048e60). The victim's 179 and 180
+  (0x30049060) read no weapon (INFERRED (decompile)), and films of two rifle
+  hits with weapon 0 and with 20 show the victim the same pictures (VERIFIED,
+  live, 1.51's client on two recorded demos).
+- A killcam that reaches back to a smoke grenade while it smoked starts its
+  smoke anew in 1.51's client, and the cloud stands after it unless a later
+  entity is sent under the grenade's number. VERIFIED, films of four recorded
+  demos: off retail's server it stood when 16 script origins held the free
+  numbers and not when the health of a dead player took number 177; off vcod's
+  the same two outcomes, whatever weapon the hits named.
+
 ### 21.4 Flamethrower
 
 - `weaponType gas` does nothing in `FireWeapon` (0x7bd05: types 0 to 3 have
