@@ -5845,10 +5845,9 @@ server ran.
 
 ### 10.1 A prone body lies still while its gun works
 
-VERIFIED (the instructions) unless a line says otherwise.
 `PM_SetProneMovementOverride` (1.1d 0x34460, 1.5b 0x271e1, UO 0x2c5dd) sets
 `pm_flags` 0x400 on a body with 0x1. Its calls, each after the store of the new
-`weaponstate`:
+`weaponstate`, VERIFIED (the instructions):
 
 | `weaponstate` | 1.1d | 1.5b | UO |
 |---|---|---|---|
@@ -5860,9 +5859,10 @@ VERIFIED (the instructions) unless a line says otherwise.
 
 1.1d's second call for state 11 is the swing of a weapon with no `meleeDelay`,
 which hits at once. 1.5b and UO call the hit's function there (1.5b 0x303a2 to
-0x3007e), so they have seven calls and the same rule.
+0x3007e), so they have seven calls and the same rule. VERIFIED (the instructions).
 
-The sight flag's prone arm sets 0x420 (1.13). `PmoveSingle`:
+The sight flag's prone arm sets 0x420 (1.13). `PmoveSingle`, VERIFIED (the
+instructions):
 
 1. ahead of everything, clears 0x400 off the prone, on a move key that grew and
    may interrupt the gun (1.13), and with no sight in `weaponstate` 0, 1, 2 or 5
@@ -5873,18 +5873,26 @@ The sight flag's prone arm sets 0x420 (1.13). `PmoveSingle`:
    so the spread and the prone turn still see the keys.
 
 `PM_CheckDuck` clears 0x400 and the sight when a body goes prone with a move key
-down (1.1d 0x31cae..0x31cbb).
+down (1.1d 0x31cae..0x31cbb). VERIFIED (the instructions).
 
-So a shot, a swing and a grenade from its pin to the end of its throw (CoD1 has no
-offhand states, it is all `weaponstate` 3) hold him for their whole time. A change
-of guns shows the flag for a cmd on each of its two steps and stops nobody, and a
-reload does not either.
+VERIFIED (live, retail's 1.1 client on 1.1d at 0 and 100 ms, mp_carentan, prone
+with the forward key held): 34 units a second, a mean of 7 over a 130 ms shot (the
+end of his crawl runs out in it), 0 after a swing's first 145 ms, 0 through a
+grenade held for 1.5 s and thrown, and 34 again after the shot. A change of guns
+crawls on, and a body that goes prone on the move with the sight held crawls
+without it. vcod-server gave that client the same states and speeds.
 
-UO: a deployed machine gun goes still by the sight (0x20 with weapon class 3, in
-any stance). Its deploy sets no 0x400, a prone gunner's shot does, and 0x400 then
-holds him through the breakdown (state 13), which step 1 does not list. A sprint
-is never prone. A vehicle's rider is stood up (`coduo-vehicles.md` 3), so 0x400
-never sets, and a mounted gun runs no `PM_Weapon`.
+INFERRED, off those: a shot, a swing and a grenade from its pin to the end of its
+throw (CoD1 has no offhand states, it is all `weaponstate` 3) hold him for their
+whole time. A change of guns shows the flag for a cmd on each of its two steps and
+stops nobody, and a reload does not either.
+
+UO, INFERRED off the instructions: a deployed machine gun goes still by the sight
+(0x20 with weapon class 3, in any stance). Its deploy sets no 0x400, a prone
+gunner's shot does, and 0x400 then holds him through the breakdown (state 13),
+which step 1 does not list. A sprint is never prone. A vehicle's rider is stood up
+(`coduo-vehicles.md` 3), so 0x400 never sets, and a mounted gun runs no
+`PM_Weapon`.
 
 vcod: `pmove::PlayerState::prone_still`, `weapon::hold_prone` at the calls and
 `frame::hold_still` for steps 2 and 3. `playerstate_combat_ab` compares the whole
