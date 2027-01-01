@@ -997,6 +997,7 @@ mod tests {
             weapon: 0,
             surf: 0,
             other_entity: 0,
+            attacker: 1022,
             time: 2000,
             scale: 0,
             angles2: [0.3, 850.0],

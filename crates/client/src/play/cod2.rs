@@ -1681,6 +1681,7 @@ impl Cod2Session {
                 weapon: i32::from(p.ws.weapon),
                 surf: 0,
                 other_entity: 0,
+                attacker: 1022,
                 time,
                 scale: 0,
                 angles2: [0.0; 2],
@@ -1706,8 +1707,7 @@ impl Cod2Session {
         level.fx.level_effects(cs, &level.weapons, fs)
     }
 
-    /// Each event once, as its snapshot becomes current (the older of [`Self::frame`]'s two, as the
-    /// cgame walks them).
+    /// Each event once, of every snapshot the frame went through.
     pub fn take_events(&mut self) -> Vec<Event2> {
         // The move's own events come off the prediction instead.
         self.level.events.predicting = self.level.predicted.is_some();
@@ -1717,9 +1717,13 @@ impl Cod2Session {
             .render_time()
             .and_then(|t| self.view.frame(t))
             .map(|f| f.snap);
-        let mut out = match next {
-            Some(cur) => self.level.events.transition(cur),
-            None => Vec::new(),
+        let events = &mut self.level.events;
+        let mut out = match (next, events.last) {
+            (Some(next), Some(last)) => (self.view.passed(last, next.message_num))
+                .flat_map(|s| events.transition(s))
+                .collect(),
+            (Some(next), None) => events.transition(next),
+            (None, _) => Vec::new(),
         };
         out.append(&mut self.level.predicted_events);
         if let Some(f) = self.frame()
@@ -2167,6 +2171,35 @@ pub(crate) mod tests {
         let f = s.frame().unwrap();
         assert!(f.prev.is_some() && f.frac < 1.0, "{f:?}");
         assert_eq!(s.hud_view(&f, glam::Mat4::IDENTITY).1[1], 90.0);
+    }
+
+    /// `CG_ProcessSnapshots` (Mac 0x1df762).
+    #[test]
+    fn a_long_frame_plays_the_events_of_each_snapshot() {
+        use vcod_cod2::net::events::{ET_EVENTS, EV_PLAY_FX};
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        let mut frame = |effects: &[i32]| -> usize {
+            for &n in effects {
+                let time = n.abs() * 50;
+                let mut fx = vcod_cod2::net::EntityState2::null(80);
+                fx.f[vcod_cod2::es!("eType")] = (ET_EVENTS + EV_PLAY_FX) as u32;
+                let snap = vcod_cod2::net::SnapshotView {
+                    message_num: n.abs(),
+                    server_time: vcod_common::net::Msec::from_raw(time),
+                    snap_flags: 0,
+                    ps: PlayerView::new(&Default::default(), 0),
+                    entities: [vcod_cod2::net::EntityView::new(&fx)][..usize::from(n > 0)].to_vec(),
+                    clients: Vec::new(),
+                };
+                s.view.push(snap, (0, 0));
+            }
+            s.snap_at = clock_now();
+            s.take_events().len()
+        };
+        assert_eq!(frame(&[1]), 1);
+        assert_eq!(frame(&[]), 0, "the same snapshot again");
+        assert_eq!(frame(&[-2, 3]), 1, "gone and back at its number");
+        assert_eq!(frame(&[-4, 5, -6]), 1, "come and gone");
     }
 
     #[test]
