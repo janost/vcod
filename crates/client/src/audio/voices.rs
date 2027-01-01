@@ -21,8 +21,20 @@ pub use vcod_common::net::protocol::ENTITYNUM_WORLD;
 pub const SPATIAL_POOL: usize = 32;
 pub const FLAT_POOL: usize = 32;
 pub const STREAM_POOL: usize = 8;
-/// CoD4's 2D samples; its other two pools are 1.1's (iw3mp.exe 0x5735d1, cod4-sound.md 3.1).
-pub const COD4_FLAT_POOL: usize = 8;
+/// CoD2's and CoD4's 2D samples, and CoD2's streams, 13 less 3 (cod2-sound.md 5.3,
+/// cod4-sound.md 3.1).
+pub const SMALL_FLAT_POOL: usize = 8;
+pub const COD2_STREAM_POOL: usize = 10;
+
+/// Whose pools, and whose choice of the voice a full one gives up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pools {
+    /// 1.1, 1.5 and United Offensive.
+    #[default]
+    Cod1,
+    Cod2,
+    Cod4,
+}
 
 /// Which retail pool a voice occupies: the type decides, then the channel
 /// (research doc, sections 2 and 10).
@@ -31,6 +43,18 @@ enum Pool {
     Spatial,
     Flat,
     Stream,
+}
+
+impl Pools {
+    fn places(self, pool: Pool) -> usize {
+        match (pool, self) {
+            (Pool::Spatial, _) => SPATIAL_POOL,
+            (Pool::Flat, Pools::Cod1) => FLAT_POOL,
+            (Pool::Flat, Pools::Cod2 | Pools::Cod4) => SMALL_FLAT_POOL,
+            (Pool::Stream, Pools::Cod2) => COD2_STREAM_POOL,
+            (Pool::Stream, Pools::Cod1 | Pools::Cod4) => STREAM_POOL,
+        }
+    }
 }
 
 fn pool_of(v: &NewVoice) -> Pool {
@@ -68,12 +92,13 @@ pub struct NewVoice {
     /// Streamed rows play through kira's streaming path and occupy the
     /// stream pool.
     pub streamed: bool,
-    /// Expected playback length; `None` when unknowable (streams), which never wins the
+    /// Expected playback length, 0 for a loop; `None` while unknown, which never wins the
     /// earliest-end tiebreak.
     pub duration_ms: Option<u32>,
-    /// Never chosen as a steal victim. The ambient carries this so a full
-    /// stream pool cannot evict it (research doc, "vcod divergences").
+    /// Music or an ambient, which has a stream of its own outside the pool.
     pub protected: bool,
+    /// The row's alias and file.
+    pub row: (String, String),
 }
 
 struct Voice {
@@ -81,6 +106,8 @@ struct Voice {
     new: NewVoice,
     /// `started + duration_ms`; `None` when the length is unknown.
     ends_at: Option<Instant>,
+    /// Its place in its pool, retail's order of the voices that end together.
+    slot: usize,
     /// A `Source::Tag`'s start in its entity's drawn frame (forward, left,
     /// up), taken on the first update that knows the entity.
     offset: Option<Vec3>,
@@ -99,17 +126,17 @@ pub struct VoiceUpdate {
     pub stereo: bool,
 }
 
-#[derive(Default)]
 pub struct VoiceTable {
     voices: Vec<Voice>,
+    /// The frame's time, from which every voice it starts counts its end, as in retail.
+    now: Instant,
     next_id: VoiceId,
     /// `None` is all 1.
     channel_volume: Option<ChannelVolumes>,
     /// CoD2's slave duck, `SND_GetLerpedSlavePercentage`'s 0..1 lerp
     /// (`g_snd` +0x274, Mac 0x49c02); `None` is CoD 1's cap.
     slave_lerp: Option<f32>,
-    /// CoD4's pools, and its choice of the voice a full one gives up.
-    cod4_pools: bool,
+    pools: Pools,
 }
 
 /// Entity identity for the replacement rule; a fixed point is
@@ -123,7 +150,22 @@ fn entity_of(source: &Source) -> u32 {
 
 impl VoiceTable {
     pub fn new() -> VoiceTable {
-        VoiceTable::default()
+        VoiceTable {
+            voices: Vec::new(),
+            now: Instant::now(),
+            next_id: 0,
+            channel_volume: None,
+            slave_lerp: None,
+            pools: Pools::default(),
+        }
+    }
+
+    pub fn begin_frame(&mut self, now: Instant) {
+        self.now = now;
+    }
+
+    fn end_in(&self, ms: u32) -> Instant {
+        self.now + std::time::Duration::from_millis(u64::from(ms))
     }
 
     /// The voices a new one of a restricted row ends: those of its row on its entity
@@ -135,17 +177,8 @@ impl VoiceTable {
         voices.filter(same).map(|x| x.id).collect()
     }
 
-    pub fn use_cod4_pools(&mut self) {
-        self.cod4_pools = true;
-    }
-
-    /// Whether the voice takes one of a pool's places. CoD4 keeps music and ambients on streams
-    /// of their own, and no voice for a loop past its `dist_max` (0x5c38d5; the next frame's
-    /// reaper ends it).
-    fn holds_place(&self, x: &NewVoice, listener: &Listener) -> bool {
-        let gone =
-            || x.looping && x.channel.spatial && x.source.pos().distance(listener.pos) > x.dist.1;
-        !self.cod4_pools || !(x.protected || gone())
+    pub fn use_pools(&mut self, pools: Pools) {
+        self.pools = pools;
     }
 
     /// Ends what [`Self::ended_by`] names. At its row's limit `v` is refused, then a full pool
@@ -159,38 +192,37 @@ impl VoiceTable {
     ) -> Option<Admitted> {
         let replaced = self.ended_by(&v.source, v.channel);
         self.voices.retain(|x| !replaced.contains(&x.id));
-        let held = self.voices.iter().map(|x| &x.new);
-        let held: Vec<&NewVoice> = held.filter(|x| self.holds_place(x, listener)).collect();
-        let on_row = held.iter().filter(|x| x.channel.index == v.channel.index);
+        let held = self.voices.iter().filter(|x| !x.new.protected);
+        let held: Vec<&Voice> = held.collect();
+        let on_row = held
+            .iter()
+            .filter(|x| x.new.channel.index == v.channel.index);
         if on_row.count() >= usize::from(v.channel.max_voices) {
             return None;
         }
         let pool = pool_of(&v);
-        let cap = match pool {
-            Pool::Spatial => SPATIAL_POOL,
-            Pool::Flat if self.cod4_pools => COD4_FLAT_POOL,
-            Pool::Flat => FLAT_POOL,
-            Pool::Stream => STREAM_POOL,
+        let in_pool = held.iter().filter(|x| pool_of(&x.new) == pool);
+        let taken: Vec<usize> = in_pool.map(|x| x.slot).collect();
+        let stolen = match self.pools {
+            _ if v.protected || taken.len() < self.pools.places(pool) => None,
+            Pools::Cod1 | Pools::Cod2 => Some(self.earliest_to_end(&v, &is_finished)?),
+            Pools::Cod4 => Some(self.farthest(&v, listener, &is_finished)?),
         };
-        let taken = held.iter().filter(|x| pool_of(x) == pool).count();
-        let full = self.holds_place(&v, listener) && taken >= cap;
-        let stolen = match (full, self.cod4_pools) {
-            (false, _) => None,
-            (true, false) => Some(self.earliest_to_end(&v, is_finished)?),
-            (true, true) => Some(self.farthest(&v, listener, is_finished)?),
-        };
+        if stolen.is_some_and(|id| !is_finished(id) && self.keeps_its_stream(id, &v, listener)) {
+            return None;
+        }
+        let gone = stolen.and_then(|id| Some(self.voice(id)?.slot));
+        let slot = gone.or_else(|| (0..).find(|s| !taken.contains(s)));
         if let Some(id) = stolen {
             self.remove(id);
         }
         let id = self.next_id;
         self.next_id += 1;
-        let ends_at = v
-            .duration_ms
-            .map(|ms| Instant::now() + std::time::Duration::from_millis(u64::from(ms)));
         self.voices.push(Voice {
             id,
+            ends_at: v.duration_ms.map(|ms| self.end_in(ms)),
+            slot: slot.unwrap_or_default(),
             new: v,
-            ends_at,
             offset: None,
             stereo: false,
         });
@@ -201,7 +233,18 @@ impl VoiceTable {
         })
     }
 
-    /// 1.1's choice from a full pool (0x44c350; research doc, section 2).
+    /// Whether stream `id` stays, and `v` is refused: the same row's, and no farther off than `v`
+    /// (CoD2MP_s.exe 0x44d056, cod2-sound.md 5.3; iw3mp.exe 0x5c2f60, cod4-sound.md 3.1).
+    fn keeps_its_stream(&self, id: VoiceId, v: &NewVoice, listener: &Listener) -> bool {
+        let off = |x: &NewVoice| x.source.pos().distance(listener.pos);
+        self.pools != Pools::Cod1
+            && self
+                .voice(id)
+                .is_some_and(|x| x.new.streamed && x.new.row == v.row && off(&x.new) <= off(v))
+    }
+
+    /// 1.1's and CoD2's choice from a full pool (0x44c350, research doc, section 2;
+    /// CoD2MP_s.exe 0x44cb10, cod2-sound.md 5.3).
     fn earliest_to_end(
         &self,
         v: &NewVoice,
@@ -222,6 +265,7 @@ impl VoiceTable {
                 x.new.channel.priority,
                 x.ends_at.is_none(),
                 x.ends_at,
+                x.slot,
             )
         };
         let scan = self.voices.iter().filter(eligible);
@@ -237,8 +281,7 @@ impl VoiceTable {
         listener: &Listener,
         is_finished: impl Fn(VoiceId) -> bool,
     ) -> Option<VoiceId> {
-        let in_pool =
-            |x: &&Voice| pool_of(&x.new) == pool_of(v) && self.holds_place(&x.new, listener);
+        let in_pool = |x: &&Voice| pool_of(&x.new) == pool_of(v) && !x.new.protected;
         let pool = || self.voices.iter().filter(in_pool);
         if let Some(x) = pool().find(|x| is_finished(x.id)) {
             return Some(x.id);
@@ -276,12 +319,11 @@ impl VoiceTable {
         self.voice(id).map(|v| entity_of(&v.new.source))
     }
 
-    /// The voice's expected length in ms, `None` for a stream or an
-    /// unknown voice.
+    /// What the frame leaves of the voice in ms, `None` for one of no known length.
     pub fn duration_ms(&self, id: VoiceId) -> Option<i32> {
         let v = self.voice(id)?;
         let end = v.ends_at?;
-        Some(end.saturating_duration_since(Instant::now()).as_millis() as i32)
+        Some(end.saturating_duration_since(self.now).as_millis() as i32)
     }
 
     /// The voice's master or slave part.
@@ -312,6 +354,14 @@ impl VoiceTable {
     pub fn set_volume(&mut self, id: VoiceId, volume: f32) {
         if let Some(v) = self.voice_mut(id) {
             v.new.volume = volume;
+        }
+    }
+
+    /// A stream's length, once its file is open.
+    pub fn set_duration(&mut self, id: VoiceId, ms: u32) {
+        let ends_at = self.end_in(ms);
+        if let Some(v) = self.voice_mut(id) {
+            v.ends_at = Some(ends_at);
         }
     }
 
@@ -508,6 +558,7 @@ mod tests {
             streamed: false,
             duration_ms: Some(500),
             protected: false,
+            row: Default::default(),
         }
     }
 
@@ -922,7 +973,7 @@ mod tests {
         let amb_id = put(&mut t, ambient);
         // Distinct entities: world-space same-channel sounds would replace
         // each other before capacity ever comes into play.
-        for i in 0..STREAM_POOL - 1 {
+        for i in 0..STREAM_POOL {
             let mut s = nv(
                 Source::Entity {
                     num: 100 + i as u32,
@@ -934,9 +985,9 @@ mod tests {
             s.duration_ms = None;
             put(&mut t, s);
         }
-        assert_eq!(t.len(), STREAM_POOL);
+        assert_eq!(t.len(), STREAM_POOL + 1);
         // The pool is full of endless voices on other entities; the protected
-        // ambient survives every steal.
+        // ambient takes no place in it and survives every steal.
         let mut s = nv(Source::Point(Vec3::ZERO), Channel::Voice);
         s.streamed = true;
         s.duration_ms = None;
@@ -951,6 +1002,6 @@ mod tests {
         // replacement rule off the world-space streams.
         let other = nv2d(Channel::Menu);
         put(&mut t, other);
-        assert_eq!(t.ids().len(), STREAM_POOL + 1);
+        assert_eq!(t.ids().len(), STREAM_POOL + 2);
     }
 }

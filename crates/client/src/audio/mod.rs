@@ -230,8 +230,7 @@ pub(crate) struct AudioProfile {
     /// CoD4: a `null.wav` of a restricted row ends that row's voices on its entity
     /// (cod4-sound.md 3.1).
     pub(crate) silent_row_ends: bool,
-    /// CoD4's voice pools (cod4-sound.md 3.1).
-    pub(crate) cod4_pools: bool,
+    pub(crate) pools: voices::Pools,
     pub(crate) ambient: AmbientRule,
     /// United Offensive: `loopFireSound`, the sound blends and the `lod` pick.
     pub(crate) uo: bool,
@@ -246,7 +245,7 @@ impl AudioProfile {
         slave_lerp: false,
         chain_secondaries: false,
         silent_row_ends: false,
-        cod4_pools: false,
+        pools: voices::Pools::Cod1,
         ambient: AmbientRule::Crossfade,
         uo: false,
     };
@@ -263,6 +262,7 @@ impl AudioProfile {
         volume_scale: COD2_VOLUME_SCALE,
         miles: Miles::Cod2,
         slave_lerp: true,
+        pools: voices::Pools::Cod2,
         ..AudioProfile::COD1
     };
 
@@ -275,7 +275,7 @@ impl AudioProfile {
         slave_lerp: true,
         chain_secondaries: true,
         silent_row_ends: true,
-        cod4_pools: true,
+        pools: voices::Pools::Cod4,
         ambient: AmbientRule::CrossfadeBoth,
         ..AudioProfile::COD1
     };
@@ -439,9 +439,7 @@ impl AudioSystem {
         if profile.slave_lerp {
             table.use_slave_lerp();
         }
-        if profile.cod4_pools {
-            table.use_cod4_pools();
-        }
+        table.use_pools(profile.pools);
         AudioSystem {
             profile,
             manager,
@@ -1152,17 +1150,22 @@ impl AudioSystem {
             from_s,
         } = r;
         // Looked up before admission, so a missing file never steals a pool slot; the length
-        // feeds the steal tiebreak. A stream has none before playback.
+        // feeds the steal tiebreak. A stream's is known once it is open.
         let length = match row.streamed {
             true => None,
             // The bank already counted and warned about a failure.
             false => self.bank.load(fs, &row.file)?.length,
         };
-        // At its pitch: the samples over the rate just set (1.1 0x44cb90, CoD2 Mac 0x57806).
-        let duration_ms = length
-            .map(|d| d.as_secs_f64() / handle::playback_rate(pitch))
-            .and_then(|s| Duration::try_from_secs_f64(s).ok())
-            .and_then(|d| u32::try_from(d.as_millis()).ok());
+        // At its pitch: the samples over the rate just set (1.1 0x44cb90, CoD2 Mac 0x57806), and
+        // 0 for a loop (1.1 0x44ce7a, CoD2MP_s.exe 0x4b6d99, 0x4b70b0, 0x4b73e6).
+        let at_pitch = |secs: f64| {
+            let d = Duration::try_from_secs_f64(secs / handle::playback_rate(pitch)).ok();
+            d.and_then(|d| u32::try_from(d.as_millis()).ok())
+        };
+        let duration_ms = match row.looping {
+            true => Some(0),
+            false => length.and_then(|d| at_pitch(d.as_secs_f64())),
+        };
         let Some(admitted) = self.table.add(
             NewVoice {
                 source,
@@ -1179,6 +1182,7 @@ impl AudioSystem {
                     Source::Entity { num, .. }
                         if num == cues::MUSIC_ENTITY || cues::AMBIENT_SLOTS.contains(&num)
                 ),
+                row: (row.name.clone(), row.file.clone()),
             },
             &self.listener,
             |id| {
@@ -1233,6 +1237,10 @@ impl AudioSystem {
         let decoder = self.bank.open_stream(fs, &row.file);
         let stereo = decoder.as_ref().is_some_and(|d| d.stereo());
         self.table.set_stereo(id, stereo);
+        let length = decoder.as_ref().and_then(|d| at_pitch(d.secs()));
+        if let Some(ms) = length.filter(|_| !row.looping) {
+            self.table.set_duration(id, ms);
+        }
         let sides = self.first_sides(id);
         let started = decoder.zip(self.manager.as_mut()).map(|(decoder, m)| {
             let data = StreamingSoundData::from_decoder(decoder);
@@ -1441,6 +1449,7 @@ impl AudioSystem {
             .last_step
             .map_or(0.0, |t| t0.duration_since(t).as_secs_f32() * 1000.0);
         self.last_step = Some(t0);
+        self.table.begin_frame(t0);
         self.advance_fades(ms);
         self.table.advance_slave_lerp(ms, SLAVE_FADE_MS);
         let waiting = |(&id, h): (&VoiceId, &Handle)| matches!(h, Handle::Waiting(_)).then_some(id);
@@ -1553,6 +1562,7 @@ mod tests {
             streamed: false,
             duration_ms: Some(500),
             protected: false,
+            row: Default::default(),
         };
         assert!(a.table.add(v, &Listener::default(), |_| false).is_some());
         a.stop_all();
@@ -1901,6 +1911,55 @@ mod tests {
             a.set_loop_aliases(&fs, &wanted(5001.0));
             assert_eq!(a.table.len(), 0);
             assert!(a.loops.entity.is_empty());
+        }
+    }
+
+    /// `CoDMP.exe` 0x44c350, `CoD2MP_s.exe` 0x44cb10 and 0x44d056 (cod2-sound.md 5.3).
+    #[test]
+    fn a_full_pool_gives_up_a_loop_then_the_first_to_end() {
+        let rows = "shot,,a.wav,1,,1,,10,5000,,,auto\n\
+            hum,,a.wav,1,,1,,10,5000,,,auto,,,looping\n\
+            tick,,a.wav,1,,1,,,,,,local\n\
+            buzz,,a.wav,1,,1,,,,,,local,,,looping\n\
+            call,,a.wav,1,,1,,10,5000,,,auto,streamed\n\
+            song,,a.wav,1,,1,,10,5000,,,auto,streamed,,looping\n";
+        use voices::Pools;
+        for (pools, flat, streams) in [(Pools::Cod1, 32, 8), (Pools::Cod2, 8, 10)] {
+            for (once, looped, places) in [
+                ("shot", "hum", 32),
+                ("tick", "buzz", flat),
+                ("call", "song", streams),
+            ] {
+                let what = format!("{pools:?} {once}");
+                let (fs, mut a) = system(rows, "mp_carentan");
+                a.table.use_pools(pools);
+                // It has a stream of its own.
+                play_ambient(&mut a, &fs, "song");
+                let play = |a: &mut AudioSystem, alias: &str, n: u32, x: f32| {
+                    a.play(&fs, Cue::on(alias, n, Vec3::X * x))
+                };
+                let first: Vec<_> = (1..places)
+                    .map(|n| play(&mut a, once, n, 100.0 + n as f32).unwrap())
+                    .collect();
+                let hum = play(&mut a, looped, 50, 100.0).unwrap();
+                assert_eq!(a.table.len() as u32, places + 1, "{what}");
+                let live = |a: &AudioSystem, id| a.table.looping(id).is_some();
+                assert!(play(&mut a, once, 60, 10.0).is_some(), "{what}");
+                assert!(!live(&a, hum) && live(&a, first[0]), "{what}: the loop");
+                let next = play(&mut a, once, 61, 10.0).unwrap();
+                assert!(!live(&a, first[0]), "{what}: the first place");
+                // All of one frame end together, so the first place gives way again.
+                assert!(play(&mut a, once, 62, 5.0).is_some(), "{what}");
+                assert!(!live(&a, next) && live(&a, first[1]), "{what}");
+                a.table.set_duration(first[3], 1);
+                assert!(play(&mut a, once, 63, 10.0).is_some(), "{what}");
+                assert!(!live(&a, first[3]), "{what}: the first to end");
+                // CoD2 refuses a stream whose own row would give way from nearer by.
+                let far = play(&mut a, once, 64, 4000.0);
+                let refused = pools == Pools::Cod2 && once == "call";
+                assert_eq!(far.is_none(), refused, "{what}");
+                assert_eq!(a.table.len() as u32, places + 1, "{what}");
+            }
         }
     }
 
@@ -3337,10 +3396,11 @@ mod tests {
         let mut fs = Pk3Fs::empty();
         fs.overlay("sound/vo/a.wav", silent_wav(64));
         fs.overlay("sound/vo/c.wav", silent_wav(22050));
-        let csv = "name,file,subtitle,channel,pitch_min,pitch_max\n\
-                   vo_a,vo/a.wav,SUBTITLE_VO_A,local,,\n\
-                   vo_b,vo/a.wav,,local,,\n\
-                   vo_c,vo/c.wav,SUBTITLE_VO_C,local,0.25,0.25\n";
+        let csv = "name,file,subtitle,channel,pitch_min,pitch_max,type\n\
+                   vo_a,vo/a.wav,SUBTITLE_VO_A,local,,,\n\
+                   vo_b,vo/a.wav,,local,,,\n\
+                   vo_c,vo/c.wav,SUBTITLE_VO_C,local,0.25,0.25,\n\
+                   vo_d,vo/c.wav,SUBTITLE_VO_D,local,0.25,0.25,streamed\n";
         let mut a = cod2_silent(csv);
         let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::ZERO));
         assert!(a.play(&fs, cue("vo_a")).is_some());
@@ -3354,6 +3414,10 @@ mod tests {
         a.play(&fs, cue("vo_c"));
         let ms = a.take_subtitles()[0].1;
         assert!((3900..=4000).contains(&ms), "{ms}");
+        a.mock_mixer();
+        a.play(&fs, cue("vo_d"));
+        let ms = a.take_subtitles()[0].1;
+        assert!((3900..=4000).contains(&ms), "streamed: {ms}");
         // The length a level load read holds: the play does not open the file for it.
         let mut a = cod2_silent(csv);
         a.prewarm(&fs);

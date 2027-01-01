@@ -208,8 +208,7 @@ The start itself:
   VERIFIED (the instructions).
 - One stream more is refused: an alias whose own voice would be the one to go,
   when that one is no farther off (0x5c2f60..0x5c303a). VERIFIED (the
-  instructions). vcod does not: it takes a second one of an alias on one
-  entity, on an unrestricted row, in a full pool.
+  instructions).
 - No stock MP alias of mp_crash's zones has a subtitle. VERIFIED (the zones).
   vcod does not read that rule.
 
@@ -220,12 +219,10 @@ later ones on `menu` in place of the quietest on `auto2d`; of 40
 of the farthest six on `auto` and `auto2`. VERIFIED (the recording). vcod
 plays the same sounds of each burst.
 
-vcod: `VoiceTable::ended_by`, `add` and `farthest`, `AudioProfile`'s
-`silent_row_ends` and `cod4_pools`, `AudioSystem::play_pair`; gates
+vcod: `VoiceTable::ended_by`, `add`, `farthest` and `keeps_its_stream`,
+`AudioProfile`'s `silent_row_ends` and `pools`, `AudioSystem::play_pair`; gates
 `a_sound_ends_its_own_row_on_its_entity_alone` and
-`a_full_row_refuses_and_a_full_pool_gives_up_the_farthest`. A loop past its
-`distMax` has no voice in retail; vcod keeps its silent one and leaves it, the
-music and the ambients out of every count.
+`a_full_row_refuses_and_a_full_pool_gives_up_the_farthest`.
 
 ### 3.2 `musicPlay`'s second word
 

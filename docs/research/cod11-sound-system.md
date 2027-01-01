@@ -370,7 +370,9 @@ picks a victim among voices whose channel index is `<=` the new sound's
 channel index (an `auto` sound can only steal from `auto`; `body` can steal
 from `auto..body`). Among candidates it prefers a voice already owned by the
 same entity, then the lowest channel index, then the earliest end time
-(`DAT_008e089c`, start time + length). Miles reports a finished sample as
+(`DAT_008e089c`, start time + length). A loop's length counts as 0
+(`0x44ce7a..0x44ce81`), so of equals it goes first. VERIFIED (the
+instructions). Miles reports a finished sample as
 status 2, and the allocator (`FUN_0044c5b0` @ `0x44c5b0`) takes the first such
 voice before stealing.
 

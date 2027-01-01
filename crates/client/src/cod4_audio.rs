@@ -1451,7 +1451,7 @@ mod tests {
         use crate::audio::{MixCommand, voices};
         let channels = "auto,1,3d,unrestricted\nauto2d,1,2d,unrestricted\n\
                         impact,1,3d,unrestricted,,3\nphysics,0,3d,unrestricted\n\
-                        ambient,7,2d\nvoice,6,3d\n";
+                        ambient,7,2d\nvoice,6,3d,unrestricted\n";
         let mut aliases: Vec<Alias> = [
             ("shot", 0),
             ("chip", 2),
@@ -1474,9 +1474,6 @@ mod tests {
         let (fs, mut a) = on_rows(channels, aliases);
         let at = |x: f32| Vec3::X * x;
         let live = |a: &AudioSystem, id| a.voice_source(id).is_some();
-        let look_from = |a: &mut AudioSystem, x: f32| {
-            a.set_listener(at(x), Vec3::X, -Vec3::Y, Vec3::Z, u32::MAX);
-        };
 
         let chips: Vec<_> = (0..4)
             .map(|n| a.play(&fs, Cue::on("chip", n, at(500.0 - n as f32))))
@@ -1484,13 +1481,9 @@ mod tests {
         assert!(chips[..3].iter().all(|c| live(&a, c.unwrap())));
         assert_eq!(chips[3], None, "the row is full, and none of it gives way");
         a.stop_voice(chips[0].unwrap());
-        let fire = a.play(&fs, Cue::on("fire", 9, at(900.0))).unwrap();
+        assert!(a.play(&fs, Cue::on("fire", 9, at(900.0))).is_some());
         assert_eq!(a.play(&fs, Cue::on("chip", 4, at(1.0))), None, "a loop");
-        look_from(&mut a, -200.0);
-        let chip = a.play(&fs, Cue::on("chip", 4, at(1.0)));
-        assert!(chip.is_some() && live(&a, fire), "a loop out of its range");
 
-        look_from(&mut a, 0.0);
         a.stop_all();
         let clicks = [2, 3, 4, 5, 6, 7, 8, 9].map(|v: u32| {
             let cue = Cue::on(format!("click{v}"), v, Vec3::ZERO);
@@ -1535,6 +1528,8 @@ mod tests {
             calls.iter().all(|&c| live(&a, c)),
             "music has its own stream"
         );
+        let same = Cue::on("call", 0, at(300.0));
+        assert_eq!(a.play(&fs, same), None, "its own row's, and nearer");
     }
 
     /// Under the probe gsc `loop_stop` (cod4-sound.md 4, cod2-sound.md 7.13). Needs an adapter.
