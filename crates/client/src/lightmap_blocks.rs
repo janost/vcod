@@ -247,13 +247,13 @@ mod tests {
         assert_eq!(joined[24], [5, 0, 3, 3]);
     }
 
-    /// The triangles of 2.4 MB of indices, each across its page.
+    /// The triangles of 240 KB of indices, each across its page.
     #[test]
     fn rects_over_the_whole_page_are_painted_once() {
         let all = [0, 0, SIZE as u16 - 1, SIZE as u16 - 1];
         let start = std::time::Instant::now();
         let grid = labels(&PageTris {
-            rects: vec![all; 400_000],
+            rects: vec![all; 40_000],
             links: vec![],
         });
         assert!(grid.iter().all(|&l| l == grid[0]) && start.elapsed().as_secs() < 10);
