@@ -1237,7 +1237,7 @@ but where marked:
   `ent.owner` is a script variable the trace never reads. INFERRED (the
   writers' list).
 - `tests/fixtures/gsc/bullet_trace_pass/maps/mp/gametypes/war.gsc`
-  (2026-11-29): `cod4_lnxded` on mp_crash (`war`, no client) traced
+  (2027-01-01): `cod4_lnxded` on mp_countdown (`war`, no client) traced
   straight down through a spawned `com_bomb_objective` script model `a`,
   with `b` 200 units off: passing nothing, `b`, `b` after `a.owner = b`,
   `b` after `a linkTo(b)`, and `a` through `b` after `b.owner = a` all met
@@ -1245,8 +1245,9 @@ but where marked:
   went through (fraction 1). VERIFIED (the run).
 - vcod skips a script model when it is the pass entity
   (`cod4_trace::locational4`), the same rows.
-  `cod4_trace::tests::bullet_trace_passes_a_script_model_as_retail` runs
-  the probe and reads retail's seven lines. VERIFIED (the run, ours). The
+  `bullet_trace_meets_a_script_model_and_a_written_brush_model_as_retail`
+  runs the probe and reads retail's lines; the ones past the seven are a
+  written brush model's (cod11-movers.md 9.1). VERIFIED (the run, ours). The
   owner tests on entities that have an owner are 3.4.1.3's.
 
 #### 3.4.1.3 Grenades and the pass entity's owner

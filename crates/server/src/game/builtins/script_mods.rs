@@ -570,7 +570,7 @@ mod tests {
         const RETAIL: &str =
             include_str!("../../../../cod4/tests/fixtures/gsc/mod_calls/retail-1.7.txt");
         let probe = std::path::Path::new(&*COD4_PROBE);
-        let Some(mut level) = crate::game::cod4::level::probe_level(probe) else {
+        let Some(mut level) = crate::game::cod4::level::probe_level("mp_crash", probe) else {
             return;
         };
         let log = level.rt.host.game_log.iter().map(|(_, l)| l.trim_end());

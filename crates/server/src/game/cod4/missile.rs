@@ -638,7 +638,7 @@ impl Cod4Level {
                 let world = Cod4Clip {
                     clip,
                     bodies: &[],
-                    brushes: &self.brushes,
+                    brushes: self.brushes(),
                 };
                 let mut t = vcod_cod4::pmove::PmWorld::trace(
                     &world,
@@ -1556,9 +1556,18 @@ impl Cod4Level {
                         continue;
                     };
                     let now = self.level_time();
-                    let brushes = &self.brushes;
+                    let brushes = self.brushes().clone();
                     let Some((damage, push)) = self.rt.with_host(|h, cx| {
-                        radius::client_reach(h, cx, brushes, blast, slot, &ps, now, MASK_RADIUS_LOS)
+                        radius::client_reach(
+                            h,
+                            cx,
+                            &brushes,
+                            blast,
+                            slot,
+                            &ps,
+                            now,
+                            MASK_RADIUS_LOS,
+                        )
                     }) else {
                         continue;
                     };
@@ -1579,7 +1588,7 @@ impl Cod4Level {
                 }
                 Victim::Heli(id) => {
                     let Some((damage, push)) =
-                        radius::heli_reach(&self.rt.host, &self.brushes, blast, id)
+                        radius::heli_reach(&self.rt.host, self.brushes(), blast, id)
                     else {
                         continue;
                     };
@@ -1587,10 +1596,10 @@ impl Cod4Level {
                     self.damage_heli(id, Some(attacker), d, damage, RADIUS_DFLAGS, mod_, push, at);
                 }
                 Victim::Entity(id) => {
-                    let brushes = &self.brushes;
+                    let brushes = self.brushes().clone();
                     let Some((damage, push)) = self
                         .rt
-                        .with_host(|h, cx| radius::entity_reach(h, cx, brushes, blast, id))
+                        .with_host(|h, cx| radius::entity_reach(h, cx, &brushes, blast, id))
                     else {
                         continue;
                     };
@@ -1619,9 +1628,9 @@ impl Cod4Level {
         pass: [Option<u32>; 2],
     ) -> f32 {
         let now = self.level_time();
-        let brushes = &self.brushes;
+        let brushes = self.brushes().clone();
         self.rt
-            .with_host(|h, cx| radius::body_share(h, cx, brushes, ps, now, blast, mask, pass))
+            .with_host(|h, cx| radius::body_share(h, cx, &brushes, ps, now, blast, mask, pass))
     }
 
     /// The missiles (`ET_MISSILE`) and the bursts (`ET_GENERAL`, one event) as 1.7 sends them.

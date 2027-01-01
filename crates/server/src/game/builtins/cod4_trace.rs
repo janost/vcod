@@ -54,7 +54,7 @@ pub(crate) fn trace4(
     let world = Cod4Clip {
         clip,
         bodies,
-        brushes: &c4.trace_brushes,
+        brushes: &c4.brushes,
     };
     let mut t = world.trace(start, end, mins, maxs, pass, mask);
     if mins == Vec3::ZERO && maxs == Vec3::ZERO {
@@ -122,7 +122,7 @@ fn locational_passing(
     let mut t = if sight {
         let mut t = Tr::default();
         // `SV_TracePassed` returns on the world's verdict before it walks an entity (0x817d139).
-        if !world_clear(host, &host.cod4().trace_brushes, start, end, pass.ent, mask) {
+        if !world_clear(host, &host.cod4().brushes, start, end, pass.ent, mask) {
             t.fraction = 0.0;
             return Some(t);
         }
@@ -350,7 +350,7 @@ pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, pass: u32, ma
         let world = Cod4Clip {
             clip,
             bodies: &[],
-            brushes: &c4.trace_brushes,
+            brushes: &c4.brushes,
         };
         world.sees(start, end, pass, mask)
     })
@@ -410,7 +410,7 @@ mod tests {
     fn passed_traces_reach_a_point_on_a_face_as_retail() {
         const TAKE: &str =
             include_str!("../../../../cod4/tests/fixtures/clip/sight-face-mp_crash-1.7.txt");
-        let Some(level) = probe_level(std::path::Path::new(&*SIGHT_PROBE)) else {
+        let Some(level) = probe_level("mp_crash", std::path::Path::new(&*SIGHT_PROBE)) else {
             return;
         };
         let ours = probe_lines(level, "PROBE face");
@@ -424,9 +424,9 @@ mod tests {
         assert!(bad.is_empty(), "{n} of 150 part:\n{}", bad.join("\n"));
     }
 
-    /// cod4-collision.md 3.4.1.2.
+    /// cod4-collision.md 3.4.1.2; the brush model's rows are cod11-movers.md 9.1's.
     #[test]
-    fn bullet_trace_passes_a_script_model_as_retail() {
+    fn bullet_trace_meets_a_script_model_and_a_written_brush_model_as_retail() {
         const RETAIL: &str = "PROBE pass none 1 0.758677
 PROBE pass self 0 1
 PROBE pass other 1 0.758677
@@ -434,8 +434,19 @@ PROBE pass owner_var 1 0.758677
 PROBE pass linked_parent 1 0.758677
 PROBE pass linked_self 0 1
 PROBE pass owned_var 1 0.758677
+PROBE pass rest_origin 1 0.705
+PROBE pass rest_origin_old 0 1
+PROBE pass rest_origin_new 1 0.705
+PROBE pass rest_middle 1 0.974687
+PROBE pass rest_angles 0 1
+PROBE pass rest_angles_thread 0 1
+PROBE pass move_origin 1 0.705
+PROBE pass move_origin_thread 1 0.705
+PROBE pass turn_angles_0 1 0.974687
+PROBE pass turn_side_0 1 0.705
+PROBE pass turn_angles_90 0 1
 PROBE pass done";
-        let Some(level) = probe_level(std::path::Path::new(&*PASS_PROBE)) else {
+        let Some(level) = probe_level("mp_countdown", std::path::Path::new(&*PASS_PROBE)) else {
             return;
         };
         let ours = probe_lines(level, "PROBE pass");
@@ -593,7 +604,7 @@ PROBE pass done";
     fn bullet_trace_returns_retails_position_and_normal() {
         const TAKE: &str =
             include_str!("../../../../cod4/tests/fixtures/clip/bullet-trace-mp_crash-1.7.txt");
-        let Some(mut level) = probe_level(std::path::Path::new(&*PROBE)) else {
+        let Some(mut level) = probe_level("mp_crash", std::path::Path::new(&*PROBE)) else {
             return;
         };
         let mut rows = 0;

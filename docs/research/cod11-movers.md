@@ -212,8 +212,13 @@ or not. No link follows that write (section 22). On CoD2 a brush turned out of
 the box of its last link is not met there, 6 units at its edge; INFERRED from
 the missing link.
 
-vcod does all of these (`Movers::set_origin`, `Movers::set_angles`), but on
-CoD4 a script's trace meets a written brush model a frame late.
+VERIFIED (live, CoD4 1.7 on mp_countdown, `missile06`, the probe of
+cod4-collision.md 3.4.1.2): the same for both writes, at rest, in a `moveTo`
+and in a `rotatePitch`, from the thread that wrote and from another one later
+in the frame.
+
+vcod does all of these: `Movers::set_origin`, `Movers::set_angles`, and
+`GameHost::pose_clip` for the brushes.
 
 ## 10. What is not measured here
 
