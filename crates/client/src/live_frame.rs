@@ -815,11 +815,8 @@ impl LiveCx<'_> {
             let own = pmove::predict::on_foot(pm_type) && predicted.is_some();
             let cg_snap = drawn.map_or(newest, |d| d.a);
             let now = drawn.map_or(0, |d| d.now);
-            let spawn = |s: &net::snapshot::Snapshot| {
-                (s.ps.get(p, PsField::ClientNum), s.ps.arrays.stats[5])
-            };
-            // Of a followed player each snapshot's hit, but for those his spawn cleared.
-            for s in (walked.current.iter()).filter(|s| !own && spawn(s) == spawn(newest)) {
+            // Of a followed player each snapshot's hit.
+            for s in walked.current.iter().filter(|_| !own) {
                 hud.feed_damage(p, &s.ps, now, s.server_time.raw());
             }
             let fed = if own { newest } else { cg_snap };

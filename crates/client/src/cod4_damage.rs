@@ -353,7 +353,7 @@ fn health_frac(snap: &Snapshot) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// cod4-hud.md 19.
@@ -403,6 +403,22 @@ mod tests {
             clients: Vec::new(),
             wire: Default::default(),
         }
+    }
+
+    /// As [`crate::cod2_player_hud::tests::follow`].
+    pub(crate) fn follow(d: &mut Cod4Damage, pair: [(u32, u32); 2], now: i32) -> [bool; 3] {
+        let of = |(client, event): (u32, u32), time| {
+            let words = [
+                ("clientNum", client),
+                ("damageEvent", event),
+                ("damageCount", 100),
+            ];
+            snap(time, &words, 100, 0)
+        };
+        let snaps = [of(pair[0], now - 50), of(pair[1], now)];
+        d.update(&snaps, now, Vec3::ZERO);
+        let icon = d.icons().iter().any(|i| i.ms > 0);
+        [icon, d.flash(now)[3] > 0.0, d.kick().time != 0]
     }
 
     /// cod4-hud.md 19.

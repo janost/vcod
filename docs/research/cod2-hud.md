@@ -405,7 +405,9 @@ the eight damage icons (cg +0x2be74, 0x60 bytes), the damage time
 (+0x2bed4) and the two damage kick values (+0x2bf10, +0x2bf14), and ends
 in `CG_ResetLowHealthOverlay` (0x18a650): pulse off, target alpha
 `hud_healthOverlay_phaseEnd_toAlpha` (0), phase length, phase and pulse
-count 0, last health fraction 1. VERIFIED. The overlay's owner draw
+count 0, last health fraction 1. VERIFIED. So a new followed player who is
+hurt starts the pulses. It also zeroes the prone-blocked notice's end
+(+0x2be30). VERIFIED. The overlay's owner draw
 returns early at `pm_type` 6 without stepping the pulse (case 0x6d), so a
 pulse running at death holds until the respawn resets it. VERIFIED.
 
@@ -532,6 +534,13 @@ it takes the oldest of eight slots: start the snapshot's time, length
 -10..10 (0x32624c 20). VERIFIED. `P_DamageFeedback` (0x1a3366) packs
 `damageYaw` from `vectoangles(damage_from)`, the hit's direction of
 travel. VERIFIED.
+
+A respawn and a follow switch show no hit: `CG_SetNextSnap` (0x1dee08)
+copies the new playerstate over `cg.snap`'s (0x26a8 bytes) and runs
+`CG_Respawn` ahead of `CG_TransitionPlayerState` (0x1e4088), whose compares
+of `damageEvent` (+0x11c) and of the event ring, pain and pickups in it, then
+meet two equal playerstates. VERIFIED. vcod:
+`cod2_player_hud::reset_for_spawn`, `EventTracker::ps_events`.
 
 `CG_Draw2D` draws each live slot as `hit_direction` on the quad (64, 192),
 (-64, 192), (-64, 128), (64, 128) (`cg_hudDamageIcon*`: width 128, height

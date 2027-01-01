@@ -444,7 +444,7 @@ impl Hud {
         self.vote.on_map_restart();
         self.scoreboard.release(now);
         self.player.strip.reset();
-        self.player.damage.clear(true);
+        self.player.damage.clear();
         self.spawn = None;
     }
 
@@ -452,7 +452,7 @@ impl Hud {
     /// a restart, is the respawn reset (`0x30028a70`, combat doc 17.1).
     pub fn track_spawn(&mut self, spawn: (i32, i32)) {
         if self.spawn.replace(spawn) != Some(spawn) {
-            self.player.damage.clear(false);
+            self.player.damage.clear();
             self.player.gun.respawn();
             self.player.weapon_name.select();
         }
@@ -1000,8 +1000,8 @@ fn gun_clock(
 }
 
 impl Hud {
-    /// `CG_TransitionPlayerState`'s damage half (`0x30028d2c`, `0x3002fc5e`), every
-    /// frame, drawn or not. The kick splits along last frame's [`Self::drawn_view`].
+    /// `CG_TransitionPlayerState`'s damage half (`0x30028d2c`, `0x3002fc5e`), drawn or not, along
+    /// last frame's [`Self::drawn_view`]; nothing from a spawn before [`Self::track_spawn`]'s.
     /// `server_time` is `cg.time`, `snap_time` stamps the kick (`0x30028a58`).
     pub fn feed_damage(
         &mut self,
@@ -1010,6 +1010,9 @@ impl Hud {
         server_time: i32,
         snap_time: i32,
     ) {
+        if self.spawn != Some((ps.get(p, PsField::ClientNum), ps.arrays.stats[5])) {
+            return;
+        }
         let view = self.drawn_view.unwrap_or_else(|| ps.viewangles(p));
         let fb = DamageFeedback::from_ps(p, ps);
         let _ = self.player.damage.feed(fb, view, server_time, snap_time);
@@ -2213,14 +2216,18 @@ pub(crate) mod tests {
         };
         let spawn = (0, 3);
         hud.track_spawn(spawn);
-        hud.player.damage.hit(hit(1), [0.0; 3], 1_000);
-        hud.player.damage.hit(hit(2), [0.0; 3], 1_000);
+        let icons = |hud: &Hud| hud.player.damage.live_count(1_100);
+        // The baseline, then the hit.
+        let struck = |hud: &mut Hud| {
+            hud.player.damage.hit(hit(1), [0.0; 3], 1_000);
+            hud.player.damage.hit(hit(2), [0.0; 3], 1_000);
+            assert_eq!(icons(hud), 1);
+        };
+        struck(&mut hud);
         hud.center_print.print("killed", 200, 1_000);
         let mut cs = vec![String::new(); 20];
         cs[15] = "90000".into();
         hud.vote.update(&cs, 15, false, 1_000);
-        let icons = |hud: &Hud| hud.player.damage.live_count(1_100);
-        assert_eq!(icons(&hud), 1);
 
         hud.track_spawn(spawn);
         assert_eq!(icons(&hud), 1, "same spawn, nothing reset");
@@ -2228,7 +2235,7 @@ pub(crate) mod tests {
         assert_eq!(icons(&hud), 0, "a respawn clears the icons");
         assert!(hud.center_print.alpha(1_100).is_some());
 
-        hud.player.damage.hit(hit(3), [0.0; 3], 1_000);
+        struck(&mut hud);
         let restart = NetEvent::ServerCommand(vec!["n".into()]);
         hud.on_net_event(&restart, 1.1, &Localized::default(), &|_| None);
         assert_eq!(icons(&hud), 0);
@@ -2238,7 +2245,7 @@ pub(crate) mod tests {
         let lines = hud.vote.lines(&Localized::default(), 1_100, false, &none);
         assert!(lines.is_none(), "the vote lines go");
 
-        hud.player.damage.hit(hit(4), [0.0; 3], 1_000);
+        struck(&mut hud);
         hud.track_spawn((0, 4));
         assert_eq!(icons(&hud), 0, "cg.mapRestart takes the same spawn through");
 
@@ -2323,6 +2330,7 @@ pub(crate) mod tests {
             set("damageCount", 100);
             ps
         };
+        hud.track_spawn((0, 0));
         hud.feed_damage(p, &ps(1), 1_000, 1_000);
         assert_eq!(hud.player.damage.kick(), Default::default(), "baseline");
         hud.player.hidden();
@@ -2344,6 +2352,68 @@ pub(crate) mod tests {
         );
     }
 
+    /// `CG_SetNextSnap` copies another player's state over `cg.snap`'s ahead of the compare (hud
+    /// doc 9.13).
+    #[test]
+    fn a_switch_of_the_followed_player_shows_no_old_hit() {
+        type Follow = Box<dyn FnMut([(u32, u32); 2], i32) -> [bool; 3]>;
+        let cod1 = |p: &'static Cod1Wire| -> Follow {
+            let mut hud = bare_hud();
+            Box::new(move |pair, now| {
+                let of = |(client, event): (u32, u32)| {
+                    let mut ps = PlayerState::null(p);
+                    ps.set(p, PsField::ClientNum, client as i32);
+                    ps.set(p, PsField::DamageEvent, event as i32);
+                    ps.set(p, PsField::DamageCount, 100);
+                    ps
+                };
+                hud.track_spawn((pair[1].0 as i32, 0));
+                hud.feed_damage(p, &of(pair[0]), now, now);
+                let damage = &hud.player.damage;
+                let flash = damage.flash_alpha(now).is_some_and(|a| a > 0.0);
+                [
+                    damage.live_count(now) > 0,
+                    flash,
+                    damage.kick().time_ms != 0,
+                ]
+            })
+        };
+        let (mut cod2, mut cod4) = Default::default();
+        let games: [(&str, Follow); 5] = [
+            ("1.1", cod1(&PROTOCOL_V1)),
+            ("1.5", cod1(&PROTOCOL_V6)),
+            ("UO", cod1(&PROTOCOL_V22)),
+            (
+                "CoD2",
+                Box::new(move |pair, now| {
+                    crate::cod2_player_hud::tests::follow(&mut cod2, pair, now)
+                }),
+            ),
+            (
+                "CoD4",
+                Box::new(move |pair, now| crate::cod4_damage::tests::follow(&mut cod4, pair, now)),
+            ),
+        ];
+        let (none, hit) = ([false; 3], [true; 3]);
+        for (game, mut follow) in games {
+            for (now, pair, shown, case) in [
+                (1_000, [(1, 5); 2], none, "the first snapshot"),
+                (1_100, [(1, 6); 2], hit, "he is hit"),
+                (1_200, [(2, 9); 2], none, "a switch"),
+                (1_300, [(2, 10); 2], hit, "the new one is hit"),
+                (
+                    1_400,
+                    [(2, 11), (3, 4)],
+                    none,
+                    "the last one's hit still drawn",
+                ),
+                (1_500, [(3, 4); 2], none, "the third one drawn"),
+            ] {
+                assert_eq!(follow(pair, now), shown, "{game}: {case}");
+            }
+        }
+    }
+
     /// The last session's clock ran past the next one's, as on a reconnect.
     #[test]
     fn a_fresh_cgame_forgets_the_last_sessions_statics() {
@@ -2358,19 +2428,19 @@ pub(crate) mod tests {
             set("damageCount", 100);
             ps
         };
+        hud.track_spawn((0, 0));
         hud.feed_damage(p, &ps(1), 1_000_000, 1_000_000);
         hud.feed_damage(p, &ps(2), 1_000_000, 1_000_000);
         assert!(hud.player.damage.flash_alpha(1_000_100).is_some());
-        hud.track_spawn((0, 1));
         hud.player.weapon_name.step(1_000_000);
 
         hud.restart_cgame();
 
         assert_eq!(hud.player.damage.flash_alpha(1_000), None);
+        hud.track_spawn((0, 0));
         hud.feed_damage(p, &ps(3), 1_000, 1_000);
         assert_eq!(hud.player.damage.kick(), Default::default(), "baseline");
         // The same spawn pair stamps the name on the new clock.
-        hud.track_spawn((0, 1));
         assert_eq!(hud.player.weapon_name.step(1_000), Some(1.0));
         assert_eq!(hud.player.weapon_name.step(3_000), None);
         assert!(hud.player.weapon_name.cycle_allowed(200));
