@@ -15,7 +15,8 @@ use vcod_common::net::cdkey;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::ui_menu;
 use vcod_common::ui_menu::{
-    ITEM_TYPE_DVARENUM, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO, MenuFile, UiMenu,
+    ITEM_TYPE_DVARENUM, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO, Limits, MenuFile,
+    UiMenu,
 };
 
 use super::browser::Browser;
@@ -26,10 +27,19 @@ use super::{
 use crate::console::shell::{Shell, unread};
 use crate::hud::font::UiFonts;
 
+fn limits(fs: &Pk3Fs) -> Limits {
+    match fs.game() {
+        Game::Cod2 | Game::Cod4 => Limits::COD2,
+        Game::Cod1 if vcod_common::net::protocol::install_protocol(fs).is_uo() => Limits::UO,
+        Game::Cod1 => Limits::COD1,
+    }
+}
+
 /// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0) off [`Pk3Fs::trusted`]: a missing list falls back to
 /// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s directory
 /// first. Returns what the files' `assetGlobalDef`s set, the last one winning.
 fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
+    let limits = limits(fs);
     let fs = &fs.trusted();
     let read = |p: &str| fs.read(p).map(|b| vcod_common::text::latin1(&b));
     let text = read(list).or_else(|| {
@@ -47,7 +57,7 @@ fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -
             .or_else(|| MenuFile::find(fs, path).ok());
         match file {
             Some(file) => {
-                menus.extend(file.menus);
+                limits.add(menus, file.menus);
                 assets.item_focus_sound = file.item_focus_sound.or(assets.item_focus_sound);
                 assets.cursor = file.cursor.or(assets.cursor);
             }
@@ -134,11 +144,18 @@ impl Ui {
 
     pub(super) fn open(fs: &Pk3Fs, language: &str, load: bool) -> Ui {
         let mut menus = Vec::new();
+        let popup = other_game_popup(fs.game());
+        let limits = limits(fs);
+        // vcod's own popup takes no place of the game's.
+        let limits = Limits {
+            menus: limits.menus + popup.len(),
+            ..limits
+        };
         let assets = if load {
             let assets = load_menus(fs, MENU_LIST, language, &mut menus);
             let assets = load_menus(fs, INGAME_LIST, language, &mut menus).or(assets);
             create::add_bot_rows(&mut menus);
-            menus.extend(other_game_popup(fs.game()));
+            menus.extend(popup);
             assets
         } else {
             Assets::default()
@@ -166,6 +183,7 @@ impl Ui {
             .flatten();
         Ui {
             menus,
+            limits,
             state,
             open: Vec::new(),
             hidden: Vec::new(),
@@ -386,12 +404,12 @@ impl Ui {
                         cursor: file.cursor,
                     };
                     self.assets = assets.or(std::mem::take(&mut self.assets));
-                    self.state.extend(item_states(&file.menus));
-                    self.menus.extend(file.menus);
+                    self.limits.add(&mut self.menus, file.menus);
                 }
                 None => missing.push(name.clone()),
             }
         }
+        self.state.extend(item_states(&self.menus[base..]));
         self.sync_menus(base);
         missing
     }
@@ -647,6 +665,34 @@ mod tests {
         let drawn: BTreeSet<String> = quads.into_iter().map(|q| q.texture.to_string()).collect();
         assert_eq!(drawn.len(), 4, "{drawn:?}");
         assert_eq!(ui.script_menu_images(&shell), drawn);
+    }
+
+    #[test]
+    fn a_ui_holds_64_menus_of_128_items_beside_vcods_own() {
+        let own = other_game_popup(Game::Cod1).len();
+        let names: Vec<String> = (0..32).map(|i| format!("s{i}")).collect();
+        for (listed, scripts) in [(1000, 0), (45, 19)] {
+            let mut fs = Pk3Fs::empty();
+            let list = "\"ui_mp/a.menu\" ".repeat(listed);
+            fs.overlay(
+                MENU_LIST,
+                format!("{{ loadMenu {{ {list} }} }}").into_bytes(),
+            );
+            fs.overlay(INGAME_LIST, b"{ }".to_vec());
+            let items = "itemDef { } ".repeat(200);
+            let menu = |name: &str| format!("menuDef {{ name {name} {items} }}").into_bytes();
+            fs.overlay("ui_mp/a.menu", menu("a"));
+            for n in &names {
+                fs.overlay(&format!("ui_mp/scriptmenus/{n}.menu"), menu(n));
+            }
+            let mut ui = Ui::new(&fs, "0");
+            assert_eq!(ui.menus[0].items.len(), 128);
+            assert!(ui.load_script_menus(&fs, &names, "0").is_empty());
+            assert_eq!(ui.menus.len(), 64 + own, "{listed} listed");
+            assert_eq!(ui.state.len(), ui.menus.len());
+            let held = names.iter().filter(|n| ui.find(n).is_some()).count();
+            assert_eq!(held, scripts, "{listed} listed");
+        }
     }
 
     #[test]
