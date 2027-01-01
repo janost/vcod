@@ -435,14 +435,16 @@ impl Movers {
         self.rows.remove(&id);
     }
 
-    /// A script `.origin` write on a group that has settled: the plan stands at `at`. A group still
-    /// moving is left to its plan; what retail does to it is not measured.
+    /// A script `.origin` write on a mover whose position rests: it stands at `at`. One that moves is
+    /// left to its plan, where retail stops it (movers doc 9.1).
     pub fn set_origin(&mut self, id: EntId, at: Vec3) {
         let Some(m) = self.rows.get_mut(&id) else {
             return;
         };
-        if m.pos.started && m.pos.notify.is_none() {
-            m.pos.current = stationary(at);
+        if m.pos.notify.is_none() {
+            if m.pos.started {
+                m.pos.current = stationary(at);
+            }
             if let Some(c) = m.clip.as_mut() {
                 c.0 = at;
             }

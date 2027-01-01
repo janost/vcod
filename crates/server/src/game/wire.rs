@@ -376,13 +376,16 @@ fn build(
 
     // The client extrapolates off these between the two updates a move produces (movers doc 9).
     match host.movers.wire(id, host.level_time_ms) {
-        Some((pos, mut apos)) => {
-            // A `moveTo` alone leaves `apos` at the angles script set (cod4-gsc.md 3.2).
-            if host
+        Some((mut pos, mut apos)) => {
+            // A verb writes its own group, the other stays as script set it (movers doc 9.1).
+            let (at, turned) = host
                 .movers
                 .pose_at(id, host.level_time_ms)
-                .is_some_and(|(_, a)| a.is_none())
-            {
+                .unwrap_or_default();
+            if at.is_none() {
+                pos.base = field_vec(host, cx, id, "origin").unwrap_or([0.0; 3]).into();
+            }
+            if turned.is_none() {
                 let angles = host
                     .ents
                     .get(id)
