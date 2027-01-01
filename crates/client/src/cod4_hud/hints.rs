@@ -51,7 +51,7 @@ impl CursorHint {
 
     /// `CG_FadeAlpha(time, cursorHintTime, cursorHintFade, 100)`: whole until the last 100 ms.
     pub(crate) fn alpha(&self, now: i32) -> f32 {
-        let left = self.fade - (now - self.time);
+        let left = self.fade.wrapping_sub(now.wrapping_sub(self.time));
         if left < 100 { left as f32 / 100.0 } else { 1.0 }
     }
 }
@@ -422,5 +422,8 @@ mod tests {
         assert_eq!(h.alpha(1050), 0.5);
         assert!(h.alpha(1100) <= 0.0);
         assert_eq!((h.icon, h.string), (9, -1));
+        let edge = i32::MAX - 20;
+        h.step(9, -1, edge);
+        assert_eq!(h.alpha(edge.wrapping_add(50)), 0.5, "across the wrap");
     }
 }

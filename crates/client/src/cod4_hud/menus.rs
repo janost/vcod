@@ -157,7 +157,7 @@ impl Cod4Hud {
         }
         if self
             .invalid_cmd
-            .is_some_and(|(_, at)| at + INVALID_CMD_MS < now)
+            .is_some_and(|(_, at)| now.wrapping_sub(at) > INVALID_CMD_MS)
         {
             self.invalid_cmd = None;
         }
@@ -389,12 +389,12 @@ impl Cod4Hud {
                 // `CG_DrawInvalidCmdHint` (0x443c60): blinks up from 0
                 // every `cg_invalidCmdHintBlinkInterval`.
                 let (kind, at) = self.invalid_cmd?;
-                if at + INVALID_CMD_MS < now {
+                if now.wrapping_sub(at) > INVALID_CMD_MS {
                     return None;
                 }
                 let t = tr(invalid_cmd_key(kind)?);
                 let mut rgba = it.fore_color;
-                rgba[3] = blink_alpha(now - at);
+                rgba[3] = blink_alpha(now.wrapping_sub(at));
                 Some(Hint {
                     at: [x - (width(&t) * 0.5).round(), y],
                     align: it.align,
@@ -507,5 +507,14 @@ mod tests {
     fn the_invalid_command_hint_blinks_up_from_nothing() {
         let at = [-40, 0, 300, 600].map(blink_alpha);
         assert_eq!(at, [0.0, 0.0, 0.5, 0.0]);
+        let edge = i32::MAX - 100;
+        let mut hud = Cod4Hud {
+            invalid_cmd: Some((2, edge)),
+            ..Default::default()
+        };
+        hud.update_hints(&[], edge.wrapping_add(200));
+        assert!(hud.invalid_cmd.is_some(), "across the wrap");
+        hud.update_hints(&[], edge.wrapping_add(INVALID_CMD_MS + 1));
+        assert_eq!(hud.invalid_cmd, None);
     }
 }
