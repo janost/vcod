@@ -5,7 +5,7 @@
 //! column (section 1).
 
 use std::sync::Arc;
-use vcod_common::asset_source::AssetSource;
+use vcod_common::asset_source::{AssetSource, read_within};
 use vcod_common::fguard;
 use vcod_common::text::latin1;
 
@@ -13,8 +13,8 @@ use vcod_cod2::soundalias::loadspec_admits;
 use vcod_common::text::{atoi, split_csv};
 
 use crate::audio::alias::{
-    AliasRow, AliasTable, Channel, DEFAULT_DIST_MIN, DIST_MAX_FACTOR, MAX_PROBABILITY, MasterSlave,
-    Rules,
+    A_ROW, AliasRow, AliasTable, Channel, DEFAULT_DIST_MIN, DIST_MAX_FACTOR, MAX_CSVS,
+    MAX_PROBABILITY, MasterSlave, Rules,
 };
 
 /// `probability` is a float weight; the table keeps it as an integer
@@ -291,8 +291,8 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
     let mut curve: Option<Arc<VfCurve>> = None;
     let mut start_delay_ms = 0u32;
     let mut subtitle = None;
-    for (i, &key) in cols.iter().enumerate() {
-        let cell = cells.get(i).map_or("", |c| c.trim());
+    for (&key, cell) in cols.iter().zip(cells) {
+        let cell = cell.trim();
         if key == 0 || cell.is_empty() {
             continue;
         }
@@ -551,10 +551,14 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
         errors,
         ..AliasTable::default()
     };
+    let mut left = MAX_CSVS;
     for path in vcod_common::asset_source::AssetSource::list(fs, "soundaliases", ".csv") {
-        let Some(bytes) = fs.read(&path) else {
-            table.errors.push(format!("{path}: listed but unreadable"));
-            continue;
+        let bytes = match read_within(fs, &path, A_ROW, &mut left) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                table.errors.push(e);
+                continue;
+            }
         };
         let file = path.rsplit('/').next().unwrap_or(&path);
         table.merge(parse_csv(&latin1(&bytes), file, &ctx));

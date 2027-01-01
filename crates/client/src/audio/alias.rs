@@ -1,10 +1,10 @@
 //! `soundaliases/*.csv` parser (docs/research/cod11-sound-system.md, section
 //! 1). Columns bind by header name; `dialog_generic.csv` shuffles them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vcod_common::fguard;
 
-use vcod_common::asset_source::{Asset, AssetSource, Cached};
+use vcod_common::asset_source::{Asset, AssetSource, Cached, read_within};
 use vcod_common::text::{float_prefix, split_csv};
 
 /// Blank `dist_min`; `FUN_00432ad0` @ `CoDMP.exe 0x432ad0` (research doc,
@@ -172,15 +172,21 @@ pub struct AliasTable {
     pub(crate) load_specs: HashMap<String, Vec<String>>,
 }
 
+/// What the csvs of a search path may take in memory in all. CoD2's, the most, take 16 MB.
+pub(super) const MAX_CSVS: usize = 128 << 20;
+/// What a csv's line takes as a row, about, beside its text.
+pub(super) const A_ROW: usize = 400;
+
 /// A load spec's file names (`CoDUOMP.exe` 0x437d70): a line's first token,
 /// lowercased, each once; one that opens with `#` lists nothing.
 fn parse_load_spec(text: &str) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
+    let mut listed = HashSet::new();
     for line in text.lines() {
         let token = line.trim_start().trim_start_matches('"');
         let token = token.split_whitespace().next().unwrap_or("");
         let token = token.trim_end_matches('"').to_ascii_lowercase();
-        if !token.is_empty() && !token.starts_with('#') && !files.contains(&token) {
+        if !token.is_empty() && !token.starts_with('#') && listed.insert(token.clone()) {
             files.push(token);
         }
     }
@@ -423,8 +429,13 @@ impl AliasTable {
             rules: Rules::Cod1,
             ..AliasTable::default()
         };
+        let mut left = MAX_CSVS;
+        let mut read = |path: &str| {
+            let bytes = read_within(fs, path, A_ROW, &mut left);
+            bytes.inspect_err(|e| log::warn!("{e}")).ok()
+        };
         for path in fs.file_list("soundloadspecs/mp", ".csv") {
-            let Some(bytes) = fs.read(&path) else {
+            let Some(bytes) = read(&path) else {
                 continue;
             };
             let map = path.rsplit('/').next().unwrap_or(&path);
@@ -433,16 +444,14 @@ impl AliasTable {
             table.load_specs.insert(map, files);
         }
         for path in fs.file_list("soundaliases", ".csv") {
-            match fs.read(&path) {
-                Some(bytes) => {
-                    let t = AliasTable::parse_csv(&vcod_common::text::latin1(&bytes), &path);
-                    if t.skipped > 0 {
-                        log::warn!("{path}: skipped {} rows without name/file", t.skipped);
-                    }
-                    table.merge(t);
-                }
-                None => log::warn!("{path}: listed but unreadable"),
+            let Some(bytes) = read(&path) else {
+                continue;
+            };
+            let t = AliasTable::parse_csv(&vcod_common::text::latin1(&bytes), &path);
+            if t.skipped > 0 {
+                log::warn!("{path}: skipped {} rows without name/file", t.skipped);
             }
+            table.merge(t);
         }
         table
     }
@@ -524,9 +533,11 @@ impl AliasTable {
         let (Some(files), false) = (files, key.is_empty()) else {
             return self.for_level(if key.is_empty() { "menu" } else { &key });
         };
+        let ranks: HashMap<&str, usize> =
+            (files.iter().enumerate().map(|(i, f)| (f.as_str(), i))).collect();
         let rank = |csv: &str| {
             let base = csv.rsplit('/').next().unwrap_or(csv);
-            files.iter().position(|f| f.eq_ignore_ascii_case(base))
+            vcod_common::text::with_ascii_lowercase(base, |b| ranks.get(b).copied())
         };
         let mut kept: Vec<(usize, &AliasRow)> = self
             .rows
@@ -579,7 +590,7 @@ impl AliasTable {
         };
         let fresh = |i: usize| counts[i] != max;
         let skip_max = admitted.len() > 2 && admitted.iter().any(|&i| fresh(i));
-        let open = |i: usize| admitted.contains(&i) && (!skip_max || fresh(i));
+        let open = |i: usize| lod_admits(rows[i].lod, dist) && (!skip_max || fresh(i));
         let (pick, index) = draw(rows, roll, open);
         if let Some(i) = index {
             counts[i] = max + 1;
@@ -704,7 +715,10 @@ mod tests {
             b"# the spec\n\"# quoted \"\"comment\"\"\"\nb.csv\na.csv\nB.csv\n".to_vec(),
         );
         fs.overlay("soundloadspecs/mp/default.csv", b"a.csv\n".to_vec());
+        let many = "name,file\n".to_string() + &"only_c,c.wav\n".repeat(MAX_CSVS / A_ROW);
+        fs.overlay("soundaliases/c.csv", many.into_bytes());
         let all = AliasTable::load(&fs);
+        assert!(all.get("only_c").is_none(), "a csv of too many rows");
         assert_eq!(all.load_specs["mp_one"], ["b.csv", "a.csv"]);
         let files = |t: &AliasTable, n: &str| -> Vec<String> {
             t.get(n)
