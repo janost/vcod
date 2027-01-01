@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 use vcod_common::fguard;
+use vcod_common::menu::Script;
 
 use vcod_common::ui_menu::{
     FEEDER_SERVERS, ITEM_TYPE_BIND, ITEM_TYPE_DVARENUM, ITEM_TYPE_LISTBOX, ITEM_TYPE_MULTI,
@@ -660,7 +661,7 @@ impl Ui {
 
 /// `menu`'s `execKey` script for retail's key number `n`
 /// ([`crate::console::keys::number`]).
-pub(super) fn exec_key(menu: &UiMenu, n: u32) -> Option<Vec<String>> {
+pub(super) fn exec_key(menu: &UiMenu, n: u32) -> Option<Script> {
     // `Menu_HandleKey` tries the slot for keys 1..255.
     let n = u8::try_from(n).ok().filter(|&n| n != 0)?;
     let (_, script) = menu.exec_keys.iter().find(|(k, _)| *k == n)?;
@@ -944,7 +945,7 @@ mod tests {
         let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
-        let play = |s: &str| vec!["play".to_string(), s.to_string()];
+        let play = |s: &str| Script::of(["play", s]);
         // Retail's key numbers: up arrow 154, keypad down 189.
         ui.menus[m].exec_keys = vec![
             (b'q', play("q")),
@@ -973,9 +974,9 @@ mod tests {
         let m = ui.find("main").unwrap();
         let at = |ui: &Ui, text: &str| (ui.menus[m].items.iter()).position(|i| i.text == text);
         let start = at(&ui, "@MENU_START_NEW_SERVER").unwrap();
-        let play = |s: &str| vec!["play".to_string(), s.to_string()];
+        let play = |s: &str| Script::of(["play", s]);
         for (i, item) in ui.menus[m].items.iter_mut().enumerate() {
-            item.mouse_enter.clear();
+            item.mouse_enter = Script::default();
             item.on_focus = play(&format!("on{i}"));
             item.focus_sound = Some(format!("snd{i}"));
         }
@@ -1040,7 +1041,7 @@ mod tests {
         let join = (ui.menus[main].items.iter())
             .position(|i| i.text == "@MENU_JOIN_GAME")
             .unwrap();
-        ui.menus[main].items[join].mouse_enter = vec!["play".into(), "enter".into()];
+        ui.menus[main].items[join].mouse_enter = Script::of(["play", "enter"]);
         let r = ui.menus[main].items[join].rect;
         let at = [r[0] + 2.0, r[1] + 2.0];
         assert!(!contains(ui.menus[mods].rect, at));
@@ -1069,7 +1070,7 @@ mod tests {
             .rev()
             .find(|&i| !ui.menus[quit].items[i].decoration && ui.shown(quit, i, &shell))
             .unwrap();
-        ui.menus[quit].items[i].mouse_enter = vec!["play".into(), "enter".into()];
+        ui.menus[quit].items[i].mouse_enter = Script::of(["play", "enter"]);
         let r = ui.menus[quit].items[i].rect;
         ui.mouse_move(r[0] + 2.0, r[1] + 2.0, 640.0, 480.0, &shell);
         let mut out = Vec::new();
@@ -1084,7 +1085,7 @@ mod tests {
         let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
-        let play = |s: &str| vec!["play".to_string(), s.to_string()];
+        let play = |s: &str| Script::of(["play", s]);
         ui.menus[m].items[start].action = play("action");
         ui.menus[m].exec_keys = vec![(200, play("m1")), (204, play("m5")), (206, play("wu"))];
         let sound = |s: &str| UiEffect::Sound(s.into());
@@ -1121,7 +1122,7 @@ mod tests {
             .unwrap();
         ui.mouse_move(0.0, 479.0, 640.0, 480.0, &shell);
         ui.menus[m].items[join].rect = ui.menus[m].items[start].rect;
-        let play = |s: &str| vec!["play".to_string(), s.to_string()];
+        let play = |s: &str| Script::of(["play", s]);
         ui.menus[m].items[join].mouse_enter = play("join");
         ui.menus[m].items[start].mouse_enter = play("start");
         let r = ui.menus[m].items[start].rect;
@@ -1160,7 +1161,7 @@ mod tests {
             .unwrap();
         ui.mouse_move(0.0, 479.0, 640.0, 480.0, &shell);
         ui.menus[m].items[join].rect = ui.menus[m].items[start].rect;
-        let play = |s: &str| vec!["play".to_string(), s.to_string()];
+        let play = |s: &str| Script::of(["play", s]);
         ui.menus[m].items[join].action = play("join");
         ui.menus[m].items[start].action = play("start");
         let r = ui.menus[m].items[start].rect;
@@ -1188,9 +1189,9 @@ mod tests {
         ui.menus[m].items[start].gate = Some(vcod_common::menu::CvarGate {
             cvar: "vcod_test_gate".into(),
             show: true,
-            values: vec!["1".into()],
+            values: Script::of(["1"]),
         });
-        ui.menus[m].items[start].action = vec!["play".into(), "start".into()];
+        ui.menus[m].items[start].action = Script::of(["play", "start"]);
         main_at_start(&mut ui, &shell);
         assert_eq!(ui.focus.get(&m), Some(&start));
         shell.execute("set vcod_test_gate 0");
@@ -1207,7 +1208,7 @@ mod tests {
         let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
-        ui.menus[m].items[start].action = vec!["play".into(), "start".into()];
+        ui.menus[m].items[start].action = Script::of(["play", "start"]);
         let sound = UiEffect::Sound("start".into());
         assert!(
             ui.mouse_button(K_MOUSE3, Instant::now(), &shell)
@@ -1216,7 +1217,7 @@ mod tests {
         assert!(ui.key(KeyCode::Enter, &shell).1.contains(&sound));
         assert!(ui.key(KeyCode::NumpadEnter, &shell).1.contains(&sound));
         // An execKey for the middle button runs in its place.
-        ui.menus[m].exec_keys = vec![(202, vec!["play".into(), "m3".into()])];
+        ui.menus[m].exec_keys = vec![(202, Script::of(["play", "m3"]))];
         assert_eq!(
             ui.mouse_button(K_MOUSE3, Instant::now(), &shell),
             vec![UiEffect::Sound("m3".into())]

@@ -349,8 +349,8 @@ That every name the replay gate meets is a zone effect is VERIFIED.
 - `EV_PLAY_FX`: configstring 1598 + parm, on all three axes of the entity's
   angles. VERIFIED (retail's memory: `playFx` with forward (-0.342, 0.94, 0) and
   up z gave the effect and the ones its runners start the quaternion of yaw 110).
-- An effect along a normal (every impact, bounce and explosion, 0x458b5c and
-  0x48dde1) takes its axes from 0x458810: forward the normal `n`, left the vector
+- A bullet's impact (0x458b5c, on a dynamic entity 0x48dde1) takes its axes from
+  0x458810: forward the normal `n`, left the vector
   `(-n.z, n.x, -n.y)` less its share of `n`, turned about `n` by `rand() / 32768 *
   360` degrees, up `n x left`. So no two hits lean alike. An element's impact
   effect has 0x55fed0's perpendicular of the normal for its up (0x4a3ee0), an
@@ -358,6 +358,20 @@ That every name the replay gate meets is a zone effect is VERIFIED.
   vcod took all of these from CoD1's `MakeNormalVectors`, `EV_PLAY_FX` too: the
   smoke of a grenade on a wall (`smoke/grenade_smoke`, up to 170 units to its right
   and 250 up in 10 s) went into the wall, not up in front of it.
+- A grenade's bounce and every explosion take no chance: 0x55fa30 gives up as
+  0x55fed0's perpendicular of the normal and left as `up x n` (0x436af0, 0x436b9b,
+  0x436cd8, 0x436d9b, 0x436e89). On level ground that is left -y and up x, and a
+  retail client held it for all five frags of a demo, and for the smoke and flash
+  their runners start. VERIFIED (the instructions, retail's memory). So elements 8
+  and 9 of `explosions/grenadeexp_concrete_1`, the dark and the white wisps over the
+  blast, drift to -x and -y every time, element 8 by 34 units each way in 2 s. vcod
+  turned these by chance too.
+- How long a frag's smoke hangs is chance: elements 16 and 17, the dark smoke near
+  the ground, live 1 to 4 s (20 sprites each). Over the 479 seeds of `fx_randomTable`
+  the summed alpha of one's 20 sprites 2 s in is 7.5 with a standard deviation of
+  1.5. The elements' lives, alphas, sizes and places spread alike in both clients.
+  VERIFIED (retail's memory, vcod's sprites). So one play of each client does not
+  compare them.
 - The impact table is the map zone's one `FxImpactTable`
   (`cod4-fastfile.md` 10).
 

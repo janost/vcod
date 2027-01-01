@@ -27,19 +27,11 @@ use super::{
 use crate::console::shell::{Shell, unread};
 use crate::hud::font::UiFonts;
 
-fn limits(fs: &Pk3Fs) -> Limits {
-    match fs.game() {
-        Game::Cod2 | Game::Cod4 => Limits::COD2,
-        Game::Cod1 if vcod_common::net::protocol::install_protocol(fs).is_uo() => Limits::UO,
-        Game::Cod1 => Limits::COD1,
-    }
-}
-
 /// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0) off [`Pk3Fs::trusted`]: a missing list falls back to
 /// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s directory
 /// first. Returns what the files' `assetGlobalDef`s set, the last one winning.
 fn load_menus(fs: &Pk3Fs, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
-    let limits = limits(fs);
+    let limits = Limits::of(fs);
     let fs = &fs.trusted();
     let read = |p: &str| fs.read(p).map(|b| vcod_common::text::latin1(&b));
     let text = read(list).or_else(|| {
@@ -145,7 +137,7 @@ impl Ui {
     pub(super) fn open(fs: &Pk3Fs, language: &str, load: bool) -> Ui {
         let mut menus = Vec::new();
         let popup = other_game_popup(fs.game());
-        let limits = limits(fs);
+        let limits = Limits::of(fs);
         // vcod's own popup takes no place of the game's.
         let limits = Limits {
             menus: limits.menus + popup.len(),

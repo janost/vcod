@@ -447,6 +447,9 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   byte for byte from run to run (1.1), effects too, but vcod draws other
   random numbers: compare size, colour, height and lifetime by eye. vcod's
   picture `n + 2` shows the moment of retail's `n` on CoD1 and UO.
+- CoD4's retail client draws other effects in each play of a demo, vcod the same
+  ones each time under `cl_avidemo`: its effects' seed is a constant
+  (`FxSystem::new`). For a mean and a spread, build vcod with other seeds.
 - Several plays of retail count as one while its cgame's `rand` starts at 1.
   For a mean and a spread give each play a seed of its own in the state dir's
   copy of the module: UO's `uo_cgame_mp_x86.dll`, file offset 0x5e27a, `c7 46

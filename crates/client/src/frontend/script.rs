@@ -7,6 +7,7 @@
 use std::time::Instant;
 
 use vcod_common::game::{Game, GameFlag};
+use vcod_common::menu::Script;
 use vcod_common::net::cdkey;
 use vcod_common::net::master::is_host_name;
 use vcod_common::ui_menu;
@@ -145,7 +146,7 @@ impl Ui {
     pub(super) fn run(
         &mut self,
         menu: usize,
-        script: &[String],
+        script: &Script,
         trigger: Trigger,
         shell: &Shell,
         out: &mut Vec<UiEffect>,
@@ -481,7 +482,7 @@ impl Ui {
     /// Whether `script` opens a menu vcod cannot show, which tells the player
     /// why. Such a script is refused whole but for its sound, as it may close
     /// its own menu first.
-    pub(super) fn refused(&self, script: &[String], out: &mut Vec<UiEffect>) -> bool {
+    pub(super) fn refused(&self, script: &Script, out: &mut Vec<UiEffect>) -> bool {
         let cmds = ui_menu::script_commands(script);
         let args = |name: &'static str| {
             (cmds.iter())
@@ -923,7 +924,7 @@ mod tests {
         let mut out = Vec::new();
         ui.run(
             x,
-            &["uiScript", "openMenuOnDvar", "cdkey1", "ABCD", "main"].map(String::from),
+            &Script::of(["uiScript", "openMenuOnDvar", "cdkey1", "ABCD", "main"]),
             Trigger::Player,
             &shell,
             &mut out,
