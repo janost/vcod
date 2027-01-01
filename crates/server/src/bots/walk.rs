@@ -1,5 +1,6 @@
 //! The walk: the wander brain's movement, steering, stalls and unsticking, headings and ladders.
 
+use super::grenade::RoomFrag;
 use super::*;
 use vcod_common::fguard;
 
@@ -43,7 +44,7 @@ pub(super) struct Watch {
 /// A walk's move keys: forward, right, up and `wbuttons`.
 pub(super) type WalkKeys = (i8, i8, i8, u8);
 /// Ticks a bot stands for a held room's frag before it goes in without.
-const ROOM_WAIT_TICKS: u32 = 20;
+pub(super) const ROOM_WAIT_TICKS: u32 = 20;
 /// A pre-aim spot is tested on the slot's grid of this many ticks
 /// ([`Bot::reads_preaim`]).
 const PREAIM_EVERY: u32 = 2;
@@ -264,7 +265,11 @@ impl Bot {
             };
             self.stage = Stage::ToGrenade;
             if self.room_frag(view) == Some(at) {
-                self.room_thrown = Some(at);
+                self.room = Some(RoomFrag {
+                    at,
+                    waited: 0,
+                    done: true,
+                });
             }
             if self.retake_frag(view) == Some(at) {
                 self.retake_thrown = Some(at);
@@ -292,10 +297,12 @@ impl Bot {
             && dist_sq(view.origin, at) < GRENADE_RANGE * GRENADE_RANGE
             && dist_sq(view.origin, at) > GRENADE_MIN * GRENADE_MIN
         {
-            self.room_wait += 1;
-            if self.room_wait > ROOM_WAIT_TICKS {
-                self.room_thrown = Some(at);
-            }
+            let waited = self.room.filter(|r| r.at == at).map_or(0, |r| r.waited) + 1;
+            self.room = Some(RoomFrag {
+                at,
+                waited,
+                done: waited > ROOM_WAIT_TICKS,
+            });
             cmd.angles = self.lob_angles(view);
             self.take_view();
             return cmd;

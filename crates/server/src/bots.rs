@@ -657,10 +657,8 @@ pub struct Bot {
     /// The `bas` launcher walked to, the nearest the body has come to it
     /// and the ticks since it last came nearer.
     fetch: Option<([f32; 3], f32, u32)>,
-    /// The held charge room this life has thrown its frag into, or gave
-    /// up on, and the ticks it has stood for the throw.
-    room_thrown: Option<[f32; 3]>,
-    room_wait: u32,
+    /// The held charge room this life last stopped at for a frag.
+    room: Option<grenade::RoomFrag>,
     /// Frags let go into a held room this game.
     room_throws: u32,
     /// The retake frag ([`RetakeView::frag`]) this life started a throw
@@ -795,6 +793,7 @@ pub struct Bot {
     ahead_rest: u32,
     /// Boarding, driving and leaving a vehicle (`vehicle`).
     rider: vehicle::Rider,
+    ride_counts: vehicle::RideCounts,
     /// The last cmd held the trigger.
     fired: bool,
     /// The last think's target stood behind a teammate in its line of fire.
@@ -1265,8 +1264,7 @@ impl Bot {
         self.hurt_at = i32::MAX;
         self.dry_had = false;
         self.prior = None;
-        self.room_thrown = None;
-        self.room_wait = 0;
+        self.room = None;
         self.retake_thrown = None;
         self.retake_out = false;
         self.watch = None;
@@ -1289,6 +1287,7 @@ impl Bot {
         self.view_owned = false;
         self.handing_back = false;
         self.cover.end_life();
+        self.rider = Default::default();
     }
 
     /// The live frags the bot remembers ([`Self::keep_frags`]).
@@ -1717,7 +1716,6 @@ impl Bot {
             self.disengage();
             self.recall = None;
             self.end_life();
-            self.vehicle_life_over();
             // The stock death flow polls the use key only after its own `wait 2` (dm.gsc,
             // `waitRespawnButton`): a one-shot press lands before any poll, so press each second.
             let since_death = self.respawn_ticks.saturating_sub(RESPAWN_DELAY);

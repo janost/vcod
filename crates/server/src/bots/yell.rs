@@ -116,8 +116,6 @@ pub(crate) struct Gate {
     /// Per bot slot and per team, the time of its last yell.
     bot_last: BTreeMap<usize, i32>,
     team_last: BTreeMap<i32, i32>,
-    /// When a `map_restart` last started the script's threads over.
-    restarted: Option<i32>,
     /// Per slot, whether the body played last tick.
     alive: Vec<bool>,
 }
@@ -128,20 +126,21 @@ impl Gate {
         self.bot_last.remove(&slot);
     }
 
-    /// The script's threads start over at `now`: no menu loop waits out an
-    /// earlier yell.
-    pub(crate) fn restarted(&mut self, now: i32) {
-        self.restarted = Some(now);
+    /// The next level's gate: its script's threads start over, so no menu loop
+    /// waits out an earlier yell. Only the generator goes on.
+    pub(crate) fn next_level(self) -> Gate {
+        Gate {
+            rng: self.rng,
+            ..Default::default()
+        }
     }
 
     /// Whether the script's menu loop may still wait out the last yell of
     /// the bot in `slot` at `now`, `wait` ms of it
     /// (`BotWorld::menu_wait_ms`): a menu answer sent now is lost.
     pub(crate) fn holds_menus(&self, slot: usize, now: i32, wait: i32) -> bool {
-        let last = self.bot_last.get(&slot);
-        let last = last.filter(|&&t| self.restarted.is_none_or(|r| t > r));
         // The loop runs again in the frame the wait ends in: one past it.
-        quiet(last, wait + 1, now)
+        quiet(self.bot_last.get(&slot), wait + 1, now)
     }
 
     /// The row of `rows` that says `yell`, which the bot in `slot` sends at `now` (level ms), or
@@ -258,14 +257,24 @@ mod tests {
     }
 
     #[test]
-    fn a_restart_ends_the_hold_and_not_the_quiet() {
-        let (mut g, now) = after_a_yell();
-        g.restarted(now);
+    fn a_new_level_ends_the_hold_and_the_quiet() {
+        let (g, now) = after_a_yell();
+        let mut g = g.next_level();
         assert!(!g.holds_menus(7, now + 50, MENU_WAIT_MS));
-        assert_eq!(g.pass(7, TEAM_ALLIES, Yell::Yes, &COD1, now + 50), None);
-        let later = now + BOT_QUIET_MS;
-        assert!(g.pass(7, TEAM_ALLIES, Yell::Yes, &COD1, later).is_some());
-        assert!(g.holds_menus(7, later + 50, MENU_WAIT_MS));
+        assert!(g.pass(7, TEAM_AXIS, Yell::Yes, &COD1, now + 50).is_some());
+    }
+
+    /// Each round's first yell is asked for at its start.
+    #[test]
+    fn rounds_do_not_open_on_the_same_yell() {
+        let mut g = Gate::default();
+        let opens: std::collections::BTreeSet<Option<u8>> = (0..50)
+            .map(|round| {
+                g = std::mem::take(&mut g).next_level();
+                g.pass(1, TEAM_AXIS, Yell::Advance, &COD1, round * 1000)
+            })
+            .collect();
+        assert_eq!(opens.len(), 3, "silence and both rows: {opens:?}");
     }
 
     #[test]

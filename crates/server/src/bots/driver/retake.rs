@@ -71,9 +71,9 @@ const FRAG_LEAD_MS: i32 = 4000;
 /// it down ([`fix`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Retake {
-    /// The round (`sv_serverid`) it was fixed in, and where the bomb lay then. A bomb that moves
-    /// after keeps the retake: CoD4's planted model goes back to its home 50 ms on when it lands in
-    /// a minefield or a `trigger_hurt`.
+    /// The round (`sv_serverid`), which seeds the draws, and where the bomb lay when it was fixed.
+    /// A bomb that moves after keeps the retake: CoD4's planted model goes back to its home 50 ms on
+    /// when it lands in a minefield or a `trigger_hurt`.
     round: i32,
     bomb: [f32; 3],
     /// The tick it was fixed, ms.
@@ -250,7 +250,7 @@ pub(super) struct RetakeRing {
 }
 
 /// Each side's retake over `views`: fixed on the first tick its defenders see a bomb down, stepped
-/// every tick after, and cleared once no bomb shows, the round changes or no bot of [`Bot::retake`]
+/// every tick after, and cleared once no bomb shows or no bot of [`Bot::retake`]
 /// is left. Its defuser overwrites [`super::super::SdView::lead`]. `escort` slots are no retakers.
 pub(super) fn retake_in(
     kept: &mut [Option<Retake>; 2],
@@ -275,9 +275,6 @@ pub(super) fn retake_in(
             kept[i] = None;
             continue;
         };
-        if (kept[i].as_ref()).is_some_and(|k| k.round != t.round) {
-            kept[i] = None;
-        }
         // A living defender with the arm on, no escort.
         let retaker = |s: usize, v: &BotView| {
             ours(s)
@@ -1516,7 +1513,7 @@ mod tests {
             Some([300.0, 300.0, 0.0]),
             "a contact comes first"
         );
-        // A death before the plant was another round's, or before the bomb.
+        // A death before the plant tells nothing of who holds the bomb.
         let mut old = east();
         old.fallen = vec![(TEAM_AXIS, [250.0, 0.0, 0.0], PLANT - 50)];
         old.run(PLANT, PLANT + 1000);
@@ -1652,9 +1649,6 @@ mod tests {
         assert_eq!(s.part(1), None);
         s.bomb = true;
         s.tick(PLANT + 100);
-        s.round += 1;
-        s.tick(PLANT + 150);
-        assert_eq!((s.k().round, s.k().at), (4, PLANT + 150), "a new round");
         let mut d = super::super::BotDriver::default();
         d.retakes[0] = s.kept[0].take();
         d.new_level(true);

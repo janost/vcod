@@ -111,24 +111,9 @@ impl Bot {
         self.unanswered = None;
         self.screen.clear();
         self.round_start = true;
-        self.watch = None;
         self.watched_way = None;
-        self.step_look = None;
-        self.still_look = None;
-        self.contact_turned = false;
-        self.openings = Default::default();
-        self.side_ahead = None;
-        self.escort_turned = false;
-        self.entry_held = 0;
-        self.preaim = None;
-        self.preaim_checked.clear();
-        self.preaim_shut.clear();
-        self.preaim_turned = false;
-        self.quiet_life = false;
-        self.since_fight = 0;
-        // A bot that lived through the round throws its retake frag again.
-        self.retake_thrown = None;
-        self.retake_out = false;
+        // A bot can live through a round's end.
+        self.end_life();
     }
 }
 

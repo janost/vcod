@@ -293,7 +293,20 @@ struct SeatAim {
     lost: u32,
 }
 
-/// The bot's own vehicle state, carried across ticks.
+/// What the bot did with vehicles over the match.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RideCounts {
+    /// Times it got into a seat.
+    boarded: u32,
+    /// Rockets fired on foot at an enemy vehicle.
+    rockets: u32,
+    /// Ticks a tank's driver held the gun on an enemy with no shell's line on him.
+    shell_held: u32,
+    /// A tank driver's flips between a turn in place and a drive while in contact.
+    edge_flips: u32,
+}
+
+/// The bot's vehicle state of this life ([`Bot::end_life`]), carried across ticks.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Rider {
     /// The vehicle walked to, and the ticks spent on it.
@@ -359,17 +372,10 @@ pub(crate) struct Rider {
     /// Driving ticks (a rider's: ticks with nobody to shoot) since the
     /// ride last made [`PROGRESS`].
     unmade: u32,
-    /// Boardings and exits, for the gates.
-    pub(crate) boarded: u32,
-    /// Rockets fired on foot at an enemy vehicle, for the gates; and the
-    /// last tick's trigger, which a launcher wants released between shots.
-    pub(crate) rockets: u32,
-    /// Ticks a tank's driver held the gun on an enemy with no shell's line on him, for `bot_match`.
-    pub(crate) shell_held: u32,
-    /// A tank driver's flips between a turn in place and a drive while in contact, for `bot_match`,
-    /// and the last tick's keys in contact (a turn in place) when that tick reached the choice.
-    pub(crate) edge_flips: u32,
+    /// A tank driver's keys in contact last tick (a turn in place) when that tick reached the
+    /// choice.
     edge_turn: Option<bool>,
+    /// The last tick's trigger, which a launcher wants released between shots.
     rocket_tap: bool,
     /// This tick's fight is a vehicle: the launcher stays out.
     pub(crate) at_armor: bool,
@@ -415,7 +421,7 @@ impl Bot {
         self.rider.rest = self.rider.rest.saturating_sub(1);
         if let Some(seat) = view.seat {
             if self.rider.seated == 0 {
-                self.rider.boarded += 1;
+                self.ride_counts.boarded += 1;
                 self.rider.target = None;
                 self.rider.progress_from = seat.origin;
             }
@@ -440,10 +446,6 @@ impl Bot {
             // Out, by choice or by the vehicle's death.
             self.rider = Rider {
                 rest: RIDDEN_TICKS,
-                boarded: self.rider.boarded,
-                rockets: self.rider.rockets,
-                shell_held: self.rider.shell_held,
-                edge_flips: self.rider.edge_flips,
                 way_out_rest: self.rider.way_out_rest,
                 ..Rider::default()
             };
@@ -451,32 +453,21 @@ impl Bot {
         self.think_boarding(view, cmd)
     }
 
-    /// A death drops the walk and the seat.
-    pub(crate) fn vehicle_life_over(&mut self) {
-        self.rider = Rider {
-            boarded: self.rider.boarded,
-            rockets: self.rider.rockets,
-            shell_held: self.rider.shell_held,
-            edge_flips: self.rider.edge_flips,
-            ..Rider::default()
-        };
-    }
-
     /// Rockets fired on foot at enemy vehicles.
     pub fn rockets_at_armor(&self) -> u32 {
-        self.rider.rockets
+        self.ride_counts.rockets
     }
 
     /// Ticks a tank's driver held its fire on an enemy, a hull or on foot,
     /// for want of a shell's line on him.
     pub fn shell_held_ticks(&self) -> u32 {
-        self.rider.shell_held
+        self.ride_counts.shell_held
     }
 
     /// A tank driver's flips between a turn in place and a drive while in
-    /// contact ([`Rider::edge_flips`]).
+    /// contact ([`RideCounts::edge_flips`]).
     pub fn edge_flips(&self) -> u32 {
-        self.rider.edge_flips
+        self.ride_counts.edge_flips
     }
 
     /// On foot with a loaded launcher and an enemy-crewed vehicle in its line, nearer than any
@@ -534,7 +525,7 @@ impl Bot {
         self.rider.rocket_tap = fire;
         if fire {
             cmd.buttons |= msg::BUTTON_ATTACK;
-            self.rider.rockets += 1;
+            self.ride_counts.rockets += 1;
         }
         Some(aim)
     }
@@ -623,7 +614,7 @@ impl Bot {
 
     /// Times the bot got into a seat.
     pub fn boardings(&self) -> u32 {
-        self.rider.boarded
+        self.ride_counts.boarded
     }
 
     /// The vehicle a stranded bot gets into, the nearest in the press's reach: shut in between
@@ -816,7 +807,7 @@ impl Bot {
         let shell = base.filter(|_| enemy.is_none());
         let targets = enemy.is_some() || shell.is_some();
         let r = &mut self.rider;
-        r.shell_held += u32::from(!line_on);
+        self.ride_counts.shell_held += u32::from(!line_on);
         let moved = super::dist_sq(seat.origin, r.progress_from) > STALL_DIST * STALL_DIST;
         if targets && seat.seat == 1 && seat.tank {
             // Driven on, he holds again where a line comes.
@@ -1087,7 +1078,7 @@ impl Bot {
         };
         if seat.tank && seat.contact_ms > 0 {
             let turn = cmd.forward == 0;
-            r.edge_flips += u32::from(edge_was.is_some_and(|t| t != turn));
+            self.ride_counts.edge_flips += u32::from(edge_was.is_some_and(|t| t != turn));
             r.edge_turn = Some(turn);
         }
         // A teammate in the way: the hull holds rather than run him over,
@@ -1232,17 +1223,6 @@ pub(crate) fn angles_from(from: [f32; 3], at: [f32; 3]) -> [f32; 2] {
 mod tests {
     use super::*;
 
-    /// As a death does.
-    #[test]
-    fn getting_out_keeps_the_rocket_count() {
-        let mut bot = Bot::new("allies", true, 1);
-        bot.rider.seated = 5;
-        bot.rider.rockets = 3;
-        let _ = bot.think_vehicle(&crate::bots::tests::view(), UserCmd::default());
-        assert_eq!(bot.rider.seated, 0);
-        assert_eq!(bot.rockets_at_armor(), 3);
-    }
-
     /// A tank `x` ahead of the origin, broadside on: its near side at
     /// `x - 60`.
     fn tank_ahead(x: f32) -> VehicleSpot {
@@ -1313,6 +1293,26 @@ mod tests {
         assert_eq!(bot.vehicle_target(), Some(7));
         v.wrecks = vec![[0.0, 200.0, 0.0]];
         assert!(!presses(&mut bot, &v), "a hull burns while it boards");
+    }
+
+    /// A bot that rode as the map or the round ended takes a vehicle of the next one at once.
+    #[test]
+    fn a_ride_ends_with_its_level() {
+        let mut v = crate::bots::tests::view();
+        v.origin = [0.0; 3];
+        v.vehicles = vec![tank_ahead(80.0)];
+        for rearmed in [false, true] {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.rider.seated = 5;
+            if rearmed {
+                bot.rearm();
+            } else {
+                v.playing = false;
+                bot.think(&v);
+                v.playing = true;
+            }
+            assert!(presses(&mut bot, &v), "rearmed: {rearmed}");
+        }
     }
 
     /// The strand read lapses for a few ticks when a hull parks or moves off.

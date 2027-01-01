@@ -31,8 +31,6 @@ pub const PREAIM_MOST: usize = 8;
 /// What the driver keeps for the push.
 #[derive(Default)]
 pub(crate) struct Push {
-    /// The round (`sv_serverid`) [`Self::entries`] and [`Self::bots`] hold.
-    round: i32,
     /// Per side and way in (its feet's bits), the last entry through it:
     /// the level time and the slot.
     entries: BTreeMap<(i32, [u32; 3]), (i32, usize)>,
@@ -118,11 +116,6 @@ pub(crate) fn entry_in(
     pushers: &[Pusher],
     views: &mut [(usize, BotView)],
 ) {
-    if round != push.round {
-        push.round = round;
-        push.entries.clear();
-        push.bots.clear();
-    }
     push.bots
         .retain(|s, _| pushers.iter().any(|p| p.slot == *s));
     let bits = |v: [f32; 3]| v.map(f32::to_bits);

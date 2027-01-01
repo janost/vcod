@@ -96,6 +96,17 @@ pub(super) enum ThrowFor {
     Spot,
 }
 
+/// A life's stop at a held charge room to throw a frag in ([`Bot::room_frag`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RoomFrag {
+    /// The room's charge.
+    pub(super) at: [f32; 3],
+    /// Ticks stood for the throw.
+    pub(super) waited: u32,
+    /// Thrown, or given up.
+    pub(super) done: bool,
+}
+
 /// Where a retaker's retake frag ([`Bot::retake_frag`]) stands this life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RetakeHand {
@@ -252,12 +263,17 @@ impl Bot {
             return None;
         };
         let at = bomb.origin;
-        (self.room_thrown != Some(at)
+        (!self.room_done(at)
             && view
                 .fallen
                 .iter()
                 .any(|f| dist_sq(*f, at) < BAS_ROOM * BAS_ROOM))
         .then_some(at)
+    }
+
+    /// Whether this life has thrown its frag into the charge room `at`, or gave it up.
+    fn room_done(&self, at: [f32; 3]) -> bool {
+        self.room.is_some_and(|r| r.done && r.at == at)
     }
 
     /// The frag the S&D retake dealt this bot ([`RetakeView::frag`]),
@@ -286,7 +302,7 @@ impl Bot {
         let under_way = !matches!(self.stage, Stage::Wander);
         self.room_frag(view) == Some(at)
             || self.retake_frag(view) == Some(at)
-            || under_way && (self.room_thrown == Some(at) || self.retake_thrown == Some(at))
+            || under_way && (self.room_done(at) || self.retake_thrown == Some(at))
     }
 
     /// The view through a throw: up over the enemy in sight, or where it was last seen, else held.
@@ -440,7 +456,7 @@ impl Bot {
                 spoon,
             };
         } else {
-            if self.throw_at.is_some() && self.throw_at == self.room_thrown {
+            if self.throw_at.is_some_and(|at| self.room_done(at)) {
                 self.room_throws += 1;
             }
             if self.throw_at.is_some() && self.throw_at == self.retake_thrown {

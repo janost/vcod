@@ -2095,9 +2095,15 @@ mod tests {
         sv.game.module.bot_lobs = Default::default();
         assert_eq!(room(&sv, target), kept);
 
+        let d = &mut sv.game.module.driver;
+        assert!(d.nav.is_some() && !d.enemies.is_empty());
+        d.posts.fallen.push((script::TEAM_ALLIES, origin.into(), 0));
         sv.map_restart(&mut Redirect::log())
             .expect("the round restarts");
         assert_eq!(held(&sv), 0);
+        let d = &sv.game.module.driver;
+        assert!(d.enemies.is_empty() && d.posts.fallen.is_empty());
+        assert!(d.nav.is_some(), "the graph stays");
 
         // Filled by hand: the restart's bots stand wherever it put them.
         let fill = |sv: &Server| {
