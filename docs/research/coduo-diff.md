@@ -3418,12 +3418,15 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   (`cvars::registry::REGISTRY_V22`, `tools/capture_cvars.py` against the
   retail server, VERIFIED): the identity rows, `fs_basegame uo`, the vehicle
   and tracer cvars, `sv_night`, `sv_obituary`, `bg_nofatigue`,
-  `bg_lmg_yawcap`, `cg_hudcompassMaxRange`, `scr_allow_jeeps` and
+  `bg_lmg_yawcap`, `scr_allow_jeeps` and
   `scr_allow_tanks` (`S`, `L`, default 1). vcod adds `sv_master1..5`,
   `sv_master1` reading `master.cod.pm`, whose UO list is on port 20610;
-  retail UO has no `sv_master*` cvar (section 25). The mirror adds `bg_lmg_yawcap`, `bg_nofatigue`
-  and `cg_hudcompassMaxRange` to 1.5's set (VERIFIED, the gamestate's 155,
-  156, 165); systeminfo adds `sv_allowDownload`, `sv_night` and
+  retail UO has no `sv_master*` cvar (section 25). The mirror adds `bg_lmg_yawcap` and
+  `bg_nofatigue` to 1.5's set (VERIFIED, the gamestate's 155 and 156, both
+  names in `game.mp.uo.i386.so`). `cg_hudcompassMaxRange` is a script's: the
+  module does not hold the name, every stock gametype but the last `re.gsc`
+  (`pakuo06`) calls `makeCvarServerInfo` on it, and `re`'s table has no such
+  slot (VERIFIED, `mp_cassino-re-uo.txt`). Systeminfo adds `sv_allowDownload`, `sv_night` and
   `sv_obituary` to 1.5's rows (VERIFIED, configstring 1).
 - **Configstrings.** The server's table is the protocol's own layout
   (`Cod1Wire::cs`, section 7): every allocator, the mirror, the vote, the
@@ -4029,11 +4032,11 @@ a UO install:
   diffs the table after the load and 20 frames against
   `tests/fixtures/configstrings/<map>-<gametype>-uo.txt` (`--save-configstrings
   --capture-tag uo` beside `COD_VERSION=uo tools/run_server.sh <map> +set
-  g_gametype <gt>`; mp_cassino for `ctf`, `dom`, `hq`, mp_foy for `bas`, the
+  g_gametype <gt>`; mp_cassino for `ctf`, `dom`, `hq`, `re`, mp_foy for `bas`, the
   first stock maps whose arena lists them). The model, alias and effect
   blocks are retail's minus the vehicles' entries in retail's order; the
   shader and hint string blocks match once the vehicles' (`GMI_VEHICLE_*`,
-  `fire_ready_shell`) are set aside. All four match (VERIFIED, the gate).
+  `fire_ready_shell`) are set aside. All five match (VERIFIED, the gate).
 - `gametypes_ab`'s `uo_*` tests run `client-probes/probe_<gt>` as the
   gametype with two `--save-scripted` probes, allies then axis, and compare
   every view (commands, sounds, HUD, objectives, scoreboard, roster,
