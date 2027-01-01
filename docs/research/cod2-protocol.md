@@ -5060,7 +5060,9 @@ Hz frame), snapshots came back the second the link did, 120 sequence numbers
 counted lost, and nothing reset; down for 15 s under `VCOD_COD2_TIMEOUT=8`
 ended `EXE_ERR_SERVER_TIMEOUT` 8 s in. vcod-server gave the same.
 
-vcod: `Cod2Session::interrupted`, drawn by `cod2_hud::connection_interrupted`;
+vcod: `Cod2Session::interrupted`, which looks back over retail's 1397 ms and not
+over 128 of its own cmds (`cod11-hud-protocol.md` 9.16.1), drawn by
+`cod2_hud::connection_interrupted`;
 `SilentFrames`; a packet goes even with no new cmd, its newest cmd again, at
 most at the off-LAN pace. Trap: sending only on a new cmd stops the packets 5
 s into an outage (the held clock), and the server hears nothing after the link
@@ -5283,7 +5285,7 @@ and leaves a `Cursor` (`cg.snap`, `cg.nextSnap`, `processedSnapshotNum`), and
 (`None` when they are one), `time_ms` as `cg.time` and `frac`. The events are
 those of every snapshot the walk took for `cg.nextSnap` (`NetView::passed`); the
 sound cues and the predicted playerstate ride the frame's `snap`;
-`Cod2Session::interrupted` reads its `prev`.
+`Cod2Session::interrupted` reads its `snap`.
 `the_cgame_lerps_the_pair_around_its_time` and
 `lost_inactive_and_restarted_snapshots` pin the walk. Keeping only the newest
 two holds any drawn time before the older of them (the last column below).

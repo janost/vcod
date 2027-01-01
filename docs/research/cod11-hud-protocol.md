@@ -2871,6 +2871,25 @@ right after the vote lines (`0x30018120`). VERIFIED (the instructions).
 vcod: `CmdRing::interrupted`, drawn by `hud::connection_interrupted`, never in
 a demo.
 
+#### 9.16.1 The look back in ms
+
+Retail makes a cmd a frame, so the oldest one's age is its frame times the cmds
+behind it. VERIFIED (the instructions): every client registers `com_maxfps` 85
+and waits `1000 / com_maxfps` whole ms a frame, 11 ms (1.1 0x438040, 1.5
+0x43a3d0 and UO 0x43c580, `cod11-demos.md`; CoD2 `CoD2MP_s.exe` 0x4340d1,
+0x434fd3; CoD4 `iw3mp.exe` 0x4feada, 0x4fff6d).
+
+| Game | Cmds behind the newest | At 11 ms | vcod's own cmds |
+|---|---|---|---|
+| 1.1 | 63 | 693 ms | 8 ms, 504 ms |
+| 1.5, UO, CoD2 | 127 | 1397 ms | 8 ms, 1016 ms |
+| CoD4 | 127 | 1397 ms | one a frame, 508 ms at 250 a second |
+
+vcod's cmds come at another rate, and a count of them drew the message at a ping
+where a retail player sees none. So `play::cmds::interrupted` looks back over
+retail's ms on every game, at any frame rate. A retail player who raises
+`com_maxfps` gets the message earlier; vcod does not follow that.
+
 ### 9.17 `cg_hudAlpha`
 
 Default `"1.0"`, flags 1 (records: 1.1 `0x30074ae0`, 1.5 `0x30076ae0`, UO
