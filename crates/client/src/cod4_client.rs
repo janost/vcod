@@ -122,6 +122,8 @@ struct LevelState {
     /// `CG_ScanForCrosshairEntity`'s target and its times.
     crosshair: crate::cod4_crosshair::CrosshairTarget,
     names: crate::cod4_names::OverheadNames,
+    /// The entities a snapshot stopped naming, until their marks are freed.
+    gone: Vec<u32>,
     /// The depth of field the sight eases from frame to frame.
     dof: crate::cod4_dof::ViewDof,
 }
@@ -877,7 +879,7 @@ impl Cod4Client {
         time: f64,
         r: &mut Renderer,
     ) {
-        let gone: Vec<u32> = self.session.take_gone(self.time).collect();
+        let gone = std::mem::take(&mut self.level.gone);
         let state = |n: u32| {
             let (drawn, instances) = &self.marked;
             let d = drawn.iter().find(|d| d.number == n)?;
@@ -1974,6 +1976,9 @@ impl Cod4Client {
         self.drawn_names.borrow_mut().clear();
         self.draw_dynents(cx, scene, &mut instances);
         let bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
+        let gone: Vec<u32> = self.session.take_gone(self.time).collect();
+        self.players.left(&gone);
+        self.level.gone.extend(gone);
         let posed = self.pose_bodies(cx, scene, cam, &mut instances);
         drop(bodies);
         self.vehicles.begin();

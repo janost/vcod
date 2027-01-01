@@ -270,12 +270,11 @@ pub const SYSTEMINFO_V6: &[&str] = &[
 /// registers differently, captured the same way off the retail UO server
 /// on mp_cassino (`tools/capture_cvars.py`, 2026-10-14;
 /// docs/research/coduo-diff.md, "Server"). Left out as for 1.5: the
-/// script-created `ui_*` rows and `net_qport`.
+/// script-created `ui_*` and `cg_hudcompassMaxRange` rows and `net_qport`.
 pub const REGISTRY_V22: &[(&str, &str, &str)] = &[
     ("bg_lmg_yawcap", "", "55"),
     ("bg_nofatigue", "C", "0"),
     ("cg_atmos", "", "-1"),
-    ("cg_hudcompassMaxRange", "", "0"),
     ("fs_basegame", "I", "uo"),
     ("g_inactivityspectator", "", "0"),
     ("g_scriptMap", "", ""),
@@ -308,13 +307,9 @@ pub const REGISTRY_V22: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Mirror rows UO adds to 1.5's, with the values the UO gamestate carries
-/// (`crates/common/tests/fixtures/net/gamestate-uo.bin`, 155, 156, 165).
-pub const MIRRORED_V22: &[(&str, &str)] = &[
-    ("bg_lmg_yawcap", "55"),
-    ("bg_nofatigue", "0"),
-    ("cg_hudcompassMaxRange", "0"),
-];
+/// Mirror rows UO's game module adds to 1.5's, with the values the UO gamestate carries
+/// (`crates/common/tests/fixtures/net/gamestate-uo.bin`, 155, 156).
+pub const MIRRORED_V22: &[(&str, &str)] = &[("bg_lmg_yawcap", "55"), ("bg_nofatigue", "0")];
 
 /// The UO rows configstring 1 carries beside 1.5's (the UO gamestate's
 /// systeminfo).

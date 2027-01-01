@@ -419,7 +419,7 @@ impl ScriptBlast4 {
             return None;
         }
         let ps = script_state(host, slot)?;
-        let brushes = host.cod4().trace_brushes.clone();
+        let brushes = host.cod4().brushes.clone();
         let now = host.level_time_ms;
         let b = &self.blast;
         let (damage, push) = client_reach(host, cx, &brushes, b, slot, &ps, now, MASK_RADIUS_LOS)?;
@@ -427,7 +427,7 @@ impl ScriptBlast4 {
     }
 
     pub fn heli(&self, host: &mut GameHost, cx: &mut Cx, id: EntId) -> Notifies {
-        let brushes = host.cod4().trace_brushes.clone();
+        let brushes = host.cod4().brushes.clone();
         let Some((damage, push)) = heli_reach(host, &brushes, &self.blast, id) else {
             return Vec::new();
         };
@@ -453,7 +453,7 @@ impl ScriptBlast4 {
         if !host.script_takedamage.contains(&id) {
             return Vec::new();
         }
-        let brushes = host.cod4().trace_brushes.clone();
+        let brushes = host.cod4().brushes.clone();
         let Some((damage, push)) = entity_reach(host, cx, &brushes, &self.blast, id) else {
             return Vec::new();
         };
@@ -613,7 +613,8 @@ PROBE radius done";
     /// target past it, and takes the blast by its physics bounds once open to damage.
     #[test]
     fn script_radius_damage_reaches_what_retails_reaches() {
-        let Some(mut level) = crate::game::cod4::level::probe_level(std::path::Path::new(&*PROBE))
+        let Some(mut level) =
+            crate::game::cod4::level::probe_level("mp_crash", std::path::Path::new(&*PROBE))
         else {
             return;
         };

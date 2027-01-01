@@ -3467,9 +3467,19 @@ drives under the fields (`playerstate/mp_peaks-tdm-slope-8ms-jeep-closespeed-uo.
   hit at 18500 that used to part it). After the exit the fall off the
   dismount spot runs 3 u/s slow from its first frame (z velocity -34 where
   retail has -37 at `commandTime` 33432, the same six cmds) and lands 0.6
-  higher with no slide; not read. The tank's drive matches through to its
-  end, the track clock's part at 27200 included (17.5). `vehicle_ab`
-  names the jeep's tail as a gap.
+  higher with no slide. The cause is the exit spot, 7e-5 lower than
+  retail's (53.125397, retail 53.125465): `PmoveSingle`'s tail turns a move
+  shorter than half its velocity into the velocity, and the first cmd of a
+  fall from rest is an exact tie, which the last bits of the height decide
+  (cod11-mantle.md, "The tail of the default arm"). Ours goes on with -4
+  after that cmd. VERIFIED (replay, each cmd logged). Retail goes on with
+  -7. INFERRED (its -37 five cmds on). The spot is low because the jeep is:
+  its x parts from retail's by 2e-4 at 18300, 200 ms ahead of the hit of
+  17.5, and keeps the difference. VERIFIED (replay against the capture's
+  floats); why it parts there is not read.
+  The tank's drive matches through to its end, the track clock's part at
+  27200 included (17.5). `vehicle_ab` names each field of the jeep's tail as
+  a gap.
 
 ### 17.2 `getWheelSurface(name)`
 

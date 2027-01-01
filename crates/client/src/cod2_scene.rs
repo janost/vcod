@@ -12,7 +12,7 @@ use vcod_cod2::net::events::{
 };
 use vcod_cod2::net::flags::{EF_FIRING, EF_TURRET_STANCE};
 use vcod_cod2::net::protocol::PROTOCOL_118;
-use vcod_cod2::net::{ConfigStrings, EntityView, Frame};
+use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::player::{BodyFrame, Character};
 use vcod_cod2::{es, ps};
 use vcod_common::net::FogParams;
@@ -638,6 +638,11 @@ impl Cod2Draw {
         let dt = self.last_ms.map_or(0, |l| (now - l).max(0));
         self.last_ms = Some(now);
         (now, dt, frame.snap.server_time.raw())
+    }
+
+    /// Ahead of the frame's draw, each snapshot it went through.
+    pub fn pass(&mut self, snap: &SnapshotView) {
+        self.players.pass(snap);
     }
 
     /// The CPU half of [`Self::draw`], for the headless probe: no model is uploaded.

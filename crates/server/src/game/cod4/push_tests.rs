@@ -67,7 +67,7 @@ impl Slab {
 
     fn origin(&mut self) -> Vec3 {
         let id = self.id.0;
-        let brushes = &self.run.level().brushes;
+        let brushes = self.run.level().brushes();
         brushes.iter().find(|b| b.entity == id).unwrap().origin
     }
 

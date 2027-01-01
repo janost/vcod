@@ -481,9 +481,9 @@ fn abs_bounds_with_atom(
     offset_bounds(origin, mins, maxs)
 }
 
-/// The candidate box retail hands `trap_EntitiesInBox`, taken around the
-/// client's origin rather than around its clip box
-/// (docs/research/cod11-gsc-object-model.md section 22).
+/// The candidate box retail hands `trap_EntitiesInBox`, around the client's origin rather than its
+/// clip box (docs/research/cod11-gsc-object-model.md 22); `SpawnRules::touch_grows_link_box` is
+/// CoD4 1.7's.
 pub(crate) const TOUCH_BOX: [f32; 3] = [40.0, 40.0, 52.0];
 
 /// `box_contacts_hulls` for the capsule retail makes of a client's box (`SVF_CAPSULE`; object model
@@ -509,13 +509,13 @@ pub(crate) fn capsule_contacts_hulls(
 /// against the trigger's brushes. A trigger with no brushes keeps its box.
 pub fn touched(host: &mut GameHost, cx: &mut Cx, slot: usize, origin: [f32; 3]) -> Vec<EntId> {
     let origin_atom = cx.intern_folded("origin");
-    let candidate = offset_bounds(
-        origin,
-        [-TOUCH_BOX[0], -TOUCH_BOX[1], -TOUCH_BOX[2]],
-        TOUCH_BOX,
-    );
     let (mins, maxs) = host.client_box(slot);
     let exact = offset_bounds(origin, mins, maxs);
+    let candidate = match host.profile.spawn.touch_grows_link_box {
+        // The link grows the clip box by 1.
+        Some(by) => (exact.0.map(|v| v - 1.0 - by), exact.1.map(|v| v + 1.0 + by)),
+        None => offset_bounds(origin, TOUCH_BOX.map(|v| -v), TOUCH_BOX),
+    };
     let ids: Vec<EntId> = host
         .area
         .entities_in_box(candidate.0, candidate.1, CONTENTS_TOUCH_MASK)

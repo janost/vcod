@@ -891,6 +891,17 @@ the key is up, and a key held for 3.5 s is one swing. The client predicts from
 the snapshot's flags, so a server that leaves the bit out makes it start
 another swing with each snapshot.
 
+VERIFIED (disassembly): the clear sits behind the same gates as the swing, so
+a key that comes up while `weaponDelay` runs stays latched until the delay is
+over. 1.1d tests `meleeDamage`, the expired flag and `weaponDelay` with the
+reload states (0x38f74..0x38fb7), then the key (0x38fbd), and clears at
+0x38fc5 or sets at 0x38fde. 1.5b has the same order and the same bit (0x301a4:
+clear 0x30278, test 0x30292, set 0x302b7). So does UO (0x36fb7: 0x3711c,
+0x37136, 0x37176), with its own gates ahead (`coduo-movement.md` 6) and the
+sprint's between the test and the set. The 1.1 melee capture shows it: the key
+is up at command time 12282, 34 ms before the delay ends, and `pm_flags` still
+reads 0x41000.
+
 What the retail melee capture read off this path is in 1.14.
 
 ### 1.11 Grenades in the same machine
@@ -7182,8 +7193,9 @@ floats into `apos.trBase` and `r.currentAngles` with no wrap). VERIFIED,
 skyrocket`): a rocket fired 80 degrees up with `trDelta` (344, 350, 2756)
 went out with `apos.trBase` (280.09662, 45.49534, 0): `vectoangles`' pitch,
 down positive and wrapped into [0, 360), not Q3's -79.9.
-`missile_edge_ab::launch_angles_match_retail_on_1_1` holds ours within the panzerfaust's 3.5 degree `adsSpread` of it (each server
-draws the spread off its own RNG). VERIFIED, `game.mp.uo.i386.so`: UO's
+`missile_edge_ab::launch_angles_match_retail_on_1_1` pins that `trDelta`, since
+each server draws the spread off its own RNG, and gets the same angles.
+VERIFIED, `game.mp.uo.i386.so`: UO's
 `fire_rocket` calls `vectoangles` (0x5ff25) on `s.pos.trDelta` after the
 three `fistp`s that truncate it (0x5fe8c..0x5fecc), then `G_SetAngle`
 (0x5ff3c). VERIFIED, `net/snapshots-uo-bazooka.bin`: `trDelta` (2799, 22,
@@ -8662,7 +8674,7 @@ INFERRED: `G_CheckHitTriggerDamage`'s `trap_SightTraceToEntity(start, 0,
 0, end, ent, -1)` clips the segment against the copy alone, and a round's
 end, backed off the world's face, does not reach the same face in a copy
 at the same place. VERIFIED, the same probe on retail UO, 2026-11-14:
-the same lines (`a_round_on_a_script_spawned_trigger_damage_matches_retail_uo`).
+the same lines (`a_round_on_a_script_spawned_trigger_damage_matches_retail`).
 
 **Left open** (not captured): none of the walks. The tank shell on the
 belltower was captured on 2026-11-28 (14.8.3). A grenade blast's charges were open until the 2026-11-28 retake
@@ -8745,7 +8757,7 @@ in the stream shows.
 VERIFIED, `client-probes/probe_dmgspawnshot.gsc` with `probe_fine` on
 mp_carentan, the kar98k client of 14.8's sixth test, 2026-11-26
 (`dmgtrig_ab.rs`, `a_round_on_a_world_copy_a_sixteenth_off_matches_retail`
-and `a_round_on_a_world_copys_wall_matches_retail{,_uo}`). A round's end
+and `a_round_on_a_world_copys_wall_matches_retail`). A round's end
 sits 0.125 off the world face it strikes (the trace's
 `SURFACE_CLIP_EPSILON` back-off), and the spawned trigger's world copy is
 moved by sixteenths of a unit about it:

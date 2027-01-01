@@ -395,8 +395,9 @@ impl NetView {
     }
 
     /// Every snapshot past message `after` up to `last` that `CL_GetSnapshot` still returns, oldest
-    /// first: the cgame takes each for its `cg.nextSnap` on the way.
-    pub fn passed(&self, after: i32, last: i32) -> impl Iterator<Item = &SnapshotView> {
+    /// first: the cgame takes each for its `cg.nextSnap` on the way. `last` alone the first time.
+    pub fn passed(&self, after: Option<i32>, last: i32) -> impl Iterator<Item = &SnapshotView> {
+        let after = after.unwrap_or(last.saturating_sub(1));
         self.chain()
             .filter(move |s| s.message_num > after && s.message_num <= last)
             .filter(|s| self.readable(s))

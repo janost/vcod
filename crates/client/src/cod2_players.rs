@@ -10,7 +10,9 @@ use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer}
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use std::rc::Rc;
-use vcod_cod2::net::flags::EF_TELEPORT_BIT;
+use vcod_cod2::net::SnapshotView;
+use vcod_cod2::net::events::{ET_CORPSE, ET_PLAYER};
+use vcod_cod2::net::flags::{EF_TELEPORT_BIT, PMF_FIRST_PERSON};
 use vcod_cod2::player::{
     BodyFrame, Character, GunFrame, PlayerAnimSet, PlayerBody, PlayerRig, PosedPlayer, RigParts,
     gunner_placement, posed,
@@ -74,6 +76,8 @@ pub struct Cod2Players {
     defaults: HashMap<i32, Option<Character>>,
     handles: HashMap<String, Option<ModelHandle>>,
     bodies: HashMap<u32, Body>,
+    /// The bodies of the last snapshot and the one the view was in, with their teleport bits.
+    listed: HashMap<u32, i32>,
     /// A gun model's `tag_aim` and `tag_weapon`.
     gun_tags: HashMap<String, Option<(Vec3, Vec3)>>,
     /// Each entity's rig as last drawn (`None` when it did not build), its key and its `tag_flash`,
@@ -96,10 +100,33 @@ impl Cod2Players {
     pub fn next_map(&mut self) {
         self.handles.clear();
         self.bodies.clear();
+        self.listed.clear();
         self.held.clear();
         self.muzzles.clear();
         self.tags.clear();
         self.placed.clear();
+    }
+
+    /// Each snapshot `cg.nextSnap` went through: a body the last one did not list, or with another
+    /// teleport bit, is reset (cod2-protocol.md 18.5), which the next [`Self::posed`] does.
+    pub fn pass(&mut self, snap: &SnapshotView) {
+        let ps = &snap.ps;
+        let view =
+            (ps.pm_flags & PMF_FIRST_PERSON != 0).then_some((ps.client_num as u32, ps.eflags));
+        let now = (snap.entities.iter())
+            .filter(|e| matches!(e.etype, ET_PLAYER | ET_CORPSE))
+            .map(|e| (e.number, e.eflags))
+            .chain(view)
+            .map(|(n, eflags)| (n, eflags & EF_TELEPORT_BIT))
+            .collect();
+        let was = std::mem::replace(&mut self.listed, now);
+        for (n, bit) in &self.listed {
+            if was.get(n) != Some(bit)
+                && let Some(b) = self.bodies.get_mut(n)
+            {
+                b.body.teleport = None;
+            }
+        }
     }
 
     /// `snapshot_ms` is the newest snapshot's `serverTime`, the clock a body's anim rate is
@@ -424,7 +451,7 @@ pub(crate) fn place_gunner(
         frame.origin = Vec3::new(g.origin.x, g.origin.y, frame.origin.z);
         frame.angles = [0.0, g.yaw(), 0.0];
     }
-    body.turret = Some((g.node, g.rows));
+    body.place_turret(g.node, g.rows);
 }
 
 /// `tag_flash`, `j_head` and `tag_brass`, in that order.
@@ -480,8 +507,8 @@ mod tests {
         let cs = cs_weapons("mg42_bipod_stand_mp");
         let weapons = LevelWeapons::read(&fs, &cs);
         let mut players = Cod2Players::default();
-        let (mut checked, mut moved) = (0, 0);
-        for pair in rows.windows(2) {
+        let (mut checked, mut moved, mut fades) = (0, 0, 0);
+        for (pair, now) in rows.windows(2).zip((1000..).step_by(50)) {
             let (before, (ef, legs, at, _)) = (pair[0], pair[1]);
             if ef & 0x300 == 0 || before.0 & 0x300 == 0 {
                 continue;
@@ -506,14 +533,24 @@ mod tests {
                     barrel: before.3,
                 }),
             };
-            let posed = players.posed(&weapons, &fs, &[view], 1000, 50, 1000);
+            let frame = view.frame;
+            let posed = players.posed(&weapons, &fs, &[view], now, 50, now);
             let drawn = posed[0].2.transform.w_axis.truncate();
             let off = (drawn - at).truncate().length();
             assert!(off < 0.05, "{drawn} vs retail {at}, off {off}");
             checked += 1;
             moved += usize::from((before.2 - at).truncate().length() > 0.5);
+            // Aiming and firing play a group each, both blended by rows while one fades out.
+            let set = players.anims.as_ref().unwrap().as_ref().unwrap();
+            let body = &players.bodies[&3].body;
+            let legs = &body.leaves(set, &fs, &frame, now, false).unwrap()[0].1;
+            let bare = |t: &LeafTree| matches!(t, LeafTree::Leaf(l) if l.clip.contains("gunner"));
+            assert!(!legs.iter().any(bare), "one clip for a group at {now}");
+            let groups = legs.iter().filter(|t| matches!(t, LeafTree::Node(..)));
+            fades += usize::from(groups.count() == 2);
         }
         assert!(checked > 100 && moved >= 3, "{checked} {moved}");
+        assert!(fades >= 10, "{fades} pictures of a fade");
     }
 
     #[test]
@@ -654,12 +691,46 @@ mod tests {
 
         // The legs' yaw off the view, a frame each.
         let mut watched = players[1].clone();
-        for (t, yaw, bit, turned, case) in [
-            (1350, 200.0, 0, false, "back in the view"),
-            (1400, 90.0, 0, true, "turning in it"),
-            (1450, 0.0, 2, false, "teleported"),
-            (1500, 0.0, 2, false, "standing there"),
+        // His teleport bit in each snapshot the frame went through, `None` without him.
+        let snap = |bit: Option<u32>| {
+            let him = bit.map(|bit| {
+                let mut e = vcod_cod2::net::EntityState2::null(3);
+                e.f[vcod_cod2::es!("eType")] = ET_PLAYER as u32;
+                e.f[vcod_cod2::es!("eFlags")] = bit;
+                vcod_cod2::net::EntityView::new(&e)
+            });
+            SnapshotView {
+                message_num: 0,
+                server_time: vcod_common::net::Msec::ZERO,
+                snap_flags: 0,
+                ps: vcod_cod2::net::PlayerView::new(&Default::default(), 0),
+                entities: him.into_iter().collect(),
+                clients: Vec::new(),
+            }
+        };
+        for (t, yaw, passed, turned, case) in [
+            (1350, 200.0, &[Some(0)][..], false, "back in the view"),
+            (1400, 90.0, &[Some(0)], true, "turning in it"),
+            (1450, 0.0, &[Some(2)], false, "teleported"),
+            (1500, 0.0, &[], false, "standing there"),
+            (
+                1510,
+                90.0,
+                &[None, Some(2)],
+                false,
+                "gone and back in one frame",
+            ),
+            (1520, 180.0, &[Some(2)], true, "turning again"),
+            (
+                1530,
+                90.0,
+                &[Some(0), Some(2)],
+                false,
+                "teleported twice in one",
+            ),
         ] {
+            passed.iter().for_each(|&bit| scene.pass(&snap(bit)));
+            let bit = passed.last().map_or(2, |b| b.unwrap() as i32);
             watched.frame.angles = [0.0, yaw, 0.0];
             watched.frame.eflags = bit;
             scene.posed(&none, &fs, std::slice::from_ref(&watched), t, 50, t);

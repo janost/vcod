@@ -1702,24 +1702,26 @@ impl Cod2Session {
         level.fx.level_effects(cs, &level.weapons, fs)
     }
 
+    /// The snapshots the frame went through, oldest first, until [`Self::take_events`] played them.
+    pub fn passed(&self) -> impl Iterator<Item = &SnapshotView> {
+        let next = self.drawn().map(|f| f.snap.message_num);
+        next.into_iter()
+            .flat_map(|n| self.view.passed(self.level.events.last, n))
+    }
+
     /// Each event once, of every snapshot the frame went through.
     pub fn take_events(&mut self) -> Vec<Event2> {
         // The move's own events come off the prediction instead.
         self.level.events.predicting = self.level.predicted.is_some();
         // `CG_SetNextSnap` (Mac 0x1dee08) checks a snapshot's events as it
         // becomes `cg.nextSnap`.
-        let next = self
-            .render_time()
-            .and_then(|t| self.view.frame(t))
-            .map(|f| f.snap);
+        let next = self.drawn().map(|f| f.snap.message_num);
         let events = &mut self.level.events;
-        let mut out = match (next, events.last) {
-            (Some(next), Some(last)) => (self.view.passed(last, next.message_num))
-                .flat_map(|s| events.transition(s))
-                .collect(),
-            (Some(next), None) => events.transition(next),
-            (None, _) => Vec::new(),
-        };
+        let last = events.last;
+        let mut out = Vec::new();
+        for s in next.into_iter().flat_map(|n| self.view.passed(last, n)) {
+            out.extend(events.transition(s));
+        }
         out.append(&mut self.level.predicted_events);
         if let Some(f) = self.frame()
             && f.snap.ps.pm_flags & PMF_FIRST_PERSON != 0

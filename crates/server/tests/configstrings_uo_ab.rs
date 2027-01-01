@@ -157,6 +157,7 @@ fn the_configstring_tables_match_uo_s_gametypes() {
         ("mp_cassino", "ctf"),
         ("mp_cassino", "dom"),
         ("mp_cassino", "hq"),
+        ("mp_cassino", "re"),
         ("mp_foy", "bas"),
     ] {
         let Some(fs) = vcod_common::testing::uo_fs() else {

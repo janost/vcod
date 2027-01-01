@@ -4,6 +4,12 @@ use vcod_common::collision::CollisionWorld;
 use vcod_common::patch::{Arith, TraceBuild};
 use vcod_server::Server;
 
+/// The paks of each CoD1 game at `COD_DIR`: 1.1's at a 1.1 install, 1.5's and UO's at a UO one.
+pub fn each_game() -> impl Iterator<Item = vcod_common::pk3::Pk3Fs> {
+    let pickers = [vcod_common::testing::game_fs, vcod_common::testing::uo_fs];
+    pickers.into_iter().filter_map(|open| open())
+}
+
 pub fn cfg(map: &str, gametype: &str) -> vcod_server::ServerConfig {
     vcod_server::ServerConfig {
         map: map.into(),

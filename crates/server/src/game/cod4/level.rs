@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::Vec3;
@@ -322,8 +323,6 @@ pub struct Cod4Level {
     pub(super) combat: super::combat::Combat4,
     /// The movement dvars ([`Self::sync_rules`]).
     pub rules: Rules,
-    /// The brush entities pmove clips, as the last frame left them.
-    pub(super) brushes: Vec<Brush4>,
     /// Each snapshot round's entities by level time, newest first, with
     /// the numbers of its temp entities each client may not see: the
     /// killcam's look back (`SV_ArchiveSnapshot`'s cached entities).
@@ -431,7 +430,6 @@ impl Cod4Level {
             clip: zones.clip.clone(),
             combat: super::combat::Combat4::new(zones.bodies.clone(), n),
             rules,
-            brushes: Vec::new(),
             mantle_blocks: Default::default(),
             gun_events: Default::default(),
             entity_history: std::collections::VecDeque::new(),
@@ -454,9 +452,9 @@ impl Cod4Level {
         self.level_time
     }
 
-    /// The brush entities pmove clips, as the last frame left them.
-    pub fn brushes(&self) -> &[Brush4] {
-        &self.brushes
+    /// The brush entities every trace clips.
+    pub fn brushes(&self) -> &Rc<Vec<Brush4>> {
+        &self.rt.host.cod4().brushes
     }
 
     /// `level.previousTime` (0x836f8b0), what a missile's move this frame
@@ -768,7 +766,7 @@ impl Cod4Level {
                 let world = Cod4Clip {
                     clip,
                     bodies: &bodies,
-                    brushes: &self.brushes,
+                    brushes: self.brushes(),
                 };
                 let r = Vec3::splat(8.0);
                 let tr = pmove::PmWorld::trace(
@@ -916,10 +914,11 @@ impl Cod4Level {
             .defs
             .get(ps.weapon as usize)
             .map_or(pmove::WeaponMove::NONE, |d| d.mv);
+        let brushes = self.rt.host.cod4().brushes.clone();
         let world = Cod4Clip {
             clip,
             bodies: &bodies,
-            brushes: &self.brushes,
+            brushes: &brushes,
         };
         let armed = state != SessionState::Spectator;
         // `r.maxs` as the last cmd left them, what a blockage copies.
@@ -1165,7 +1164,7 @@ impl Cod4Level {
         // The corpses' moves (`G_RunCorpse`, cod4-combat.md 5.2): their numbers precede a mover's.
         self.run_corpses();
         self.run_entities(now_ms);
-        self.brushes = self.brush_entities();
+        self.rt.host.cod4_mut().brushes = Rc::new(self.brush_entities());
         // The body queue's thinks (`BodyEnd`, cod4-combat.md 5).
         self.rt
             .host
@@ -1184,7 +1183,6 @@ impl Cod4Level {
         let bodies = self.bodies(usize::MAX);
         let c4 = self.rt.host.cod4_mut();
         c4.trace_bodies = bodies;
-        c4.trace_brushes = self.brushes.clone();
         _p = crate::tick_profile::phase("frame/mantle and hud");
         self.mantle_blocks.run(&mut self.rt, self.level_time);
         self.update_objectives();
@@ -2415,15 +2413,15 @@ fn edge_notifies(ps: &PlayerState, seen: &mut super::FrameEdges) -> [Option<&'st
     out
 }
 
-/// mp_crash with `probe`'s `war.gsc` as the gametype's script and no client, a frame past the load
+/// `map` with `probe`'s `war.gsc` as the gametype's script and no client, a frame past the load
 /// so the brush entities clip. No `_gameobjects` pass deletes the S&D objectives. `None` without
 /// `COD4_DIR`.
 #[cfg(test)]
-pub(crate) fn probe_level(probe: &std::path::Path) -> Option<Cod4Level> {
+pub(crate) fn probe_level(map: &str, probe: &std::path::Path) -> Option<Cod4Level> {
     let install = vcod_cod4::testing::cod4_install()?;
     let mut sv = crate::cod4::Cod4Server::new(
         crate::cod4::Cod4Config {
-            map: "mp_crash".into(),
+            map: map.into(),
             gametype: "war".into(),
             hostname: "vcod".into(),
             max_clients: 8,

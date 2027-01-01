@@ -1000,6 +1000,12 @@ height)` at an offset from a standing player.
 
 The `"trigger"` notify comes with each of these but under a negative radius,
 whose link box is inside out and is never listed, and on CoD2 at 69.9 up.
+CoD2's `G_TouchTriggers` lists what meets 40, 40 and 52 about the player's origin
+(cod11-gsc-object-model.md 22). CoD4 1.7's takes his link box, `r.absmin` and
+`r.absmax` (+0x124, +0x130), less and plus 20 (0x80a5378..0x80a53b9, the float at
+0x8209654), and the link grew it by 1 (cod4-combat.md 6.2.1): 91 up for a standing
+player, 71 crouched, 51 prone. VERIFIED (the instructions). Either way the contact
+decides then. vcod: `SpawnRules::touch_grows_link_box`.
 
 `GScr_Spawn` (0x81112bc) reads the class, the origin and the flags and ignores
 what follows; only `SP_trigger_radius` reads two more. VERIFIED (live):
