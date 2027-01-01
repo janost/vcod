@@ -176,7 +176,7 @@ fn clip_map_t<R: BufRead>(w: &mut W<R>) -> Result<ClipMap> {
     // The render world's dpvs planes, when it loaded first.
     (c.at.planes, c.planes) = w.shared_at(s.ptr(12), 4, 0x14 * n(8), "planes", Keep::Collision)?;
     if w.inline_only(s.ptr(20), 4)? {
-        let a = w.load(0x50 * n(16))?;
+        let a = w.load(0x50 * limit("clipped static models", n(16), 1 << 18)?)?;
         for i in 0..n(16) {
             let e = a.elem(i, 0x50);
             let m = xmodel(w, e.ptr(4), e.slot(4))?;
