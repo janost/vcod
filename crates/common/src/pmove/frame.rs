@@ -92,7 +92,7 @@ pub fn pmove(
     if ps.rules == MoveRules::Uo {
         uo_prologue(ps, weapons);
     }
-    let input = &hold_still_sighted(ps, input);
+    let input = &hold_still(ps, input, ps.ads_active);
     head(ps, input, weapons, dt);
     let weapon_def = weapon::weapon_def(weapons, ps.weapon);
     let mut events = Vec::new();
@@ -111,6 +111,7 @@ pub fn pmove(
         // `PM_UpdateViewAngles` (0x340fc) runs ahead of the return, so a lean
         // carried onto the gun eases back.
         update_lean(ps, input, true, world, dt);
+        let input = &hold_still(ps, input, ps.prone_still);
         // The arm runs no ground trace (0x341b5..0x34276, turrets doc 5), so
         // no plane is left from the last one.
         lose_ground(ps);
@@ -139,6 +140,7 @@ pub fn pmove(
     cap_ladder_yaw(ps, world);
     update_prone_view(ps, input, world, dt);
     update_lean(ps, input, true, world, dt);
+    let input = &hold_still(ps, input, ps.prone_still);
     update_stance(ps, input, world, dt, &mut events);
     set_water_level(ps, world);
     ground_trace(ps, world, MASK_PLAYERSOLID, input);
@@ -234,6 +236,7 @@ fn linked_move(
     cap_ladder_yaw(ps, world);
     update_prone_view(ps, input, world, dt);
     update_lean(ps, input, true, world, dt);
+    let input = &hold_still(ps, input, ps.prone_still);
     // The arm's first store: `groundEntityNum` 1023, `pml.walking` and
     // `pml.groundPlane` 0.
     leave_ground(ps);
@@ -288,15 +291,16 @@ fn seat_move(
     }
 }
 
-/// Zeroes the cmd's moves under the sight flag on a prone body (1.1 0x33f48 tests `pm_flags` 0x21,
-/// 1.5 0x281ae the effective stance) and, on UO, on a deployed bipod (coduo-movement.md, 1 and 13).
-pub(super) fn hold_still_sighted(ps: &PlayerState, input: &PmInput) -> PmInput {
+/// Zeroes the cmd's moves on a prone body that is `held`: ahead of the spread and the view by the
+/// sight (1.1 0x33f48, 1.5 0x281ae), after them by [`PlayerState::prone_still`] (0x34191, 0x285c6).
+/// UO's deployed bipod is held in any stance (coduo-movement.md, 1 and 13).
+pub(super) fn hold_still(ps: &PlayerState, input: &PmInput, held: bool) -> PmInput {
     let prone = match ps.rules {
         MoveRules::V1_1 => ps.stance == Stance::Prone,
         MoveRules::V1_5 | MoveRules::Uo => ps.effective_stance() == Stance::Prone,
     };
     let mut input = *input;
-    if ps.ads_active && (prone || ps.deployed()) {
+    if held && prone || ps.deployed() {
         input.forward = 0.0;
         input.right = 0.0;
     }

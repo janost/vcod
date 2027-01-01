@@ -323,7 +323,7 @@ CoD4 1.7 has the function at 0x80561d0 (`pm_flags` 0x200) with eight calls:
 through 0x8063c1d), 0x8063c20 and 0x80650e4 (the pin). vcod has them all
 (`pin_prone`). VERIFIED (the instructions).
 
-CoD1 has the rule too, under `pm_flags` 0x400 (`cod11-combat.md` 10).
+CoD1 has the rule too, under `pm_flags` 0x400 (`cod11-combat.md` 10.1).
 
 ## 5. Friction, accelerate, the walk and the air
 

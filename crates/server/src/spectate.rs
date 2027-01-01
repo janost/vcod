@@ -8,7 +8,7 @@ use vcod_common::movetrace::{Body, CONTENTS_BODY, CONTENTS_CORPSE, MoveWorld};
 use vcod_common::net::flags::{
     EF_CROUCH, EF_DEAD, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND, EF_PRONE,
     PMF_BACKWARDS_RUN, PMF_DUCKED, PMF_JUMP_HELD, PMF_LADDER, PMF_MELEE_HELD, PMF_OWN_VIEW,
-    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_RESPAWNED,
+    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_PRONE_STILL, PMF_RESPAWNED,
 };
 pub use vcod_common::net::flags::{
     EF_TELEPORT_BIT, PM_DEAD, PM_DEAD_LINKED, PM_INTERMISSION, PM_NORMAL_LINKED, PM_SPECTATOR,
@@ -2673,6 +2673,11 @@ impl ClientSim {
                     PMF_PRONE_BLOCKED
                 } else {
                     0
+                }
+                | if self.ps.prone_still {
+                    PMF_PRONE_STILL
+                } else {
+                    0
                 };
             let jump_held = if self.ps.jump_latched {
                 PMF_JUMP_HELD
@@ -3100,6 +3105,96 @@ mod tests {
                 assert_eq!(w.field_i32(p, "pm_flags") & 0x1000 != 0, held, "{at}");
                 let back = vcod_common::pmove::predict::from_wire(p, &w, None);
                 assert_eq!(back.ps.melee_latched, held, "{at}");
+            }
+        }
+    }
+
+    /// A change of guns sets the flag and the next cmd clears it, so it stops nobody (combat doc 10.1).
+    #[test]
+    fn a_prone_player_with_forward_held_lies_still_while_his_gun_works() {
+        use vcod_common::pmove::weapon::*;
+        let gun = WeaponDef {
+            clip_size: 30,
+            fire_time: 0.3,
+            drop_time: 0.3,
+            raise_time: 0.3,
+            melee_damage: 50,
+            melee_delay: 0.1,
+            melee_time: 0.66,
+            ..WeaponDef::default()
+        };
+        let frag = WeaponDef {
+            weapon_type: "grenade".into(),
+            fuse_time: 4.0,
+            hold_fire_time: 0.6,
+            ..gun.clone()
+        };
+        let at_once = WeaponDef {
+            melee_delay: 0.0,
+            ..gun.clone()
+        };
+        let weapons = [
+            None,
+            Some(gun.clone()),
+            Some(frag),
+            Some(gun),
+            Some(at_once),
+        ];
+        let world = vcod_common::collision::test_world(&[]);
+        let swing = [WEAPON_MELEE_WINDUP, WEAPON_MELEE_RELAX];
+        for (what, weapon, buttons, then, held) in [
+            ("fires", 1, msg::BUTTON_ATTACK, 1, &[WEAPON_FIRING][..]),
+            ("throws", 2, msg::BUTTON_ATTACK, 2, &[WEAPON_FIRING]),
+            ("swings", 1, msg::BUTTON_MELEE, 1, &swing),
+            ("swings at once", 4, msg::BUTTON_MELEE, 4, &swing[1..]),
+            ("changes guns", 1, 0, 3, &[]),
+        ] {
+            for p in Cod1Wire::ALL {
+                let mut sim = standing_sim();
+                sim.ps.rules = pmove::MoveRules::for_protocol(p);
+                sim.ps.weapon = weapon;
+                sim.ps.weapons_held = 0b11110;
+                sim.ps.ammoclip.fill(30);
+                let (mut seen, mut flagged) = (0, 0);
+                for i in 0..100 {
+                    let t = 50 * (i + 1);
+                    let act = (40..60).contains(&i);
+                    let cmd = UserCmd {
+                        server_time: t,
+                        buttons: if act { buttons } else { 0 },
+                        wbuttons: msg::WBUTTON_PRONE,
+                        up: -127,
+                        forward: if i < 20 { 0 } else { 127 },
+                        weapon: if i < 40 { weapon } else { then },
+                        ..NULL_USERCMD
+                    };
+                    let (from, state) = (sim.ps.origin, sim.ps.weaponstate);
+                    sim.step(&cmd, 0.05, Some(MoveWorld::bare(&world)), &weapons);
+                    let at = format!("{what}, protocol {}, cmd {i}", p.transport.version);
+                    let speed = (sim.ps.origin - from).length() / 0.05;
+                    if held.contains(&state) {
+                        // Friction takes the rest of his crawl in the first cmd.
+                        assert!(speed < 2.0, "{at}, state {state}: {speed}");
+                        seen += 1;
+                    } else if i > 25 {
+                        assert!(speed > 20.0, "{at}, state {state}: {speed}");
+                    }
+                    let w = sim.to_wire(p, 0, t);
+                    let flag = w.field_i32(p, "pm_flags") & 0x400 != 0;
+                    let back = vcod_common::pmove::predict::from_wire(p, &w, None);
+                    assert_eq!(
+                        (flag, back.ps.prone_still),
+                        (sim.ps.prone_still, flag),
+                        "{at}"
+                    );
+                    flagged += usize::from(flag);
+                }
+                let want = if held.is_empty() {
+                    flagged == 2
+                } else {
+                    seen > 5
+                };
+                assert!(want, "{what}: held {seen} cmds, {flagged} with the flag");
             }
         }
     }

@@ -240,8 +240,11 @@ pub fn check_prone(world: &MoveWorld, q: ProneQuery) -> Option<ProneBody> {
 /// back throws it into the air, and the body takes the view's yaw (docs/research/cod11-mantle.md,
 /// "Prone").
 pub(super) fn enter_prone(ps: &mut PlayerState, input: &PmInput, world: &MoveWorld) {
-    // Retail tests the ADS flag here too, but a move clears it first, so a
-    // forward or back cmd always dives. 1.5 has no dive.
+    // A move key takes the sight (1.1 0x31cae, 1.5 in 0x232c4), so he crawls on without it.
+    if input.forward != 0.0 || input.right != 0.0 {
+        ps.ads_active = false;
+    }
+    // Retail tests the ADS flag here too, so a forward or back cmd always dives. 1.5 has no dive.
     if input.forward != 0.0 && ps.rules == MoveRules::V1_1 {
         ps.prone_dive = true;
         if ps.on_ground {

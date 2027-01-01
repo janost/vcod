@@ -188,9 +188,6 @@ fn trace_of(p: &Cod1Wire, s: &Sample, ms: i64) -> Trace {
     }
 }
 
-/// The one bit of `pm_flags` in the captures that vcod does not model (cod11-combat.md 10).
-const PMF_UNMODELLED: i32 = 0x400;
-
 /// Every retail sample's sight fraction, spread counter and `pm_flags` against ours of the
 /// same frame, the floats to the capture's print (4 and 2 decimals).
 fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
@@ -204,8 +201,7 @@ fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
             continue;
         };
         let (of, os) = (o.pos_frac.unwrap_or(f32::NAN), o.spread.unwrap_or(f32::NAN));
-        let flags = |t: &Trace| t.pm_flags.map(|f| f & !PMF_UNMODELLED);
-        let same_flags = r.pm_flags.is_none() || flags(r) == flags(o);
+        let same_flags = r.pm_flags.is_none() || r.pm_flags == o.pm_flags;
         if !((rf - of).abs() <= 0.00005 && (rs - os).abs() <= 0.005 && same_flags) {
             bad.push(format!(
                 "at {}ms retail fWeaponPosFrac {rf:.4} aimSpreadScale {rs:.2} pm=0x{:x} \
