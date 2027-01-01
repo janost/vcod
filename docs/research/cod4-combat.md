@@ -3209,3 +3209,35 @@ What the gates once listed, each closed:
   VERIFIED (the code, `fall_damage_is_1_7s_share_of_max_health`).
 - The bots judge a drop by 1.7's `bg_fallDamageMinHeight` 128 and
   `MaxHeight` 300 (cod4-pmove.md's dvar table), not CoD1's 256 and 480. VERIFIED (the code).
+
+## 17. Two players inside each other
+
+`StuckInClient` is 0x80a559e (`cod4_lnxded`), called at 0x80a6dca in `ClientEndFrame`
+(0x80a68b8) for a player with health above 0 (0x80a6dbd), after the cursor hints
+(0x80a6cea) and the copy onto the entity (0x80a6dae). VERIFIED (the instructions):
+
+- The caller needs `otherFlags` 4, `sessionState` 0 (`gclient` +0x2f64) and contents
+  0x2000000 or 0x4000000 (0x80a55af..0x80a55d1). A slot before or after him counts
+  with the same three, `inuse` and health; any other is passed over, and the first hit
+  ends the scan.
+- The two meet when `r.absmin` and `r.absmax` overlap, inclusive on all three axes, and
+  their `r.currentOrigin`s lie no further apart in x/y than the sum of the two
+  `r.maxs[0]` (0x80a5643..0x80a56f5). The link grew the boxes by 1 (6.2.1).
+- The push's direction is the other's origin less the caller's plus
+  `rand() / 2^31 * 2 - 1` on each axis (0x8194626), normalized on the x87 stack
+  (0x81915d8).
+- Each one's speed is `g_playerCollisionEjectSpeed` (25, 0 to 32000, 0x80b4b5a) with an
+  x/y velocity above 0, else 0. With both under 1e-4 (0x820aa04) each takes his
+  `ps.speed`.
+- The other gets the direction times his speed as his x/y velocity, the caller the
+  reverse of it, and both `pm_time` 300 and `pm_flags` 0x80 (0x80a57af..0x80a580c).
+
+Against CoD2's (`cod2-turrets.md` 14.2) the flag is 1.7's landing stun, 0x80 for 0x200,
+and nothing writes the caller's contents, so both stay solid on the wire. VERIFIED (the
+instructions, and the recordings' `solid`).
+
+VERIFIED (recordings off retail): two players set 4 units apart on mp_crash and
+mp_overgrown drift to 27 to 30 units in about a second, at 25 units a second each, and
+then stand.
+
+vcod: `Cod4Level::stuck_in_client` through `game::stuck` with `StuckRules::Cod4`.
