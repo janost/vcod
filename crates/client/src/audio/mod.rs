@@ -1702,6 +1702,35 @@ mod tests {
             assert_eq!(got, want, "protocol {}", p.transport.version);
         }
 
+        // Retail's refresh, 1.1's 0x44d250, 1.5's 0x4503c0 and UO's 0x4523c0.
+        let csv = "name,file,vol_min,vol_max,dist_min,dist_max,loop\nfire,a.wav,0.9,2.5,10,1000,looping\n";
+        for p in [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22] {
+            let mut a = silent(&fs, 0);
+            a.aliases_all = AliasTable::parse_csv(csv, "fire.csv");
+            a.set_protocol(p);
+            a.on_gamestate("mp_carentan");
+            let mut cs = vec![String::new(); 1200];
+            cs[p.cs.sounds() + 3] = "fire".to_string();
+            let at = |d: f32| (1..9).map(|n| (n, (3, Vec3::X * d))).collect();
+            let volumes = |a: &AudioSystem| -> Vec<f32> {
+                let ids = a.loops.entity.values().filter_map(|l| a.table.volume(l.id));
+                ids.map(|v| v / a.profile.volume_scale).collect()
+            };
+            a.set_loop_sounds(&fs, &cs, &at(100.0));
+            let first = volumes(&a);
+            assert!(first.iter().any(|&v| v > 1.0), "the start draws {first:?}");
+            a.set_loop_sounds(&fs, &cs, &at(100.0));
+            let version = p.transport.version;
+            let low = |v: &f32| (v - 0.9).abs() < 1e-6;
+            let next = volumes(&a);
+            assert!(
+                next.len() == 8 && next.iter().all(low),
+                "protocol {version}: {next:?}"
+            );
+            a.set_loop_sounds(&fs, &cs, &at(1001.0));
+            assert_eq!(a.table.len(), 0, "protocol {version}: past dist_max");
+        }
+
         // The entity leaves the snapshot; live stops arrive this way
         // (research doc, section 9).
         a.set_loop_sounds(&fs, &cs, &BTreeMap::new());

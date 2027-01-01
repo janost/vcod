@@ -172,8 +172,14 @@ contain only alphanumerics and `_` (`FUN_00432a20` @ `0x432a20`, warning
 
 ### 1d. `loadspec`
 
-`VERIFIED` from `FUN_00432d20` @ `0x432d20` (this-pointer = the lowercased map
-name, argument = the cell). The cell is copied, lowercased, then:
+`VERIFIED` from `FUN_00432d20` @ `0x432d20` (this-pointer = the level's name,
+argument = the cell). The level's name is its BSP's path less `maps/` in front
+and `.bsp` behind, lowercased (`0x402861..0x4028c7`), so an MP map is
+`mp/mp_carentan` and a single-player one `airfield`. VERIFIED (the
+instructions). 1.5 has both: the name at `0x4028c7..0x40292f`, the compare at
+`0x434f40`. VERIFIED (the instructions). UO compares the bare name
+(coduo-diff.md 16), CoD2 too (cod2-sound.md 6). The cell is copied, lowercased,
+then:
 
 - **Cell starts with `!`**. Skip the `!` and every following character `<= ' '`
   (so `! Airfield` and `!airfield` are the same), then compare the remainder
@@ -197,8 +203,10 @@ parse struct `+0x10f4` is set. Retail usage counts in `iw_sound.csv`
 (1936 rows): blank 708 (plus 191 rows with the column missing), `!Truckride`
 429, `Truckride` 429, `all_mp` 31, `all_sp` 17, `! burnville` 17, per-map names
 for the rest. The `all_mp` exact-match rule means a cell like `all_mp
-mp_carentan` would only load on `mp_carentan` (INFERRED edge case, no retail row
-does this).
+mp/mp_carentan` would only load on mp_carentan (INFERRED edge case, no retail row
+does this). No stock row names an MP map, so a custom map's shows the `mp/`:
+the third-party `panzermine.pk3` gives its ambient `mp/mp_panzermine`. VERIFIED
+(the csvs). vcod: `AliasTable::for_map`, gate `for_map_applies_loadspec`.
 
 The menu set loads with the name `menu` (`FUN_00433e90(&"menu", 0)` from
 `0x418f18`). The blank flag's default on that path is unread (the call at
@@ -341,9 +349,21 @@ sounds on one non-auto channel replace each other too (`bomb_tick` is
 **Looping dedupe.** VERIFIED (the decompilation): before allocating a voice, `FUN_0044d250` @ `0x44d250`
 scans all three pools for a voice with the same entity number, the same alias
 name pointer and the alias `loop` byte set; if found it refreshes that voice's
-volume, pitch and frame stamp and starts nothing. That lets "play the loop
+volume, rate and frame stamp and starts nothing. That lets "play the loop
 alias every frame" (section 9) run without restarts. Non-looping aliases are
 never deduped.
+
+The refresh writes `vol_min * 0.8` over the volume the start drew
+(`0x44d2e2..0x44d2fc`, `0x44d454..0x44d46e`, `0x44d518..0x44d532` for the three
+pools), so from its second frame a loop plays at `vol_min`; `v` of section 3 is
+that from then on. The pitch stays the drawn one (`0x44d302..0x44d30e`). The
+caller tests the range first (`0x44d6ac..0x44d717`): past `dist_max` it
+refreshes nothing, and the end of the frame ends a loop without this frame's
+stamp (`0x44e65d..0x44e67c`). 1.5 has the same: `0x4503c0`, `0x450452..0x45046c`,
+the range at `0x45082c..0x450897`. VERIFIED (the instructions). vcod:
+`refresh_loop`, once a snapshot for `loopSound` and `projectileSound`; gate
+`loop_sounds_start_stop_with_entities`. 1.1 and 1.5 play no weapon fire loop
+(section 8).
 
 **Voice stealing.** VERIFIED (the decompilation): when no voice is free, `FUN_0044c350` @ `0x44c350`
 picks a victim among voices whose channel index is `<=` the new sound's
