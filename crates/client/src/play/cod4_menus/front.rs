@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vcod_cod4::assets::ui::{ExpEntry, MultiDef, TypeData};
-use vcod_cod4::menuexp::{Value, atoi};
+use vcod_cod4::menuexp::atoi;
 use vcod_cod4::net::parse::Gamestate;
-use vcod_cod4::scriptmenu::{Cmd, ScriptMenu};
+use vcod_cod4::scriptmenu::ScriptMenu;
 use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey::{self, KeyGame};
 
@@ -82,12 +82,8 @@ pub fn add_bot_rows(defs: &mut HashMap<String, ScriptMenu>) {
                     *s = row.label.into();
                 }
             }
-            for c in &mut i.on_focus {
-                if let Cmd::SetLocal(_, Value::Int(n)) = c {
-                    *n = lit;
-                }
-            }
             if i.dvar.is_some() {
+                i.on_focus += &format!("; setLocalVarInt ui_highlight {lit}");
                 i.dvar = Some(row.cvar.into());
                 i.type_data = TypeData::Multi(MultiDef {
                     labels: row.choices.iter().map(|(l, _)| l.to_string()).collect(),

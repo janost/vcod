@@ -438,9 +438,8 @@ impl ScriptMenus {
                     self.feeder_select(it.feeder, row);
                     if again && let Some(script) = &lb.double_click {
                         let from = self.open.as_ref().map(|o| o.script(true));
-                        let cmds = vcod_cod4::scriptmenu::Cmd::parse(script);
                         if let Some(from) = from {
-                            self.run(from, &cmds, gs, out, 0);
+                            self.run(from, script, gs, out, 0);
                         }
                     }
                 }
