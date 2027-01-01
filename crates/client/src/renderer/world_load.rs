@@ -268,6 +268,18 @@ pub(super) enum ShadowCast {
     Deformed(u32),
 }
 
+/// What the image a material draws by itself is made of.
+#[derive(PartialEq, Eq, Hash)]
+struct BaseImage {
+    path: String,
+    /// The name its `#N` levels go by.
+    levels: Option<String>,
+    nopicmip: bool,
+    nomipmaps: bool,
+    /// [`assets::force_opaque`].
+    opaque: bool,
+}
+
 /// Which of [`cod2::Cod2Builder`]'s binds a world stage takes, if any.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum LitWay {
@@ -640,6 +652,39 @@ impl Renderer {
             }
             material_views.insert(m, white_view.clone());
         }
+        // Materials may share their image: the first of each look draws for the others too.
+        let mut first_of: HashMap<BaseImage, u16> = HashMap::new();
+        let mut shared: Vec<(u16, u16)> = Vec::new();
+        let based: Vec<u16> = based
+            .into_iter()
+            .filter(|&m| {
+                let mat = &bsp.materials[m as usize];
+                let sh = lib.get(&mat.name);
+                let path = match iwds {
+                    true => colour_map_path(sh).map(str::to_string),
+                    false => assets::material_image_path(fs, lib, &mat.name),
+                };
+                let Some(path) = path else {
+                    return true;
+                };
+                let first = *first_of
+                    .entry(BaseImage {
+                        path: path.to_ascii_lowercase(),
+                        levels: (mat.name.contains('#')).then(|| mat.name.to_ascii_lowercase()),
+                        nopicmip: sh.is_some_and(|sh| sh.nopicmip),
+                        nomipmaps: sh.is_some_and(|sh| sh.nomipmaps),
+                        opaque: cod1
+                            && sh.is_none()
+                            && !mesh::is_overlay(mat)
+                            && scriptless_draws_opaque(fs, &mat.name),
+                    })
+                    .or_insert(m);
+                if first != m {
+                    shared.push((m, first));
+                }
+                first == m
+            })
+            .collect();
         // decoded and mipped on every core a run at a time
         // (`assets::decode_chunks`), uploaded in first-use order
         let sizes = |&m: &u16| {
@@ -688,6 +733,15 @@ impl Renderer {
                 }
                 let name = &bsp.materials[m as usize].name;
                 material_views.insert(m, upload_levels(device, queue, name, &img, &levels));
+            }
+        }
+
+        for (m, first) in shared {
+            material_views.insert(m, material_views[&first].clone());
+            for of in [&mut cut_materials, &mut solid_materials] {
+                if of.contains(&first) {
+                    of.insert(m);
+                }
             }
         }
 
@@ -787,11 +841,13 @@ impl Renderer {
             flip: bool,
             staged: bool,
         }
-        let mut plan_of: HashMap<&str, usize> = HashMap::new();
+        // a skin's image is found in any case
+        let plan_key = |b: &props::Batch| (b.skin.to_ascii_lowercase(), b.tiles);
+        let mut plan_of: HashMap<(String, bool), usize> = HashMap::new();
         let mut plans: Vec<SkinPlan> = Vec::new();
         for batch in &props.batches {
             let skin = batch.skin.as_str();
-            if plan_of.contains_key(skin) {
+            if plan_of.contains_key(&plan_key(batch)) {
                 continue;
             }
             let scripted = prop_material(lib, iwds, skin).is_some_and(|sh| !sh.stages.is_empty());
@@ -807,7 +863,7 @@ impl Renderer {
                 }
             }
             let staged = scripted || template.is_some_and(|i| !prop_templates[i].stages.is_empty());
-            plan_of.insert(skin, plans.len());
+            plan_of.insert(plan_key(batch), plans.len());
             plans.push(SkinPlan {
                 skin,
                 tiles: batch.tiles,
@@ -890,7 +946,7 @@ impl Renderer {
             }
         }
         for batch in &props.batches {
-            let pi = plan_of[batch.skin.as_str()];
+            let pi = plan_of[&plan_key(batch)];
             let (idx, cut, pass) = skin_draws[pi];
             prop_cut.push(cut);
             prop_template_of.push(plans[pi].template);
@@ -1053,6 +1109,8 @@ impl Renderer {
         // per batch, its first depth-writing stage batch and whether it cuts
         let mut first_depth: Vec<Option<(u32, bool)>> = vec![None; batch_draws.len()];
         let mut animated: Vec<(Material, usize, u32)> = Vec::new();
+        // a material's batches share its slots
+        let mut moving: HashSet<u32> = HashSet::new();
         let mut bundle_views = BundleViews {
             views: HashMap::new(),
             table: self.image_gamma.as_ref(),
@@ -1128,7 +1186,7 @@ impl Renderer {
                     }
                     _ => None,
                 };
-                if stage_animated(sh, si) {
+                if stage_animated(sh, si) && moving.insert(slot) {
                     animated.push((sh.clone(), si, slot));
                 }
                 let sbi = stage_batches.len();

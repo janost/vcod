@@ -493,12 +493,15 @@ pub fn load_material_image(fs: &dyn AssetSource, lib: &MaterialLib, name: &str) 
     default_image()
 }
 
-/// Marks the pak [`load_material_image`] of `name` would read, without the read: the first image
-/// its probe finds, by name, then by the script's image.
+/// The file [`load_material_image`] of `name` reads: the first image its probe finds, by name, then
+/// by the script's image.
+pub fn material_image_path(fs: &Pk3Fs, lib: &MaterialLib, name: &str) -> Option<String> {
+    probe_image_path(fs, name).or_else(|| lib.image(name).and_then(|m| probe_image_path(fs, m)))
+}
+
+/// Marks the pak [`load_material_image`] of `name` would read, without the read.
 pub fn mark_material_image(fs: &Pk3Fs, lib: &MaterialLib, name: &str) {
-    let found = probe_image_path(fs, name)
-        .or_else(|| lib.image(name).and_then(|m| probe_image_path(fs, m)));
-    if let Some(path) = found {
+    if let Some(path) = material_image_path(fs, lib, name) {
         fs.mark_read(&path);
     }
 }
