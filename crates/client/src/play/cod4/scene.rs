@@ -209,6 +209,12 @@ impl Cod4Session {
         Some(pair.ps())
     }
 
+    /// `cg.nextSnap`'s playerstate at this frame's time.
+    pub(in crate::play) fn cg_next_snap_ps(&self) -> Option<&PlayerState> {
+        let pair = CgSnaps::at(&self.client().snapshots, self.level.cg_time?)?;
+        Some(&pair.new.ps)
+    }
+
     /// The view and entities at this frame's `cl.serverTime`, lerped as `CG_ProcessSnapshots` and
     /// `CG_InterpolatePlayerState` do (cod4-client-view.md 2), our own view predicted over them
     /// (5). It steps the predictor: once a frame.

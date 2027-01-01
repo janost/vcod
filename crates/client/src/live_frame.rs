@@ -252,11 +252,8 @@ impl App {
         let client_cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
         let server_address = net.transport().peer().map(|a| a.to_string());
         let interrupted = !viewer.demo
-            && drawn.is_some_and(|d| {
-                // `CMD_BACKUP`
-                let kept = if p.is_v1() { 64 } else { 128 };
-                ring.interrupted(kept, d.a.ps.get(p, PsField::CommandTime), d.now)
-            });
+            && drawn
+                .is_some_and(|d| ring.interrupted(p, d.a.ps.get(p, PsField::CommandTime), d.now));
         let draw = hud::DrawToggles::read(&self.shell);
         let crosshair_client = newest.filter(|_| draw.names).and_then(|s| {
             let own = u32::try_from(viewer.ps_client).ok()?;
