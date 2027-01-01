@@ -390,8 +390,9 @@ or more, one of them keeps a line to the bomb from a distance.
 With a bomb planted, time on the fuse and three or more defenders
 alive, the defenders retake it together over two ways in. Where a spot
 behind a way lies out of the attackers' sight, its men gather there for
-a few seconds first. Then they go in a moment apart, the defuser behind
-the first man in. With little time left they rush.
+a few seconds first. Then they go in a moment apart. The defuser sets
+off a little later but runs, so he often comes in level with the first
+man or ahead of him. With little time left they rush.
 
 In S&D, an attacker within 600 units of a site before the plant, with
 no enemy in view and no hit for 5 s, often crouches the rest of the way,
