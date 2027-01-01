@@ -79,17 +79,14 @@ fn retail(fixture: &str) -> Retail {
 /// `order` is the connect order, which fixes the slots: retail's 1.5b run
 /// put the spectator in slot 0.
 fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [usize; 3]) {
-    let fs = if proto.transport.version == PROTOCOL_V22.transport.version {
-        vcod_common::testing::uo_fs()
-    } else {
-        vcod_common::testing::game_fs()
+    let fs = match proto.transport.version {
+        1 => vcod_common::testing::game_fs_11(),
+        6 => vcod_common::testing::game_fs_15(),
+        _ => vcod_common::testing::uo_fs(),
     };
     let Some(fs) = fs else {
         return;
     };
-    if vcod_server::server::install_protocol(&fs).transport.version != proto.transport.version {
-        return;
-    }
     let retail = retail(fixture);
     let fs = Rc::new(fs);
     let (sv, now) = common::Boot {
