@@ -151,6 +151,11 @@ impl GeometryPool {
         self.ilen = 0;
     }
 
+    /// The bytes in use.
+    pub fn held(&self) -> usize {
+        self.vlen as usize * size_of::<VmVert>() + self.ilen as usize * size_of::<u16>()
+    }
+
     pub fn vertex(&self) -> &wgpu::Buffer {
         &self.vertex
     }
