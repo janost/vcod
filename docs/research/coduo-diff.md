@@ -4000,9 +4000,9 @@ ours handed the struck player the blast point 4 units off the face.
 - The others' cgame takes 178's effect row and its sound off that weapon's
   `ammoType` (19.1), so a rifle hit sent with weapon 0 is an
   smg's to them (INFERRED (decompile), 0x30048e60). The victim's 179 and 180
-  (0x30049060) read no weapon (INFERRED (decompile)), and films of two rifle
-  hits with weapon 0 and with 20 show the victim the same pictures (VERIFIED,
-  live, 1.51's client on two recorded demos).
+  (0x30049060) read no weapon (INFERRED (decompile)).
+- VERIFIED, films of 1.51's client on two recorded demos: two rifle hits with
+  weapon 0 and with 20 show the victim the same pictures.
 - A killcam that reaches back to a smoke grenade while it smoked starts its
   smoke anew in 1.51's client, and the cloud stands after it unless a later
   entity is sent under the grenade's number. VERIFIED, films of four recorded
