@@ -930,6 +930,16 @@ world (INFERRED (decompile)). `Scr_Vehicle_Die` (0x8dccb):
   before the rider's end frame see the lift: the `origin` field and a
   `radiusDamage` measure do, a `doDamage`'s direction does not (VERIFIED
   capture below).
+- A rider already dead is probed all the same: `G_DamageClient` tests no
+  death (VERIFIED (the instructions)). His health of 0 reads 10 in the
+  callback and 5 after it, so a script's `isAlive` holds, and he gets out
+  where he sits. VERIFIED, live (retail 1.51b under gdb, mp_foy, a Willys
+  driven onto a mine, `G_Damage` and `player_die` logged): the mine's
+  `radiusDamage` takes 200 off the driver, a tenth of 2000, and 1799 off the
+  jeep's 2900; the script's `doDamage(10000)` then kills the jeep, whose
+  probe starts tdm's shell shock of 1000 ms on the dead driver; his origin
+  stays at the seat. So it is the jeep's death after his, whatever the order
+  of the blast's walk.
 - `G_DamageClient` (0x4fd4b) decides the probe like any hit. A tank's
   driver is shielded from every attacker but his own tank (13, the
   invulnerability), so the stuck kill and a tank that is its own attacker

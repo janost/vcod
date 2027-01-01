@@ -99,7 +99,7 @@ fn probe_args(
     victim: EntId,
     slot: usize,
 ) -> Option<Vec<Value>> {
-    if !host.clients[slot].vitals.takedamage || host.clients[slot].vitals.dead {
+    if !host.clients[slot].vitals.takedamage {
         return None;
     }
     let damage = host
@@ -213,15 +213,19 @@ mod tests {
         }));
         let mut vm = Vm::new();
         vm.with_cx(|cx| {
-            for slot in [3, 5] {
+            for slot in [3, 5, 7] {
                 host.ents.spawn_client(cx, slot, None).unwrap();
                 host.clients[slot].vitals.health = 50;
                 host.clients[slot].vitals.takedamage = true;
             }
+            // The one the blast that took the vehicle killed.
+            host.clients[7].vitals.health = 0;
+            host.clients[7].vitals.dead = true;
             let id = host.ents.spawn(cx).unwrap();
             let mut v = Vehicle::for_test(0);
             v.seats[1] = Some(3);
             v.seats[3] = Some(5);
+            v.seats[4] = Some(7);
             host.vehicles.slots[0] = Some(id);
             host.vehicles.live.insert(id, v);
             let world = host.ents.world(cx);
@@ -247,9 +251,21 @@ mod tests {
             assert_eq!(host.vehicles.seat_of(3), None);
             assert_eq!(host.clients[5].vitals.health, 60);
             // His did not: shielded, a dismount search, blocked.
-            assert!(step(&mut host, cx).is_none());
+            let (victim, _) = step(&mut host, cx).expect("the dead passenger's callback");
             assert_eq!(host.clients[5].vitals.health, 50);
             assert_eq!(host.vehicles.seat_of(5), Some((id, 3)));
+            // `isAlive` holds in the dead one's, and he gets out where he sits.
+            assert_eq!((victim.0, host.clients[7].vitals.health), (7, 10));
+            host.clients[7].vitals.health = 5;
+            host.vehicles.seat_ops.clear();
+            assert!(step(&mut host, cx).is_none());
+            assert_eq!(host.clients[7].vitals.health, 0);
+            let in_place = crate::game::vehicle::seat::SeatOp::Exit {
+                slot: 7,
+                origin: None,
+                velocity: None,
+            };
+            assert_eq!(host.vehicles.seat_ops, [in_place]);
             assert!(host.vehicles.dying.is_empty());
             // Both are lifted 32 off where they sat.
             assert!(host.vehicles.lifted.contains_key(&3));

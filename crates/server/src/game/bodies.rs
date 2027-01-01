@@ -12,7 +12,9 @@ use vcod_common::game::Game;
 use vcod_common::movetrace::CONTENTS_CORPSE;
 // The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
 // `level.time + 250` clears `EF_CORPSE_FRESH` (0x456DC; combat doc 5.2, 5.3).
-use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_DEAD, EF_TELEPORT_BIT};
+use vcod_common::net::flags::{
+    EF_CORPSE_FRESH, EF_DEAD, EF_HULL_VIEW_V22, EF_IN_VEHICLE_V22, EF_TELEPORT_BIT,
+};
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
 use vcod_common::net::trajectory::{TR_GRAVITY, Trajectory};
@@ -262,6 +264,10 @@ impl BodyQueue {
                 for f in PLACE_FIELDS {
                     state.set(p, f, body.state.get(p, f));
                 }
+                // A dead rider is put out after his clone, which kept his hull view.
+                let f = EsField::EFlags;
+                let hull_view = body.state.get(p, f) & EF_HULL_VIEW_V22;
+                state.set(p, f, state.get(p, f) | hull_view);
                 body.state = state;
             }
         }
@@ -381,11 +387,11 @@ fn clone_of(
     set(EsField::ClientNum, get(EsField::ClientNum));
     set(EsField::LegsAnim, get(EsField::LegsAnim));
     set(EsField::TorsoAnim, get(EsField::TorsoAnim));
-    // Retail copies `ps->eFlags`; the entity's word adds `EF_DEAD` and
-    // `EF_ADS` on top (`BG_PlayerStateToEntityState`), so they come off.
+    // Retail copies `ps->eFlags`, UO's less the seat bit (0x48ba9); the
+    // entity's word adds `EF_DEAD` and `EF_ADS`, so they come off.
     set(
         EsField::EFlags,
-        (get(EsField::EFlags) & !(EF_TELEPORT_BIT | EF_DEAD | EF_ADS))
+        (get(EsField::EFlags) & !(EF_TELEPORT_BIT | EF_DEAD | EF_ADS | EF_IN_VEHICLE_V22))
             | if toggle { EF_TELEPORT_BIT } else { 0 }
             | EF_CORPSE_FRESH,
     );
@@ -788,6 +794,9 @@ mod tests {
         let mut dead = dying(p, 4);
         set(&mut dead, "pos.trBase[1]", 16.0);
         set(&mut dead, "apos.trBase[1]", 90.0);
+        // The driver of a jeep on a mine.
+        let seated = EF_IN_VEHICLE_V22 | EF_HULL_VIEW_V22;
+        dead.set(p, EsField::EFlags, seated);
         q.push(dead, Some(4), 1000, DEAD_HEIGHT, p);
         let mut released = dying(p, 4);
         set(&mut released, "pos.trBase[0]", -40.0);
@@ -798,6 +807,7 @@ mod tests {
         let body = q.entities().next().unwrap().1;
         assert_eq!(body.origin(p)[..2], [32.0, 16.0]);
         assert_eq!(body.field_f32(p, "apos.trBase[1]"), 90.0);
+        assert_eq!(body.get(p, EsField::EFlags) & seated, EF_HULL_VIEW_V22);
         assert_eq!(body.field_i32(p, "legsAnim"), 18);
     }
 
