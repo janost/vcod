@@ -10,7 +10,7 @@ use vcod_cod2::ps;
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
 use vcod_common::net::snapshot::ViewOwner;
-use vcod_common::ui_menu::UiItem;
+use vcod_common::ui_menu::{Limits, UiItem};
 
 use crate::frontend::{Painter, Ui};
 use crate::hud::cod2elem::ScreenPlacement;
@@ -152,13 +152,12 @@ struct Item {
 
 /// The visible items of the visible menus `ui_mp/hud.txt` lists.
 fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
-    let files = crate::hud::hudmenu::load_files(fs);
-    if files.is_empty() {
+    let menus = crate::hud::hudmenu::load_menus(fs, Limits::COD2);
+    if menus.is_empty() {
         log::warn!("cod2 hud: no ui_mp/hud.menu");
     }
-    files
+    menus
         .into_iter()
-        .flat_map(|file| file.menus)
         .filter(|m| m.visible)
         .flat_map(|m| {
             let align = m.align;

@@ -264,6 +264,15 @@ impl Limits {
         items: 256,
     };
 
+    /// The cgame's UI code holds as many as the UI's.
+    pub fn of(fs: &crate::pk3::Pk3Fs) -> Limits {
+        match fs.game() {
+            Game::Cod2 | Game::Cod4 => Limits::COD2,
+            Game::Cod1 if crate::net::protocol::install_protocol(fs).is_uo() => Limits::UO,
+            Game::Cod1 => Limits::COD1,
+        }
+    }
+
     /// Adds to `menus` what it still holds of `new`.
     pub fn add(self, menus: &mut Vec<UiMenu>, new: Vec<UiMenu>) {
         let room = self.menus.saturating_sub(menus.len());
