@@ -1,13 +1,49 @@
 //! The `.menu` grammar's tokenizer and the item cvar test, shared by the
 //! menu parser in [`crate::ui_menu`].
 
+/// `PC_Script_Parse`'s buffer without its NUL (cod11-front-end.md 3).
+const SCRIPT_TEXT: usize = 1023;
+
+/// A `{ }` script or value list. Kept as text, each word ending in a NUL: a menu may hold
+/// thousands, and a list of words takes up to 28 times their text.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Script(Box<str>);
+
+impl Script {
+    /// Cut where retail's buffer is full: it holds a word as `"word" `, one of a character as `a `.
+    pub fn of(words: impl IntoIterator<Item = impl AsRef<str>>) -> Script {
+        let mut text = String::new();
+        let mut room = SCRIPT_TEXT;
+        for word in words {
+            let word = word.as_ref();
+            let len = word.chars().count();
+            let quote = usize::from(len != 1);
+            if room <= quote {
+                break;
+            }
+            text.extend(word.chars().take(room - quote));
+            text.push('\0');
+            room = room.saturating_sub(len + 2 * quote + 1);
+        }
+        Script(text.into())
+    }
+
+    pub fn words(&self) -> impl Iterator<Item = &str> {
+        self.0.split_terminator('\0')
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CvarGate {
     pub cvar: String,
     /// `true` for `showCvar` (visible when the value is listed), `false` for
     /// `hideCvar` (visible when it is not).
     pub show: bool,
-    pub values: Vec<String>,
+    pub values: Script,
 }
 
 impl CvarGate {
@@ -15,7 +51,7 @@ impl CvarGate {
     /// as retail's `Cvar_VariableString` on an unknown name.
     pub fn passes(&self, value: Option<&str>) -> bool {
         let v = value.unwrap_or("");
-        self.values.iter().any(|x| x == v) == self.show
+        self.values.words().any(|x| x == v) == self.show
     }
 }
 
@@ -122,7 +158,7 @@ mod tests {
         let gate = CvarGate {
             cvar: "scr_allow_m1carbine".into(),
             show: false,
-            values: vec!["0".into()],
+            values: Script::of(["0"]),
         };
         assert!(!gate.passes(Some("0")));
         assert!(gate.passes(Some("1")));

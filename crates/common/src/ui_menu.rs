@@ -4,7 +4,7 @@
 
 use crate::asset_source::{Asset, AssetSource};
 use crate::game::Game;
-use crate::menu::{CvarGate, block, tokenize};
+use crate::menu::{CvarGate, Script, block, tokenize};
 
 /// `ITEM_TYPE_*` from `menudef.h`.
 pub const ITEM_TYPE_TEXT: i32 = 0;
@@ -117,19 +117,19 @@ pub struct UiItem {
     pub file_name_only: bool,
     /// CoD2's `accept`: the script Enter runs in the edit field
     /// (`Item_TextField_HandleKey`, Mac 0x16ee5e).
-    pub accept: Vec<String>,
+    pub accept: Script,
     /// An edit field's `maxChars` (0: no cap) and `maxPaintChars`.
     pub max_chars: usize,
     pub max_paint_chars: usize,
-    /// Scripts as token streams; [`script_commands`] splits one.
-    pub action: Vec<String>,
-    pub double_click: Vec<String>,
-    pub mouse_enter: Vec<String>,
-    pub mouse_exit: Vec<String>,
+    /// [`script_commands`] splits a script.
+    pub action: Script,
+    pub double_click: Script,
+    pub mouse_enter: Script,
+    pub mouse_exit: Script,
     /// `onFocus` runs when the item takes the focus, `leaveFocus` whenever
     /// any item of its menu loses it (`Menu_ClearFocus`, 0x4000fe70).
-    pub on_focus: Vec<String>,
-    pub leave_focus: Vec<String>,
+    pub on_focus: Script,
+    pub leave_focus: Script,
     /// `focusSound`: the sound alias the item plays as it takes the focus.
     pub focus_sound: Option<String>,
     /// `maxCharsGotoNext`: an edit field that fills to `maxChars` steps to
@@ -177,15 +177,15 @@ impl Default for UiItem {
             slider: None,
             enum_list: None,
             file_name_only: false,
-            accept: Vec::new(),
+            accept: Script::default(),
             max_chars: 0,
             max_paint_chars: 0,
-            action: Vec::new(),
-            double_click: Vec::new(),
-            mouse_enter: Vec::new(),
-            mouse_exit: Vec::new(),
-            on_focus: Vec::new(),
-            leave_focus: Vec::new(),
+            action: Script::default(),
+            double_click: Script::default(),
+            mouse_enter: Script::default(),
+            mouse_exit: Script::default(),
+            on_focus: Script::default(),
+            leave_focus: Script::default(),
             focus_sound: None,
             max_chars_goto_next: false,
             align: [0; 2],
@@ -205,15 +205,15 @@ pub struct UiMenu {
     /// `visible`: the cgame paints only visible `hud.menu` menus.
     pub visible: bool,
     pub focus_color: [f32; 4],
-    pub on_open: Vec<String>,
-    pub on_close: Vec<String>,
-    pub on_esc: Vec<String>,
+    pub on_open: Script,
+    pub on_close: Script,
+    pub on_esc: Script,
     /// UO's `onAnyKey`: a key neither the focused item nor an `execKey` takes runs it, ahead of
     /// what the key does itself (uo ui 0x40016df5).
-    pub on_any_key: Vec<String>,
+    pub on_any_key: Script,
     /// `execKey "c"` / `execKeyInt n`: a script per key number, which a key
     /// press runs ahead of the focus keys (`Menu_HandleKey`, 0x400136b0).
-    pub exec_keys: Vec<(u8, Vec<String>)>,
+    pub exec_keys: Vec<(u8, Script)>,
     /// Rects already offset by the menu's origin.
     pub items: Vec<UiItem>,
     /// CoD2's `rect` alignment, as [`UiItem::align`].
@@ -226,6 +226,9 @@ pub struct UiMenu {
     pub window: UiItem,
 }
 
+/// botlib's `MAX_TOKEN`, in characters: it reads no file past a longer word.
+const MAX_TOKEN: usize = 1024;
+
 /// The file `path`'s `text` as tokens after the precompiler (`crate::menu_precomp`):
 /// `#include`s inlined through `include`, conditionals resolved, every
 /// macro expanded.
@@ -234,7 +237,12 @@ pub(crate) fn expand(
     text: &str,
     include: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<String> {
-    tokenize(&crate::menu_precomp::run(path, text, include))
+    let mut tokens = tokenize(&crate::menu_precomp::run(path, text, include));
+    if let Some(end) = (tokens.iter()).position(|t| t.chars().nth(MAX_TOKEN).is_some()) {
+        log::warn!("{path}: a word over {MAX_TOKEN} characters, the rest is not read");
+        tokens.truncate(end);
+    }
+    tokens
 }
 
 /// Every `menuDef` in `text`. `include` reads an `#include`d file.
@@ -521,6 +529,9 @@ pub fn check_language(fs: &crate::pk3::Pk3Fs, cl_language: &str) -> (usize, Opti
 /// this (Q3's `MAX_LB_COLUMNS`; CoD4's `listBoxDef_s` holds 16, cod4-hud.md).
 const MAX_LB_COLUMNS: usize = 16;
 
+/// `multiDef_t`'s entries: what a `cvarStrList` or `cvarFloatList` holds (cod11-front-end.md 3).
+const MAX_MULTI: usize = 32;
+
 /// The column count a `columns` token gives, cut to [`MAX_LB_COLUMNS`].
 fn column_count(t: Option<&String>) -> usize {
     (num(t) as usize).min(MAX_LB_COLUMNS)
@@ -634,7 +645,7 @@ fn parse_menu(body: &[String], game: Game, max_items: usize, errors: &mut Vec<St
             }
             "onopen" | "onclose" | "onesc" => {
                 i += 1;
-                let script = block(body, &mut i).to_vec();
+                let script = Script::of(block(body, &mut i));
                 match key.as_str() {
                     "onopen" => menu.on_open = script,
                     "onclose" => menu.on_close = script,
@@ -643,7 +654,7 @@ fn parse_menu(body: &[String], game: Game, max_items: usize, errors: &mut Vec<St
             }
             "onanykey" if !cod2 => {
                 i += 1;
-                menu.on_any_key = block(body, &mut i).to_vec();
+                menu.on_any_key = Script::of(block(body, &mut i));
             }
             "itemdef" => {
                 i += 1;
@@ -662,7 +673,7 @@ fn parse_menu(body: &[String], game: Game, max_items: usize, errors: &mut Vec<St
                     num(Some(&arg)) as u8
                 };
                 i += 2;
-                let script = block(body, &mut i).to_vec();
+                let script = Script::of(block(body, &mut i));
                 if n != 0 {
                     menu.exec_keys.retain(|(k, _)| *k != n);
                     menu.exec_keys.push((n, script));
@@ -706,7 +717,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
     let cod2 = game == Game::Cod2;
     let mut item = UiItem::default();
     let mut cvar_test: Option<String> = None;
-    let mut show: Option<(bool, Vec<String>)> = None;
+    let mut show: Option<(bool, Script)> = None;
     let mut i = 0;
     let s = |i: usize| tokens.get(i + 1).cloned().unwrap_or_default();
     while i < tokens.len() {
@@ -778,7 +789,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
             "showcvar" | "hidecvar" | "showdvar" | "hidedvar" => {
                 let shown = key.starts_with("show");
                 i += 1;
-                show = Some((shown, block(tokens, &mut i).to_vec()));
+                show = Some((shown, Script::of(block(tokens, &mut i))));
                 continue;
             }
             "ownerdraw" => {
@@ -806,7 +817,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
             "action" | "doubleclick" | "mouseenter" | "mouseexit" | "onfocus" | "leavefocus"
             | "accept" => {
                 i += 1;
-                let script = block(tokens, &mut i).to_vec();
+                let script = Script::of(block(tokens, &mut i));
                 match key.as_str() {
                     "action" => item.action = script,
                     "accept" => item.accept = script,
@@ -842,6 +853,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
                     .collect();
                 item.str_list = words
                     .chunks(2)
+                    .take(MAX_MULTI)
                     .map(|p| {
                         (
                             p[0].clone(),
@@ -855,6 +867,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
                 i += 1;
                 item.float_list = block(tokens, &mut i)
                     .chunks(2)
+                    .take(MAX_MULTI)
                     .map(|p| (p[0].clone(), num(p.get(1))))
                     .collect();
                 continue;
@@ -876,7 +889,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
         item.gate = Some(CvarGate {
             cvar,
             show,
-            values: values.into_iter().filter(|v| v != ";").collect(),
+            values: Script::of(values.words().filter(|v| *v != ";")),
         });
     }
     item
@@ -1058,10 +1071,10 @@ mod cod2 {
 
 /// Splits on `;`, and before any known command word: retail splits by each command's argument
 /// count, so a missing `;` is fine there.
-pub fn script_commands(script: &[String]) -> Vec<Vec<String>> {
+pub fn script_commands(script: &Script) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut cur: Vec<String> = Vec::new();
-    for t in script {
+    for t in script.words() {
         if t == ";" {
             if !cur.is_empty() {
                 out.push(std::mem::take(&mut cur));
@@ -1073,7 +1086,7 @@ pub fn script_commands(script: &[String]) -> Vec<Vec<String>> {
         }
         match cod1_command(t) {
             Some(c) if cur.is_empty() => cur.push(c.to_string()),
-            _ => cur.push(t.clone()),
+            _ => cur.push(t.to_string()),
         }
     }
     if !cur.is_empty() {
@@ -1290,7 +1303,7 @@ mod tests {
         assert_eq!(a.cvar.as_deref(), Some("r_gamma"));
         let gate = a.gate.as_ref().unwrap();
         assert_eq!((gate.cvar.as_str(), gate.show), ("ui_x", true));
-        assert_eq!(gate.values, ["1", "2"]);
+        assert_eq!(gate.values, Script::of(["1", "2"]));
         assert_eq!(a.float_list.len(), 2);
         assert!(a.visible);
         assert_eq!(
@@ -1614,6 +1627,7 @@ mod tests {
     #[test]
     fn script_menu_response_is_a_command_word() {
         let script = tokenize(r#"play "mouse_click" scriptMenuResponse "allies" close team_x"#);
+        let script = Script::of(script);
         assert_eq!(
             script_commands(&script),
             [
@@ -1643,7 +1657,7 @@ mod tests {
             assert_eq!(menus.len(), 1, "{path}");
             let m = &menus[0];
             assert!(m.name.eq_ignore_ascii_case(name), "{path}: {}", m.name);
-            let answers = |s: &[String]| {
+            let answers = |s: &Script| {
                 script_commands(s)
                     .iter()
                     .any(|c| c[0].eq_ignore_ascii_case("scriptMenuResponse") && c.len() == 2)
@@ -1663,7 +1677,7 @@ mod tests {
     fn a_menu_keeps_a_bounded_error_list() {
         let text = format!(
             "menuDef {{ name \"{}\" {} }}",
-            "n".repeat(10_000),
+            "n".repeat(MAX_TOKEN),
             "bogus ".repeat(10_000)
         );
         let file = parse_menu_file_in(Game::Cod2, "t.menu", &text, &|_| None);
@@ -1684,6 +1698,29 @@ mod tests {
                 "{game:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_script_and_a_list_hold_what_retail_keeps() {
+        let item = |body: &str| {
+            let text = format!("menuDef {{ itemDef {{ {body} }} }}");
+            parse_file(&text, &|_| None)[0].items[0].clone()
+        };
+        let long = "a ".repeat(5000);
+        let count = |s: &Script| s.words().count();
+        assert_eq!(count(&item(&format!("action {{ {long} }}")).action), 512);
+        let gate = item(&format!("cvarTest x showCvar {{ {long} }}")).gate;
+        assert_eq!(count(&gate.unwrap().values), 512);
+        let list = item(&format!("cvarStrList {{ {long} }}")).str_list;
+        assert_eq!(list.len(), MAX_MULTI);
+        let list = item(&format!("cvarFloatList {{ {long} }}")).float_list;
+        assert_eq!(list.len(), MAX_MULTI);
+        // `"xxx" ` and `"play" ` leave 13 characters, one of them the quote.
+        let text = format!("action {{ {} play mouse_click_far }}", "x".repeat(1000));
+        let cut = item(&text).action;
+        assert_eq!(cut.words().last(), Some("mouse_click_"));
+        let text = item(&format!("name a text {}", "x".repeat(MAX_TOKEN + 1)));
+        assert_eq!((&*text.name, &*text.text), ("a", ""), "a word too long");
     }
 
     #[test]

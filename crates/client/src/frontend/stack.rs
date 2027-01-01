@@ -478,6 +478,7 @@ mod tests {
     use std::time::Instant;
 
     use vcod_common::localize::Localized;
+    use vcod_common::menu::Script;
     use vcod_common::pk3::Pk3Fs;
 
     use super::super::input::contains;
@@ -593,7 +594,7 @@ mod tests {
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
         let (main, mods) = (ui.find("main").unwrap(), ui.find("mods_menu").unwrap());
         assert!(!ui.menus[mods].popup);
-        let play = |s: &str| vec!["play".to_string(), s.to_string()];
+        let play = |s: &str| Script::of(["play", s]);
         let join = (ui.menus[main].items.iter())
             .position(|i| i.text == "@MENU_JOIN_GAME")
             .unwrap();
@@ -644,12 +645,11 @@ mod tests {
             .unwrap();
         ui.mouse_move(at[0], at[1], 640.0, 480.0, &shell);
         ui.over.clear();
-        ui.menus[mods].items[i].mouse_enter = vec!["play".into(), "mods enter".into()];
+        ui.menus[mods].items[i].mouse_enter = Script::of(["play", "mods enter"]);
         // `open main` in the onClose runs `Display_MouseMove` with the
         // closing menu still up; a `close` of itself there does nothing.
-        ui.menus[mods].on_close = ["open", "main", ";", "close", "mods_menu", ";", "play", "c"]
-            .map(String::from)
-            .to_vec();
+        ui.menus[mods].on_close =
+            Script::of(["open", "main", ";", "close", "mods_menu", ";", "play", "c"]);
         let mut out = Vec::new();
         ui.close_menu("mods_menu", &shell, &mut out);
         let sounds: Vec<_> = (out.iter())
@@ -675,11 +675,11 @@ mod tests {
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
         let (main, mods) = (ui.find("main").unwrap(), ui.find("mods_menu").unwrap());
         ui.menus[mods].out_of_bounds_click = true;
-        ui.menus[mods].on_close = vec!["play".into(), "mods close".into()];
+        ui.menus[mods].on_close = Script::of(["play", "mods close"]);
         let join = (ui.menus[main].items.iter())
             .position(|i| i.text == "@MENU_JOIN_GAME")
             .unwrap();
-        ui.menus[main].items[join].action = vec!["play".into(), "join".into()];
+        ui.menus[main].items[join].action = Script::of(["play", "join"]);
         let r = ui.menus[main].items[join].rect;
         // A click inside the menu leaves it open.
         let mr = ui.menus[mods].rect;
@@ -704,7 +704,7 @@ mod tests {
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
         let (main, mods) = (ui.find("main").unwrap(), ui.find("mods_menu").unwrap());
         ui.menus[mods].out_of_bounds_click = true;
-        ui.menus[mods].on_close = vec!["play".into(), "mods close".into()];
+        ui.menus[mods].on_close = Script::of(["play", "mods close"]);
         let quit = ui.find("quit_popmenu").unwrap();
         let mr = ui.menus[mods].rect;
         ui.mouse_move(

@@ -10,6 +10,7 @@ use std::sync::Arc;
 use vcod_cod4::menuexp::{Env, Value};
 use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, WINDOW_DECORATION, WINDOW_VISIBLE};
 use vcod_common::game::Game;
+use vcod_common::menu::Script;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::{cmd_tokenize, latin1};
 use vcod_common::ui_menu::{UiMenu, parse_menu_file_in, script_commands};
@@ -47,7 +48,7 @@ fn layout(m: &UiMenu) -> (String, Layout) {
         action: commands(&it.action),
         dvar_test: it.gate.as_ref().map(|g| g.cvar.clone()),
         enable_dvar: (it.gate.as_ref())
-            .map(|g| g.values.iter().map(|v| format!("\"{v}\" ")).collect()),
+            .map(|g| g.values.words().map(|v| format!("\"{v}\" ")).collect()),
         dvar_flags: it.gate.as_ref().map_or(0, |g| if g.show { 4 } else { 8 }),
         ..Default::default()
     };
@@ -61,7 +62,7 @@ fn layout(m: &UiMenu) -> (String, Layout) {
     (m.name.clone(), menu)
 }
 
-fn commands(script: &[String]) -> String {
+fn commands(script: &Script) -> String {
     let mut text = String::new();
     for mut words in script_commands(script) {
         words[0] = words[0].to_ascii_lowercase().replace("cvar", "dvar");

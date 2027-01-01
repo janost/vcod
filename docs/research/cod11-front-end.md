@@ -220,6 +220,20 @@ and `close joinserver` with no `;` between. VERIFIED (the file).
 | `StopRefresh` | `0x4002ea50` | the menu spells it `stopRefresh` |
 | `clearError` | `0x4002eb64` | |
 
+A script, and a `showCvar` or `hideCvar` list, is one text of at most 1023
+characters. `PC_Script_Parse` (UI 0x4000f6c0, 1.5 0x4000fee0, UO 0x40012310;
+cgame 0x300408b0, 0x30042250, 0x300507f0) joins the words up to the first `}` in
+a buffer of 0x400 bytes, each as `"word" ` and one of a single character bare,
+and drops what does not fit, the rest of a word too; the text is split again when
+it runs. A `cvarStrList` or `cvarFloatList` holds 32 entries (`cmp eax, 0x20` at
+0x40017cfa and 0x40017e29, UO 0x4001ba87 and 0x4001bbed) and the 32nd fails the
+menu. VERIFIED (asm). The engine's botlib reads no file past a word over
+`MAX_TOKEN` 1024 (`string longer than MAX_TOKEN = %d`). VERIFIED (string). The
+longest script is 537 characters in 1.1 (`ui_mp/vid_restart.menu`) and 910 in 1.5
+and UO (`ui_mp/createserver.menu`, `onClose`), no mod I have has a longer one; the
+longest list has 13 entries, the longest word 166 characters. VERIFIED (a count).
+vcod holds the same text (`menu::Script`) and keeps all 32 entries.
+
 An unknown name logs `unknown UI script %s` (`0x4002e7bc`, pushed at
 `0x4000b4d7`). VERIFIED.
 
