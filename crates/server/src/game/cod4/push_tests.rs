@@ -166,6 +166,32 @@ fn a_vibrating_mover_crushes_who_fits_nowhere() {
     assert!(health(&mut s) <= 0, "crushed");
 }
 
+/// `StuckInClient` (0x80a559e): retail parted two players set 4 apart by 27 to 30 units in about a
+/// second on mp_crash and mp_overgrown, at 25 a second each (cod4-combat.md 17).
+#[test]
+fn two_players_inside_each_other_drift_apart() {
+    let Some(mut s) = Slab::start(2) else { return };
+    let apart = |s: &mut Slab| s.player(0).0.truncate().distance(s.player(1).0.truncate());
+    // Clear of the slab.
+    s.put(0, SPOT + Vec3::X * 200.0);
+    s.put(1, SPOT + Vec3::X * 204.0);
+    s.ticks(3);
+    for slot in 0..2 {
+        let ps = s.run.level().pm_state(slot).unwrap();
+        let speed = ps.velocity.truncate().length();
+        assert!((20.0..=25.1).contains(&speed), "{slot}: {speed}");
+        assert_ne!(ps.pm_flags & vcod_cod4::pmove::pmf::TIME_LAND, 0, "{slot}");
+    }
+    s.ticks(22);
+    let d = apart(&mut s);
+    assert!((27.0..=32.0).contains(&d), "{d}");
+    s.ticks(40);
+    assert!(
+        (apart(&mut s) - d).abs() < 3.0,
+        "clear of each other they rest"
+    );
+}
+
 /// The rider leaves in mid ride, then the mover is deleted under the other.
 #[test]
 fn a_ride_outlives_its_rider_and_its_mover() {
