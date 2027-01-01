@@ -1518,8 +1518,7 @@ mod tests {
         host.model_bounds = vec![
             ([0.0; 3], [0.0; 3]),
             ([-60.0, -80.0, 0.0], [60.0, 80.0, 0.0]),
-        ]
-        .into();
+        ];
         vcod_gsc::Vm::new().with_cx(|cx| {
             let id = host.ents.spawn(cx).unwrap();
             let model = Value::String(cx.intern_exact("xmodel/jeep"));
