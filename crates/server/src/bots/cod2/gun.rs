@@ -12,7 +12,7 @@ use vcod_gsc::EntId;
 use super::{Cod2Bots, eye, playing};
 use crate::bots::BotView;
 use crate::bots::gun::{
-    GunCmd, MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, mount_spot, straight_walk,
+    GunCmd, aim_barrel, arc_enemy, covers, floor_spot, mount_spot, straight_walk,
 };
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_turret::GunInfo;
@@ -97,7 +97,9 @@ impl Cod2Bots {
                     task = GunTask::default();
                 }
             }
+            // In a climb or a jump the walk is clear over a wall the body lands behind.
             if task.gun.is_none()
+                && view.on_ground
                 && let Some(gun) = self.pick_gun(level, slot, view, guns)
             {
                 task = GunTask {
@@ -110,6 +112,7 @@ impl Cod2Bots {
                 Some(gun) => {
                     view.waypoint = Some(mount_spot(gun, BACK).to_array());
                     view.stop = false;
+                    view.gun_walk = (view.enemy).is_some_and(|e| covers(gun, e.origin.into()));
                     let press = p.gunner.hint_ent == Some(gun.id) && !task.pressed;
                     task.pressed = press;
                     Some(GunCmd::Approach { press })
@@ -164,7 +167,7 @@ impl Cod2Bots {
         let w = &level.world.collision;
         guns.iter()
             .filter(|g| g.owner.is_none() && !taken.contains(&g.id))
-            .filter(|g| in_arc(g, enemy) && g.origin.distance(enemy) > MIN_RANGE)
+            .filter(|g| covers(g, enemy))
             .filter_map(|g| {
                 let spot = floor_spot(w, mount_spot(g, BACK), MASK)?;
                 let d = (spot - feet).truncate().length();
@@ -206,37 +209,61 @@ impl Cod2Bots {
 mod tests {
     use super::*;
 
-    /// The foe, who cannot shoot, stands in the arc 400 ahead, then out of it.
+    /// The foe, who cannot shoot, stands in the arc 400 ahead, then out of it. The gunner is held
+    /// 150 to the side of the gun, in the air and then on the floor, until he sets off for it.
     #[test]
-    fn a_bot_mans_a_free_gun_and_lets_go_with_no_foe_in_its_arc() {
+    fn a_bot_walks_to_a_free_gun_mans_it_and_lets_go_with_no_foe_in_its_arc() {
         use crate::bots::cod2::rig::Cod2Rig;
-        use crate::bots::gun::{floor_spot, in_arc, mount_spot};
+        use crate::bots::gun::in_arc;
+        use vcod_cod2::pmove::{PLAYER_MAXS, PLAYER_MINS};
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 2, true) else {
             return;
         };
         let (gunner, foe) = (rig.slots[0], rig.slots[1]);
         rig.all_play();
-        // A gun with a floor behind it and one 400 ahead in clear sight.
+        // A gun with a floor behind it, one 400 ahead in clear sight and a straight walk of 150 to it.
         let level = rig.sv.level_mut().unwrap();
         let guns = level.rt.gun_list();
         let w = &level.world.collision;
-        let (gun, back, front) = guns
+        let (gun, away, front) = guns
             .iter()
             .find_map(|g| {
                 let back = floor_spot(w, mount_spot(g, BACK), MASK)?;
                 let front = floor_spot(w, mount_spot(g, -400.0), MASK)?;
                 let seen = w.line_clear(g.origin, front + Vec3::Z * 48.0);
-                (seen && in_arc(g, front)).then_some((*g, back, front))
+                let away = (0..8).find_map(|i| {
+                    let way = glam::Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4);
+                    let at = floor_spot(w, back + way.extend(0.0) * 150.0, MASK)?;
+                    // Closing in on the foe does not lead to the gun.
+                    let aside = way.dot((at - front).truncate().normalize()) < 0.5;
+                    let fits = !w
+                        .move_trace(at + Vec3::Z, at + Vec3::Z, PLAYER_MINS, PLAYER_MAXS, MASK)
+                        .startsolid;
+                    let sees = w.line_clear(at + Vec3::Z * 60.0, front + Vec3::Z * 48.0);
+                    (aside && fits && sees && straight_walk(w, at, back, GUN_REACH, MASK))
+                        .then_some(at)
+                })?;
+                (seen && in_arc(g, front)).then_some((*g, away, front))
             })
-            .expect("a gun with room in front");
-        let behind = floor_spot(w, mount_spot(&gun, 300.0), MASK).unwrap_or(back);
+            .expect("a gun with room before and behind");
+        let behind = floor_spot(w, mount_spot(&gun, 300.0), MASK).unwrap_or(away);
         // The foe's gun runs dry, so only the gunner shoots.
         rig.dry(foe);
         let mounted = |rig: &Cod2Rig| rig.ps(gunner).e_flags & ef::TURRET != 0;
-        let (mut hit, mut gone) = (false, None);
-        for _ in 0..1200 {
-            if !mounted(&rig) && gone.is_none() {
-                rig.pin(gunner, back + Vec3::Z);
+        let (mut off, mut hit, mut gone) = (None, false, None);
+        for i in 0..1200 {
+            if off.is_none() {
+                let air = i < 40;
+                rig.pin(gunner, away + Vec3::Z * if air { 30.0 } else { 1.0 });
+                let sets_off = rig.sv.bots_mut().unwrap().own.guns.contains_key(&gunner);
+                assert!(!(air && sets_off), "set off in the air");
+                off = sets_off.then_some(rig.tick);
+            }
+            if !hit && !mounted(&rig) {
+                let level = rig.sv.level_mut().unwrap();
+                (level.rt).with_host(|host, _| host.clients[foe].vitals.health = 100);
+                let walk = off.map_or(0, |t| (rig.tick - t) * 50);
+                assert!(walk <= APPROACH_MS as u64, "not on the gun in {walk} ms");
             }
             rig.pin(foe, if gone.is_some() { behind } else { front } + Vec3::Z);
             rig.step();

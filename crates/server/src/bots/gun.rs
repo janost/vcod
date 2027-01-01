@@ -73,6 +73,12 @@ pub(crate) fn in_arc(gun: &GunInfo, at: Vec3) -> bool {
     y >= gun.yaw_range[0] && y <= gun.yaw_range[1]
 }
 
+/// Whether `at` lies down a lane the gun covers: in its arc and past
+/// [`MIN_RANGE`] from it.
+pub(crate) fn covers(gun: &GunInfo, at: Vec3) -> bool {
+    in_arc(gun, at) && gun.origin.distance(at) > MIN_RANGE
+}
+
 /// The spot `back` behind the gun along its yaw a bot mounts from, at the
 /// gun's height.
 pub(crate) fn mount_spot(gun: &GunInfo, back: f32) -> Vec3 {

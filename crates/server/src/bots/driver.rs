@@ -2233,7 +2233,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         w.pre_think(slot, &mut view, &teams);
         // A run from a live frag outranks the walk to a gun.
         if matches!(goal, Goal::Clear(_)) {
-            view.waypoint = way;
+            (view.waypoint, view.gun_walk) = (way, false);
         }
         drop(p);
         let p = crate::tick_profile::phase("probes/drops and walls");

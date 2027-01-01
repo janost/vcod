@@ -1009,17 +1009,23 @@ impl Bot {
                 {
                     self.aimed = true;
                 }
-                self.fight_left = (!clearing).then_some((cmd.forward, cmd.right));
-                if clearing {
+                let walks_on = clearing || view.gun_walk;
+                self.fight_left = (!walks_on).then_some((cmd.forward, cmd.right));
+                if walks_on {
                     (cmd.forward, cmd.right) = rekey(keys.0, keys.1, yaw, aim[1]);
                     (cmd.up, cmd.wbuttons) = (keys.2, keys.3);
                     cmd.buttons &= !msg::BUTTON_ADS;
+                }
+                // Held on, the spot would read a stall on the walk as meant ([`Bot::keys_off`]).
+                if view.gun_walk {
+                    self.cover.let_go();
                 }
                 [pitch, yaw] = aim;
             } else if let Some(p) = view.sidestep.filter(|_| {
                 view.friend_in_line
                     && !view.lmg
                     && !clearing
+                    && !view.gun_walk
                     && !flees
                     && view
                         .enemy
