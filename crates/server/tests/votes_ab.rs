@@ -113,6 +113,8 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
     let mut joined = None;
     let mut says = retail.says.iter().peekable();
     let vote = proto.cs.vote;
+    // Frames past retail's last line, for a line that only ours sends.
+    let mut after = 0;
     for frame in 0..2400 {
         l.now += Duration::from_millis(common::FRAME_MS as u64);
         // Join in `order`, one client a frame, so each takes its slot.
@@ -182,7 +184,10 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
             joined = Some(now);
         }
         if says.peek().is_none() && (0..3).all(|i| got[i].len() >= retail.lines[i].len()) {
-            break;
+            after += 1;
+            if after > 20 {
+                break;
+            }
         }
     }
     assert!(joined.is_some(), "{}", joins[0].summary());
