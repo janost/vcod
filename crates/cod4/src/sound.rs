@@ -179,7 +179,12 @@ pub struct ChannelDef {
     /// One sound per channel per entity (the file's own word for it), the
     /// default; `unrestricted` lets them stack.
     pub restricted: bool,
+    /// How many of the row's sounds play at once.
+    pub max_voices: u8,
 }
+
+/// What a row without a limit, or with one out of range, gets (iw3mp.exe 0x5c6a32..0x5c6a76).
+const MAX_VOICES: u8 = 53;
 
 /// `soundaliases/channels.def`: `name, priority, is3d, restricted,
 /// pausable, maxvoices`, `#` comments; a row's index is the alias
@@ -197,6 +202,11 @@ pub fn parse_channels(text: &str) -> Vec<ChannelDef> {
                 restricted: !cells
                     .get(3)
                     .is_some_and(|c| c.eq_ignore_ascii_case("unrestricted")),
+                max_voices: cells
+                    .get(5)
+                    .and_then(|c| c.parse().ok())
+                    .filter(|n| (1..MAX_VOICES).contains(n))
+                    .unwrap_or(MAX_VOICES),
             }
         })
         .collect()
