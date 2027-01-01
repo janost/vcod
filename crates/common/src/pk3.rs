@@ -267,7 +267,7 @@ pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
 
 /// How much of `path` a read takes: text costs its reader up to 56 times the file. The largest
 /// stock files are a CoD2 alias csv of 2.5 MB and, of the other small kinds, a UO anim of 1.2 MB.
-fn entry_limit(path: &str) -> u64 {
+pub fn entry_limit(path: &str) -> u64 {
     const LIMITS: [(&str, u64); 9] = [
         (".bsp", MAX_ENTRY_BYTES),
         (".d3dbsp", MAX_ENTRY_BYTES),
