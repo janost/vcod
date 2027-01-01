@@ -383,8 +383,10 @@ fn validation_errors() {
 
 #[test]
 fn cells_sharing_one_aabb_tree_validate_in_linear_time() {
-    let n = 30_000u32;
-    let tree: Vec<u32> = (0..n).flat_map(|i| [0, 0, u32::from(i + 1 < n)]).collect();
+    let (n, nodes) = (1024u32, 2_000_000u32);
+    let tree: Vec<u32> = (0..nodes)
+        .flat_map(|i| [0, 0, u32::from(i + 1 < nodes)])
+        .collect();
     let cells: Vec<u32> = (0..n).flat_map(|_| [0u32; 13]).collect();
     let m = Map::minimal()
         .with(lump::CELLS, le(&cells))

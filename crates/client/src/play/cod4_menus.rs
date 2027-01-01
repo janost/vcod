@@ -167,6 +167,8 @@ pub struct Host {
     /// The enum cvars' entries (`r_mode`, `r_displayRefresh`), by
     /// lowercased name.
     pub enums: HashMap<String, Vec<String>>,
+    /// [`Shell::cod4_recommended`](crate::console::shell::Shell::cod4_recommended).
+    pub recommended: Vec<(&'static str, String)>,
     pub binds: Vec<(String, String)>,
     pub players: Vec<(u32, String)>,
     /// The [`Shell::generation`](crate::console::shell::Shell::generation)
@@ -185,6 +187,10 @@ impl Host {
             enums: shell
                 .enum_domains()
                 .map(|(k, v)| (k.to_string(), v.to_vec()))
+                .collect(),
+            recommended: shell
+                .cod4_recommended()
+                .map(|(k, v)| (k, v.to_string()))
                 .collect(),
             binds: shell
                 .binds()
@@ -1112,6 +1118,9 @@ impl ScriptMenus {
                 Cmd::Show(name) | Cmd::Hide(name) => {
                     let show = matches!(c, Cmd::Show(_));
                     self.show_item(menu, name, show);
+                }
+                Cmd::UiScript(name, _) if name.eq_ignore_ascii_case("setRecommended") => {
+                    self.set_recommended(gs, out, depth + 1);
                 }
                 Cmd::UiScript(name, args) => {
                     if !(self.is_front && self.front_script(name, gs, out, depth))
