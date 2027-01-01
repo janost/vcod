@@ -109,6 +109,20 @@ front end; 13 Esc in a game; 14 options screens; 15 error popup text;
 - `UI_LoadMenus`' second argument, when non-zero, zeroes the menu count
   before the list loads (0x40018ac0 stores 0 to 0x401bf400, the count
   `Menus_FindByName` reads at 0x40010561). 0 appends. VERIFIED (asm).
+- The UI holds 64 menus, the lists' and the script menus' together, of 128 items
+  each: `Menu_New` (0x40018960) skips a menu with `83 f8 40` at 0x40018974 on
+  the count at 0x401bf400, `MenuParse_itemDef` (0x400186e0) an item with
+  `cmp [ebx+0xc0], 0x80` at 0x400186e5. Neither prints. 1.5 has the same two
+  (0x40019754, 0x400194c5). UO 1.51 holds 100 of 192 (`cmp eax, 0x64` at
+  0x4001ca74, `cmp [ebx+0xc0], 0xc0` at 0x4001c655). VERIFIED (asm). Neither
+  reads the block it skips, whose words then go to the block around it; vcod
+  skips it whole.
+- The lists bring 44 menus in 1.1, 47 in 1.5 and 51 in UO, off 47, 50 and 54
+  files; the most items are 90, 112 and 139, each in the
+  `weapon_americangerman` script menu. A zombie mod for 1.5 fills the 64: 45
+  and the 19 script menus it precaches. VERIFIED (a count of the paks). vcod
+  drops what retail drops (`ui_menu::Limits`); its own popup and the two rows
+  it adds to the server page come on top. It reads 256 files of a list.
 - `_UI_Init` (0x4000d310, `vmMain` case 1 at `0x400076be`) sets
   `ui_menuFiles` back to `ui_mp/menus.txt` (`trap_Cvar_Set` at
   `0x4000d324`) before reading it at `0x4000d624`, so the UI always starts
