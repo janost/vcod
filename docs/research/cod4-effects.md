@@ -1282,10 +1282,44 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   on the same point and leave within 0.05 degrees, the rest being the gun kick's
   random draws. VERIFIED. The capture `play-1.7-kill-shooter` as a demo gives the
   30 rounds of `a_demos_own_rounds_spread_as_retails`.
-- Another player's rounds leave retail from his pose of the last frame, vcod's
-  from this one's: 1 to 3 units on, at 20 frames a second. VERIFIED (the same
-  trace).
-- vcod: `Cod4Session::aim_unpredicted` off `LastFrame`.
+- Another player's round leaves the body the event finds: his limbs as the last
+  frame left them, on this frame's origin and angles. `CG_SetNextSnap` takes the
+  new `cg.frameInterpolation` (0x44d99e, 0x433910) ahead of the events (0x44e1c3),
+  and `CG_CheckEvents` (0x437540) lerps the entity before it plays one (0x4375f6,
+  0x434fe0, 0x4349a0). That sets the DObj's origin, its yaw alone, and the client
+  info's angles (+0x3e4), which the round leaves along (0x4569d8, 0x456a05). The
+  tag (0x4569b7, 0x4a4be0) is then posed off the anim tree and the controllers
+  (0x4352e0, 0x446d40), which `CG_Player` steps later in the frame (0x407300).
+  VERIFIED (the instructions); the place of `CG_Player`'s step is INFERRED (the
+  starts below).
+- A mounted gun's (`eType` 11, 0x456a12) reads its DObj at the same point, so the
+  tag's axes are the last frame's too. VERIFIED (the instructions; 39 of the 40
+  SAW rounds of `play-1.7-saw-watcher` as a demo start and point as vcod's).
+- What it reads for a shooter the last frame does not have:
+  - One new to the snapshot, or whose teleport bit flipped, plays no event of that
+    snapshot: `CG_ResetEntity` (0x44d210) takes his `eventSequence` as played
+    (0x44d343..0x44d349, a gun's at 0x44d490). VERIFIED (the instructions).
+  - Without a DObj there is no round (0x456974, a gun's 0x435a50). VERIFIED (the
+    instructions). A player's is freed when his client state leaves the snapshots
+    (0x44d772..0x44d7b6), not his entity, so a man who comes back and fires inside
+    one long frame leaves from his reset tree (0x445700). INFERRED. vcod fires none
+    for him.
+  - The view culls nothing here: 0x4352e0 poses a body on demand. VERIFIED (the
+    instructions). vcod poses a body it held unposed.
+  - A corpse's `eType` 2 has no arm and ends in the error at 0x456abe. VERIFIED
+    (the instructions).
+- The same trace over two captures played as demos, `play-1.7-kill-target` (an
+  M4's bursts, 20 frames a second) and `play-1.7-sway-target` (an AK-47 that
+  turns and strafes, 30): vcod's starts lie within 0.05 units of retail's, all but
+  one within 0.001, and along the same angles, past the known difference below.
+  VERIFIED (`another_players_rounds_leave_where_retails_do`).
+- A known difference: a round fired a frame after its shooter's clip started
+  again leaves vcod 1 to 3 units off. 1.7 fades the old clip out beside the new
+  one (0x5827d0, 0x582700), so on that frame the old pose still stands; vcod
+  drops it at once. VERIFIED (the trace, the instructions).
+- vcod: `Cod4Session::aim_unpredicted` off `LastFrame`; `cod4_fx::LastFlash` and
+  `Aim::body` for another's. Our own rounds on a mounted gun leave it as this
+  frame turned it, where 1.7 reads the last frame's.
 
 ### 12.3 Turrets' rounds, tracer starts and rolls
 
