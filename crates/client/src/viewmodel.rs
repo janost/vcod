@@ -71,16 +71,7 @@ impl Parts {
         name: &str,
         key: &str,
     ) -> Option<Arc<xanim::XAnim>> {
-        self.anims
-            .entry(name.to_string())
-            .or_insert_with(|| match xanim::load(fs, name) {
-                Ok(a) => Some(Arc::new(a)),
-                Err(e) => {
-                    log::warn!("xanim {name} ({key}): {e:#}");
-                    None
-                }
-            })
-            .clone()
+        xanim::load_cached(&mut self.anims, fs, name, key)
     }
 }
 

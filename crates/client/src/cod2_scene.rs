@@ -366,17 +366,11 @@ impl Cod2Scene {
             if name.is_empty() {
                 continue;
             }
-            let clip = self
-                .clips
-                .entry(name.to_string())
-                .or_insert_with(|| {
-                    vcod_common::xanim::load(fs, name)
-                        .inspect_err(|e| log::warn!("CoD2 turret anim '{name}': {e:#}"))
-                        .ok()
-                        .map(std::sync::Arc::new)
-                })
-                .clone();
-            let Some(clip) = clip else { continue };
+            let what = "CoD2 turret anim";
+            let Some(clip) = vcod_common::xanim::load_cached(&mut self.clips, fs, name, what)
+            else {
+                continue;
+            };
             let binding = rig
                 .bindings
                 .entry(name.to_string())
