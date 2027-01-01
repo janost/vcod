@@ -351,6 +351,9 @@ pub struct SpawnRules {
     /// `trigger_radius` and `trigger_disk` take their round shape
     /// (`spawn::round_trigger`).
     pub round_triggers: bool,
+    /// `G_TouchTriggers` asks the tree for the client's link box grown by this (CoD4 1.7's
+    /// 0x80a5378, cod2-gsc-diff.md 5.2.0); `None` for [`trigger::TOUCH_BOX`] about the origin.
+    pub touch_grows_link_box: Option<f32>,
     /// `G_SpawnTurret` takes the weapon's index first and indexes the
     /// player fire sounds too (CoD2, cod2-turrets.md 2).
     pub turret_weapon_and_player_sounds: bool,
@@ -505,6 +508,7 @@ const fn cod1(
             sine_movers_and_spawner: true,
             hurt_sound: true,
             round_triggers: false,
+            touch_grows_link_box: None,
             turret_weapon_and_player_sounds: false,
             find_teams: true,
             trigger_mount: uo,
@@ -653,6 +657,7 @@ pub static COD2: HostProfile = HostProfile {
         sine_movers_and_spawner: false,
         hurt_sound: false,
         round_triggers: true,
+        touch_grows_link_box: None,
         turret_weapon_and_player_sounds: true,
         find_teams: false,
         trigger_mount: false,
@@ -771,6 +776,7 @@ pub static COD4: HostProfile = HostProfile {
         sine_movers_and_spawner: false,
         hurt_sound: false,
         round_triggers: true,
+        touch_grows_link_box: Some(20.0),
         turret_weapon_and_player_sounds: true,
         find_teams: false,
         trigger_mount: false,
