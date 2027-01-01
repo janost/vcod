@@ -288,14 +288,14 @@ mod tests {
         for (n, stat, name) in stats {
             cells.extend([n, stat, "", "", name].map(str::to_string));
         }
-        let statstable = Table { columns: 5, cells };
+        let statstable = Table::new(5, cells);
         let mut cells = Vec::new();
         for r in 0..55 {
             let (min, max) = ((100 * r).to_string(), (100 * (r + 1)).to_string());
             cells.extend([r.to_string(), String::new(), min, String::new()]);
             cells.extend([String::new(), String::new(), String::new(), max]);
         }
-        let ranktable = Table { columns: 8, cells };
+        let ranktable = Table::new(8, cells);
         let tables = HashMap::from([
             ("mp/statstable.csv".to_string(), statstable),
             ("mp/ranktable.csv".to_string(), ranktable),
