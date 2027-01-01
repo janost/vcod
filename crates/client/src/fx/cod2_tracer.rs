@@ -6,6 +6,7 @@
 use crate::fx::sim::FxQuad;
 use crate::fx::sim::due;
 use glam::Vec3;
+use std::sync::Arc;
 use vcod_common::fguard;
 
 /// The dvar defaults `CG_Init` registers (Mac 0x145214).
@@ -93,9 +94,11 @@ pub const COD4: Rules = Rules {
     }),
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Tracer {
     pub rules: Rules,
+    /// [`Rules::material`], for its quads to share.
+    pub material: Arc<str>,
     /// `trBase`: the muzzle.
     pub muzzle: Vec3,
     pub dir: Vec3,
@@ -117,6 +120,7 @@ impl Tracer {
         let life_ms = (dist * 1000.0 / rules.speed) as i32;
         Tracer {
             rules,
+            material: rules.material.into(),
             muzzle,
             dir: d.normalize_or_zero(),
             dist,
@@ -158,7 +162,7 @@ impl Tracer {
             ],
             uvs: [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]],
             rgba: [1.0; 4],
-            shader: self.rules.material.into(),
+            shader: self.material.clone(),
             depth_hack: false,
         }
     }
@@ -188,7 +192,7 @@ impl Tracer {
                     (wt, wh),
                     screw,
                     (eye, fwd, right, up),
-                    self.rules.material,
+                    &self.material,
                     out,
                 );
             }
@@ -205,7 +209,7 @@ pub(crate) fn beam(
     radius: (f32, f32),
     screw: Screw,
     view: (Vec3, Vec3, Vec3, Vec3),
-    material: &str,
+    material: &Arc<str>,
     out: &mut Vec<FxQuad>,
 ) {
     let (eye, fwd, right, up) = view;
@@ -217,7 +221,6 @@ pub(crate) fn beam(
     // `(int)(len * 8.0 / cg_tracerScrewDist)`; retail divides by a zero
     // count at the streak's last 12 units, vcod draws one segment there
     let n = ((len * 8.0 / screw.dist) as i32).max(1);
-    let shader: std::sync::Arc<str> = material.into();
     let side = |i: i32| {
         let a = i as f32 / n as f32;
         let w = WIGGLE[(i & 7) as usize];
@@ -230,7 +233,7 @@ pub(crate) fn beam(
         verts: verts.map(|v| v.to_array()),
         uvs,
         rgba: [1.0; 4],
-        shader: shader.clone(),
+        shader: material.clone(),
         depth_hack: false,
     };
     let (a0, a1) = side(0);

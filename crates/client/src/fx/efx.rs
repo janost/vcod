@@ -2,6 +2,7 @@
 //! evaluated; that is `fx::sim`. Grammar and defaults: `docs/research/efx-grammar.md`.
 
 use glam::Vec3;
+use std::sync::Arc;
 use vcod_cod2::efx::{Group, MAX_PRIMITIVES, Value, attr, parse_tree, range, range3, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::game::Game;
@@ -301,18 +302,18 @@ pub struct Emitter {
     /// first, so this one wins.
     pub intensity: Option<R1>,
     /// `Emitter` debris, `xmodel/...` paths.
-    pub models: Vec<String>,
+    pub models: Vec<Arc<str>>,
     /// Effects a physics particle plays where it hits; the list turns on
-    /// `usePhysics` and `impactFx` (R9).
-    pub impact_fx: Vec<String>,
+    /// `usePhysics` and `impactFx` (R9). Named, as the lists below, by [`chained_path`].
+    pub impact_fx: Vec<Arc<str>>,
     /// `Emitter` only: effects it plays every `density` units along its path;
     /// the list turns on `emitFx` (R10).
-    pub emit_fx: Vec<String>,
+    pub emit_fx: Vec<Arc<str>>,
     /// Effects played where the life runs out; the list turns on `deathFx`
     /// (R10).
-    pub death_fx: Vec<String>,
+    pub death_fx: Vec<Arc<str>>,
     /// `FxRunner` only: the effects it starts (R10).
-    pub play_fx: Vec<String>,
+    pub play_fx: Vec<Arc<str>>,
     /// `Emitter` only: units between two `emitfx` plays, and the jitter
     /// on that spacing, both in units (R10).
     pub density: R1,
@@ -328,11 +329,11 @@ pub struct Emitter {
     pub alpha: Curve,
     pub rgb: CurveV3,
     /// Shared with every particle and quad drawn from them.
-    pub shaders: Vec<std::sync::Arc<str>>,
+    pub shaders: Vec<Arc<str>>,
     pub sounds: Vec<String>,
     pub unknown_keys: Vec<String>,
     /// A CoD2 element's channels (`fx::cod2`); `None` for a CoD1 file.
-    pub cod2: Option<std::sync::Arc<crate::fx::cod2::Element>>,
+    pub cod2: Option<Arc<crate::fx::cod2::Element>>,
     /// A CoD4 element's `effectEmitted` spacing: any type plays
     /// [`Self::emit_fx`] along the path it moved (docs/research/cod4-effects.md
     /// 15).
@@ -550,6 +551,10 @@ fn entries(v: &Value) -> impl Iterator<Item = &String> {
     one.iter().filter(|e| !e.is_empty())
 }
 
+fn chained(v: &Value) -> impl Iterator<Item = Arc<str>> {
+    entries(v).map(|e| chained_path(e).into())
+}
+
 /// One `key value` line or list of a block (0x49d8b0). A repeated list or flag key adds to the
 /// one before.
 fn key_value(em: &mut Emitter, key: &str, value: &Value) {
@@ -611,11 +616,11 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "wind" => r1(&mut em.wind, text),
         "shaders" | "shader" => (em.shaders).extend(entries(value).map(|e| e.as_str().into())),
         "sounds" | "sound" => em.sounds.extend(entries(value).cloned()),
-        "models" | "model" => em.models.extend(entries(value).cloned()),
-        "impactfx" => em.impact_fx.extend(entries(value).cloned()),
-        "emitfx" => em.emit_fx.extend(entries(value).cloned()),
-        "deathfx" => em.death_fx.extend(entries(value).cloned()),
-        "playfx" => em.play_fx.extend(entries(value).cloned()),
+        "models" | "model" => (em.models).extend(entries(value).map(|e| e.as_str().into())),
+        "impactfx" => em.impact_fx.extend(chained(value)),
+        "emitfx" => em.emit_fx.extend(chained(value)),
+        "deathfx" => em.death_fx.extend(chained(value)),
+        "playfx" => em.play_fx.extend(chained(value)),
         _ => em.unknown_keys.push(key.to_string()),
     }
 }
@@ -877,11 +882,11 @@ Tail
         let text = "Emitter\n{\n\tflags\temitFx\n\tdensity\t4\n\tvariance\t1 5\n\temitfx\n\t[\n\t\tfx/smoke/a\n\t\tfx/smoke/b\n\t]\n\tdeathfx\n\t[\n\t\tfx/c\n\t]\n}\nFxRunner\n{\n\tplayfx\n\t[\n\t\tfx/d\n\t]\n}\n";
         let e = parse(text);
         let em = &e.emitters[0];
-        assert_eq!(em.emit_fx, vec!["fx/smoke/a", "fx/smoke/b"]);
-        assert_eq!(em.death_fx, vec!["fx/c"]);
+        assert_eq!(em.emit_fx.join(" "), "fx/smoke/a.efx fx/smoke/b.efx");
+        assert_eq!(em.death_fx.join(" "), "fx/c.efx");
         assert_eq!(em.density, R1::fixed(4.0));
         assert_eq!(em.variance, R1 { a: 1.0, b: 5.0 });
-        assert_eq!(e.emitters[1].play_fx, vec!["fx/d"]);
+        assert_eq!(e.emitters[1].play_fx.join(" "), "fx/d.efx");
         assert_eq!(chained_path("fx/d"), "fx/d.efx");
         assert_eq!(chained_path("fx/d.efx"), "fx/d.efx");
     }
@@ -978,10 +983,9 @@ Tail
                     *unknown.entry(k.clone()).or_default() += 1;
                 }
                 let lists = [&em.impact_fx, &em.emit_fx, &em.death_fx, &em.play_fx];
-                for target in lists.into_iter().flatten() {
+                for path in lists.into_iter().flatten() {
                     chained += 1;
-                    let path = chained_path(target);
-                    assert!(fs.read(&path).is_some(), "{name}: {path} is missing");
+                    assert!(fs.read(path).is_some(), "{name}: {path} is missing");
                 }
             }
         }

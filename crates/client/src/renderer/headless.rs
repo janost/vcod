@@ -727,7 +727,7 @@ mod tests {
             0.0,
             Vec3::Z,
             [1.0; 4],
-            "flake",
+            "flake".into(),
             (right, up),
         );
         let list = vec![flakes];

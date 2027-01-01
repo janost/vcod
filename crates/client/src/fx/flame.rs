@@ -7,6 +7,7 @@
 //! that doc's.
 
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 use vcod_common::clipmap::SURF_NOIMPACT;
 use vcod_common::fguard;
 use vcod_common::net::msg::{EsField, PsField};
@@ -42,6 +43,10 @@ const MAX_SIZE: f32 = 290.0;
 /// The pool's chunks (0x300255d8; coduo-diff.md 19.3.6, "The leak").
 const MAX_CHUNKS: usize = 0x2000;
 const FRAMES: f32 = 43.0;
+static FIRES: LazyLock<[Arc<str>; FRAMES as usize]> =
+    LazyLock::new(|| std::array::from_fn(|i| format!("flamethrowerFire{}", i + 2).into()));
+static SMOKES: LazyLock<[Arc<str>; 6]> =
+    LazyLock::new(|| std::array::from_fn(|i| format!("flameSmoke{}", i + 1).into()));
 /// A frame draws this many sprites nearer the eye than their size, and no more
 /// (`jg` at 0x30026da3).
 const NEAR_SPRITES: u32 = 51;
@@ -1290,12 +1295,8 @@ impl FlameSystem {
                 let (p, r) = sprite(c, view.eye, view.forward, &mut near)?;
                 let frac = fguard::clamp((now - c.born) as f32 / c.life, 0.0, 1.0);
                 let shader = match c.kind {
-                    Kind::Smoke(n) => format!("flameSmoke{n}"),
-                    _ => {
-                        let frame =
-                            fguard::clamp((frac * FRAMES).floor(), 0.0, FRAMES - 1.0) as i32 + 2;
-                        format!("flamethrowerFire{frame}")
-                    }
+                    Kind::Smoke(n) => &SMOKES[usize::from(n) - 1],
+                    _ => &FIRES[fguard::clamp((frac * FRAMES).floor(), 0.0, FRAMES - 1.0) as usize],
                 };
                 let [_, right, up] = angle_vectors_msvc(aim.with_z(c.roll.trunc()));
                 let (right, up) = (right * r, up * r);
@@ -1309,7 +1310,7 @@ impl FlameSystem {
                     ],
                     uvs: [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
                     rgba: colour(c.kind, frac, halve),
-                    shader: shader.into(),
+                    shader: shader.clone(),
                     depth_hack: false,
                 })
             })

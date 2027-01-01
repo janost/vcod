@@ -46,7 +46,7 @@ struct Part {
 /// A physics model element in flight (element `elem` of `effect`); times in ms.
 struct FxBody {
     body: BodyId,
-    model: String,
+    model: Arc<str>,
     effect: Arc<PhysEffect>,
     elem: usize,
     seed: u16,
@@ -230,7 +230,7 @@ impl Cod4Physics {
         };
         self.fx.push(FxBody {
             body,
-            model: model.clone(),
+            model: model.as_str().into(),
             effect: effect.clone(),
             elem,
             seed: s,

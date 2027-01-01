@@ -2003,17 +2003,17 @@ fn prewarm_level(
         live.scene.fx_model(r, fs, m);
     }
     laps.lap("effect models");
-    sprites.insert(fx::sim::TRACER_SHADER.to_string());
-    sprites.extend(head_icon::level_shaders(p, net.configstrings()));
+    sprites.insert(fx::sim::TRACER_SHADER.into());
+    sprites.extend((head_icon::level_shaders(p, net.configstrings()).into_iter()).map(Arc::from));
     // The blob shadows and the coronas draw through the mark pass.
-    marks.insert(blob_shadow::SHADOW_SHADER.to_string());
-    marks.insert(corona::SHADER.to_string());
-    r.prewarm_marks(fs, marks.iter().map(String::as_str));
+    marks.insert(blob_shadow::SHADOW_SHADER.into());
+    marks.insert(corona::SHADER.into());
+    r.prewarm_marks(fs, marks.iter().map(|s| &**s));
     laps.lap("marks");
-    r.prewarm_fx(fs, sprites.iter().map(String::as_str));
+    r.prewarm_fx(fs, sprites.iter().map(|s| &**s));
     // `CG_RegisterGraphics` has the tracer and the fixed icons ahead of the weapons.
     let first = [fx::sim::TRACER_SHADER].into_iter().chain(head_icon::FIXED);
-    let names = first.map(str::to_string).chain(order).collect();
+    let names = first.map(Arc::from).chain(order).collect();
     r.set_fx_order(renderer::FxNames::Cod1(names));
     laps.lap("sprites");
     laps.finish();

@@ -7,7 +7,7 @@ use crate::fx::{cod2, cod2_cloud, cod2_tracer, cod4_trail};
 use crate::marks::{Fade, MarkRequest};
 use glam::{BVec3, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use vcod_cod2::efx::{attr, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::collision::{CONTENTS_SOLID, CollisionWorld, Trace};
@@ -264,7 +264,7 @@ pub struct FxLight {
 /// the element's `size` (grammar doc R9).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FxModel {
-    pub model: String,
+    pub model: Arc<str>,
     pub origin: Vec3,
     pub axis: [Vec3; 3],
     /// The refEntity scale its LOD distance is divided by: a CoD1 element's
@@ -432,9 +432,9 @@ struct Particle {
     /// `bounce`: the share of the reflected velocity a hit keeps.
     elasticity: f32,
     /// Played where the particle hits, until it comes to rest.
-    impact_fx: Option<String>,
+    impact_fx: Option<Arc<str>>,
     /// Played where its life runs out (R10).
-    death_fx: Option<String>,
+    death_fx: Option<Arc<str>>,
     shader: Arc<str>,
     is_light: bool,
     /// `Some` for an `Emitter` element, which draws no sprite.
@@ -687,7 +687,7 @@ impl Particle {
 /// path it walks is its spawn origin and velocity under its current
 /// acceleration, not its traced position, so bounces do not move it.
 struct Emit {
-    fx: String,
+    fx: Arc<str>,
     pos: Vec3,
     vel: Vec3,
     last_ms: i64,
@@ -700,7 +700,7 @@ struct Emit {
 /// A CoD4 element's `effectEmitted` cursor (docs/research/cod4-effects.md 15):
 /// plays `gap + spread * rand` apart along the element's path.
 struct Emit4 {
-    fx: String,
+    fx: Arc<str>,
     /// The spacing's fixed part: the element's `emitDist` draw plus
     /// `emitDistVariance.base`.
     gap: f32,
@@ -723,7 +723,7 @@ impl Emit4 {
 /// `emitfx`, a hit's `impactfx`, a death's `deathfx`.
 struct Chain {
     due: f64,
-    path: String,
+    path: Arc<str>,
     at: SpawnAt,
     depth: u8,
     bolt: Option<Bolt>,
@@ -735,7 +735,7 @@ struct Chain {
 
 /// An `Emitter` element's own state (`CEmitter`, CoDMP.exe 0x4a02c0).
 struct Debris {
-    model: Option<String>,
+    model: Option<Arc<str>>,
     /// Euler angles, degrees.
     angles: Vec3,
     /// Degrees per 100 ms (0x490300 scales by `frametime * 0.01`).
@@ -1314,7 +1314,7 @@ fn runner_chain(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> Option
     let tag = cx.held_on(spawn);
     Some(Chain {
         due: spawn,
-        path: efx::chained_path(fx),
+        path: fx.clone(),
         at: tag.map_or(at, |(_, pose)| pose.carry(at, false)),
         depth: cx.depth + 1,
         bolt: cx.bolt.map(|(id, _)| id),
@@ -1514,7 +1514,7 @@ fn draw_particle(
     }
     let elasticity = em.bounce.map_or(0.0, |b| sample_r1(rng, b));
     let impact_fx = pick(rng, &em.impact_fx).cloned();
-    let death_fx = pick(rng, &em.death_fx).map(|f| efx::chained_path(f));
+    let death_fx = pick(rng, &em.death_fx).cloned();
     let shader = pick(rng, &em.shaders).cloned().unwrap_or_default();
     let debris = (behavior == Behavior::Emitter)
         .then(|| draw_debris(rng, em, pose, ridden.is_none().then_some(frame[0])));
@@ -1525,7 +1525,7 @@ fn draw_particle(
             let density = sample_r1(rng, em.density);
             let variance = sample_r1(rng, em.variance);
             Some(Emit {
-                fx: efx::chained_path(fx),
+                fx: fx.clone(),
                 pos,
                 vel,
                 last_ms: (spawn * 1000.0).round() as i64,
@@ -1539,7 +1539,7 @@ fn draw_particle(
     let emit4 = em.cod4_emit.and_then(|c| {
         let fx = pick(rng, &em.emit_fx)?;
         Some(Emit4 {
-            fx: efx::chained_path(fx),
+            fx: fx.clone(),
             gap: sample_r1(rng, c.dist) + c.variance_base,
             spread: c.variance_amp,
             at: pos,
@@ -2091,7 +2091,7 @@ fn update_origin(
                 };
                 chains.push(Chain {
                     due: now,
-                    path: efx::chained_path(fx),
+                    path: fx.clone(),
                     at,
                     depth: p.depth + 1,
                     bolt: None,
@@ -2337,6 +2337,8 @@ fn is_cloud(p: &Particle) -> bool {
     p.cod2.as_ref().is_some_and(|l| l.cloud_axis.is_some())
 }
 
+static DEFAULT: LazyLock<Arc<str>> = LazyLock::new(|| vcod_common::shader::DEFAULT_SHADER.into());
+
 fn push_quads<'a>(
     pool: impl IntoIterator<Item = &'a Particle>,
     bolts: &HashMap<Bolt, TagPose>,
@@ -2352,13 +2354,9 @@ fn push_quads<'a>(
         }
         // An element with no `shaders` list draws retail's `<default>` (grammar doc R4). CoD2's
         // without a material draws nothing.
-        let default;
         let shader = match (&*p.shader, &p.cod2) {
             ("", Some(_)) => continue,
-            ("", None) => {
-                default = Arc::from(vcod_common::shader::DEFAULT_SHADER);
-                &default
-            }
+            ("", None) => &DEFAULT,
             _ => &p.shader,
         };
         let Some((pos, vel)) = world_state(p, bolts) else {
@@ -2480,7 +2478,7 @@ pub struct FxSystem {
     chains: Vec<Chain>,
     /// The paths of the chained effects started so far.
     #[cfg(test)]
-    pub(crate) chained: Vec<String>,
+    pub(crate) chained: Vec<Arc<str>>,
     /// What the current top-level spawn may still create, see
     /// [`MAX_SPAWN_BUDGET`].
     budget: usize,
@@ -2522,12 +2520,12 @@ pub struct FxSystem {
 #[derive(Default)]
 pub struct LevelAssets {
     /// `Decal` elements' shaders.
-    pub marks: BTreeSet<String>,
-    pub sprites: BTreeSet<String>,
+    pub marks: BTreeSet<Arc<str>>,
+    pub sprites: BTreeSet<Arc<str>>,
     /// The xmodels their `Emitter` elements throw (brass, debris).
-    pub models: BTreeSet<String>,
+    pub models: BTreeSet<Arc<str>>,
     /// Every shader once, in registration order.
-    pub order: Vec<String>,
+    pub order: Vec<Arc<str>>,
 }
 
 /// Most CoD4 trails running at once; a new one past it ends the oldest.
@@ -2689,17 +2687,17 @@ impl FxSystem {
         paths: impl IntoIterator<Item = &'a str>,
     ) -> LevelAssets {
         let mut out = LevelAssets::default();
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<Arc<str>> = HashSet::new();
         for path in paths {
             // each open effect and its next element, the innermost last
-            let mut open = vec![(path.to_string(), 0)];
+            let mut open: Vec<(Arc<str>, usize)> = vec![(path.into(), 0)];
             while let Some((path, at)) = open.last_mut() {
                 if *at == 0 && !seen.insert(path.clone()) {
                     open.pop();
                     continue;
                 }
                 self.ensure_cached(fs, path);
-                let effect = self.cache.get(path).and_then(Option::as_ref);
+                let effect = self.cache.get(&**path).and_then(Option::as_ref);
                 let Some(em) = effect.and_then(|e| e.emitters.get(*at)) else {
                     open.pop();
                     continue;
@@ -2711,9 +2709,9 @@ impl FxSystem {
                     &mut out.sprites
                 };
                 for s in &em.shaders {
-                    set.insert(s.to_string());
-                    if !out.order.iter().any(|o| **o == **s) {
-                        out.order.push(s.to_string());
+                    set.insert(s.clone());
+                    if !out.order.contains(s) {
+                        out.order.push(s.clone());
                     }
                 }
                 out.models.extend(em.models.iter().cloned());
@@ -2723,7 +2721,7 @@ impl FxSystem {
                     None => [&em.play_fx, &em.emit_fx, &em.impact_fx, &em.death_fx],
                 };
                 let chained = lists.into_iter().flatten();
-                let mut chained: Vec<_> = chained.map(|fx| (efx::chained_path(fx), 0)).collect();
+                let mut chained: Vec<_> = chained.map(|fx| (fx.clone(), 0)).collect();
                 chained.reverse();
                 open.extend(chained);
             }
@@ -3035,11 +3033,12 @@ impl FxSystem {
                     Some(Bolt::Tag(b)) => Some(b),
                     _ => None,
                 };
-                let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
+                let key = c.path.to_string();
+                c.path = one_shot.into();
                 self.chained_loops.push(ChainedLoops {
                     play: crate::cod4_fx::Play {
                         key,
-                        at,
+                        at: c.at,
                         bolt,
                         struck: None,
                     },
@@ -3383,7 +3382,7 @@ impl FxSystem {
                 p.rot,
                 axis,
                 [rgb.x, rgb.y, rgb.z, alpha],
-                &p.shader,
+                p.shader.clone(),
                 (cam_right, cam_up),
             );
             cloud.blast = blast(p, &places);
@@ -4809,7 +4808,7 @@ mod tests {
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.0).is_empty());
         let models = s.models(0.0);
         assert_eq!(models.len(), 1);
-        assert_eq!(models[0].model, "xmodel/shellcasing");
+        assert_eq!(&*models[0].model, "xmodel/shellcasing");
         for a in models[0].axis {
             assert!((a.length() - 0.09).abs() < 1e-5, "{a:?}");
         }
@@ -4867,7 +4866,7 @@ mod tests {
         }
         assert_eq!(s.chains.len(), 1);
         let Chain { path, at, .. } = &s.chains[0];
-        assert_eq!(path, "fx/shellejects/shelleject_pistolsound.efx");
+        assert_eq!(&**path, "fx/shellejects/shelleject_pistolsound.efx");
         match at {
             SpawnAt::Surface { pos, normal } => {
                 assert!(pos.z.abs() < 0.5, "{pos:?}");
@@ -4940,7 +4939,7 @@ mod tests {
 
     #[test]
     fn runner_plays_its_playfx_count_times_at_its_origin_in_the_spawn_frame() {
-        let mut r = runner("fx/child");
+        let mut r = runner("fx/child.efx");
         r.count = R1::fixed(3.0);
         r.origin = R3::fixed([10.0, 0.0, 0.0]);
         let mut s = sys_with_files(&[
@@ -4961,7 +4960,7 @@ mod tests {
 
     #[test]
     fn a_delay_holds_an_element_and_a_runners_effect_until_due() {
-        let [mut r, mut late] = [runner("fx/child"), still_particle()];
+        let [mut r, mut late] = [runner("fx/child.efx"), still_particle()];
         (r.delay, late.delay) = (R1::fixed(500.0), R1::fixed(500.0));
         let fs = Pk3Fs::empty();
         for at in clocks() {
@@ -4983,7 +4982,7 @@ mod tests {
 
     #[test]
     fn a_runner_past_its_cullrange_starts_nothing() {
-        let mut r = runner("fx/child");
+        let mut r = runner("fx/child.efx");
         r.cullrange = 100.0;
         let mut s = sys_with_files(&[
             ("fx/parent.efx", vec![r]),
@@ -4998,7 +4997,8 @@ mod tests {
     /// `fx/explosions/moltov_hit.efx` replays itself.
     #[test]
     fn a_self_playing_effect_stops_at_the_chain_depth() {
-        let mut s = sys_with_files(&[("fx/loop.efx", vec![runner("fx/loop"), still_particle()])]);
+        let mut s =
+            sys_with_files(&[("fx/loop.efx", vec![runner("fx/loop.efx"), still_particle()])]);
         let at = SpawnAt::Point { pos: Vec3::ZERO };
         s.play(&Pk3Fs::empty(), &Play::at("fx/loop.efx", at), 0.0);
         assert_eq!(s.counts().0, MAX_CHAIN_DEPTH as usize + 1);
@@ -5008,7 +5008,7 @@ mod tests {
     /// A runner playing itself 2048 times would be 2048^9 plays.
     #[test]
     fn a_wide_self_playing_runner_stops_at_the_spawn_budget() {
-        let mut r = runner("fx/loop");
+        let mut r = runner("fx/loop.efx");
         r.count = R1::fixed(2048.0);
         let mut s = sys_with_files(&[("fx/loop.efx", vec![r.clone(), still_particle()])]);
         let fs = Pk3Fs::empty();
@@ -5038,7 +5038,7 @@ mod tests {
         e.life = R1::fixed(100.0);
         e.velocity = R3::fixed([200.0, 0.0, 0.0]);
         e.density = R1::fixed(10.0);
-        e.emit_fx = vec!["fx/puff".into()];
+        e.emit_fx = vec!["fx/puff.efx".into()];
         // CoD2 plays on the step itself, along the velocity (Mac 0xa3f76).
         let mut fs = Pk3Fs::empty();
         let curve = |axis: &str, v: &str| {
@@ -5060,7 +5060,7 @@ mod tests {
                 let now = i as f64 * 0.01;
                 s.step(0.01, now, None);
                 for c in s.chains.drain(..) {
-                    assert_eq!(c.path, "fx/puff.efx");
+                    assert_eq!(&*c.path, "fx/puff.efx");
                     assert_eq!(c.depth, 1);
                     let SpawnAt::Directed { pos, dir } = c.at else {
                         panic!("{game}");
@@ -5085,7 +5085,7 @@ mod tests {
         let mut e = simple_emitter();
         e.gravity = R1::fixed(0.0);
         e.velocity = R3::fixed([200.0, 0.0, 0.0]);
-        e.emit_fx = vec!["fx/puff".into()];
+        e.emit_fx = vec!["fx/puff.efx".into()];
         e.cod4_emit = Some(efx::Cod4Emit {
             dist: R1::fixed(10.0),
             variance_base: 0.0,
@@ -5098,7 +5098,7 @@ mod tests {
             let now = i as f64 * 0.007;
             s.step(0.007, now, None);
             for c in s.chains.drain(..) {
-                assert_eq!(c.path, "fx/puff.efx");
+                assert_eq!(&*c.path, "fx/puff.efx");
                 let SpawnAt::Oriented { pos, axis } = c.at else {
                     panic!("{:?}", c.at);
                 };
@@ -5121,7 +5121,7 @@ mod tests {
     fn deathfx_plays_where_the_particle_expires() {
         let mut e = simple_emitter();
         e.life = R1::fixed(100.0);
-        e.death_fx = vec!["fx/smoke/whitesmoke".into()];
+        e.death_fx = vec!["fx/smoke/whitesmoke.efx".into()];
         let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         s.step(0.1, 0.1, None);
         assert!(s.chains.is_empty());
@@ -5130,7 +5130,7 @@ mod tests {
         assert_eq!(s.counts().0, 0);
         assert_eq!(s.chains.len(), 1);
         let c = &s.chains[0];
-        assert_eq!(c.path, "fx/smoke/whitesmoke.efx");
+        assert_eq!(&*c.path, "fx/smoke/whitesmoke.efx");
         assert_eq!(spawn_pos(c.at), last);
         assert!(matches!(c.at, SpawnAt::Directed { dir, .. } if (dir.length() - 1.0).abs() < 1e-4));
     }
@@ -5141,7 +5141,7 @@ mod tests {
         let mut e = simple_emitter();
         e.velocity = R3::fixed([0.0, 0.0, -50.0]);
         e.flags |= attr::USE_PHYSICS | attr::IMPACT_KILLS;
-        e.death_fx = vec!["fx/x".into()];
+        e.death_fx = vec!["fx/x.efx".into()];
         let mut s = sys_with(
             e,
             SpawnAt::Point {
@@ -5361,7 +5361,7 @@ mod tests {
         assert!(s.tag_bolts().is_empty());
 
         // A delayed runner's effect plays where the tag is when due.
-        let mut run = runner("fx/child");
+        let mut run = runner("fx/child.efx");
         run.origin = R3::fixed([5.0, 0.0, 0.0]);
         run.delay = R1::fixed(100.0);
         let mut s = sys_with_files(&[
@@ -5565,7 +5565,7 @@ mod tests {
     fn a_delayed_emitting_element_on_a_tag_walks_from_where_it_was_posed() {
         let mut late = still_particle();
         late.delay = R1::fixed(100.0);
-        late.emit_fx = vec!["fx/puff".into()];
+        late.emit_fx = vec!["fx/puff.efx".into()];
         late.cod4_emit = Some(efx::Cod4Emit {
             dist: R1::fixed(10.0),
             variance_base: 0.0,
@@ -5602,7 +5602,7 @@ mod tests {
         e.kind = Kind::Emitter;
         e.flags |= attr::RELATIVE;
         e.variance = R1::fixed(5.0);
-        e.emit_fx = vec!["fx/puff".into()];
+        e.emit_fx = vec!["fx/puff.efx".into()];
         let mut s = sys_with_files(&[("fx/trail.efx", vec![e])]);
         let tag = TagBolt {
             entity: 70,
@@ -5631,7 +5631,7 @@ mod tests {
         let mut rel = still_particle();
         rel.flags |= attr::RELATIVE;
         rel.origin = R3::fixed([5.0, 0.0, 0.0]);
-        rel.death_fx = vec!["fx/x".into()];
+        rel.death_fx = vec!["fx/x.efx".into()];
         let mut s = sys_with_files(&[("fx/tag.efx", vec![rel])]);
         let tag = TagBolt {
             entity: 70,

@@ -867,7 +867,7 @@ mod tests {
         cs.apply_command(b"d 847 fx/script.efx");
         let paths = Cod2Fx::default().level_effects(&cs, &weapons, &fs);
         let built = crate::fx::sim::FxSystem::new().preload(&fs, paths.iter().map(String::as_str));
-        assert_eq!(built.order, ["flash", "chained", "script", "impact"]);
+        assert_eq!(built.order.join(" "), "flash chained script impact");
     }
 
     /// The retail spectator session (crates/cod2/tests/replay.rs): every effect played and every

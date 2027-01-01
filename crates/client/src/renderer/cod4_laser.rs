@@ -141,7 +141,15 @@ fn beam_verts(l: &Laser, view: (Vec3, Vec3, Vec3, Vec3)) -> Option<[Vert; BEAM_V
         radius: 0.0,
     };
     let mut quads = Vec::new();
-    beam(l.begin, l.end, l.radius, straight, view, BEAM, &mut quads);
+    beam(
+        l.begin,
+        l.end,
+        l.radius,
+        straight,
+        view,
+        &BEAM.into(),
+        &mut quads,
+    );
     let [cap, body, tip] = quads.as_slice() else {
         return None;
     };

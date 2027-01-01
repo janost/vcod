@@ -450,13 +450,13 @@ impl Cod2Client {
             let paths = s.level_effects(cx.fs);
             let t0 = std::time::Instant::now();
             let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
-            cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
+            cx.r.prewarm_marks(cx.fs, built.marks.iter().map(|s| &**s));
             let models = built.models.iter();
             let models = models.map(|m| m.strip_prefix("xmodel/").unwrap_or(m).to_string());
             self.draw
                 .preload_models(&models.collect::<Vec<_>>(), cx.fs, cx.r);
             let tracer = crate::fx::cod2_tracer::MATERIAL;
-            let sprites = built.sprites.iter().map(String::as_str);
+            let sprites = built.sprites.iter().map(|s| &**s);
             cx.r.prewarm_fx(cx.fs, sprites.chain([tracer]));
             cx.r.set_fx_order(crate::renderer::FxNames::Cod2(built.order));
             vcod_common::laps::span(t0, || "cod2 level effects".into());

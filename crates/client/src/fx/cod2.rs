@@ -43,8 +43,9 @@ pub fn load(fs: &dyn AssetSource, path: &str) -> Result<efx::Effect, String> {
 }
 
 /// An effect name as the sim chains it: `fx/...` without a leading slash.
-fn fx_name(n: &str) -> String {
-    vcod_cod2::efx::effect_key(n).unwrap_or_else(|| n.to_string())
+fn fx_name(n: &str) -> Arc<str> {
+    let key = vcod_cod2::efx::effect_key(n);
+    efx::chained_path(key.as_deref().unwrap_or(n)).into()
 }
 
 fn r1((a, b): (f32, f32)) -> R1 {
@@ -107,7 +108,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         }
     };
     let atlas = p.materials.iter().map(|m| (m.clone(), atlas(m))).collect();
-    let names = |v: &[String]| v.iter().map(|n| fx_name(n)).collect::<Vec<_>>();
+    let names = |v: &[String]| v.iter().map(|n| fx_name(n)).collect();
     Emitter {
         kind: p.kind.into(),
         name: Some(p.name.clone()),
@@ -126,7 +127,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         angle_delta: r3(p.angle_delta),
         bounce: p.bounce.map(r1),
         bbox: efx::trace_box(p.flags, [p.min.into(), p.max.into()]),
-        models: p.models.clone(),
+        models: p.models.iter().map(|m| m.as_str().into()).collect(),
         impact_fx: names(&p.impact_fx),
         emit_fx: names(&p.emit_fx),
         death_fx: names(&p.death_fx),

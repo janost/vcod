@@ -467,10 +467,13 @@ fn emitter(
         });
     }
     // The runner names effects as the chains look them up.
-    em.play_fx = em.play_fx.iter().map(|n| key(n)).collect();
-    em.impact_fx = em.impact_fx.iter().map(|n| key(n)).collect();
-    em.death_fx = em.death_fx.iter().map(|n| key(n)).collect();
-    em.emit_fx = em.emit_fx.iter().map(|n| key(n)).collect();
+    let lists = [
+        &mut em.play_fx,
+        &mut em.impact_fx,
+        &mut em.death_fx,
+        &mut em.emit_fx,
+    ];
+    lists.into_iter().flatten().for_each(|n| *n = key(n).into());
     em
 }
 
@@ -2686,7 +2689,7 @@ pub(crate) mod tests {
             (c.dist.a, c.dist.b, c.variance_base, c.variance_amp),
             (4.0, 4.0, 1.0, 11.0)
         );
-        assert_eq!(em.emit_fx, vec![key("impacts/brickimpact_em2")]);
+        assert_eq!(em.emit_fx, [key("impacts/brickimpact_em2").into()]);
         // One emitter an element: the copies stay out.
         assert_eq!(all.len(), hit.looping as usize + hit.one_shot as usize);
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -2701,7 +2704,7 @@ pub(crate) mod tests {
             fx.spawn_chained(&fs, now);
         }
         let dust = key("impacts/brickimpact_em2");
-        let emits = fx.chained.iter().filter(|p| **p == dust).count();
+        let emits = fx.chained.iter().filter(|p| ***p == *dust).count();
         println!("{emits} dust plays");
         assert!(emits > 0, "the chunks emitted nothing");
     }
@@ -2780,7 +2783,9 @@ pub(crate) mod tests {
             assert_eq!(last == 0, ends, "{name}: ended");
             assert_eq!(lowest < floor - 5.0, falls_through, "{name}: fell through");
             fx.spawn_chained(&vcod_common::pk3::Pk3Fs::empty(), f64::from(frames) / 60.0);
-            let impact = fx.chained.contains(&key("fire/firelp_small_pm_spawner"));
+            let impact = fx
+                .chained
+                .contains(&key("fire/firelp_small_pm_spawner").into());
             assert_eq!(impact, ends, "{name}: impact effect");
         }
     }
