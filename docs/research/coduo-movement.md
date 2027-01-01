@@ -174,8 +174,7 @@ other state (VERIFIED (the instructions)). Inside `PM_Weapon` (0x3726c, VERIFIED
 - The melee swing (0x36fb7) does not latch while sprinting, and never on a
   deployed LMG or one in `weaponstate` 13.
 - Nor does it with a grenade (`weaponType` 1, def +0x7c) while the trigger is
-  down or in `weaponstate` 3 (0x37041..0x3706e). VERIFIED (disassembly). vcod
-  does not test this.
+  down or in `weaponstate` 3 (0x37041..0x3706e). VERIFIED (disassembly).
 - `aimSpreadScale` is held at 255 while sprinting with a move key, as for
   a moving prone body.
 
