@@ -5264,7 +5264,14 @@ VERIFIED (the `memcpy`s and the `^ ... & 2` test). It then runs
 `CG_CheckEvents` over the new snapshot's entities and
 `CG_TransitionPlayerState` on its playerstate. VERIFIED (the calls). So events
 fire when a snapshot becomes `cg.nextSnap`, not when it becomes `cg.snap`.
-INFERRED.
+INFERRED. `CG_ProcessSnapshots` runs it for every snapshot on the way to
+`cg.time`, so a body that one of them lacks starts over in the next that has it,
+and a teleport bit that flips twice in one frame resets twice. The transition,
+with `CG_DamageFeedback`, is in it only for a demo, a followed player
+(`pm_flags` 0x400000), `cg_nopredict` and `cg_synchronousClients`; it stamps a hit
+with `cg.snap`'s time. Our own hits come once a frame, off the prediction.
+VERIFIED (the decompilation). vcod: `Cod2Session::passed` gives the snapshots to
+`Cod2Players::pass` and `PlayerHud::pass`.
 
 `CG_CalcEntityLerpPositions` (Mac 0x163c40) sends `pos.trType` 1
 (`TR_INTERPOLATE`), and 3 (`TR_LINEAR_STOP`) for an entity numbered under 64,

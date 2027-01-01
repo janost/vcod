@@ -276,6 +276,12 @@ not yet confirmed on 1.7.
   20: no node time is 0.002 of a cycle off. VERIFIED (gdb).
   `shots/scenes/crash_clips` keeps the first.
 
+- `CG_ProcessSnapshots` (0x44e360) runs `CG_SetNextSnap` for every snapshot up
+  to `cg.time` (the loop at 0x44e460..0x44e4ef), so a body that one of them lacks
+  starts over however short the gap is beside the frame. VERIFIED (the
+  instructions). vcod: `Cod4Players::left`, off the gaps
+  `Cod4Session::walk` finds.
+
 ### 6.2 A gunner's pose fades in and out
 
 - While a man is placed on a gun, `CG_PlayerTurretPositionAndBlend` sets the
