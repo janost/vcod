@@ -396,6 +396,26 @@ first frame is up in about 10 s.
 - With no key the client plays demos and hosts, but does not `connect`
   (`cod2-protocol.md` 16.1).
 
+### One round on two servers, in retail's client
+
+To see what a retail client shows of vcod's server, record one scripted round
+on retail's dedicated server and one on vcod's with the same vcod client and
+cvars, then play both demos in the retail client and compare console, decoded
+snapshots and pictures on the round's own clock. Take two recordings off each
+server: what differs between two of retail's own is chance.
+
+- Drive both players from the gametype script at fixed times, and log the
+  round's base time with `logPrint`. Compare by that clock, not by
+  `serverTime`.
+- A client command sent through a cvar (`setClientCvar`) is lost when a second
+  write of the same cvar reaches the server's queue first: give each command
+  the next of several cvars.
+- On CoD1 and UO a menu that the script answered by itself stays open on the
+  client, and its keys do nothing: call `closeMenu()`.
+- CoD4's client wants the demo under the `mods/` folder it was recorded with.
+- Run UO's server with `developer 0`: with 1 the stock scripts' read of the
+  undefined `level.teamkill_penalty` ends the map.
+
 ### Retail screenshot diffs
 
 `tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot]...` holds one demo frame
