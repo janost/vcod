@@ -349,9 +349,21 @@ sounds on one non-auto channel replace each other too (`bomb_tick` is
 **Looping dedupe.** VERIFIED (the decompilation): before allocating a voice, `FUN_0044d250` @ `0x44d250`
 scans all three pools for a voice with the same entity number, the same alias
 name pointer and the alias `loop` byte set; if found it refreshes that voice's
-volume, pitch and frame stamp and starts nothing. That lets "play the loop
+volume, rate and frame stamp and starts nothing. That lets "play the loop
 alias every frame" (section 9) run without restarts. Non-looping aliases are
 never deduped.
+
+The refresh writes `vol_min * 0.8` over the volume the start drew
+(`0x44d2e2..0x44d2fc`, `0x44d454..0x44d46e`, `0x44d518..0x44d532` for the three
+pools), so from its second frame a loop plays at `vol_min`; `v` of section 3 is
+that from then on. The pitch stays the drawn one (`0x44d302..0x44d30e`). The
+caller tests the range first (`0x44d6ac..0x44d717`): past `dist_max` it
+refreshes nothing, and the end of the frame ends a loop without this frame's
+stamp (`0x44e65d..0x44e67c`). 1.5 has the same: `0x4503c0`, `0x450452..0x45046c`,
+the range at `0x45082c..0x450897`. VERIFIED (the instructions). vcod:
+`refresh_loop`, once a snapshot for `loopSound` and `projectileSound`; gate
+`loop_sounds_start_stop_with_entities`. 1.1 and 1.5 play no weapon fire loop
+(section 8).
 
 **Voice stealing.** VERIFIED (the decompilation): when no voice is free, `FUN_0044c350` @ `0x44c350`
 picks a victim among voices whose channel index is `<=` the new sound's
