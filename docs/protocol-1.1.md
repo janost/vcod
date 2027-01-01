@@ -25,7 +25,7 @@ Both key sets are stable:
 - `SVC_Info` (`0x808c1ac`) builds its own string, in this order: `challenge`, `protocol`, `hostname`, `mapname`, `clients`, `sv_maxclients`, `gametype`, `pure`, `sv_allowAnonymous`, `pswrd`. `minPing`, `maxPing` and `game` are appended only when `sv_minPing`/`sv_maxPing`/`fs_game` are set. `challenge` is `Cmd_Argv(1)` of the query line as `MSG_ReadStringLine` read it, and a bare query sends no `challenge` key (`docs/research/cod11-server-handshake.md`, "The challenge key"). vcod tokenizes the line the same way (`oob_argv`, `crates/server/src/server/connectionless.rs`).
 - `SVC_Status` (`0x808bd50`) sends the serverinfo cvar string, configstring 0 byte for byte, with `challenge` and `pswrd` appended, a newline, then one `<score> <ping> "<name>"` line per connected client. Keys are in ascending **case-insensitive** order, as `Cvar_InfoString` walks the cvar list: the capture reads `\sv_maxclients\8\sv_maxPing\0\sv_maxRate\0`, which case-sensitive ASCII order would reverse.
 
-Both replies, captured verbatim on two maps, are in `docs/research/cod11-server-handshake.md`, with `challengeResponse` (one integer, freely negative, no Q3 second field).
+Both replies, captured verbatim on two maps, are in `docs/research/cod11-server-handshake.md`, with `challengeResponse` (one integer, freely negative; a second one only with `sv_onlyVisibleClients`, `docs/research/cod11-sound-system.md` 11c).
 
 Handshake:
 

@@ -20,9 +20,10 @@ use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use vcod_common::game::Game;
 use vcod_common::material::{AlphaFunc, Blend2d};
-use vcod_common::text::{atoi, cmd_tokenize, latin1};
+use vcod_common::text::{atoi, cmd_tokenize, latin1, with_ascii_lowercase};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
 /// `CS_CODINFO_VALUE - CS_CODINFO` slots on. `sv_hostname` is not in it, it lives in the
@@ -435,23 +436,54 @@ pub struct HudAssets {
 pub struct Table {
     pub columns: usize,
     pub cells: Vec<String>,
+    last_rows: LastRows,
+}
+
+/// By column, each value, lowercased, to the last row that has it. Built at a column's first
+/// lookup: the menus look up on every frame.
+#[derive(Debug, Default)]
+struct LastRows(Mutex<HashMap<usize, HashMap<String, usize>>>);
+
+impl Clone for LastRows {
+    fn clone(&self) -> LastRows {
+        LastRows::default()
+    }
+}
+
+impl PartialEq for LastRows {
+    fn eq(&self, _: &LastRows) -> bool {
+        true
+    }
 }
 
 impl Table {
+    pub fn new(columns: usize, cells: Vec<String>) -> Table {
+        Table {
+            columns,
+            cells,
+            last_rows: LastRows::default(),
+        }
+    }
+
     /// `StringTable_Lookup`: `ret` of the last row whose `column` reads
     /// `value` (any case), else "".
     pub fn lookup(&self, column: i32, value: &str, ret: i32) -> &str {
         let (Ok(c), Ok(r)) = (usize::try_from(column), usize::try_from(ret)) else {
             return "";
         };
-        if self.columns == 0 || c >= self.columns {
+        if c >= self.columns || r >= self.columns {
             return "";
         }
-        self.cells
-            .chunks(self.columns)
-            .rev()
-            .find(|row| row.get(c).is_some_and(|v| v.eq_ignore_ascii_case(value)))
-            .and_then(|row| row.get(r))
+        let mut last_rows = self.last_rows.0.lock().unwrap();
+        let rows = last_rows.entry(c).or_insert_with(|| {
+            let column = self.cells.iter().skip(c).step_by(self.columns);
+            column
+                .enumerate()
+                .map(|(row, v)| (v.to_ascii_lowercase(), row))
+                .collect()
+        });
+        with_ascii_lowercase(value, |v| rows.get(v))
+            .and_then(|row| self.cells.get(row * self.columns + r))
             .map_or("", String::as_str)
     }
 }
@@ -760,14 +792,13 @@ impl HudAssets {
         for t in &a.string_tables {
             self.tables.insert(
                 t.name.to_ascii_lowercase(),
-                Table {
-                    columns: t.columns as usize,
-                    cells: t
-                        .values
+                Table::new(
+                    t.columns as usize,
+                    t.values
                         .iter()
                         .map(|v| v.clone().unwrap_or_default())
                         .collect(),
-                },
+                ),
             );
             let rank = |row: &[Option<String>]| row[0].as_ref()?.parse::<i32>().ok();
             if t.name.eq_ignore_ascii_case("mp/rankIconTable.csv") {
@@ -997,12 +1028,22 @@ mod tests {
 
     #[test]
     fn a_ragged_table_reads_empty() {
-        let t = Table {
-            columns: 3,
-            cells: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
-        };
+        let t = Table::new(3, ["a", "b", "c", "d", "e"].map(String::from).to_vec());
         assert_eq!(t.lookup(2, "x", 0), "");
         assert_eq!(t.lookup(2, "c", 0), "a");
+    }
+
+    #[test]
+    fn a_lookup_finds_the_last_row_without_reading_them_all() {
+        let mut cells = vec!["x".to_string(); 1_000_000];
+        cells.extend(["B", "1", "b", "2", "y", "3"].map(String::from));
+        let t = Table::new(2, cells);
+        let start = std::time::Instant::now();
+        for _ in 0..20_000 {
+            assert_eq!(t.lookup(0, "B", 1), "2");
+            assert_eq!(t.lookup(0, "none", 1), "");
+        }
+        assert!(start.elapsed().as_secs() < 5);
     }
 
     #[test]

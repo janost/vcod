@@ -56,7 +56,7 @@ used below (case numbers in that dispatcher, engine function in parentheses):
 | `0xc1` | `0x434260` | alias by 1-based index into the map set |
 | `0xc2` | `0x44d7d0` | start sound: `(record, entnum, origin, 0)`, returns length in ms |
 | `0xc3` | `0x44d980` | start a blend of two alias records (shellshock loop, `eType 9` entities); United Offensive's counterpart, syscall 199, is `coduo-diff.md` 16 |
-| `0xd0` | stores `0x143a988..990` | a listener position read by `FUN_00414ef0` @ `0x414ef0` (six-ray LOS test in the snapshot encoders, section 11c) |
+| `0xd0` | stores `0x143a988..990` | a listener position read by `FUN_00414ef0` @ `0x414ef0` (a LOS test in the client's snapshot parse, section 11c) |
 | `0xd1` | `0x44bd60` | `S_Respatialize(clientNum, origin, axis)` |
 | `0xd2` | `0x44e600` | end-of-frame: kill looping voices not refreshed this frame |
 | `0xd3` | `0x44fa40` | stop all sounds |
@@ -1449,37 +1449,43 @@ vcod.
 
 VERIFIED (the decompilation): syscall `0xd0` stores cgame's
 vieworg at `DAT_0143a988..990`; the only reader is `FUN_00414ef0` @
-`0x414ef0`: a six-ray line-of-sight test from that stored listener position
+`0x414ef0`: a line-of-sight test from that stored listener position
 to a register-passed entity record's origin (`+0x18..0x20`). It traces via
-`FUN_00424530` to six points around the entity's upper body and returns 1
-only when **all** rays are blocked:
+`FUN_00424530` to seven points and returns 1 at the first one it sees, 0 only
+when all are blocked. The heights are over the entity's origin:
 
-| Ray | Target | Constants |
-|---|---|---|
-| 1 | centre, z +16 (or +40 when `+0xe0 == 0`) | `_DAT_00568e64`=0, `local_70` |
-| 2 | centre, z +32 (or +56) | `_DAT_00568ec8` = 16 |
-| 3 | centre, z -24 (or +0) | second `_DAT_00568ec8`, `local_70` again |
-| 4 | xy +/- perp*18, z + (-24 or 0) + 8 | `_DAT_00569114` = 18, `_DAT_00568ef4` = 8 |
-| 5 | xy -/+ other-perp*10, z + (-24 or 0) + 52 (or 28) | `_DAT_00569118` = 10, `_DAT_00569110`=28 / `_DAT_0056910c`=52 |
-| 6 | mirrored side, z + (-24 or 0) + 36 (or 16) | `_DAT_00568e9c` = -1.0 mirrors the offsets; `_DAT_00569108` = 36 |
+| Ray | Target | z, `+0xe0` 0 | z, `+0xe0` not 0 |
+|---|---|---|---|
+| 1 | centre | 40 | 16 |
+| 2 | centre | 56 | 32 |
+| 3 | centre | 0 | 0 |
+| 4 | 18 to one side | 8 | 8 |
+| 5 | 10 to the same side | 52 | 28 |
+| 6 | 10 to the other side | 2 | 2 |
+| 7 | 18 to the other side | 36 | 16 |
 
-INFERRED: the `+0xe0` flag selects between two height sets, so the fan covers head and
-torso for either stance. VERIFIED (the decompilation): its two callers are both snapshot delta encoders:
-`FUN_00415350 @ 0x415350` (single entity, called for "baseline" and "delta"
-entities) and `FUN_00415460 @ 0x415460` ("unchanged" carry-over loop; debug
-strings `%3i: baseline: %i`, `delta`, `unchanged`, `Entities in packet: %i`).
-The gate is `DAT_015ce990 != 0 && entnum < 0x40`: players only, behind a
-numeric option parsed into `DAT_015ce990` from a command handler near
-`0x410a4d`. On the hidden verdict the encoder sets bit `0x100` of the
-entity-state word at record `+0x08` (the `eFlags` slot); on any visible ray
-it clears the bit. `DAT_01617360[entnum]` timestamps the last visible test,
-and a newly-hidden entity keeps its old bit until it has stayed hidden for
-over 600 ms (`now - 600 <= last_seen` skips the update), a hysteresis
-against flicker.
+`+0xe0` is the entity state's `animMovetype`, and it picks the stance's
+heights. VERIFIED (the instructions, `game.mp.i386.so`
+`0x40477`..`0x40493`): `ClientThink_real` stores 1 in it when `pm_flags` has 2
+(ducked), else 0. VERIFIED, live (a second retail client that watched the first):
+1 while he crouches, 0 standing and prone.
 
-The flag rides the network stream on player entities; its consumer is open
-item 10. It never touches a gain, a pool decision or the mix: it lives in the
-listen-server snapshot writer, not the sound system.
+VERIFIED (the decompilation): the test's two callers build the client's own copy
+of a snapshot's entities: `FUN_00415350 @ 0x415350` (single entity, called for
+"baseline" and "delta" entities) and `FUN_00415460 @ 0x415460` ("unchanged"
+carry-over loop; debug strings `%3i: baseline: %i`, `delta`, `unchanged`,
+`Entities in packet: %i`). The gate is `DAT_015ce990 != 0 && entnum < 0x40`:
+players only, and only when the server asked for it. `DAT_015ce990` is the
+second number of `challengeResponse` (`0x410ae1`), 0 when there is none. The
+server answers `challengeResponse %i %i` instead of `challengeResponse %i`
+when `sv_onlyVisibleClients` is not 0 (default 0, `cod_lnxded`
+`0x8084eea` and `0x8085004`).
+On the hidden verdict the client sets bit `0x100` (`EF_NODRAW`) of the entity's
+`eFlags`, and on any visible ray it clears the bit. `DAT_01617360[entnum]`
+timestamps the last visible test, and a newly hidden entity keeps its old bit
+until it has stayed hidden for over 600 ms (`now - 600 <= last_seen` skips the
+update). The player draw skips an entity with the bit (`cod11-movers.md` 15).
+It never touches a gain, a pool decision or the mix.
 
 ---
 
@@ -1557,9 +1563,7 @@ What vcod knowingly does differently, and why.
 8. **Announcer timer** aliases (`mp_announce_*`) are cgame-clock driven; the
    trigger times were not read.
 9. `svFlags` bit 8: section 9, "playSound makes the entity broadcast".
-10. **Consumer of `eFlags & 0x100`** (section 11c): the hidden-from-host bit
-    the listen-server snapshot encoder sets on player entities. Any cgame or
-    engine reader is unread; no audio path reads it.
+10. Answered: section 11c, the consumer of `eFlags & 0x100`.
 11. **Listen-server fade.** `0x40ee60`, run from `SV_SpawnServer`, fades the
     master to 0, and none of the writers in section 10 ("`soundFade`")
     brings it back on that path. Something else must, or a retail listen

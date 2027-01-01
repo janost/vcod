@@ -2,6 +2,7 @@
 //! without zone pixels load from `main/`'s iwds, which `fs` mounts.
 
 use anyhow::{Context, Result};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use vcod_cod4::assets::Assets;
@@ -15,10 +16,12 @@ use vcod_cod4::source::Cod4Source;
 use vcod_cod4::walk::{Keep, walk_file};
 use vcod_cod4::weapon_file::TextWeapon;
 use vcod_cod4::zone_cache::ZoneCache;
+use vcod_common::assets::image_bytes;
 use vcod_common::game_dir::Home;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::material::MaterialLib;
 use vcod_common::pk3::Pk3Fs;
+use vcod_common::treecheck::spend;
 
 use crate::cod4_audio::Cod4Sounds;
 use crate::cod4_fx::Cod4Effects;
@@ -561,6 +564,10 @@ fn build_level(
     Ok((bsp, spawn))
 }
 
+/// What a map's lightmaps may take decoded, and its probes: stock maps take up to 82 and 13 MB.
+const MAX_LIGHTMAP_BYTES: u64 = 1 << 30;
+const MAX_PROBE_BYTES: u64 = 128 << 20;
+
 /// `light_def_images` is each light def's attenuation image by def name; the grid's sight traces
 /// through `clip`.
 fn build_world(
@@ -573,16 +580,20 @@ fn build_world(
     light_def_images: &HashMap<String, String>,
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<MapWorld> {
+    let mut left = MAX_LIGHTMAP_BYTES;
     let lightmaps = m
         .lightmaps
         .iter()
         .enumerate()
         .map(|(i, [p, s])| {
-            let image = |n: &Option<String>| {
+            let mut image = |n: &Option<String>| {
                 let n = n
                     .as_deref()
                     .with_context(|| format!("lightmap {i} lacks an image"))?;
-                src.image(n)
+                let img = src.image(n)?;
+                let fits = spend(&mut left, image_bytes(&img) as u64);
+                anyhow::ensure!(fits, "{n}: the lightmaps pass {MAX_LIGHTMAP_BYTES} bytes");
+                Ok(img)
             };
             Ok(LightmapImages {
                 primary: image(p)?,
@@ -600,11 +611,17 @@ fn build_world(
     bsp.outdoor = outdoor(src, m)
         .inspect_err(|e| log::warn!("cod4: rain and snow fall through roofs: {e:#}"))
         .ok();
+    let rows = RefCell::new(HashMap::new());
     bsp.model_lights = vcod_cod4::mapworld::model_lights(m, &|def| {
         let name = light_def_images.get(def)?;
-        attenuation_row(src, name)
-            .inspect_err(|e| log::warn!("cod4: light def {def}'s attenuation {name}: {e:#}"))
-            .ok()
+        let read = || {
+            attenuation_row(src, name)
+                .inspect_err(|e| log::warn!("cod4: light def {def}'s attenuation {name}: {e:#}"))
+                .ok()
+        };
+        (rows.borrow_mut().entry(name.clone()))
+            .or_insert_with(read)
+            .clone()
     });
     laps.lap("probes, lights");
     Ok(bsp)
@@ -728,13 +745,20 @@ fn outdoor(src: &Cod4Source, m: &Map) -> Result<vcod_common::mapworld::OutdoorMa
 
 /// In the map's probe order; one that does not decode reads black (`cod4-world.md` 9.7).
 fn reflection_probes(src: &Cod4Source, m: &Map) -> Vec<vcod_common::mapworld::ProbeCube> {
+    let mut left = MAX_PROBE_BYTES;
     m.reflection_probes
         .iter()
         .map(|name| {
             let faces = name
                 .as_deref()
                 .ok_or_else(|| anyhow::anyhow!("a probe without an image"))
-                .and_then(|n| src.zone_cube(n));
+                .and_then(|n| src.zone_cube(n))
+                .and_then(|faces| {
+                    let bytes: usize = faces.iter().flatten().map(image_bytes).sum();
+                    let fits = spend(&mut left, bytes as u64);
+                    anyhow::ensure!(fits, "the probes pass {MAX_PROBE_BYTES} bytes");
+                    Ok(faces)
+                });
             match faces {
                 Ok(faces) => vcod_common::mapworld::ProbeCube {
                     size: faces[0][0].width,
