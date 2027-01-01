@@ -1740,6 +1740,10 @@ fn top_token(
     }
 }
 
+/// The stages retail draws of a shader (0x500b30), two of which may have been folded into one. No
+/// shader of a mod or a map has more than 5.
+const MAX_STAGES: usize = 8;
+
 /// Parses one shader block body into a `Shader`, reporting tolerable damage
 /// through `warns`. Bodies come from `split_blocks`: braces flattened to
 /// standalone tokens, names normalized but body paths still verbatim.
@@ -1791,10 +1795,12 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
                 }
                 let alive = sb.alive;
                 if let Some((st, per_light)) = sb.finish(name, warns) {
-                    if per_light {
-                        sh.per_light.push(st);
-                    } else {
-                        sh.stages.push(st);
+                    let of = match per_light {
+                        true => &mut sh.per_light,
+                        false => &mut sh.stages,
+                    };
+                    if of.len() < 2 * MAX_STAGES {
+                        of.push(st);
                     }
                 } else if !alive {
                     sh.dropped_stages += 1;
@@ -1813,6 +1819,8 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
     {
         sh.stages.splice(..2, [st]);
     }
+    sh.stages.truncate(MAX_STAGES);
+    sh.per_light.truncate(MAX_STAGES);
     sh
 }
 
@@ -2099,6 +2107,18 @@ textures/sfx/test_water
         assert_eq!(kept.stages.len(), 1);
         let dropped = parse_one("t { requires GL_MAX_TEXTURE_UNITS_ARB > 2 { map a.tga } }");
         assert!(dropped.stages.is_empty());
+    }
+
+    #[test]
+    fn a_shader_draws_its_first_eight_stages() {
+        let stage = |n: usize| format!("{{ map {n}.tga blendFunc add }} ");
+        let sh = parse_one(&format!(
+            "t {{ {} }}",
+            (0..4000).map(stage).collect::<String>()
+        ));
+        assert_eq!(sh.stages.len(), MAX_STAGES);
+        let last = &sh.stages[MAX_STAGES - 1].bundles[0].image;
+        assert_eq!(*last, ImageRef::Path("7.tga".into()));
     }
 
     /// A `perLight` stage is left out: retail draws it only once per dlight

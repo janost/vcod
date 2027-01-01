@@ -317,15 +317,19 @@ impl PlayerAnims {
             .ok_or_else(|| anyhow!("mp/playeranim.script not found in pk3s"))?;
         let script = crate::animscript::AnimScript::parse(&crate::text::latin1(&text))?;
         let index = AnimIndex::build(&tree, &script.referenced_names());
+        let mut lengths_read: HashMap<String, Option<u32>> = HashMap::new();
+        let length = |name: &str| match fs.read(&format!("xanim/{name}")) {
+            Some(data) => crate::xanim::duration_ms(name, &data).ok(),
+            None => Some(fs.decoded_anim(name)?.ok()?.motion().length_ms as u32),
+        };
         let lengths = script
             .event_referenced_names()
             .iter()
             .filter_map(|name| {
-                let ms = match fs.read(&format!("xanim/{name}")) {
-                    Some(data) => crate::xanim::duration_ms(name, &data).ok()?,
-                    None => fs.decoded_anim(name)?.ok()?.motion().length_ms as u32,
-                };
-                Some((name.clone(), ms))
+                let ms = lengths_read
+                    .entry(name.to_ascii_lowercase())
+                    .or_insert_with(|| length(name));
+                Some((name.clone(), (*ms)?))
             })
             .collect();
         let records = script.anim_records();
@@ -349,13 +353,19 @@ impl PlayerAnims {
             .map(|a| a.name.to_ascii_lowercase())
             .collect();
         let blends = script.blend_records();
+        // A tree may name one clip any number of times.
+        let mut read: HashMap<String, Option<crate::xanim::RootMotion>> = HashMap::new();
+        let mut clip_motion = |name: &str| {
+            *(read.entry(name.to_ascii_lowercase()))
+                .or_insert_with(|| crate::xanim::clip_motion(fs, name))
+        };
         let motions = (0..index.len() as i32)
             .map(|wire| {
                 let node = index.node(&tree, wire)?;
                 if !node.children.is_empty() {
                     return None;
                 }
-                let m = crate::xanim::clip_motion(fs, &node.name)?;
+                let m = clip_motion(&node.name)?;
                 let travel = m.distance as i32;
                 let move_speed = if m.length_ms != 0 && travel != 0 {
                     travel * 1000 / m.length_ms
@@ -391,7 +401,7 @@ impl PlayerAnims {
             .into_iter()
             .filter_map(|leaf| {
                 let name = &tree.nodes[leaf].name;
-                let m = crate::xanim::clip_motion(fs, name)?;
+                let m = clip_motion(name)?;
                 Some((leaf, (m.frequency, m.looping)))
             })
             .collect();
@@ -609,6 +619,21 @@ turning
         // `pb_walk` is a leaf nothing references, so it is not in the array.
         assert_eq!(index.wire_of("pb_walk"), None);
         assert_eq!(index.wire_of("not_in_the_tree"), None);
+    }
+
+    #[test]
+    fn a_clip_named_often_is_read_once() {
+        let mut fs = crate::pk3::Pk3Fs::empty();
+        let leaves = "b\n".repeat(50_000);
+        let tree = format!("main : complete\n{{\n{leaves}}}\n");
+        fs.overlay("animtrees/multiplayer.atr", tree.into_bytes());
+        let script = crate::animscript::tests::SAMPLE;
+        fs.overlay("mp/playeranim.script", script.as_bytes().to_vec());
+        fs.overlay("xanim/b", vec![1; 8 << 20]);
+        let start = std::time::Instant::now();
+        let anims = PlayerAnims::load(&fs).unwrap();
+        assert_eq!(own_time_leaves(&anims.tree).len(), 50_000);
+        assert!(start.elapsed().as_secs() < 5);
     }
 
     /// Needs the paks.
