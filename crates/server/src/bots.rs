@@ -657,10 +657,8 @@ pub struct Bot {
     /// The `bas` launcher walked to, the nearest the body has come to it
     /// and the ticks since it last came nearer.
     fetch: Option<([f32; 3], f32, u32)>,
-    /// The held charge room this life has thrown its frag into, or gave
-    /// up on, and the ticks it has stood for the throw.
-    room_thrown: Option<[f32; 3]>,
-    room_wait: u32,
+    /// The held charge room this life last stopped at for a frag.
+    room: Option<grenade::RoomFrag>,
     /// Frags let go into a held room this game.
     room_throws: u32,
     /// The retake frag ([`RetakeView::frag`]) this life started a throw
@@ -1266,8 +1264,7 @@ impl Bot {
         self.hurt_at = i32::MAX;
         self.dry_had = false;
         self.prior = None;
-        self.room_thrown = None;
-        self.room_wait = 0;
+        self.room = None;
         self.retake_thrown = None;
         self.retake_out = false;
         self.watch = None;

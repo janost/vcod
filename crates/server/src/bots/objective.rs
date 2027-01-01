@@ -1311,7 +1311,7 @@ mod tests {
     use super::*;
     use crate::bots::fight::{FUTILE_TICKS, IGNORE_TICKS};
     use crate::bots::tests::*;
-    use crate::bots::walk::WATCH_DEG;
+    use crate::bots::walk::{ROOM_WAIT_TICKS, WATCH_DEG};
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, WBUTTON_RELOAD};
 
     /// A bot in a zone it does not hold, contested or not.
@@ -1762,6 +1762,25 @@ mod tests {
             0,
             "died outside the room"
         );
+        // Never at rest, a bot gives each room up after a wait of its own.
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = bas_view();
+        (v.origin, v.speed) = ([1500.0, 0.0, -176.0], 190.0);
+        v.lob = Some([-12.0, 0.0]);
+        for (x, y) in [(2000.0, 0.0), (1500.0, 500.0)] {
+            let b = their_base(&mut v);
+            b.breached = true;
+            b.charge = Some(BombView {
+                origin: [x, y, -176.0],
+                aim: [x, y, -160.0],
+            });
+            v.fallen = vec![[x - 40.0, y, -176.0]];
+            let stood = (0..600)
+                .map(|_| bot.think(&v))
+                .filter(|c| (c.forward, c.right) == (0, 0))
+                .count();
+            assert_eq!(stood, ROOM_WAIT_TICKS as usize + 1, "the room at {x} {y}");
+        }
     }
 
     #[test]
