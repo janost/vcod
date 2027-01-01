@@ -153,7 +153,7 @@ impl AudioSystem {
         let Some(r) = self.pick_row(&cue, false) else {
             return;
         };
-        if r.channel.is_spatial()
+        if r.channel.spatial
             && source.pos().distance_squared(self.listener.pos) > r.dist.1 * r.dist.1
         {
             self.stop_voice(id);
@@ -265,7 +265,7 @@ impl AudioSystem {
                 }
             }
             let dist = (lerp(r1.dist.0, r2.dist.0), lerp(r1.dist.1, r2.dist.1));
-            if r1.channel.is_spatial() && s.pos.distance(self.listener.pos) > dist.1 {
+            if r1.channel.spatial && s.pos.distance(self.listener.pos) > dist.1 {
                 continue;
             }
             let volume = self

@@ -227,6 +227,9 @@ pub(crate) struct AudioProfile {
     /// cod4-sound.md 4). Off, CoD2's: one secondary, refused when it names its
     /// own.
     pub(crate) chain_secondaries: bool,
+    /// CoD4: a `null.wav` of a restricted row ends that row's voices on its entity
+    /// (cod4-sound.md 3.1).
+    pub(crate) silent_row_ends: bool,
     pub(crate) ambient: AmbientRule,
     /// United Offensive: `loopFireSound`, the sound blends and the `lod` pick.
     pub(crate) uo: bool,
@@ -240,6 +243,7 @@ impl AudioProfile {
         miles: Miles::Cod1,
         slave_lerp: false,
         chain_secondaries: false,
+        silent_row_ends: false,
         ambient: AmbientRule::Crossfade,
         uo: false,
     };
@@ -267,6 +271,7 @@ impl AudioProfile {
         miles: Miles::Cod4,
         slave_lerp: true,
         chain_secondaries: true,
+        silent_row_ends: true,
         ambient: AmbientRule::CrossfadeBoth,
         ..AudioProfile::COD1
     };
@@ -920,7 +925,17 @@ impl AudioSystem {
         };
         let row = match pick {
             Pick::Row(r) => Some(r.clone()),
-            Pick::Silent => None,
+            Pick::Silent(r) => {
+                let silent = r.filter(|_| self.profile.silent_row_ends);
+                if let Some((row, dist_max)) = silent.map(|r| (r.channel, r.dist.1))
+                    && !(row.spatial && cue.source.pos().distance(self.listener.pos) > dist_max)
+                {
+                    for id in self.table.ended_by(&cue.source, row) {
+                        self.stop_voice(id);
+                    }
+                }
+                None
+            }
             Pick::Unknown => {
                 self.stats.misses += 1;
                 if self.missed.insert(key) {
@@ -1019,9 +1034,9 @@ impl AudioSystem {
         if master {
             row.master_slave = alias::MasterSlave::Master;
         }
-        // the secondary starts first, from the same place: CoD2 refuses one with its own
-        // (cod2-sound.md 3), CoD4 goes down the chain (0x5c3b5f, cod4-sound.md 4)
-        let mut secondary = Vec::new();
+        // Its secondary plays from the same place: CoD2 refuses one with its own
+        // (cod2-sound.md 3), CoD4 goes down the chain (0x5c3b5f, cod4-sound.md 4).
+        let mut chain = Vec::new();
         let mut seen = vec![row.name.to_ascii_lowercase()];
         let mut next = row.secondary.clone();
         while let Some(second) = next.take() {
@@ -1054,18 +1069,35 @@ impl AudioSystem {
                 );
                 break;
             }
-            secondary.extend(self.start_picked(fs, r, sub, count_cull, 0.0));
+            chain.push((r, sub));
         }
+        let mut play_chain = |a: &mut AudioSystem| -> Vec<VoiceId> {
+            let links = std::mem::take(&mut chain).into_iter();
+            links
+                .filter_map(|(r, sub)| a.start_picked(fs, r, sub, count_cull, 0.0))
+                .collect()
+        };
         // In a game the end-of-frame reaper (syscall 0xd2, 0x44e600) ends a
         // loop nobody refreshes, so a menu's looping music stops at once.
         if menu && row.looping {
             if self.in_game() {
-                return (None, secondary);
+                return (None, play_chain(self));
             }
             self.menu_loop = Some(cue.alias.clone());
         }
         let subtitle = row.subtitle.clone();
-        let Some(started) = self.start_picked(fs, row, cue, count_cull, 0.0) else {
+        // CoD4's primary starts first (0x5c3a5e, then 0x5c3bdb), so a secondary on its own
+        // restricted row ends it.
+        let primary_first = self.profile.chain_secondaries;
+        let mut secondary = Vec::new();
+        if !primary_first {
+            secondary = play_chain(self);
+        }
+        let started = self.start_picked(fs, row, cue, count_cull, 0.0);
+        if primary_first {
+            secondary = play_chain(self);
+        }
+        let Some(started) = started else {
             return (None, secondary);
         };
         // `CG_PlaySoundAliasByName` (Mac 0x144474) prints the subtitle for
@@ -1103,7 +1135,7 @@ impl AudioSystem {
         let row_delay_s = row.start_delay_ms as f32 / 1000.0;
         // Start-time cull, `FUN_0044d670` @ `CoDMP.exe 0x44d670` (research
         // doc, section 3). There is no later cull.
-        if row.channel.is_spatial() && emitter.distance(self.listener.pos) > row.dist.1 {
+        if row.channel.spatial && emitter.distance(self.listener.pos) > row.dist.1 {
             if count_cull {
                 self.stats.culled += 1;
             }
@@ -1149,7 +1181,6 @@ impl AudioSystem {
             NewVoice {
                 source,
                 channel: row.channel,
-                volume_row: row.volume_row,
                 volume,
                 dist: row.dist,
                 curve: row.curve.clone(),
@@ -1526,8 +1557,7 @@ mod tests {
         let (_, mut a) = system(ROWS, "mp_carentan");
         let v = voices::NewVoice {
             source: Source::Point(Vec3::ZERO),
-            channel: crate::audio::alias::Channel::Auto,
-            volume_row: 0,
+            channel: alias::Channel::Auto.row(),
             volume: 1.0,
             dist: (100.0, 1100.0),
             curve: None,
@@ -2393,7 +2423,7 @@ mod tests {
         let (fs, mut a) = system(ROWS, "mp_carentan");
         let far = Vec3::splat(50_000.0);
         let row = &a.aliases.get("bomb_tick").unwrap()[0];
-        assert!(row.channel.is_spatial() && row.dist.1 < far.length());
+        assert!(row.channel.spatial && row.dist.1 < far.length());
 
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();
