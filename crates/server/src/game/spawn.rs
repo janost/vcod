@@ -509,13 +509,13 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
     if let Some(tr) = tr {
         let end: [f32; 3] = tr.endpos.into();
+        let angles = cx.intern_folded("angles");
+        // Read ahead of the origin write, whose link snaps them.
+        let radiant = host.get_field(cx, id, angles);
         let _ = host.set_field(cx, id, origin, Value::Vector(end));
-        if tr.fraction < 1.0 {
-            let angles = cx.intern_folded("angles");
-            if let Value::Vector(radiant) = host.get_field(cx, id, angles) {
-                let aligned = align_to_surface(radiant, tr.normal.into(), weapon);
-                let _ = host.set_field(cx, id, angles, Value::Vector(aligned));
-            }
+        if let (true, Value::Vector(radiant)) = (tr.fraction < 1.0, radiant) {
+            let aligned = align_to_surface(radiant, tr.normal.into(), weapon);
+            let _ = host.set_field(cx, id, angles, Value::Vector(aligned));
         }
     }
     crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM);
@@ -801,7 +801,8 @@ fn parse_field(host: &mut GameHost, cx: &mut Cx, id: EntId, key: &str, raw: &str
         return;
     };
     let atom = cx.intern_folded(&folded);
-    let _ = host.set_field(cx, id, atom, value);
+    // No link, as retail's: the spawn function makes the first, which snaps the angles.
+    let _ = host.write_field(cx, id, atom, value);
 }
 
 /// `G_ParseField` (0x61505) stores the index of a `model` key; the name is the storage here, so only

@@ -1411,7 +1411,6 @@ impl GameHost {
             let atom = cx.intern_folded("angles");
             let _ = self.write_field(cx, id, atom, Value::Vector(angles));
             if pose.is_none()
-                && self.profile.unsnapped_apos
                 && let Some(e) = self.ents.get_mut(id)
             {
                 e.apos_base = Some(raw);

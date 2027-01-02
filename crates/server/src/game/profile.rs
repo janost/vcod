@@ -84,9 +84,6 @@ pub struct HostProfile {
     pub weapons: WeaponNumbering,
     /// `G_InitGame` writes configstring 22's `\winner\0`.
     pub init_winner: bool,
-    /// A link's angle snap keeps the unsnapped angles for the wire's
-    /// `apos.trBase` (`Entity::apos_base`, cod2-protocol.md 15.6).
-    pub unsnapped_apos: bool,
     /// An argument of a wrong type is `cannot cast %s to %s` (CoD1's), else `type %s is not an %s`.
     pub cast_errors: bool,
     /// `SV_LinkEntity`'s snap of `r.currentAngles` on every link:
@@ -498,7 +495,6 @@ const fn cod1(
         init_structs_always: false,
         weapons: WeaponNumbering::Fixed,
         init_winner: false,
-        unsnapped_apos: false,
         cast_errors: true,
         link_snap: crate::game::mover::snap_angles,
         reached_angles: crate::game::mover::reached_angles,
@@ -652,7 +648,6 @@ pub static COD2: HostProfile = HostProfile {
     init_structs_always: false,
     weapons: WeaponNumbering::Registered,
     init_winner: true,
-    unsnapped_apos: true,
     cast_errors: false,
     link_snap: crate::game::mover::snap_angles,
     reached_angles: crate::game::mover::reached_angles,
@@ -771,7 +766,6 @@ pub static COD4: HostProfile = HostProfile {
     init_structs_always: true,
     weapons: WeaponNumbering::Fixed,
     init_winner: true,
-    unsnapped_apos: true,
     cast_errors: false,
     link_snap: crate::game::mover::snap_angles4,
     reached_angles: crate::game::mover::reached_angles4,

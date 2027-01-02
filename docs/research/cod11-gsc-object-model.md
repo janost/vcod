@@ -451,12 +451,12 @@ script can read an unnamed one, so nothing else tells them apart.
   them the same way; the `G_SpawnString` walk (0x80f415e) `strcmp`s from 0 and
   returns the first.
 
-Trap: the order shows on the wire. On UO's mp_cassino `script_origin` "auto9"
-(entity 414, `"origin"` then `"angles" "0 2.50448e-006 0"`) the `origin`
-write's link snaps a yaw already set when `angles` comes first, and the
-baseline then leaves `apos.trBase[1]` out. In lump order the yaw stays
-unsnapped and goes out as a sent 0, as in the retail UO 1.51b gamestate
-(`fixtures/net/gamestate-uo.bin`, VERIFIED).
+The field pass links nothing, so the order of `origin` and `angles` does not
+show. VERIFIED, the retail UO 1.51b gamestate of mp_cassino
+(`fixtures/net/gamestate-uo.bin`): a yaw keyed `2.50448e-006` goes out as a sent
+0 from `script_origin` "auto9" (414, `origin` first) and from the satchel 211
+(`angles` first) alike. Trap: a link between the two keys snaps that yaw to 0,
+and an item's landing then aligns to the snapped one.
 
 vcod's lookups follow the two rules. A spawn function's own read goes through
 `bsp::spawn_string` (`strcmp`, first copy). VERIFIED, the calls and their key

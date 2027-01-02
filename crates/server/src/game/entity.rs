@@ -81,8 +81,8 @@ pub struct GEntity {
     /// every snapshot carries the entity unculled, until the slot is freed or a restart's
     /// `ClientConnect`.
     pub broadcast: bool,
-    /// CoD2's `s.apos.trBase` where a link's snap moved the `angles` field off it: the wire carries
-    /// the unsnapped write (cod2-protocol.md 15.6). Cleared by an `angles` write.
+    /// `s.apos.trBase` where a link's snap moved the `angles` field off it: the wire carries the
+    /// unsnapped write (cod2-protocol.md 15.6, cod11-movers.md 12.2). Cleared by an `angles` write.
     pub apos_base: Option<[f32; 3]>,
     /// 1.5's and UO's `r.broadcastTime` (sound doc 9): the entity goes out unculled while it is
     /// negative or the network clock has not passed it; 0 is unset. `playSound` and `stopLoopSound`

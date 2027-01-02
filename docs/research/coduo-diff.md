@@ -143,7 +143,9 @@ What changed is inside the struct delta (`MSG_WriteDeltaStruct`,
   rounding it is the trap (`net::codec::ANGLE_BITS`). VERIFIED live: a
   ladder-capped view of 350 reaches the client as -1821, -10.003052
   (`mp_ship-dm-ladder-turn-uo.txt`, cod11-mantle.md, "The ladder yaw cap").
-  1.1 sends the same fields as floats (bits 0 in its tables, VERIFIED). It
+  The zero flag goes by the bits: the writer compares the word with 0 as an int
+  (0x8081998; CoD2 1.3's 0x806951b and 0x806a447 too, VERIFIED (the
+  instructions)), so -0.0 goes out as a sent 0. 1.1 sends the same fields as floats (bits 0 in its tables, VERIFIED). It
   applies to `apos.trBase[0..2]` in the main entity table, ten fields of the
   alternate table and `viewangles[0..2]` in the playerState.
 - **A table-select bit.** After the 10-bit entity number the writer puts one
