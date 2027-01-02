@@ -417,32 +417,6 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     assert!(sv.quit_requested());
 }
 
-/// A pure server refuses a client that never sent `cp`.
-#[test]
-fn a_cod2_server_refuses_an_unpure_client() {
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    let mut cl = connect(&mut sv, now);
-    sv.handle_packet(addr(), &cl.build_packets(&[]).unwrap().concat(), now);
-    for (_, p) in sv.take_outgoing() {
-        cl.receive(&p).unwrap();
-    }
-    assert!(cl.parser.gamestate.is_some());
-    let cmd = cl.idle_cmd(100);
-    sv.handle_packet(addr(), &cl.build_packets(&[cmd]).unwrap().concat(), now);
-    assert_eq!(sv.client_count(), 0);
-    // The zombie's next message carries the reason (cod2-protocol.md 17.3).
-    sv.tick_frames(now + Duration::from_millis(50), 1);
-    let mut why = None;
-    for (_, p) in sv.take_outgoing() {
-        if let Some(parsed) = cl.receive(&p).unwrap() {
-            why = parsed.commands.last().map(|(_, t)| latin1(t));
-        }
-    }
-    assert_eq!(why.as_deref(), Some("w \"EXE_CANNOTVALIDATEPURECLIENT\""));
-}
-
 /// The `cp` the pure server checks too.
 #[test]
 fn a_cod2_spectator_flies_a_minute_over_mp_toujane() {

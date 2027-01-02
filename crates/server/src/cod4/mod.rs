@@ -1062,7 +1062,7 @@ impl Cod4Server {
                 self.drop_client(slot, "EXE_DISCONNECTED");
                 return false;
             }
-            Some("download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl") => {
+            Some("vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl") => {
                 self.download_command(slot, &args);
             }
             Some(m @ ("muteplayer" | "unmuteplayer")) => {
@@ -1286,6 +1286,7 @@ impl Cod4Server {
         }
         let was = c.state;
         c.state = State::Zombie;
+        c.download.close();
         let name = c.name.clone();
         log::info!("{slot}:{name} {reason}");
         self.core.challenges.release(c.link.addr);
@@ -1443,9 +1444,6 @@ impl Cod4Server {
         if c.download.active() && c.state != State::Zombie {
             let rate = c.rates.send_rate(max_rate);
             let budget = crate::engine::download::blocks_per_message(rate, c.rates.snapshot_msec);
-            let wants_www =
-                vcod_common::net::info_value_for_key(&c.link.userinfo, "cl_wwwDownload")
-                    .is_some_and(|v| v != "0");
             let install = self.game.install.as_ref();
             let open = |name: &str| {
                 let install = install?;
@@ -1453,7 +1451,7 @@ impl Cod4Server {
                     .and_then(|p| crate::download::DownloadFile::open(&p))
             };
             c.download
-                .write(&mut w, svs, budget, &dl_cvars, wants_www, &open);
+                .write(&mut w, svs, budget, &dl_cvars, c.rates.wants_www, &open);
         }
         c.link.ping_ring[c.link.netchan.outgoing_sequence as usize % PACKET_BACKUP] = (svs, -1);
         let ops = w.into_ops();
