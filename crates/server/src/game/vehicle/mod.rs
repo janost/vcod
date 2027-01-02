@@ -1095,13 +1095,7 @@ pub fn g_damage(
             let event = cx.intern_exact(event);
             cx.notify(vcod_gsc::Target::Entity(target), event, args);
         }
-        // The die callback runs inside `G_Damage`: the riders' probe hits
-        // before the builtin returns.
-        if let Some(i) = host.vehicles.deaths.iter().position(|d| d.id == target) {
-            let death = host.vehicles.deaths.remove(i);
-            die::begin(host, death);
-            die_next(host, cx);
-        }
+        die_at_once(host, cx, target, die::DIE_TOKEN);
         return;
     }
     let Some(slot) = ClientSlot::of_entity(&host.ents, target).map(ClientSlot::index) else {
@@ -1147,30 +1141,43 @@ pub fn g_damage(
     cx.spawn(callback, Some(vcod_gsc::Target::Entity(target)), args);
 }
 
-/// The walk's next rider callback, spawned to run before the calling
-/// builtin goes on; its return comes back through `GameHost::spawn_returned`.
-pub fn die_next(host: &mut GameHost, cx: &mut Cx) {
+/// The die callback of vehicle `id`, if the `G_Damage` a builtin just dealt killed it: the riders'
+/// probe hits run before the builtin goes on. Whether one is queued.
+pub fn die_at_once(host: &mut GameHost, cx: &mut Cx, id: EntId, token: u32) -> bool {
+    let Some(i) = host.vehicles.deaths.iter().position(|d| d.id == id) else {
+        return false;
+    };
+    let death = host.vehicles.deaths.remove(i);
+    die::begin(host, death);
+    die_next(host, cx, token)
+}
+
+/// The walk's next rider callback, spawned to run before the calling builtin goes on; its return
+/// comes back through `GameHost::spawn_returned` under `token`. `false` at the walk's end.
+pub fn die_next(host: &mut GameHost, cx: &mut Cx, token: u32) -> bool {
     let next = die::step(host, cx);
     for (on, event, args) in std::mem::take(&mut host.vehicles.die_notifies) {
         let event = cx.intern_exact(event);
         cx.notify(vcod_gsc::Target::Entity(on), event, args);
     }
-    if let Some((victim, args)) = next {
-        let callback = cx.func_ref(
-            crate::game::script::CALLBACK_SETUP,
-            "CodeCallback_PlayerDamage",
-        );
-        cx.spawn_then(
-            callback,
-            Some(vcod_gsc::Target::Entity(victim)),
-            args,
-            die::DIE_TOKEN,
-        );
-    }
+    let Some((victim, args)) = next else {
+        return false;
+    };
+    let callback = cx.func_ref(
+        crate::game::script::CALLBACK_SETUP,
+        "CodeCallback_PlayerDamage",
+    );
+    cx.spawn_then(
+        callback,
+        Some(vcod_gsc::Target::Entity(victim)),
+        args,
+        token,
+    );
+    true
 }
 
 /// `G_Damage`'s vehicle branch: a blast under 100 is dropped. At 0 health `Scr_Vehicle_Die` is
-/// queued: a builtin walks it at once ([`die_next`]), the frame's other paths at
+/// queued: a builtin walks it at once ([`die_at_once`]), the frame's other paths at
 /// `ScriptRuntime::vehicle_deaths`.
 pub fn vehicle_damage(
     host: &mut GameHost,

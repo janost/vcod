@@ -528,8 +528,9 @@ impl ScriptBlast {
         ) else {
             return Vec::new();
         };
-        let attacker = self.attacker.unwrap_or_else(|| host.ents.world(cx));
-        let hit = victim.hit(&self.blast, attacker);
+        let world = host.ents.world(cx);
+        let attacker = self.attacker.unwrap_or(world);
+        let hit = victim.hit(&self.blast, self.inflictor.unwrap_or(world));
         host.damage_nonclient(cx, id, damage, attacker, &hit)
     }
 }

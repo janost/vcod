@@ -379,6 +379,7 @@ impl ScriptBlast2 {
         let hit = crate::game::host::EntityHit {
             inflictor: inflictor.unwrap_or(attacker),
             mod_: mod_.to_string(),
+            dflags: super::cod2_combat::DFLAG_RADIUS,
             dir: dir.to_array(),
             point: self.at.to_array(),
         };

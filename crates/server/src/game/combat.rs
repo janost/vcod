@@ -2153,6 +2153,7 @@ impl EntityVictim {
         crate::game::host::EntityHit {
             inflictor,
             mod_: blast.mod_.to_string(),
+            dflags: DFLAG_RADIUS,
             dir: d.into(),
             point: blast.at.into(),
         }

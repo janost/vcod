@@ -1236,6 +1236,51 @@ fn the_flak_s_gunner_gets_out_beside_his_seat() {
     );
 }
 
+/// A script's blasts over a manned vehicle whose health is 1 (coduo-vehicles.md 13.3, "A script's
+/// blast"): under 100 none counts, and the riders of a killed one are out before the next victim.
+#[test]
+fn a_scripted_blast_on_a_manned_vehicle_is_retail_uo_s() {
+    let retail = include_str!("fixtures/vehicles/mp_foy-blast-manned-uo.txt");
+    for run in retail.split("\nvehicle ").skip(1) {
+        let (kind, lines) = run.split_once('\n').unwrap();
+        let Some(mut b) = board("mp_foy", kind, &[("probe_blast", "3")]) else {
+            return;
+        };
+        // The capture's client holds the view he was set down with, which turns the Flak.
+        let mut log = b.sv.script_log().iter();
+        let placed = log.rfind(|l| l.starts_with("PROBE place"));
+        let yaw: f32 = placed.unwrap().rsplit(' ').next().unwrap().parse().unwrap();
+        for _ in 0..80 {
+            let da = |i| {
+                (b.cl.snapshots().newest().unwrap().ps).get(&PROTOCOL_V22, PsField::DELTA_ANGLES[i])
+            };
+            let view = [10.0, yaw, 0.0].map(common::angle_to_short);
+            let c = UserCmd {
+                angles: std::array::from_fn(|i| (view[i] - da(i)) & 0xffff),
+                ..holding(&b.cl, 0)
+            };
+            b.frame(c);
+        }
+        let ours = b.sv.script_log().iter().filter_map(|l| {
+            let f: Vec<&str> = l.split(';').collect();
+            match f[..] {
+                [what @ ("D" | "K"), .., damage, mod_, _] => {
+                    Some(format!("{what} {damage} {mod_}"))
+                }
+                _ => l.starts_with("PROBE blast").then(|| l.clone()),
+            }
+        });
+        // The frame after has run as many of his cmds as the client sent.
+        let strip = |l: &str| match l.starts_with("PROBE blast 0 ") {
+            true => l.split(" (").next().unwrap().to_string(),
+            false => l.to_string(),
+        };
+        let ours: Vec<String> = ours.map(|l| strip(&l)).collect();
+        let retail: Vec<String> = lines.lines().map(strip).collect();
+        assert_eq!(ours, retail, "{kind}");
+    }
+}
+
 /// His turn links him with no seat offset, 20 above where his end frame puts `ps.origin`, until a
 /// `nextvehslot` asks for a slot (coduo-vehicles.md 13.7, "The tank driver's link offset").
 #[test]

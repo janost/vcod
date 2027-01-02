@@ -2137,6 +2137,34 @@ vcod does".
   0.40) on ours; the direct hit's point is retail's to the hundredth
   (VERIFIED, replay). Not measured: whether the struck face's normal or
   the trace's start puts it there; the gate holds the point to 4 units.
+- **A script's blast.** The `radiusDamage` builtin (0x6c229) calls the same
+  `G_RadiusDamage`, and so its blast meets a vehicle by 13.2's rules: under
+  100 it is dropped (INFERRED (decompile)). VERIFIED, live (retail UO 1.51b,
+  2027-01-02, `client-probes/probe_vehicle` with `probe_blast 3` on mp_foy,
+  fixture `crates/server/tests/fixtures/vehicles/mp_foy-blast-manned-uo.txt`):
+  with the health of a manned vehicle set to 1, a blast of 60 and one of 80
+  over its origin leave it at 1 and cost the man in seat 1 a tenth, a fifth
+  on the Flak 88. One of 150 kills the vehicle:
+
+  | Vehicle | Its health | The man's damage callbacks, in order |
+  |---|---|---|
+  | Flak 88 | -149 | 5 |
+  | Willys | -149 | 5, then 150, which kills him |
+  | Horch | -149 | 15, then 5 |
+  | Panzer IV, Sherman | -48 | 15 |
+
+  The 5 is the probe of `Scr_Vehicle_Die` (11.2), which runs inside
+  `G_Damage`, and a tank's driver is shielded from it. The walk's order
+  decides the rest. On the Horch and in the tanks the man comes first, still
+  in his seat. On the Willys and the Flak the vehicle comes first, so he is
+  out, 32 up, when his own turn comes, and no scale applies. The Flak's own
+  hull then hides him from the blast, as `CanDamage` passes a rider's vehicle
+  only while he sits in it (INFERRED).
+
+  vcod: `GameHost::damage_nonclient` has the vehicle's arm for every
+  `G_Damage`, and a killed vehicle's riders run before the walk's next victim
+  (`vehicle::die_at_once` in a script's blast, `ScriptRuntime::vehicle_deaths`
+  in a missile's).
 - **A frag's splash on a hull.** `Scr_Vehicle_DamageScale` (0x8ccad) takes
   `MOD_GRENADE_SPLASH` (4) through its own arm: the scale is the
   inflictor's weapon's `vehiclescale` (weapon info `+0x4ac`, off the

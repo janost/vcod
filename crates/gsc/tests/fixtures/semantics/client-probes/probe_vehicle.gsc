@@ -23,6 +23,12 @@
 //	PROBE suicide <time> <entity number> <origin>
 //	PROBE dead <time> <entity number> <sessionstate> <isInVehicle> <origin>
 //
+//	With `probe_blast S`: S seconds after a seat first takes a player, the
+//	vehicle's health goes to 1 and a `radiusDamage` of 60, one of 80 and one
+//	of 150 go off over its origin in one frame, then the frame after:
+//
+//	PROBE blast <damage> <vehicle's health> <rider's health> <isInVehicle> <rider's origin>
+//
 //	With `probe_bones` set, every frame each seated player's bones:
 //
 //	PROBE bone <time> <client> <seat> <tag> <origin>
@@ -87,6 +93,11 @@ log_seats()
 		{
 			activator.probe_suicided = 1;
 			activator thread suicide_seated(getcvarfloat("probe_suicide"));
+		}
+		if (getcvarfloat("probe_blast") > 0 && !isdefined(self.probe_blasted))
+		{
+			self.probe_blasted = 1;
+			self thread blast_seated(activator, getcvarfloat("probe_blast"));
 		}
 		logPrint("PROBE activated " + gettime() + " " + self getEntityNumber() + " seat " + vehpos + " by " + activator getEntityNumber() + "\n");
 	}
@@ -233,4 +244,26 @@ suicide_seated(secs)
 		logPrint("PROBE dead " + getTime() + " " + self getEntityNumber() + " " + self.sessionstate + " " + self isInVehicle() + " " + self.origin + "\n");
 		wait 0.05;
 	}
+}
+
+blast_seated(rider, secs)
+{
+	wait secs;
+	//	Nothing sets it, and tdm's killed callback reads it for the world's kill.
+	level.teamkill_penalty = 0;
+	self.health = 1;
+	for (damage = 60; damage < 160; damage += 20)
+	{
+		if (damage > 80)
+			damage = 150;
+		radiusDamage(self.origin + (0, 0, 40), 300, damage, damage);
+		self log_blast(rider, damage);
+	}
+	wait 0.05;
+	self log_blast(rider, 0);
+}
+
+log_blast(rider, damage)
+{
+	logPrint("PROBE blast " + damage + " " + self.health + " " + rider.health + " " + rider isInVehicle() + " " + rider.origin + "\n");
 }

@@ -2020,7 +2020,9 @@ fn the_use_key_boards_the_vehicle_the_view_stops_on() {
     let mut rt = ScriptRuntime::for_test_as(
         &crate::game::profile::COD1_UO,
         CALLBACK_SETUP,
-        PICKUP_CALLBACKS,
+        &format!(
+            "{PICKUP_CALLBACKS}CodeCallback_PlayerDamage(i, a, dmg) {{ self.health -= dmg; }}"
+        ),
     );
     rt.spawn_client_for_test(0, [0.0; 3]);
     rt.set_client_health_for_test(0, 100);
@@ -2063,6 +2065,16 @@ fn the_use_key_boards_the_vehicle_the_view_stops_on() {
         rt.item_pass(0, use_key, EYE, [pitch, 0.0, 0.0], fall);
         assert_eq!(rt.host.vehicles.seat_of(0), seat, "{what}");
     }
+    // A missile's blast: its walk's next victims meet him out of the tank (coduo-vehicles.md 13.3).
+    rt.with_host(|host, cx| {
+        let health = cx.intern_folded("health");
+        vcod_gsc::Host::set_field(host, cx, tank, health, Value::Int(1)).unwrap();
+    });
+    rt.host.clients[0].vitals.takedamage = true;
+    let itself = crate::game::combat::Attacker::Entity(tank);
+    rt.damage_vehicle(tank, 100, itself, tank, EYE, "MOD_EXPLOSIVE");
+    assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+    assert_eq!(rt.host.vehicles.seat_of(0), None, "the tank blown up");
 }
 
 #[test]

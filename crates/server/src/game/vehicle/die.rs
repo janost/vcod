@@ -15,6 +15,8 @@ use vcod_gsc::{Cx, Value};
 /// The `spawn_then` token of a rider's probe callback
 /// (`GameHost::spawn_returned`).
 pub const DIE_TOKEN: u32 = u32::MAX - 1;
+/// The same for a vehicle a `radiusDamage` killed: its next victim waits for the last rider.
+pub const BLAST_DIE_TOKEN: u32 = u32::MAX - 2;
 
 /// The probe hit's damage and the health it is padded by.
 const PROBE_DAMAGE: i32 = 5;
@@ -23,7 +25,7 @@ const PROBE_PAD: i32 = 10;
 /// `G_SetOrigin`'s lift on each rider after his unlink (f32 32.0 at 0xa7624):
 /// `r.currentOrigin` only, which his next end frame overwrites from the
 /// playerstate.
-const LIFT: f32 = 32.0;
+pub const LIFT: f32 = 32.0;
 
 /// A vehicle whose health ran out: `G_Damage`'s attacker (the world when
 /// none) and its normalised direction, the die callback's arguments.

@@ -90,6 +90,11 @@ pub fn step(host: &mut GameHost, cx: &mut Cx) {
             let event = cx.intern_exact(event);
             cx.notify(Target::Entity(id), event, args);
         }
+        // `Scr_Vehicle_Die` runs inside `G_Damage` (coduo-vehicles.md 11.2).
+        if super::vehicle::die_at_once(host, cx, id, super::vehicle::die::BLAST_DIE_TOKEN) {
+            host.blasts.push(walk);
+            return;
+        }
     }
     host.radius_ignore_active = false;
 }
