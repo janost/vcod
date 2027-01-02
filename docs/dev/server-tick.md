@@ -115,6 +115,21 @@ and let its owner's `Drop` call it off. clippy refuses `to_socket_addrs` where
 no `#[expect]` names the thread it runs on. The one wait left is
 `gameCompleteStatus`, whose reply names the address it looked up.
 
+Nor does a line of a log wait on the disk: a write sleeps until the file
+system's commit while another program fills the disk. The server log on stderr
+and `games_mp.log` go through `log_writer`, one thread for both and for every
+server in the process. A line is stamped and formatted on the thread that logs
+it. At `log_writer::BOUND` bytes not yet written the caller waits. A write
+that logs would wait for itself, so `GameLog` logs the writer's errors at its
+next line. These still wait on the disk:
+
+- the end of a level, which closes `games_mp.log` behind its last line, and the
+  next level's open;
+- `ban.txt`, a script's own files, `--client-log` and `VCOD_TICK_TRACE`.
+
+An end of the process waits for the last line, but for a Ctrl-C before the
+first level is up or a second one: those wait a second at most.
+
 ## Panics
 
 `vcod-server` contains a panic at the boundary where one input owns the
