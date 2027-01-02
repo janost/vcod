@@ -235,10 +235,14 @@ impl Cod1Module {
             let collision = world.as_ref().map(|w| &w.collision);
             let (fs, anims, now_ms) = (fs.as_deref(), self.anims.as_deref(), sv_time_ms);
             let arith = vcod_common::patch::Arith::for_protocol(proto);
-            // Where an earlier callback of the walk set a client down:
-            // `setOrigin` relinks at once (combat doc 14.7).
+            // Where an earlier callback of the walk set a client down: `setOrigin` relinks at once
+            // (combat doc 14.7), and a vehicle's death lifts a rider (coduo-vehicles.md 11.2).
             let set_down =
                 |rt: &script::ScriptRuntime, slot: usize, s: &crate::spectate::ClientSim| {
+                    if let Some(&at) = rt.host.vehicles.lifted.get(&slot) {
+                        let lift = glam::Vec3::Z * crate::game::vehicle::die::LIFT;
+                        return Some(glam::Vec3::from(at) + lift);
+                    }
                     let link = glam::Vec3::from(rt.host.clients[slot].link_origin);
                     (link != s.link_origin()).then_some(link)
                 };

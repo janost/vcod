@@ -423,6 +423,7 @@ pub type ItemLift = Box<dyn FnMut(i32, [f32; 3]) -> f32>;
 pub struct EntityHit {
     pub inflictor: EntId,
     pub mod_: String,
+    pub dflags: i32,
     pub dir: [f32; 3],
     pub point: [f32; 3],
 }
@@ -1731,7 +1732,8 @@ impl GameHost {
         victim(self.missiles.blast_target(id)?, bounds, None, None)
     }
 
-    /// `G_Damage` on an entity with no client: a `func_static`'s or a door's `use` arm, or else
+    /// `G_Damage` on an entity with no client: a vehicle's arm (the caller runs the riders of one
+    /// it kills, `vehicle::die`), a `func_static`'s or a door's `use` arm, or else
     /// [`Self::damage_entity`]. Returns the notifies to raise, in order.
     pub fn damage_nonclient(
         &mut self,
@@ -1741,6 +1743,20 @@ impl GameHost {
         attacker: EntId,
         hit: &EntityHit,
     ) -> Vec<(&'static str, Vec<Value>)> {
+        if self.vehicles.live.contains_key(&id) {
+            return crate::game::vehicle::vehicle_damage(
+                self,
+                cx,
+                id,
+                Some(hit.inflictor),
+                Some(attacker),
+                glam::Vec3::from(hit.dir).normalize_or_zero().to_array(),
+                hit.point,
+                damage,
+                hit.dflags,
+                &hit.mod_,
+            );
+        }
         if self.missiles.kill(id, self.level_time_ms) {
             return Vec::new();
         }
@@ -3113,7 +3129,11 @@ impl Host for GameHost {
         if token == crate::game::blast_walk::BLAST_TOKEN {
             crate::game::blast_walk::step(self, cx);
         } else if token == crate::game::vehicle::die::DIE_TOKEN {
-            crate::game::vehicle::die_next(self, cx);
+            crate::game::vehicle::die_next(self, cx, token);
+        } else if token == crate::game::vehicle::die::BLAST_DIE_TOKEN {
+            if !crate::game::vehicle::die_next(self, cx, token) {
+                crate::game::blast_walk::step(self, cx);
+            }
         } else {
             self.player_die_walk(cx, token as usize);
         }

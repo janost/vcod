@@ -352,6 +352,7 @@ fn entity_damage(
     let hit = crate::game::host::EntityHit {
         inflictor: inflictor.unwrap_or(world),
         mod_,
+        dflags: 0,
         dir: [at[0] - source[0], at[1] - source[1], at[2] - source[2]],
         point: source,
     };
@@ -504,6 +505,7 @@ mod tests {
             let hit = crate::game::host::EntityHit {
                 inflictor: world,
                 mod_: "MOD_GRENADE_SPLASH".into(),
+                dflags: crate::game::combat::DFLAG_RADIUS,
                 dir: [0.0, 0.0, 64.0],
                 point: [0.0; 3],
             };

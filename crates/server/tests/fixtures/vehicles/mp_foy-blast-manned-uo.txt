@@ -1,0 +1,52 @@
+# Retail CoD UO 1.51b dedicated server, 2027-01-02: what three `radiusDamage`s over a manned vehicle's
+# origin (60, 80 and 150, the vehicle's health at 1) do to it and to the man in seat 1, one run a vehicle:
+# COD_VERSION=uo PORT=32611 SECS=60 tools/run_probe.sh client-probes/probe_vehicle mp_foy
+#   +set probe_vehicletype <type> +set probe_blast 3
+# 8 s in, both inside one unshare -rn: vcod --game-dir <UO> --mod-dir uo --net-probe 127.0.0.1:32611
+#   --probe-team axis --probe-vehicle sit --probe-secs 40
+# tdm's D and K lines (damage and means of death kept) and the probe's, in games_mp.log's order.
+vehicle Flak88_MP
+D 12 MOD_EXPLOSIVE
+PROBE blast 60 1 88 1 (-5571.02, -5837.92, 220.47)
+D 16 MOD_EXPLOSIVE
+PROBE blast 80 1 72 1 (-5571.02, -5837.92, 220.47)
+D 5 MOD_EXPLOSIVE
+PROBE blast 150 -149 72 1 (-5571.02, -5837.92, 252.47)
+PROBE blast 0 -149 72 0 (-5570.91, -5839.31, 219.38)
+vehicle willyjeep_mp
+D 6 MOD_EXPLOSIVE
+PROBE blast 60 1 94 1 (4539.17, -4909.35, 63.76)
+D 8 MOD_EXPLOSIVE
+PROBE blast 80 1 86 1 (4539.17, -4909.35, 63.76)
+D 5 MOD_EXPLOSIVE
+K 150 MOD_EXPLOSIVE
+PROBE blast 150 -149 0 1 (4539.17, -4909.35, 95.76)
+PROBE blast 0 -999 -999 0 (4538.05, -4908.16, 63.66)
+vehicle horch_mp
+D 6 MOD_EXPLOSIVE
+PROBE blast 60 1 94 1 (-2138.39, 2172.17, 96.54)
+D 8 MOD_EXPLOSIVE
+PROBE blast 80 1 86 1 (-2138.39, 2172.17, 96.54)
+D 15 MOD_EXPLOSIVE
+D 5 MOD_EXPLOSIVE
+PROBE blast 150 -149 71 1 (-2138.39, 2172.17, 128.54)
+K 10000 MOD_EXPLOSIVE
+PROBE blast 0 -999 -64 0 (-2137.42, 2170.09, 96.44)
+vehicle panzeriv_mp
+D 6 MOD_EXPLOSIVE
+PROBE blast 60 1 94 1 (2543.99, 3041.72, 355.16)
+D 8 MOD_EXPLOSIVE
+PROBE blast 80 1 86 1 (2543.99, 3041.72, 355.16)
+D 15 MOD_EXPLOSIVE
+PROBE blast 150 -48 71 0 (2575.18, 3248.66, 263.65)
+K 10000 MOD_EXPLOSIVE
+PROBE blast 0 -999 -20 0 (2577.13, 3261.56, 239.67)
+vehicle shermantank_mp
+D 6 MOD_EXPLOSIVE
+PROBE blast 60 1 94 1 (-1920.61, -7828.24, 261.37)
+D 8 MOD_EXPLOSIVE
+PROBE blast 80 1 86 1 (-1920.61, -7828.24, 261.37)
+D 15 MOD_EXPLOSIVE
+PROBE blast 150 -48 71 0 (-2064.99, -7885.99, 230.23)
+K 10000 MOD_EXPLOSIVE
+PROBE blast 0 -999 -50 0 (-2078.35, -7891.33, 197.05)

@@ -132,29 +132,15 @@ impl ScriptRuntime {
             let world = host.ents.world(cx);
             let attacker = attacker.unwrap_or(world);
             let inflictor = hit.inflictor.unwrap_or(attacker);
-            let out = if host.vehicles.live.contains_key(&id) {
-                crate::game::vehicle::vehicle_damage(
-                    host,
-                    cx,
-                    id,
-                    Some(inflictor),
-                    Some(attacker),
-                    hit.dir,
-                    hit.point,
-                    hit.damage,
-                    hit.dflags,
-                    hit.mod_,
-                )
-            } else {
-                let entity_hit = crate::game::host::EntityHit {
-                    inflictor,
-                    mod_: hit.mod_.to_string(),
-                    dir: hit.dir,
-                    point: hit.point,
-                };
-                host.damage_nonclient(cx, id, hit.damage, attacker, &entity_hit)
+            let entity_hit = crate::game::host::EntityHit {
+                inflictor,
+                mod_: hit.mod_.to_string(),
+                dflags: hit.dflags,
+                dir: hit.dir,
+                point: hit.point,
             };
-            out.into_iter()
+            host.damage_nonclient(cx, id, hit.damage, attacker, &entity_hit)
+                .into_iter()
                 .map(|(event, args)| (cx.intern_exact(event), args))
                 .collect::<Vec<_>>()
         });
@@ -437,5 +423,6 @@ impl ScriptRuntime {
         for (event, args) in notifies {
             self.vm.notify(Target::Entity(id), event, &args);
         }
+        self.vehicle_deaths();
     }
 }
