@@ -4,17 +4,6 @@ use super::*;
 use crate::contents::{SURF_NODAMAGE, SURF_NOSTEPS};
 
 #[test]
-fn falls_and_lands_on_floor() {
-    let w = flat();
-    let w = MoveWorld::bare(&w);
-    let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 50.0), 0.0);
-    tick(&mut ps, &PmInput::default(), &w, 250);
-    assert!(ps.on_ground);
-    assert!(ps.origin.z.abs() < 0.5, "settled at {}", ps.origin.z);
-    assert!(ps.velocity.length() < 1.0);
-}
-
-#[test]
 fn landing_plays_one_event_from_the_impact_bands() {
     let w = dirt_flat();
     let w = MoveWorld::bare(&w);

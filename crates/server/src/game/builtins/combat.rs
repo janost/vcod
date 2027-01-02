@@ -277,18 +277,9 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     host.add_temp_entity(
         cx,
         TempEntity {
-            event: EV_OBITUARY,
-            parm,
-            surf_type: 0,
             other: victim.0,
             attacker,
-            weapon: 0,
-            origin: [0.0; 3],
-            client_num: 0,
-            scale: 0,
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(EV_OBITUARY, parm, [0.0; 3], Scope::Broadcast)
         },
     );
     Ok(Value::Undefined)

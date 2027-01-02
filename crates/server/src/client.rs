@@ -134,13 +134,10 @@ pub struct Client {
     pub last_cmd: UserCmd,
     /// Set once the client enters the world.
     pub sim: Option<ClientSim>,
-    /// A server-side bot: no socket traffic, the driver in `server.rs` feeds
-    /// its commands and moves.
-    pub is_bot: bool,
-    /// A bot's netadr port: `SV_AddTestClient` (0x80875cf) connects it from
-    /// a type-0 (bot) address, which `status` prints IPX-style and
-    /// `Sys_IsLANAddress` does not count as LAN. `None` for a socket client.
-    pub bot_port: Option<u16>,
+    /// A server-side bot's netadr port, `None` for a socket client. `SV_AddTestClient`
+    /// (0x80875cf) connects a bot from a type-0 address, which `status` prints IPX-style and
+    /// `Sys_IsLANAddress` does not count as LAN.
+    pub bot: Option<u16>,
     /// `CS_ZOMBIE`: dropped, and kept only to carry the drop notice. Paced
     /// as a client out of the world ([`Self::pace`]).
     pub zombie: bool,
@@ -180,8 +177,7 @@ impl Client {
             flame: None,
             last_cmd: NULL_USERCMD,
             sim: None,
-            is_bot: false,
-            bot_port: None,
+            bot: None,
         }
     }
 
@@ -242,7 +238,7 @@ impl Client {
         // The ring keys the client's messages, so it holds the client's copy.
         let cmd: &str = &client_read_string(cmd);
         let reliable = CmdKind::of(cmd) == CmdKind::Reliable;
-        if !self.is_bot {
+        if !self.is_bot() {
             let active = self.state == ClientState::Active;
             let kept = &mut self.reliable_kept;
             return commands::queue(&commands::COD1, &mut self.link, kept, active, cmd, reliable);
@@ -281,6 +277,10 @@ impl Client {
         self.link.ping_ring[self.message_ack as usize % SV_PACKET_BACKUP].1 = sv_time_ms;
     }
 
+    pub fn is_bot(&self) -> bool {
+        self.bot.is_some()
+    }
+
     /// `SV_CalcPings`' average (0x808cab8): every slot with a positive ack
     /// time counts, capped at 999, and 999 with none.
     pub fn calc_ping(&self) -> i32 {
@@ -291,7 +291,7 @@ impl Client {
     /// on a server below `dedicated 2` reads 99999, anyone else the
     /// userinfo's `rate` clamped to 1000..90000, or 5000 when it is empty.
     pub fn rate(&self, dedicated: i32) -> i32 {
-        let lan = self.bot_port.is_none() && Lan::Cod1.is_lan(self.link.addr.ip());
+        let lan = !self.is_bot() && Lan::Cod1.is_lan(self.link.addr.ip());
         link::rate(&self.link.userinfo, lan, dedicated)
     }
 

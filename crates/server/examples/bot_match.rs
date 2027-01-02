@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
 use vcod_common::net::flags::Team;
+use vcod_server::bots::STALL_RADIUS;
 use vcod_server::bots::trial::Trials;
 
 const TICK_MS: u64 = 50;
@@ -476,7 +477,7 @@ const ESCORTED: f32 = 500.0;
 const IN_ROOM: f32 = 500.0;
 
 const WINDOW: usize = 240;
-const RADIUS: f32 = 150.0;
+const RADIUS: f32 = STALL_RADIUS;
 /// A bot-tick is packed with this many teammates or more within `PACK_RANGE`.
 const PACK: usize = 2;
 const PACK_RANGE: f32 = 400.0;
@@ -3733,7 +3734,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         hostname: "match".into(),
         max_clients: (o.bots + 2 + observers_from_env()).max(8),
         gametype: o.gametype.clone(),
-        test_entities: 0,
         trace: false,
         bots: if manual { o.bots } else { 0 },
         bots_shoot: true,
@@ -4933,7 +4933,9 @@ mod cod2 {
 
     use vcod_server::cod2::{Cod2Config, Cod2Server};
 
-    use super::{Digest, RADIUS, TICK_MS, WINDOW, install_trace};
+    use vcod_server::bots::{Still, StillWindow};
+
+    use super::{Digest, TICK_MS, WINDOW, install_trace};
 
     /// Challenge, connect, then a packet a tick, its `cp` once the gamestate is in.
     #[derive(Default)]
@@ -5464,7 +5466,7 @@ mod cod2 {
         let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
         let mut seen = 0;
         let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
-        let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
+        let mut hist: HashMap<usize, StillWindow> = HashMap::new();
         let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
         let mut last: HashMap<usize, ([f32; 3], u8, i32)> = HashMap::new();
         let mut mantling: HashMap<usize, bool> = HashMap::new();
@@ -5844,9 +5846,8 @@ mod cod2 {
                         path: path_view.contains(&slot),
                     }),
                 );
-                let h = hist.entry(slot).or_default();
                 if !playing {
-                    h.clear();
+                    hist.remove(&slot);
                     kit.remove(&slot);
                     lives.remove(&slot);
                     continue;
@@ -5917,47 +5918,39 @@ mod cod2 {
                 // A body the script froze (`freezeControls`, a round's end) or a gunner on a
                 // mounted gun holds still on purpose, not by a stall.
                 let frozen = p.ps.pm_flags & vcod_cod2::pmove::pmf::FROZEN != 0;
-                h.push_back((at, holds || frozen || on_gun));
-                if h.len() > WINDOW {
-                    h.pop_front();
-                }
-                if h.len() == WINDOW {
-                    let here = glam::Vec3::from(at);
-                    let still = h
-                        .iter()
-                        .all(|(o, _)| glam::Vec3::from(*o).distance(here) < RADIUS);
-                    if still {
-                        if h.iter().any(|(_, e)| *e) {
-                            m.held += 1;
-                        } else {
-                            m.stalled += 1;
-                            if stall_log && tick % 20 == 0 {
-                                // The nearest teammate: where it stands and
-                                // how fast (a queue behind a still one).
-                                let team = teams.get(&slot);
-                                let mate = slots
-                                    .iter()
-                                    .filter(|&&o| o != slot && teams.get(&o) == team)
-                                    .filter_map(|&o| {
-                                        let q = level.players.get(o)?.as_ref()?;
-                                        level.playing(o).then_some((o, q))
-                                    })
-                                    .map(|(o, q)| {
-                                        let o_at = glam::Vec3::from(<[f32; 3]>::from(q.ps.origin));
-                                        let v = glam::Vec3::from(<[f32; 3]>::from(q.ps.velocity));
-                                        (o, o_at.distance(here), o_at, v.length())
-                                    })
-                                    .min_by(|a, b| a.1.total_cmp(&b.1));
-                                eprintln!(
-                                    "STALL {map} seed {seed} tick {tick} slot {slot} team {} at {:.0?} pmf {:#x} gnd {} vel {:.0?} mate {:.0?}",
-                                    team.map_or("?", String::as_str),
-                                    at,
-                                    p.ps.pm_flags,
-                                    p.ps.ground_entity_num,
-                                    <[f32; 3]>::from(p.ps.velocity),
-                                    mate
-                                );
-                            }
+                let here = glam::Vec3::from(at);
+                let window = hist.entry(slot).or_insert_with(|| StillWindow::new(WINDOW));
+                match window.push(here, holds || frozen || on_gun) {
+                    Still::Moving => {}
+                    Still::Held => m.held += 1,
+                    Still::Stalled => {
+                        m.stalled += 1;
+                        if stall_log && tick % 20 == 0 {
+                            // The nearest teammate: where it stands and
+                            // how fast (a queue behind a still one).
+                            let team = teams.get(&slot);
+                            let mate = slots
+                                .iter()
+                                .filter(|&&o| o != slot && teams.get(&o) == team)
+                                .filter_map(|&o| {
+                                    let q = level.players.get(o)?.as_ref()?;
+                                    level.playing(o).then_some((o, q))
+                                })
+                                .map(|(o, q)| {
+                                    let o_at = glam::Vec3::from(<[f32; 3]>::from(q.ps.origin));
+                                    let v = glam::Vec3::from(<[f32; 3]>::from(q.ps.velocity));
+                                    (o, o_at.distance(here), o_at, v.length())
+                                })
+                                .min_by(|a, b| a.1.total_cmp(&b.1));
+                            eprintln!(
+                                "STALL {map} seed {seed} tick {tick} slot {slot} team {} at {:.0?} pmf {:#x} gnd {} vel {:.0?} mate {:.0?}",
+                                team.map_or("?", String::as_str),
+                                at,
+                                p.ps.pm_flags,
+                                p.ps.ground_entity_num,
+                                <[f32; 3]>::from(p.ps.velocity),
+                                mate
+                            );
                         }
                     }
                 }
@@ -6152,7 +6145,9 @@ mod cod4 {
     use vcod_server::engine::GameModule;
     use vcod_server::game::cod4::bot_feed::Cod4Objectives;
 
-    use super::{Digest, RADIUS, TICK_MS, WINDOW, install_trace};
+    use vcod_server::bots::{Still, StillWindow};
+
+    use super::{Digest, TICK_MS, WINDOW, install_trace};
 
     /// `OBSERVERS`' CoD4 client: the join `vcod_cod4::net::conn` makes, over the server's own calls
     /// instead of a socket, then a message a tick acknowledging what came. With `play` it answers
@@ -6770,7 +6765,7 @@ mod cod4 {
         let mut seen = 0;
         let mut errors_seen = 0;
         let mut level_id = sv.server_id();
-        let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
+        let mut hist: HashMap<usize, StillWindow> = HashMap::new();
         let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
         let mut last: HashMap<usize, ([f32; 3], u32, i32)> = HashMap::new();
         let mut mantling: HashMap<usize, bool> = HashMap::new();
@@ -7170,9 +7165,8 @@ mod cod4 {
                 if playing && footing {
                     grounded.insert(slot, at);
                 }
-                let h = hist.entry(slot).or_default();
                 if !playing {
-                    h.clear();
+                    hist.remove(&slot);
                     continue;
                 }
                 m.playing += 1;
@@ -7188,50 +7182,42 @@ mod cod4 {
                 // A body the script froze (`freezeControls`, a round's end)
                 // holds still by the rules, not by a stall.
                 let frozen = ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN != 0;
-                h.push_back((at, frozen || state.get(&slot).is_some_and(|s| s.0)));
-                if h.len() > WINDOW {
-                    h.pop_front();
-                }
-                if h.len() == WINDOW {
-                    let here = glam::Vec3::from(at);
-                    let still = h
-                        .iter()
-                        .all(|(o, _)| glam::Vec3::from(*o).distance(here) < RADIUS);
-                    if still {
-                        if h.iter().any(|(_, e)| *e) {
-                            m.held += 1;
-                        } else {
-                            m.stalled += 1;
-                            if stall_log && tick % 20 == 0 {
-                                // The nearest teammate: where it stands, how
-                                // far and how fast (a queue behind a guard).
-                                let team = state.get(&slot).map(|s| s.1.clone());
-                                let mate = slots
-                                    .iter()
-                                    .filter(|&&o| {
-                                        o != slot && state.get(&o).map(|s| &s.1) == team.as_ref()
-                                    })
-                                    .filter_map(|&o| Some((o, level.pm_state(o)?)))
-                                    .map(|(o, p)| {
-                                        (
-                                            o,
-                                            p.origin.distance(ps.origin),
-                                            p.origin,
-                                            p.velocity.length(),
-                                        )
-                                    })
-                                    .min_by(|a, b| a.1.total_cmp(&b.1));
-                                eprintln!(
-                                    "STALL {map} seed {seed} tick {tick} slot {slot} team {} at {:.0?} pmf {:#x} gnd {} vel {:.0?} mantle {:?} mate {:.0?}",
-                                    team.as_deref().unwrap_or("?"),
-                                    at,
-                                    ps.pm_flags,
-                                    ps.ground_entity_num,
-                                    ps.velocity,
-                                    ps.mantle,
-                                    mate
-                                );
-                            }
+                let here = glam::Vec3::from(at);
+                let window = hist.entry(slot).or_insert_with(|| StillWindow::new(WINDOW));
+                match window.push(here, frozen || state.get(&slot).is_some_and(|s| s.0)) {
+                    Still::Moving => {}
+                    Still::Held => m.held += 1,
+                    Still::Stalled => {
+                        m.stalled += 1;
+                        if stall_log && tick % 20 == 0 {
+                            // The nearest teammate: where it stands, how
+                            // far and how fast (a queue behind a guard).
+                            let team = state.get(&slot).map(|s| s.1.clone());
+                            let mate = slots
+                                .iter()
+                                .filter(|&&o| {
+                                    o != slot && state.get(&o).map(|s| &s.1) == team.as_ref()
+                                })
+                                .filter_map(|&o| Some((o, level.pm_state(o)?)))
+                                .map(|(o, p)| {
+                                    (
+                                        o,
+                                        p.origin.distance(ps.origin),
+                                        p.origin,
+                                        p.velocity.length(),
+                                    )
+                                })
+                                .min_by(|a, b| a.1.total_cmp(&b.1));
+                            eprintln!(
+                                "STALL {map} seed {seed} tick {tick} slot {slot} team {} at {:.0?} pmf {:#x} gnd {} vel {:.0?} mantle {:?} mate {:.0?}",
+                                team.as_deref().unwrap_or("?"),
+                                at,
+                                ps.pm_flags,
+                                ps.ground_entity_num,
+                                ps.velocity,
+                                ps.mantle,
+                                mate
+                            );
                         }
                     }
                 }

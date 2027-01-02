@@ -547,32 +547,6 @@ impl CollisionWorld {
     }
 }
 
-impl CollisionWorld {
-    /// Only the tests call this now; `box_trace` walks the BVH itself via `trace_node`.
-    #[cfg(test)]
-    pub(super) fn candidates(&self, lo: Vec3, hi: Vec3, out: &mut Vec<Prim>) {
-        if self.world_root == u32::MAX {
-            return;
-        }
-        let mut stack = vec![self.world_root];
-        while let Some(i) = stack.pop() {
-            let node = &self.nodes[i as usize];
-            if !Bounds::new(lo, hi).meets(&node.bounds) {
-                continue;
-            }
-            if node.count > 0 {
-                let start = node.first as usize;
-                for (prim, _) in &self.prims[start..start + node.count as usize] {
-                    out.push(*prim);
-                }
-            } else {
-                stack.push(node.first);
-                stack.push(node.second);
-            }
-        }
-    }
-}
-
 /// A trace's fixed inputs, as `trace_node` and `clip_leaf` read them.
 #[derive(Clone, Copy)]
 pub(super) struct TraceInput {

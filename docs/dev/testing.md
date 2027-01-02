@@ -388,7 +388,13 @@ they exit 2 naming a missing host tool or binary.
 | CoD2 | `tools/cod2_soak.sh <outdir> [map...]` (`COD2_DIR`) | 10 min, 2 GB | `cod2-client-perf.md` 5 to 7 |
 | CoD4 | `tools/cod4_soak.sh <outdir> [map...]` (`COD4_DIR`) | 20 min, 3.5 GB | `cod4-map-sweep.md` 5 |
 
-A repeated `VCOD_SWEEP_GAMETYPES` list runs a map's round more than once.
+The CoD2 and CoD4 ones and the CoD4 map sweep exit 1 and name each
+`map/gametype` that did not end, was forced on, never spawned the client,
+panicked, or raised a script or wgpu error. A number in the environment that
+does not parse ends the run.
+
+A repeated `VCOD_SWEEP_GAMETYPES` list runs a map's round more than once, each
+with its own row.
 Under `LD_PRELOAD` jemalloc with `MALLOC_CONF=prof:true` the CoD4 one dumps a
 heap profile per level (cod4-client-perf.md 23).
 

@@ -145,6 +145,38 @@ struct Cvar {
 }
 
 impl Cvar {
+    /// `value` as the value and the default, every other field off.
+    fn new(name: &str, value: &str, user_created: bool) -> Cvar {
+        Cvar {
+            name: name.to_string(),
+            value: value.to_string(),
+            default: value.to_string(),
+            user_created,
+            set_by_hand: false,
+            known: false,
+            by_script: false,
+            flags: 0,
+            latched: None,
+            mirrored: false,
+            domain: None,
+            modified: false,
+        }
+    }
+
+    /// A write by hand. Returns the bits to OR into the modified flags, 0 for the same value.
+    fn write(&mut self, value: String) -> u16 {
+        let changed = self.value != value;
+        self.modified |= changed;
+        self.value = value;
+        self.set_by_hand = true;
+        if changed { self.modified_bits() } else { 0 }
+    }
+
+    /// A waiting latched value goes live ([`Self::write`]).
+    fn take_latch(&mut self) -> u16 {
+        self.latched.take().map_or(0, |v| self.write(v))
+    }
+
     fn fixed(&self) -> Option<String> {
         (self.flags & flag::FIXED != 0)
             .then(|| no_effect(Game::Cod1, &self.name))?
@@ -483,26 +515,11 @@ impl Cvars {
             .vars
             .entry(name.to_ascii_lowercase())
             .or_insert_with(|| Cvar {
-                name: name.to_string(),
                 value: String::new(),
-                default: value.to_string(),
-                user_created: true,
-                set_by_hand: false,
-                known: false,
-                by_script: false,
-                flags: 0,
-                latched: None,
-                mirrored: false,
-                domain: None,
-                modified: false,
+                ..Cvar::new(name, value, true)
             });
-        if entry.value != value {
-            entry.modified = true;
-            self.modified_flags |= entry.modified_bits();
-        }
-        entry.value = value.to_string();
+        self.modified_flags |= entry.write(value.to_string());
         entry.latched = None;
-        entry.set_by_hand = true;
     }
 
     /// The warning for a `--set` of `name` that does nothing on `game`: no effect, or a name
@@ -676,12 +693,7 @@ impl Cvars {
         if other && c.flags & flag::CHEAT != 0 && !cheats {
             return ConsoleSet::Refused(format!("{name} is cheat protected.\n"));
         }
-        if other {
-            c.modified = true;
-            self.modified_flags |= c.modified_bits();
-        }
-        c.value = value.to_string();
-        c.set_by_hand = true;
+        self.modified_flags |= c.write(value.to_string());
         ConsoleSet::Applied
     }
 
@@ -707,14 +719,7 @@ impl Cvars {
     /// goes live.
     pub fn apply_latched(&mut self) {
         for c in self.vars.values_mut() {
-            if let Some(v) = c.latched.take() {
-                if c.value != v {
-                    c.modified = true;
-                    self.modified_flags |= c.modified_bits();
-                }
-                c.value = v;
-                c.set_by_hand = true;
-            }
+            self.modified_flags |= c.take_latch();
         }
     }
 
@@ -722,16 +727,8 @@ impl Cvars {
     /// (cod2-protocol.md 15.4.1.2).
     pub fn apply_latched_of(&mut self, names: &[&str]) {
         for name in names {
-            let Some(c) = with_ascii_lowercase(name, |n| self.vars.get_mut(n)) else {
-                continue;
-            };
-            if let Some(v) = c.latched.take() {
-                if c.value != v {
-                    c.modified = true;
-                    self.modified_flags |= c.modified_bits();
-                }
-                c.value = v;
-                c.set_by_hand = true;
+            if let Some(c) = with_ascii_lowercase(name, |n| self.vars.get_mut(n)) {
+                self.modified_flags |= c.take_latch();
             }
         }
     }
@@ -856,20 +853,7 @@ impl Cvars {
         let c = self
             .vars
             .entry(name.to_ascii_lowercase())
-            .or_insert_with(|| Cvar {
-                name: name.to_string(),
-                value: default.to_string(),
-                default: default.to_string(),
-                user_created: false,
-                set_by_hand: false,
-                known: true,
-                by_script: false,
-                flags: 0,
-                latched: None,
-                mirrored: false,
-                domain: None,
-                modified: false,
-            });
+            .or_insert_with(|| Cvar::new(name, default, false));
         c.known = true;
         if c.user_created && !default.is_empty() {
             c.user_created = false;

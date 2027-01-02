@@ -4,12 +4,11 @@
 
 use crate::area::AreaTree;
 use crate::game::script::LevelMap;
-use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use vcod_common::mapworld;
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
-use vcod_common::net::trajectory::{TR_LINEAR, Trajectory};
+use vcod_common::net::trajectory::Trajectory;
 use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::props::Cut;
 use vcod_common::{
@@ -111,37 +110,9 @@ fn box_dist_sq(lo: [f32; 3], hi: [f32; 3], p: [f32; 3]) -> f32 {
         .sum()
 }
 
-/// `SV_inSnapshot` (cod_lnxded 0x8087b90, 1.5b 0x808d5d2, UO 0x808e3a9; cod11-hud-protocol.md 9,
-/// "Compass friendlies"). `broadcast` reads as seen. An entity touching no cluster is seen on 1.1;
+/// `SV_inSnapshot` past the broadcast flag (cod_lnxded 0x8087b90, 1.5b 0x808d5d2, UO 0x808e3a9;
+/// cod11-hud-protocol.md 9, "Compass friendlies"). 1.1 (`v1`) sees an entity touching no cluster;
 /// 1.5 and UO test the areas first, count it as not seen, and add the fog.
-pub fn in_snapshot(
-    vis: &mapworld::Visibility,
-    eye: [f32; 3],
-    e: &EntityState,
-    broadcast: bool,
-    time: i32,
-    p: &Cod1Wire,
-    fog: Option<f32>,
-) -> bool {
-    broadcast || link_in_snapshot(vis, eye, &entity_link(vis, e, time, p), p.is_v1(), fog)
-}
-
-/// [`in_snapshot`]'s test past the broadcast flag, on a link the caller
-/// placed ([`link_at`]). `v1` is 1.1's rule for an entity touching no
-/// cluster.
-pub fn link_in_snapshot(
-    vis: &mapworld::Visibility,
-    eye: [f32; 3],
-    link: &EntityLink,
-    v1: bool,
-    fog: Option<f32>,
-) -> bool {
-    link_in_view(vis, || Viewer::at(vis, eye), link, v1, fog)
-}
-
-/// [`link_in_snapshot`] with the viewer from `viewer`, which runs only when
-/// the link has a cluster to test, so a caller testing many links from one
-/// eye can place it once.
 pub fn link_in_view(
     vis: &mapworld::Visibility,
     viewer: impl FnOnce() -> Viewer,
@@ -353,71 +324,6 @@ pub(crate) fn hazards(
     out
 }
 
-/// Scripted entities that exist only to drive the packet-entity wire path:
-/// baselines, deltas, removals and trajectory evaluation. No gameplay meaning.
-pub struct TestEntities {
-    count: usize,
-    around: [f32; 3],
-}
-
-/// Entity numbers start at 32, clear of the client slots of a server with
-/// `--max-clients` 32 or fewer, which `main` holds `--test-entities` to.
-pub const FIRST_TEST_ENT: u32 = 32;
-/// The last entity vanishes for 2 s out of every 8 s.
-const CYCLE_MS: i32 = 8000;
-const GONE_MS: i32 = 2000;
-/// The highest `--test-entities` count that keeps every scripted entity
-/// number below `MAX_CLIENTS`, where a loaded map's own entities start.
-pub const MAX_TEST_ENTITIES: usize =
-    vcod_common::net::protocol::MAX_CLIENTS - FIRST_TEST_ENT as usize;
-
-impl TestEntities {
-    pub fn new(count: usize, around: [f32; 3]) -> Self {
-        TestEntities { count, around }
-    }
-
-    fn ent(&self, p: &Cod1Wire, i: usize, server_time: i32) -> EntityState {
-        let mut e = EntityState::null(p);
-        // `number` takes part in EntityState equality; stamp it so a built
-        // entity compares equal to the same entity read back off the wire.
-        e.number = FIRST_TEST_ENT + i as u32;
-        let seti = |e: &mut EntityState, f: EsField, v: i32| e.set(p, f, v);
-        // pos.trBase and pos.trDelta are `bits: 0` fields: the wire value is
-        // an f32 bit pattern, not a raw integer (fields_v1.rs).
-        let setf = |e: &mut EntityState, f: EsField, v: f32| e.set_f32(p, f, v);
-        // 64 units apart along x, drifting along y at 100 units/s; the
-        // trajectory restarts every lap, so `pos.trTime` changes on the wire.
-        let lap = 4000;
-        let phase = server_time.rem_euclid(lap);
-        seti(&mut e, EsField::PosTrType, TR_LINEAR);
-        seti(&mut e, EsField::PosTrTime, server_time - phase);
-        setf(
-            &mut e,
-            EsField::PosTrBase0,
-            self.around[0] + i as f32 * 64.0,
-        );
-        setf(&mut e, EsField::PosTrBase1, self.around[1]);
-        setf(&mut e, EsField::PosTrBase2, self.around[2]);
-        setf(&mut e, EsField::PosTrDelta1, 100.0);
-        e
-    }
-
-    pub fn baselines(&self, p: &Cod1Wire) -> HashMap<u32, EntityState> {
-        (0..self.count)
-            .map(|i| (FIRST_TEST_ENT + i as u32, self.ent(p, i, 0)))
-            .collect()
-    }
-
-    pub fn at(&self, p: &Cod1Wire, server_time: i32) -> BTreeMap<u32, EntityState> {
-        let cycled_out = server_time.rem_euclid(CYCLE_MS) >= CYCLE_MS - GONE_MS;
-        let last = self.count.saturating_sub(1);
-        (0..self.count)
-            .filter(|i| !(cycled_out && *i == last))
-            .map(|i| (FIRST_TEST_ENT + i as u32, self.ent(p, i, server_time)))
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -534,52 +440,5 @@ mod tests {
         assert_eq!(box_dist_sq(lo, hi, [0.0; 3]), 100.0);
         assert_eq!(box_dist_sq(lo, hi, [15.0, 0.0, 0.0]), 0.0);
         assert_eq!(box_dist_sq(lo, hi, [0.0, 8.0, -9.0]), 100.0 + 9.0 + 16.0);
-    }
-
-    #[test]
-    fn test_entities_move_and_one_cycles_out_and_back() {
-        let p = &vcod_common::net::protocol::PROTOCOL_V1;
-        let te = TestEntities::new(3, [0.0, 0.0, 64.0]);
-        let time_idx = EntityState::field_index(p, "pos.trTime").unwrap();
-
-        let a = te.at(p, 0);
-        let b = te.at(p, 4000);
-        assert_eq!(a.len(), 3, "all three present at t=0");
-        // Motion is carried by trTime (the trajectory's start), not trBase,
-        // which is fixed per entity; the client evaluates the interpolation.
-        assert_ne!(
-            a[&32].fields[time_idx], b[&32].fields[time_idx],
-            "entity 32's trajectory restarted between t=0 and t=4000"
-        );
-
-        // The cycling entity is gone for a stretch and comes back.
-        // 6500 % 8000 == 6500, inside the last 2s (>= 6000) of the 8s cycle.
-        let gone = te.at(p, 6500);
-        assert_eq!(gone.len(), 2, "one entity cycles out at t=6500");
-        let back = te.at(p, 11000);
-        assert_eq!(back.len(), 3, "and returns by t=11000");
-
-        // Every entity has a baseline for the gamestate.
-        let bl = te.baselines(p);
-        assert_eq!(bl.len(), 3);
-        assert!(bl.contains_key(&32));
-    }
-
-    #[test]
-    fn max_test_entities_stops_below_the_first_map_entity() {
-        let p = &vcod_common::net::protocol::PROTOCOL_V1;
-        let first_map_entity = vcod_common::net::protocol::MAX_CLIENTS as u32;
-
-        let at_max = TestEntities::new(MAX_TEST_ENTITIES, [0.0, 0.0, 64.0]);
-        let highest = *at_max.baselines(p).keys().max().unwrap();
-        assert_eq!(highest, first_map_entity - 1);
-
-        let one_over = TestEntities::new(MAX_TEST_ENTITIES + 1, [0.0, 0.0, 64.0]);
-        let highest_over = *one_over.baselines(p).keys().max().unwrap();
-        assert_eq!(
-            highest_over, first_map_entity,
-            "one past MAX_TEST_ENTITIES writes over a map entity, which the \
-             --test-entities startup check rejects"
-        );
     }
 }

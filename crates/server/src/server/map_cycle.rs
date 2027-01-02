@@ -117,7 +117,7 @@ impl Server {
             .clients
             .iter()
             .flatten()
-            .filter(|c| c.state != ClientState::Connected && !c.is_bot)
+            .filter(|c| c.state != ClientState::Connected && !c.is_bot())
             .map(|c| c.link.addr)
             .collect();
         for addr in told {
@@ -175,7 +175,7 @@ impl Server {
             let Some(c) = self.core.clients[slot].as_ref() else {
                 continue;
             };
-            if self.password_denied(&c.link.userinfo, c.is_bot) {
+            if self.password_denied(&c.link.userinfo, c.is_bot()) {
                 self.drop_client_to(slot, "GAME_INVALIDPASSWORD", out);
                 continue;
             }
@@ -459,7 +459,7 @@ impl Server {
                 continue;
             };
             // A denial drops the client (0x8083f99).
-            if self.password_denied(&c.link.userinfo, c.is_bot) {
+            if self.password_denied(&c.link.userinfo, c.is_bot()) {
                 self.drop_client_to(slot, "GAME_INVALIDPASSWORD", out);
                 out.print(&format!(
                     "SV_MapRestart_f: dropped client {slot} - denied!\n"
@@ -523,9 +523,6 @@ impl Server {
             .map_or_else(HashMap::new, |rt| {
                 rt.baseline_entities(proto).into_iter().collect()
             });
-        if let Some(te) = self.game.module.test_entities.as_ref() {
-            baselines.extend(te.baselines(proto));
-        }
         for es in baselines.values_mut() {
             crate::game::wire::entity_to_protocol(proto, es);
         }
@@ -1489,7 +1486,7 @@ mod tests {
                 sv.push_console(&format!("set sv_maxclients {n}"));
                 sv.push_console("map_restart");
                 sv.tick(*now);
-                let bot = sv.core.clients.iter().flatten().find(|c| c.is_bot);
+                let bot = sv.core.clients.iter().flatten().find(|c| c.is_bot());
                 let bot = bot.map(|c| c.link.addr);
                 let sent = sv.take_outgoing();
                 assert!(sent.iter().all(|(to, _)| Some(*to) != bot), "{build}");
@@ -1511,7 +1508,7 @@ mod tests {
             restart(&mut sv, "8", &mut now);
             assert_eq!(sv.core.clients.len(), 8, "{build}");
             assert_eq!(shown(&mut sv), ("8".into(), "8".into()), "{build}");
-            assert!(sv.core.clients[1].as_ref().unwrap().is_bot, "{build}");
+            assert!(sv.core.clients[1].as_ref().unwrap().is_bot(), "{build}");
             for i in 1..7 {
                 assert_eq!(join(&mut sv, i, now).0, "connectResponse", "{build} {i}");
             }

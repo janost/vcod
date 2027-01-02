@@ -1012,26 +1012,23 @@ impl Cod4Level {
             own.add_event(ev::MELEE_BLOOD, 0);
             own.write_wire(&mut p.ps);
         }
+        let event = if victim.is_some() {
+            ev::MELEE_HIT
+        } else {
+            ev::MELEE_MISS
+        };
         let event = crate::game::temp_entity::TempEntity {
-            event: if victim.is_some() {
-                ev::MELEE_HIT
-            } else {
-                ev::MELEE_MISS
-            },
-            parm: i32::from(d.knife_model),
-            surf_type: 0,
             other: victim
                 .map(|v| v as u32)
                 .or(met)
                 .unwrap_or(vcod_cod4::pmove::ENTITYNUM_WORLD as u32),
-            attacker: 0,
             weapon: ps.weapon as i32,
-            client_num: 0,
-            scale: 0,
-            origin: at.to_array(),
-            scope: crate::game::temp_entity::Scope::Broadcast,
-            quake: None,
-            origin2: None,
+            ..crate::game::temp_entity::TempEntity::at(
+                event,
+                i32::from(d.knife_model),
+                at,
+                crate::game::temp_entity::Scope::Broadcast,
+            )
         };
         self.rt.with_host(|h, cx| h.add_temp_entity(cx, event));
         if let Some((n, [model, tag, part])) = entity

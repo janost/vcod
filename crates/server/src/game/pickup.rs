@@ -282,16 +282,11 @@ pub fn drop_weapon(inv: &mut Inventory, table: &WeaponTable, weapon: u8) -> Opti
 /// `Pickup_Health` (section 6). Returns the amount the `f` line carries.
 pub fn pickup_health(inv: &mut Inventory, quantity: i32, count: i32) -> i32 {
     let (old, max) = (i64::from(inv.health), i64::from(inv.max_health));
-    let cap = if quantity == 5 || quantity == 100 {
-        2 * max
-    } else {
-        max
-    };
     let amount = if count != 0 { count } else { quantity };
     let given = (f64::from(amount) * max as f64 * f64::from(0.01f32)) as i64;
     let health = old + given;
-    inv.health = if health > cap {
-        cap
+    inv.health = if health > max {
+        max
     } else {
         // The percent the truncation above lost comes back here.
         let percent = (health * 100 / max).clamp(1, 100);

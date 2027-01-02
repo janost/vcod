@@ -71,6 +71,26 @@ pub struct TempEntity {
     pub origin2: Option<[f32; 3]>,
 }
 
+impl TempEntity {
+    /// `G_TempEntity` and its `eventParm`, with the rest of the state zeroed.
+    pub fn at(event: i32, parm: i32, origin: impl Into<[f32; 3]>, scope: Scope) -> TempEntity {
+        TempEntity {
+            event,
+            parm,
+            surf_type: 0,
+            other: 0,
+            attacker: 0,
+            weapon: 0,
+            client_num: 0,
+            scale: 0,
+            origin: origin.into(),
+            scope,
+            quake: None,
+            origin2: None,
+        }
+    }
+}
+
 /// What the `earthquake` builtin (0x5f3d8) writes past `G_TempEntity`:
 /// `angles2[0]` the scale, `time` the duration in ms (UO: `angles2[2]`),
 /// `angles2[1]` the radius.
@@ -153,38 +173,12 @@ mod tests {
     use super::*;
     use vcod_common::net::protocol::PROTOCOL_V1;
 
-    fn flesh_hit() -> TempEntity {
-        TempEntity {
-            event: 175,
-            parm: 0,
-            surf_type: 1,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            origin: [0.0; 3],
-            client_num: 0,
-            scale: 0,
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: None,
-        }
-    }
-
     #[test]
     fn an_obituary_temp_entity_carries_victim_attacker_and_parm() {
         let te = TempEntity {
-            event: 201,
-            parm: 12,
-            surf_type: 0,
             other: 3,
             attacker: 5,
-            weapon: 0,
-            origin: [1.0, 2.0, 3.0],
-            client_num: 0,
-            scale: 0,
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(201, 12, [1.0, 2.0, 3.0], Scope::Broadcast)
         };
         let p = &PROTOCOL_V1;
         let e = build(&te, 900, p);
@@ -199,10 +193,7 @@ mod tests {
     /// The turret capture's rounds read (1648, 1492, -31).
     #[test]
     fn the_origin_is_truncated_toward_zero() {
-        let te = TempEntity {
-            origin: [1648.0751, 1492.962, -31.875],
-            ..flesh_hit()
-        };
+        let te = TempEntity::at(175, 0, [1648.0751, 1492.962, -31.875], Scope::Broadcast);
         let p = &PROTOCOL_V1;
         assert_eq!(build(&te, 900, p).origin(p), [1648.0, 1492.0, -31.0]);
     }

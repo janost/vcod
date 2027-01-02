@@ -36,8 +36,7 @@ pub struct Cod1Game {
     /// `bulletTrace`, which needs real geometry to trace against.
     pub(super) world: Option<Rc<World>>,
     /// Gamestate entity baselines a delta frame may omit an unchanged entity
-    /// against: every linked script entity's, plus the test entities'
-    /// (`Server::rebuild_baselines`).
+    /// against: every linked script entity's (`Server::rebuild_baselines`).
     pub(super) baselines: HashMap<u32, msg::EntityState>,
     /// Wall clock of the previous tick, for the trace's send-interval column.
     pub(super) last_tick: Option<Instant>,
@@ -147,9 +146,6 @@ pub struct Cod1Module {
     pub(super) test_rand_seed: u64,
     /// [`Server::pin_spawns`]'s queues, handed to every level's script.
     pub(super) spawn_pins: Option<crate::game::host::SpawnPins>,
-    /// Scripted entities driving the packet-entity path; `None` when
-    /// `cfg.test_entities` is 0.
-    pub(super) test_entities: Option<TestEntities>,
     /// The map script; `None` until `load_scripts` succeeds. `tick` steps it
     /// once per frame.
     pub(super) script: Option<crate::game::script::ScriptRuntime>,
@@ -227,7 +223,6 @@ impl Cod1Module {
             level_seed: seed,
             test_rand_seed: 0,
             spawn_pins: None,
-            test_entities: None,
             script: None,
             anims: None,
             weapon_table: Rc::new(crate::weapons::WeaponTable::empty(&crate::defs::V1)),
@@ -437,7 +432,7 @@ impl crate::engine::GameModule for Cod1Game {
         e.game.module.script.is_some()
     }
     fn is_bot(client: &Self::Client) -> bool {
-        client.is_bot
+        client.is_bot()
     }
     fn map_exists(e: &Server, name: &str) -> bool {
         e.map_exists(name)

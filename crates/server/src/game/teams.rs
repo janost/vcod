@@ -104,11 +104,7 @@ fn set_links(host: &mut GameHost, n: u32, f: impl FnOnce(&mut TeamLinks)) {
 /// `trap_UnlinkEntity` on a tramcar slave (0x4facd), a `func_rotating`
 /// slave on its turn, or one spawned with spawnflags 2: out of the area tree
 /// and, with a `*N`, its brushes out of the traces.
-pub fn unlink_entity(host: &mut GameHost, id: EntId) {
-    unlink(host, id);
-}
-
-fn unlink(host: &mut GameHost, id: EntId) {
+pub fn unlink(host: &mut GameHost, id: EntId) {
     host.area.unlink(id.0);
     let model = host.ents.get(id).and_then(|e| e.brush_model);
     if let (Some(n), Some(world)) = (model, &host.world) {

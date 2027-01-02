@@ -74,7 +74,7 @@ fn zombie_message(
 impl Server {
     /// `SV_SendClientGameState`.
     pub(super) fn send_gamestate(&mut self, slot: usize) {
-        let is_bot = self.core.clients[slot].as_ref().is_some_and(|c| c.is_bot);
+        let is_bot = self.core.clients[slot].as_ref().is_some_and(|c| c.is_bot());
         let (dedicated, max_rate) = (self.game.dedicated, self.live_int_cvar("sv_maxRate"));
         let svs_ms = self.svs_time_ms();
         let Some(c) = self.core.clients[slot].as_mut() else {
@@ -171,7 +171,7 @@ impl Server {
         }
         c.download.close();
         // The first slot with the client's address (0x8085cf4).
-        if !c.is_bot {
+        if !c.is_bot() {
             self.core.challenges.release(c.link.addr);
         }
         log::debug!("Going to CS_ZOMBIE for {}", c.name);
@@ -204,7 +204,7 @@ impl Server {
         c.link.netchan.reliable[at] =
             vcod_common::net::codec::client_read_string(&format!("w \"{reason}\"")).into_owned();
         c.reliable_kept[at] = true;
-        if c.is_bot {
+        if c.is_bot() {
             // The slot is free at once, so its brain goes now: a client that
             // takes the slot before the bot step would be driven by it.
             self.game.module.driver.forget(slot);
@@ -395,7 +395,7 @@ impl Server {
         );
         let max_rate = self.live_int_cvar("sv_maxRate");
         let (flags, proto) = (self.game.snap_flag_server_bit, self.game.proto);
-        let Some(c) = self.core.clients[slot].as_mut().filter(|c| !c.is_bot) else {
+        let Some(c) = self.core.clients[slot].as_mut().filter(|c| !c.is_bot()) else {
             return;
         };
         c.state = ClientState::Active;
@@ -420,7 +420,7 @@ impl Server {
         let mut snaps = self.snapshots_begin(moved, (None, 0));
         for _ in 0..2 {
             for slot in 0..self.core.clients.len() {
-                if self.core.clients[slot].as_ref().is_none_or(|c| c.is_bot) {
+                if self.core.clients[slot].as_ref().is_none_or(|c| c.is_bot()) {
                     continue;
                 }
                 self.send_server_command(slot, &notice);
@@ -441,9 +441,9 @@ impl Server {
     pub(super) fn calc_pings(&mut self) {
         for (slot, c) in self.core.clients.iter_mut().enumerate() {
             let Some(c) = c else { continue };
-            c.link.ping = if c.is_bot && self.game.module.driver.bots.contains_key(&slot) {
+            c.link.ping = if c.is_bot() && self.game.module.driver.bots.contains_key(&slot) {
                 0
-            } else if c.is_bot || c.state != ClientState::Active || c.sim.is_none() {
+            } else if c.is_bot() || c.state != ClientState::Active || c.sim.is_none() {
                 999
             } else {
                 c.calc_ping()
@@ -467,7 +467,7 @@ impl Server {
         let timeout_s = crate::game::builtins::cvar::atoi(&timeout);
         let mut stale = Vec::new();
         for (slot, c) in self.core.clients.iter_mut().enumerate() {
-            let Some(c) = c.as_mut().filter(|c| !c.is_bot) else {
+            let Some(c) = c.as_mut().filter(|c| !c.is_bot()) else {
                 continue;
             };
             if now.wrapping_sub(c.link.last_packet_ms) < 0 {
@@ -509,8 +509,7 @@ impl Server {
         );
         let addr = SocketAddr::from(([127, 0, 0, 1], 65000 - slot as u16));
         let mut client = Client::new(addr, 0, 0, userinfo, Instant::now());
-        client.is_bot = true;
-        client.bot_port = Some(port);
+        client.bot = Some(port);
         client.state = ClientState::Active;
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
         sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(proto);

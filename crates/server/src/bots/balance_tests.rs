@@ -69,7 +69,6 @@ fn cod1(fs: Pk3Fs, proto: &'static Cod1Wire, map: &str) -> Match<Server> {
         hostname: "balance".into(),
         max_clients: 8,
         gametype: "tdm".into(),
-        test_entities: 0,
         trace: false,
         bots: 0,
         bots_shoot: false,

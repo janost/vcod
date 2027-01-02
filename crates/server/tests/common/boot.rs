@@ -16,7 +16,6 @@ pub fn cfg(map: &str, gametype: &str) -> vcod_server::ServerConfig {
         hostname: "vcod test".into(),
         max_clients: 8,
         gametype: gametype.into(),
-        test_entities: 0,
         trace: false,
         bots: 0,
         bots_shoot: false,

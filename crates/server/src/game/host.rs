@@ -1574,6 +1574,14 @@ impl GameHost {
             .flatten()
     }
 
+    /// `id`'s `r.mins`, `r.maxs` off its `*N`, 0 for none (`trap_SetBrushModel`: the lump box a
+    /// unit out, cod11-movers.md 18).
+    pub fn brush_box(&self, id: EntId) -> ([f32; 3], [f32; 3]) {
+        let model = self.ents.get(id).and_then(|e| e.brush_model).unwrap_or(0);
+        let bounds = self.model_bounds.get(model as usize);
+        bounds.copied().unwrap_or_default()
+    }
+
     /// `xmodel_bounds`' entry for a `.model` value, loading it on first use.
     /// `None` for no model, which is a `script_model` with no DObj yet.
     pub fn model_bounds_of(&mut self, name: &str) -> Option<Bounds> {

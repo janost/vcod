@@ -70,7 +70,7 @@ impl Server {
         let qport = u16::from_le_bytes([pkt[4], pkt[5]]);
         let peer = |c: &Option<Client>| {
             c.as_ref().is_some_and(|c| {
-                !c.is_bot && c.link.addr.ip() == from.ip() && c.link.netchan.qport == qport
+                !c.is_bot() && c.link.addr.ip() == from.ip() && c.link.netchan.qport == qport
             })
         };
         let Some(slot) = self.core.clients.iter().position(peer) else {
@@ -327,7 +327,7 @@ impl Server {
         );
         // vcod's limits, a loading client's window included; a bot's
         // commands are its own.
-        if client_ok && !engine_command && !c.is_bot {
+        if client_ok && !engine_command && !c.is_bot() {
             let loading = flood && c.state != ClientState::Active && !exempt;
             let limits = &mut c.link.game_commands;
             client_ok = (!loading || limits.take_loading(svs_ms, 1))
@@ -547,7 +547,7 @@ impl Server {
         if self.game.paks.pure
             && self.core.clients[slot]
                 .as_ref()
-                .is_some_and(|c| !c.is_bot && c.pure == crate::client::Pure::Unchecked)
+                .is_some_and(|c| !c.is_bot() && c.pure == crate::client::Pure::Unchecked)
         {
             self.drop_client(slot, "EXE_CANNOTVALIDATEPURECLIENT");
             return;

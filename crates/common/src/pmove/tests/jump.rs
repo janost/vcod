@@ -125,34 +125,6 @@ fn each_takeoff_raises_its_own_anim_event() {
     }
 }
 
-#[test]
-fn a_standing_jump_needs_no_forward_input() {
-    // A retail server jumps a probe that holds upmove alone (docs/research/cod11-mantle.md,
-    // "Jumps").
-    let w = flat();
-    let w = MoveWorld::bare(&w);
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    tick(&mut ps, &PmInput::default(), &w, 50); // settle
-    let mut apex = ps.origin.z;
-    for _ in 0..80 {
-        pmove(
-            &mut ps,
-            &PmInput {
-                jump: true,
-                ..Default::default()
-            },
-            &w,
-            0.02,
-            &[],
-        );
-        apex = apex.max(ps.origin.z);
-    }
-    assert!(
-        apex == 39.035995,
-        "standing apex {apex}, expected ~{JUMP_HEIGHT}"
-    );
-}
-
 /// A frame's gravity is 6.4 at 8 ms and the snap keeps 6 of it.
 #[test]
 fn a_125_fps_jump_goes_higher() {

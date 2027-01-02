@@ -704,8 +704,8 @@ impl Cod4Server {
         s
     }
 
-    /// Every level's `srand` (`G_InitGame`, 0x80b56ee) takes `seed`, as
-    /// retail's took its wall clock's milliseconds, so a gate replays a
+    /// Every level's `srand` (`G_InitGame`, 0x80b56ee), and a [`Self::start`]'s scripts, take
+    /// `seed`, as retail's took its wall clock's milliseconds, so a gate replays a
     /// capture's `rand()` from the seed recovered off it (cod4-combat.md 10.9).
     pub fn pin_game_seed(&mut self, seed: u32) {
         self.game.game_seed = Some(seed);
@@ -733,17 +733,31 @@ impl Cod4Server {
         }
     }
 
-    /// `SV_SpawnServer`: the zones, `default_mp.cfg`, the level, three 100 ms
-    /// frames, the baselines, the intermission spot and the pure lists. `None`
-    /// runs a bare server.
+    /// `SV_SpawnServer` up to the pure lists; `None` runs a bare server. The scripts draw from the
+    /// host's fixed seed, so that two matches of one seed play alike.
     pub fn load(&mut self, install: Option<&Install>) -> anyhow::Result<()> {
+        self.load_first(install, None)
+    }
+
+    /// [`Self::load`] with the scripts' draws on the level's own seed too, as `G_InitGame` seeds
+    /// both (0x80b56ee, 0x80b56f6): the server program's start.
+    pub fn start(&mut self, install: Option<&Install>) -> anyhow::Result<()> {
+        let seed = self.game_seed();
+        self.load_first(install, Some(u64::from(seed)))
+    }
+
+    fn load_first(&mut self, install: Option<&Install>, seed: Option<u64>) -> anyhow::Result<()> {
         // `fs_game` picks the mod's zone and iwds; the Linux server keeps it
         // lowercased (cod4-fastfile.md 13).
         let fs_game = self.game.cvars().get("fs_game").to_ascii_lowercase();
         self.game.cvars_mut().set("fs_game", &fs_game);
         self.game.install = install.map(|i| i.clone().with_fs_game(Some(&fs_game)));
         self.set_gametype();
-        self.load_level(Default::default(), None, &mut Default::default())
+        let carry = crate::game::script::Carry {
+            seed,
+            ..Default::default()
+        };
+        self.load_level(carry, None, &mut Default::default())
     }
 
     /// [`Self::load`]'s spawn over the kept install, the last level's

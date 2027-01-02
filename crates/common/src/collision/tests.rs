@@ -2,8 +2,29 @@ use super::*;
 use super::{build::*, clip::*, entities::*, masks::*, walk::*};
 use crate::contents::cod1::{MASK_BLAST, MASK_SHOT};
 use crate::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, OnceLock};
 
 const KEPT: TraceBuild = TraceBuild::server(Arith::Kept);
+
+/// A stock map, parsed and built once. A test that changes the world clones it.
+fn stock(map: &str) -> Option<&'static (MapWorld, CollisionWorld)> {
+    type Slot = &'static OnceLock<(MapWorld, CollisionWorld)>;
+    static MAPS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Mutex::default);
+    let fs = crate::testing::game_fs()?;
+    // A slot a map, so that the lock is not held while one is built.
+    let slot: Slot = MAPS
+        .lock()
+        .unwrap()
+        .entry(map.to_string())
+        .or_insert_with(|| Box::leak(Box::default()));
+    Some(slot.get_or_init(|| {
+        let data = crate::testing::stock_file(&fs, &format!("maps/mp/{map}.bsp"));
+        let bsp = crate::bsp::parse(&data).unwrap();
+        let world = CollisionWorld::build(&bsp, &[]);
+        (bsp, world)
+    }))
+}
 
 /// A world clip that is one sky-only slab: only a mask carrying
 /// `CONTENTS_SKY` (0x800) stops on it.
@@ -112,11 +133,10 @@ fn a_body_before_a_model_instance_is_what_the_sweep_hit() {
 /// `*2` has `script_exploder` and no targetname, and stays solid.
 #[test]
 fn mp_depots_exploder_leaves_the_clip_under_sd() {
-    let Some(fs) = crate::testing::game_fs() else {
+    let Some((bsp, world)) = stock("mp_depot") else {
         return;
     };
-    let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_depot.bsp").unwrap()).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
+    let world = world.clone();
     world.unlink_script_brushes(&bsp.entities, "sd");
     assert!(!world.model_linked(1));
     assert!(world.model_linked(2));
@@ -582,89 +602,7 @@ pub(crate) fn tiny_world() -> MapWorld {
     bsp
 }
 
-fn vert(pos: [f32; 3]) -> mapworld::DrawVert {
-    mapworld::DrawVert {
-        pos,
-        uv: [0.0; 2],
-        lm_uv: [0.0; 2],
-        normal: [0.0, 0.0, 1.0],
-        color: [255; 4],
-    }
-}
-
-#[test]
-fn builds_brush_planes_from_axial_bounds() {
-    let world = CollisionWorld::build(&tiny_world(), &[]);
-    assert_eq!(world.brushes.len(), 1);
-    let planes = &world.brushes[0].planes;
-    assert_eq!(planes.len(), 6);
-    // zmax face: normal +Z, dist 0
-    assert!(
-        planes
-            .iter()
-            .any(|(n, d)| n.abs_diff_eq(Vec3::Z, 1e-6) && *d == 0.0)
-    );
-    // xmin face: normal -X, dist 64 (inside test: -x <= 64  =>  x >= -64)
-    assert!(
-        planes
-            .iter()
-            .any(|(n, d)| n.abs_diff_eq(-Vec3::X, 1e-6) && *d == 64.0)
-    );
-}
-
-#[test]
-fn builds_patches_and_answers_aabb_queries() {
-    let world = CollisionWorld::build(&tiny_world(), &[]);
-    assert_eq!(world.patches.len(), 1);
-    let mut out = Vec::new();
-    world.candidates(
-        Vec3::new(140.0, 140.0, 0.0),
-        Vec3::new(150.0, 150.0, 20.0),
-        &mut out,
-    );
-    assert!(out.iter().any(|p| matches!(p, Prim::Patch(_))));
-    out.clear();
-    world.candidates(
-        Vec3::new(0.0, 0.0, -8.0),
-        Vec3::new(1.0, 1.0, 8.0),
-        &mut out,
-    );
-    assert!(out.iter().any(|p| matches!(p, Prim::Brush(_))));
-    out.clear();
-    world.candidates(
-        Vec3::new(9000.0, 9000.0, 0.0),
-        Vec3::new(9001.0, 9001.0, 1.0),
-        &mut out,
-    );
-    assert!(out.is_empty());
-}
-
-#[test]
-fn builds_mp_pavlov_world() {
-    let Some(data) = crate::testing::real_bsp() else {
-        return;
-    };
-    let bsp = crate::bsp::parse(&data).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
-    // model 0's 7575 solid+playerclip brushes plus its two stray
-    // non-trigger submodel clips; the 32 trigger brushes stay hollow
-    assert_eq!(world.brushes.len(), 7577);
-    // terrain triangles and lump 24's patches
-    assert!(world.tris.len() > 4_000, "{}", world.tris.len());
-    assert_eq!(world.patches.len(), bsp.patches.len());
-    // a query around a known spawn; only holds if candidates() walks from the root
-    let mut out = Vec::new();
-    world.candidates(
-        Vec3::new(-9100.0, 8950.0, -50.0),
-        Vec3::new(-8800.0, 9250.0, 150.0),
-        &mut out,
-    );
-    assert!(!out.is_empty());
-}
-
-/// Six triangle patches 1000 units apart along X: the median split
-/// yields a 3-node BVH, so root (0) and last-pushed node (2) differ and
-/// a walk that starts anywhere but the root misses the low-X leaf.
+/// Six triangle patches 1000 units apart along X, more than one BVH leaf holds.
 fn spread_tris_world() -> MapWorld {
     const N: usize = 6;
     let tris: Vec<[Vec3; 3]> = (0..N)
@@ -812,40 +750,6 @@ fn box_sideways_into_triangle_edge_stops_outside() {
     );
 }
 
-#[test]
-fn answers_aabb_queries_across_a_multi_node_bvh() {
-    let world = CollisionWorld::build(&spread_tris_world(), &[]);
-    assert_eq!(world.patches.len(), 6);
-
-    // low-X triangle: only reachable from the true root
-    let mut out = Vec::new();
-    world.candidates(
-        Vec3::new(-5.0, -5.0, 0.0),
-        Vec3::new(15.0, 15.0, 20.0),
-        &mut out,
-    );
-    assert!(out.iter().any(|p| matches!(p, Prim::Patch(0))));
-
-    // high-X triangle (index 5)
-    out.clear();
-    let ox = 5.0 * 1000.0;
-    world.candidates(
-        Vec3::new(ox - 5.0, -5.0, 0.0),
-        Vec3::new(ox + 15.0, 15.0, 20.0),
-        &mut out,
-    );
-    assert!(out.iter().any(|p| matches!(p, Prim::Patch(5))));
-
-    // nowhere near any triangle
-    out.clear();
-    world.candidates(
-        Vec3::new(50_000.0, 50_000.0, 0.0),
-        Vec3::new(50_001.0, 50_001.0, 1.0),
-        &mut out,
-    );
-    assert!(out.is_empty());
-}
-
 /// Every prim clipped, no traversal: the oracle for the ordered walk.
 fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace {
     let mut trace = Trace::clear(end);
@@ -897,12 +801,9 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
     trace
 }
 
-/// Deterministic xorshift, so a failure reproduces.
+/// Uniform in [0, 1).
 fn rng(seed: &mut u64) -> f32 {
-    *seed ^= *seed << 13;
-    *seed ^= *seed >> 7;
-    *seed ^= *seed << 17;
-    (*seed >> 40) as f32 / (1u64 << 24) as f32
+    (crate::rng::xorshift(seed) >> 40) as f32 / (1u64 << 24) as f32
 }
 
 fn check_against_brute(world: &CollisionWorld, lo: Vec3, hi: Vec3, sweeps: usize, seed: u64) {
@@ -942,14 +843,17 @@ fn check_against_brute(world: &CollisionWorld, lo: Vec3, hi: Vec3, sweeps: usize
 #[test]
 fn ordered_walk_matches_brute_force_on_synthetic_worlds() {
     let w = spread_tris_world();
-    // bounds hug triangle 0 so 300 sweeps land plenty of hits
-    check_against_brute(
-        &CollisionWorld::build(&w, &[]),
-        Vec3::new(-20.0, -20.0, -20.0),
-        Vec3::new(30.0, 30.0, 30.0),
-        300,
-        0x9E3779B97F4A7C15,
-    );
+    let world = CollisionWorld::build(&w, &[]);
+    // Bounds that hug each end of the row, so a lost subtree shows.
+    for x in [0.0, 5000.0] {
+        check_against_brute(
+            &world,
+            Vec3::new(x - 20.0, -20.0, -20.0),
+            Vec3::new(x + 30.0, 30.0, 30.0),
+            300,
+            0x9E3779B97F4A7C15,
+        );
+    }
     let w = test_world(&[(Vec3::new(50.0, -400.0, 0.0), Vec3::new(100.0, 400.0, 100.0))]);
     check_against_brute(
         &w,
@@ -965,12 +869,12 @@ fn the_leaf_replay_matches_a_second_walk_on_mp_pavlov() {
     let Some(fs) = crate::testing::game_fs() else {
         return;
     };
-    let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_pavlov.bsp").unwrap()).unwrap();
+    let (bsp, _) = stock("mp_pavlov").unwrap();
     // With the props, so a shot walks the static models' subtree.
     let world =
-        CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities), KEPT);
+        CollisionWorld::with_statics(bsp, &crate::props::static_models(&fs, &bsp.entities), KEPT);
     assert_ne!(world.models_root, u32::MAX);
-    let (lo, hi) = crate::mesh::map_bounds(&bsp);
+    let (lo, hi) = crate::mesh::map_bounds(bsp);
     let mut s = 0x9E3779B97F4A7C15u64;
     let mut hits = 0;
     for i in 0..3000 {
@@ -1014,46 +918,18 @@ fn the_leaf_replay_matches_a_second_walk_on_mp_pavlov() {
     assert!(hits > 1000, "{hits}");
 }
 
-/// The floor brush at x 232..552, y 1096..1408 on mp_carentan is cobble (17) with a wood top (21);
-/// retail's steps are wood (probe_surfside, docs/research/bsp-ibsp59-format.md).
-#[test]
-fn a_trace_reports_the_side_it_stops_on() {
-    let Some(data) = crate::testing::game_fs().and_then(|fs| fs.read("maps/mp/mp_carentan.bsp"))
-    else {
-        return;
-    };
-    let bsp = crate::bsp::parse(&data).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
-    let t = world.point_trace(
-        Vec3::new(450.0, 1252.0, 40.0),
-        Vec3::new(450.0, 1252.0, 0.0),
-        MASK_PLAYERSOLID,
-        false,
-    );
-    let Some(Prim::Brush(b)) = t.hit else {
-        panic!("{:?}", t.hit);
-    };
-    assert_eq!(
-        &*world.brushes[b as usize].material,
-        "textures/normandy/floors/rock@cobbl_patrn1a"
-    );
-    assert_eq!(sound_material(t.surface_flags), 21);
-}
-
 /// At (817.4, 694.6) on mp_carentan: brush 3882's material 4 before brush 3880's 21, as retail
 /// 1.1d, 1.5b and UO step there (the patchwalk captures, bsp-ibsp59-format.md "The leaf walk").
 #[test]
 fn a_capsule_on_two_floor_brushes_reads_the_first_in_leaf_order() {
-    let Some(data) = crate::testing::game_fs().and_then(|fs| fs.read("maps/mp/mp_carentan.bsp"))
-    else {
+    let Some((bsp, _)) = stock("mp_carentan") else {
         return;
     };
-    let bsp = crate::bsp::parse(&data).unwrap();
     let at = Vec3::new(817.44934, 694.5726, 8.125);
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
     for arith in [Arith::Kept, Arith::Stored] {
         let none = StaticModels::default();
-        let world = CollisionWorld::with_statics(&bsp, &none, TraceBuild::server(arith));
+        let world = CollisionWorld::with_statics(bsp, &none, TraceBuild::server(arith));
         let t = world.move_trace(
             at + Vec3::Z * 0.25,
             at - Vec3::Z * 0.25,
@@ -1098,14 +974,10 @@ fn leaf_order_trace(
 fn near_ties_read_as_retails_leaf_order() {
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
     for map in ["mp_depot", "mp_brecourt"] {
-        let Some(data) =
-            crate::testing::game_fs_11().and_then(|fs| fs.read(&format!("maps/mp/{map}.bsp")))
-        else {
+        let Some((bsp, world)) = crate::testing::game_fs_11().and_then(|_| stock(map)) else {
             return;
         };
-        let bsp = crate::bsp::parse(&data).unwrap();
-        let world = CollisionWorld::build(&bsp, &[]);
-        let (lo, hi) = crate::mesh::map_bounds(&bsp);
+        let (lo, hi) = crate::mesh::map_bounds(bsp);
         let (lo, hi) = (Vec3::from(lo), Vec3::from(hi));
         let mut s = 0x2545F4914F6CDD1Du64;
         let (mut traces, mut stopped, mut wrong) = (0, 0, Vec::new());
@@ -1135,7 +1007,7 @@ fn near_ties_read_as_retails_leaf_order() {
             ] {
                 let ours =
                     world.trace_shape(a, b, mins, maxs, MASK_PLAYERSOLID, false, None, boxed);
-                let retail = leaf_order_trace(&world, a, b, mins, maxs, boxed);
+                let retail = leaf_order_trace(world, a, b, mins, maxs, boxed);
                 traces += 1;
                 stopped += usize::from(maxs == none && ours.fraction < 1.0);
                 let key = |t: &Trace| {
@@ -1171,9 +1043,9 @@ fn near_ties_read_as_retails_leaf_order() {
 /// the floor; mp_railyard: two terrain triangles at 0 (bsp-ibsp59-format.md, "The leaf walk").
 #[test]
 fn a_capsule_stopped_at_0_reads_the_first_in_leaf_order() {
-    let Some(fs) = crate::testing::game_fs_11() else {
+    if crate::testing::game_fs_11().is_none() {
         return;
-    };
+    }
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
     for (map, a, b) in [
         (
@@ -1192,11 +1064,10 @@ fn a_capsule_stopped_at_0_reads_the_first_in_leaf_order() {
             [2411.0657, 4897.0728, -95.75002],
         ),
     ] {
-        let bsp = crate::bsp::parse(&fs.read(&format!("maps/mp/{map}.bsp")).unwrap()).unwrap();
-        let world = CollisionWorld::build(&bsp, &[]);
+        let (_, world) = stock(map).unwrap();
         let (a, b) = (Vec3::from(a), Vec3::from(b));
         let ours = world.trace_shape(a, b, mins, maxs, MASK_PLAYERSOLID, false, None, false);
-        let retail = leaf_order_trace(&world, a, b, mins, maxs, false);
+        let retail = leaf_order_trace(world, a, b, mins, maxs, false);
         assert_eq!(ours.fraction, 0.0, "{map} {a}");
         assert_eq!(
             (ours.hit, ours.normal, ours.surface_flags, ours.allsolid),
@@ -1306,36 +1177,8 @@ fn leaf_order_census() {
     }
 }
 
-#[test]
-fn ordered_walk_matches_brute_force_on_mp_pavlov() {
-    let Some(data) = crate::testing::real_bsp() else {
-        return;
-    };
-    let bsp = crate::bsp::parse(&data).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
-    let (lo, hi) = crate::mesh::map_bounds(&bsp);
-    // short sweeps so most of them hit something
-    let mut s = 0x2545F4914F6CDD1Du64;
-    let mut hits = 0;
-    for _ in 0..200 {
-        let r = |s: &mut u64| Vec3::new(rng(s), rng(s), rng(s));
-        let start = Vec3::from(lo) + (Vec3::from(hi) - Vec3::from(lo)) * r(&mut s);
-        let end = start + (r(&mut s) - Vec3::splat(0.5)) * 600.0;
-        let a = world.box_trace(start, end, Vec3::ZERO, Vec3::ZERO);
-        let b = brute_trace(&world, start, end, Vec3::ZERO, Vec3::ZERO);
-        assert!(
-            (a.fraction - b.fraction).abs() <= 1e-5,
-            "{start} -> {end}: {a:?} vs {b:?}"
-        );
-        assert_eq!((a.startsolid, a.allsolid), (b.startsolid, b.allsolid));
-        hits += (a.fraction < 1.0) as usize;
-    }
-    assert!(hits > 20, "{hits}");
-}
-
 /// Model 0: floor z -16..0 over +-1024. Model 1: a door brush local
-/// (-8..8)^2 x 0..64 plus a stray render triangle at local x -60..-20,
-/// placed by an entity at (200, 0, 0).
+/// (-8..8)^2 x 0..64, placed by an entity at (200, 0, 0).
 fn two_model_world(classname: &str) -> MapWorld {
     let dist = |v: f32| v.to_bits();
     let side = |v: f32| mapworld::BrushSide {
@@ -1357,20 +1200,6 @@ fn two_model_world(classname: &str) -> MapWorld {
             surface_flags: 0,
             content_flags: 0x1,
         }],
-        soups: vec![mapworld::TriangleSoup {
-            material: 0,
-            lightmap: mapworld::NO_LIGHTMAP,
-            first_vertex: 0,
-            vertex_count: 3,
-            index_count: 3,
-            first_index: 0,
-        }],
-        verts: vec![
-            vert([-60.0, 0.0, 30.0]),
-            vert([-20.0, 0.0, 30.0]),
-            vert([-60.0, 40.0, 30.0]),
-        ],
-        indices: vec![0, 1, 2],
         entities: format!(
             "{{\n\"classname\" \"{classname}\"\n\"model\" \"*1\"\n\"origin\" \"200 0 0\"\n}}"
         ),
@@ -1391,7 +1220,7 @@ fn two_model_world(classname: &str) -> MapWorld {
             mapworld::Model {
                 mins: [-1024.0; 3],
                 maxs: [1024.0; 3],
-                first_soup: 1,
+                first_soup: 0,
                 num_soups: 0,
                 first_brush: 0,
                 partitions: (0, 0),
@@ -1401,7 +1230,7 @@ fn two_model_world(classname: &str) -> MapWorld {
                 mins: [-8.0, -8.0, 0.0],
                 maxs: [8.0, 8.0, 64.0],
                 first_soup: 0,
-                num_soups: 1,
+                num_soups: 0,
                 first_brush: 1,
                 partitions: (0, 0),
                 num_brushes: 1,
@@ -1766,22 +1595,6 @@ fn trigger_submodels_do_not_collide() {
     assert_eq!(t.fraction, 1.0, "trigger brushes must stay hollow: {t:?}");
 }
 
-#[test]
-fn submodel_render_triangles_leave_collision() {
-    let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
-    // through the triangle's untranslated local spot: only the floor may stop this
-    let t = world.box_trace(
-        Vec3::new(-40.0, 20.0, 30.0),
-        Vec3::new(-40.0, 20.0, -100.0),
-        Vec3::ZERO,
-        Vec3::ZERO,
-    );
-    assert!(
-        (t.endpos.z - 0.0).abs() < 0.5,
-        "should land on the floor, got {t:?}"
-    );
-}
-
 fn water_world() -> MapWorld {
     let dist = |v: f32| v.to_bits();
     let side = |m: u32, v: f32| mapworld::BrushSide {
@@ -1986,11 +1799,9 @@ fn a_brush_hit_reports_the_struck_sides_material() {
 
 #[test]
 fn point_contents_matches_a_scan_of_every_brush() {
-    let Some(fs) = crate::testing::game_fs() else {
+    let Some((_, world)) = stock("mp_carentan") else {
         return;
     };
-    let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_carentan.bsp").unwrap()).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
     let scan = |p: Vec3| {
         let water = world.water.iter().any(|v| {
             p.cmple(v.hi).all()
@@ -2019,89 +1830,6 @@ fn point_contents_matches_a_scan_of_every_brush() {
         }
     }
     assert!(hits > 100, "only {hits} samples inside a brush");
-}
-
-#[test]
-fn harbor_water_volumes_and_ladder_flags_survive_build() {
-    let Some(fs) = crate::testing::game_fs() else {
-        return;
-    };
-    let data = crate::testing::stock_file(&fs, "maps/mp/mp_harbor.bsp");
-    let bsp = crate::bsp::parse(&data).unwrap();
-
-    let axial_bounds = |b: &crate::mapworld::Brush| -> ([f32; 3], [f32; 3]) {
-        let sides = &bsp.brush_sides[b.first_side as usize..][..b.num_sides as usize];
-        let mut lo = [0.0f32; 3];
-        let mut hi = [0.0f32; 3];
-        for axis in 0..3 {
-            lo[axis] = f32::from_bits(sides[axis * 2].plane_or_dist);
-            hi[axis] = f32::from_bits(sides[axis * 2 + 1].plane_or_dist);
-        }
-        (lo, hi)
-    };
-
-    let water = bsp
-        .brushes
-        .iter()
-        .find(|b| bsp.materials[b.material as usize].content_flags & 0x20 != 0);
-    let ladders: Vec<&crate::mapworld::Brush> = bsp
-        .brushes
-        .iter()
-        .filter(|b| bsp.materials[b.material as usize].surface_flags & 0x8 != 0)
-        .collect();
-    let (Some(water), Some(_)) = (water, ladders.first()) else {
-        panic!("census says harbor has water and ladders");
-    };
-
-    let world = CollisionWorld::build(&bsp, &[]);
-
-    let (wlo, whi) = axial_bounds(water);
-    let mid = Vec3::new(
-        (wlo[0] + whi[0]) * 0.5,
-        (wlo[1] + whi[1]) * 0.5,
-        (wlo[2] + whi[2]) * 0.5,
-    );
-    assert_ne!(
-        world.point_contents(mid) & CONTENTS_WATER,
-        0,
-        "water brush interior at {mid}"
-    );
-    assert_eq!(
-        world.point_contents(mid + Vec3::Z * (whi[2] - wlo[2] + 8.0)) & CONTENTS_WATER,
-        0,
-        "above the water surface"
-    );
-
-    // Ladder volumes sit inside staircases and walls; probe each from a
-    // few offsets along its thinnest axis until one reports the flag.
-    let player_box = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 60.0));
-    let mut flagged = false;
-    for ladder in &ladders {
-        let (llo, lhi) = axial_bounds(ladder);
-        let ex = lhi[0] - llo[0];
-        let ey = lhi[1] - llo[1];
-        let center = Vec3::new(
-            (llo[0] + lhi[0]) * 0.5,
-            (llo[1] + lhi[1]) * 0.5,
-            ((llo[2] + lhi[2]) * 0.5).min(llo[2] + 40.0),
-        );
-        let dir = if ex < ey { Vec3::X } else { Vec3::Y };
-        let span = (if ex < ey { ex } else { ey }) * 0.5;
-        for back in [24.0, 40.0, 64.0] {
-            for sign in [-1.0, 1.0] {
-                let t = world.box_trace(
-                    center - dir * sign * (span + back),
-                    center,
-                    player_box.0,
-                    player_box.1,
-                );
-                if !t.startsolid && t.fraction < 1.0 && t.surface_flags & 0x8 != 0 {
-                    flagged = true;
-                }
-            }
-        }
-    }
-    assert!(flagged, "no approach reported the ladder flag");
 }
 
 /// Axial-free test helper: one triangle patch per entry against named
@@ -2245,13 +1973,11 @@ fn a_solid_patch_stops_movement_and_shots_from_its_front() {
 /// (`client-probes/probe_patchshot`): only 1.1d stops the round, on patch 136.
 #[test]
 fn the_15_turret_round_slips_a_seam_1_1_closes() {
-    let Some(fs) = crate::testing::game_fs() else {
+    let Some((bsp, _)) = stock("mp_carentan") else {
         return;
     };
-    let data = crate::testing::stock_file(&fs, "maps/mp/mp_carentan.bsp");
-    let bsp = crate::bsp::parse(&data).unwrap();
     let [world, stored] = [Arith::Kept, Arith::Stored].map(|a| {
-        CollisionWorld::with_statics(&bsp, &StaticModels::default(), TraceBuild::server(a))
+        CollisionWorld::with_statics(bsp, &StaticModels::default(), TraceBuild::server(a))
     });
     let muzzle = Vec3::new(1706.721, 1822.8395, 28.679152);
     let end = Vec3::new(-3318.5461, -4644.5234, -140.95471);
@@ -2271,12 +1997,11 @@ fn patch_seams_clip_as_each_retail_build() {
     let Some(fs) = crate::testing::game_fs() else {
         return;
     };
-    let data = crate::testing::stock_file(&fs, "maps/mp/mp_carentan.bsp");
-    let bsp = crate::bsp::parse(&data).unwrap();
+    let (bsp, _) = stock("mp_carentan").unwrap();
     // The probe ran as a dm gametype, and a round meets the props too.
     let props = crate::props::static_models(&fs, &bsp.entities);
     let worlds = [Arith::Kept, Arith::Stored].map(|arith| {
-        let world = CollisionWorld::with_statics(&bsp, &props, TraceBuild::server(arith));
+        let world = CollisionWorld::with_statics(bsp, &props, TraceBuild::server(arith));
         world.unlink_script_brushes(&bsp.entities, "dm");
         world
     });

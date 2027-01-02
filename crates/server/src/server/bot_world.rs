@@ -1967,7 +1967,6 @@ mod tests {
             hostname: "vcod test".into(),
             max_clients: 8,
             gametype: "tdm".into(),
-            test_entities: 0,
             trace: false,
             bots: 2,
             bots_shoot: false,

@@ -62,7 +62,6 @@ fn main() {
             hostname: "stalls".into(),
             max_clients: slots,
             gametype: gametype.clone(),
-            test_entities: 0,
             trace: false,
             bots,
             bots_shoot: shoot,

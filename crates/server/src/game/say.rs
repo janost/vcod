@@ -75,35 +75,34 @@ impl GameHost {
             m => m,
         };
         let name = clean_name(self.client_name(speaker));
+        let cod4 = self.profile.game == Game::Cod4;
         // CoD4's `G_Say` (0x80ae962) logs a plain or team line before it sends anything; a tell
         // writes none.
         let word = match mode {
-            SayMode::All => "say",
-            SayMode::Team => "sayteam",
-            SayMode::Squad => "saysquad",
-            SayMode::Tell => "",
+            SayMode::All => Some("say"),
+            SayMode::Team => Some("sayteam"),
+            SayMode::Squad => Some("saysquad"),
+            SayMode::Tell => None,
         };
-        let logged = log_text(text);
-        if mode == SayMode::Tell {
-        } else if self.profile.game == vcod_common::game::Game::Cod4 {
-            let (who, guid) = crate::game::cod4::log_client(self, speaker);
-            crate::game::cod4::log_printf(
-                self,
-                format!("{word};{guid};{speaker};{who};{logged}\n"),
-            );
-        } else if self.logs_1_1() {
-            // 1.1's `G_Say` (0x46c14): `say: %s: %s` or `sayteam: %s: %s`
-            // with the cleaned name (cod11-chat.md).
-            self.log_printf(format!("{word}: {name}: {logged}\n"));
-        } else {
-            // The GUID, 0 with no authorize, the slot, the cleaned name, the text (map-cycle doc 9;
-            // cod2_lnxded 0x110f1e).
-            self.log_printf(format!("{word};0;{speaker};{name};{logged}\n"));
+        if let Some(word) = word {
+            let logged = log_text(text);
+            let line = if cod4 {
+                let (who, guid) = crate::game::cod4::log_client(self, speaker);
+                format!("{word};{guid};{speaker};{who};{logged}\n")
+            } else if self.logs_1_1() {
+                // 1.1's `G_Say` (0x46c14): `say: %s: %s` or `sayteam: %s: %s`
+                // with the cleaned name (cod11-chat.md).
+                format!("{word}: {name}: {logged}\n")
+            } else {
+                // The GUID, 0 with no authorize, the slot, the cleaned name, the text (map-cycle
+                // doc 9; cod2_lnxded 0x110f1e).
+                format!("{word};0;{speaker};{name};{logged}\n")
+            };
+            self.log_printf(line);
         }
         let speaker_playing = self.playing(cx, speaker);
         // CoD4 colours the name by the recipient's side: `^8` on the speaker's team, `^9` off it,
         // recoloured per recipient below.
-        let cod4 = self.profile.game == vcod_common::game::Game::Cod4;
         let status = if team == Team::Spectator {
             "\u{15}(\u{14}GAME_SPECTATOR\u{15})".to_string()
         } else if self.profile.say.side_status {
