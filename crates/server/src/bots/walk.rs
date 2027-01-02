@@ -1176,7 +1176,12 @@ impl Bot {
     pub(super) fn steer(&mut self, view: &BotView, to: [f32; 3]) -> (f32, f32, i8, i8) {
         let from = view.origin;
         self.recentring = self.recentring.filter(|_| view.on_ladder);
-        let yaw = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
+        // At its own place, as held there for a plan round a jump, no way leads on: the view stays.
+        let yaw = if to[..2] == from[..2] {
+            view.view[1]
+        } else {
+            (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees()
+        };
         let dz = to[2] - from[2];
         // A head a step below just across the face is climbed over: backing off there falls short
         // of the lip. Farther across (but on `tops_out` rungs) or along the face, back off.
@@ -2598,6 +2603,11 @@ mod tests {
         assert_eq!(bot.think(&v).forward, FOOT_KEY as i8);
         v.waypoint = Some([0.5, 0.0, 64.0]);
         assert_eq!(bot.think(&v).forward, 0, "on the node");
+        v.waypoint = Some(v.origin);
+        v.view[1] = 135.0;
+        let cmd = bot.think(&v);
+        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+        assert_eq!((yaw, cmd.forward), (135.0, 0), "at its own place");
     }
 
     #[test]
