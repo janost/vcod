@@ -446,10 +446,10 @@ mod tests {
         crate::fx::sim::FxQuad {
             blast: 0,
             verts: [
-                [50.0, 40.0, -40.0],
-                [50.0, -40.0, -40.0],
-                [50.0, -40.0, 40.0],
                 [50.0, 40.0, 40.0],
+                [50.0, -40.0, 40.0],
+                [50.0, -40.0, -40.0],
+                [50.0, 40.0, -40.0],
             ],
             uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             rgba: [1.0; 4],
@@ -629,6 +629,40 @@ mod tests {
             px[4 * (32 * w as usize + 12)]
         };
         assert_eq!((left(IMAGE), left("gfx/headicon@a.tga")), (0x7f, 0));
+    }
+
+    /// `GL_Cull` (CoDMP.exe 0x4d5670) by the words of 0x4fafa0..0x4fb02a, and a shader without a
+    /// script (0x4fc50c).
+    #[test]
+    fn an_effects_quad_culls_as_its_shader_says() {
+        let mut fs = fs_with(0xe0);
+        let script = ["", "cull none", "cull back"].map(|cull| {
+            let name = cull.replace(' ', "_");
+            format!("gfx/{name}\n{{\n{cull}\n{{\nmap gfx/a.tga\n}}\n}}\n")
+        });
+        fs.overlay("scripts/t.shader", script.concat().into_bytes());
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let clear = middle(&mut r);
+        for (shader, front, behind) in [
+            ("gfx/", true, false),
+            ("gfx/cull_back", false, true),
+            ("gfx/cull_none", true, true),
+            (IMAGE, true, true),
+        ] {
+            for (turned, drawn) in [(false, front), (true, behind)] {
+                let mut quad = fx_quad();
+                quad.shader = shader.into();
+                if turned {
+                    quad.verts.reverse();
+                }
+                r.set_fx_quads(&fs, vec![quad], 1.0);
+                let what = format!("{shader}, turned {turned}");
+                assert_eq!(middle(&mut r) != clear, drawn, "{what}");
+            }
+        }
+        assert!(errors.lock().unwrap().is_empty());
     }
 
     /// efx-grammar.md 3, `depthHack`.

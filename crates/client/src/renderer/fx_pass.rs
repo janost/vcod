@@ -296,19 +296,19 @@ pub(super) fn fx_blend_state(blend: FxBlend) -> Option<wgpu::BlendState> {
 /// World-space fx quads: one draw call per stage of each contiguous same-shader
 /// run.
 pub(super) struct FxPass {
-    /// Indexed by `FxBlend as usize`.
-    pub(super) pipelines: [wgpu::RenderPipeline; 5],
+    /// Indexed by `FxBlend as usize`, then by [`FxRun::two_sided`], as each set here.
+    pub(super) pipelines: [[wgpu::RenderPipeline; 2]; 5],
     /// The `vc_softParticles` five; group 2 is
     /// `SoftParticles::fx_bind_group`.
-    pub(super) soft_pipelines: [wgpu::RenderPipeline; 5],
+    pub(super) soft_pipelines: [[wgpu::RenderPipeline; 2]; 5],
     /// The first five without the depth test, for a `depthFunc always`
     /// stage.
-    pub(super) always_pipelines: [wgpu::RenderPipeline; 5],
+    pub(super) always_pipelines: [[wgpu::RenderPipeline; 2]; 5],
     /// The first two sets' straight alpha one for a material tested against the map's `$outdoor`;
     /// group 3 is `CloudPass::outdoor_bg`.
-    pub(super) outdoor_pipelines: [wgpu::RenderPipeline; 2],
+    pub(super) outdoor_pipelines: [[wgpu::RenderPipeline; 2]; 2],
     /// `fs_distort`, straight alpha; group 2 is `SceneCopy::bind_group`.
-    pub(super) distort_pipeline: wgpu::RenderPipeline,
+    pub(super) distort_pipelines: [wgpu::RenderPipeline; 2],
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) index_buf: wgpu::Buffer, // static quad pattern, MAX_FX_DRAWN * 6, u32
     /// Group 1's: a quad's or cloud's one texture.
@@ -349,6 +349,8 @@ pub(super) struct FxRun {
     pub(super) filter: TexFilter,
     /// Drawn through `FxPass::always_pipelines`.
     pub(super) depth_always: bool,
+    /// Its material culls no face.
+    pub(super) two_sided: bool,
 }
 
 impl FxPass {
@@ -519,6 +521,12 @@ impl Renderer {
                 } else {
                     draw.flags
                 };
+                // An effect's shader without a script culls nothing (CoDMP.exe 0x4fc50c).
+                let cull = sh.map_or(Cull::None, |sh| sh.cull);
+                let corners = match cull {
+                    Cull::Front => [3, 2, 1, 0],
+                    Cull::Back | Cull::None => [0, 1, 2, 3],
+                };
                 if distortion.is_some() {
                     flags |= FX_VERT_DISTORT;
                     if blast > 0 {
@@ -535,7 +543,7 @@ impl Renderer {
                     } else {
                         0
                     };
-                    for i in 0..4 {
+                    for i in corners {
                         let [s, t] = quad.uvs[i];
                         verts.push(FxVert {
                             pos: quad.verts[i],
@@ -563,6 +571,7 @@ impl Renderer {
                     laser: None,
                     filter: TexFilter::Common,
                     depth_always: draw.depth_always,
+                    two_sided: cull == Cull::None,
                 });
             }
         }
@@ -643,66 +652,67 @@ pub(super) fn create_fx_pass(
         bind_group_layouts: &[Some(camera_layout), Some(texture_layout), Some(copy_layout)],
         immediate_size: 0,
     });
-    // The pipelines differ only in blend (with the depth write it implies),
+    // The pipelines differ only in blend (with the depth write it implies), cull,
     // layout and fragment entry, so runs can interleave within one pass.
     let make_in = |label, fs_entry, blend, layout: &wgpu::PipelineLayout, always: bool| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(label),
-            layout: Some(layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<FxVert>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3, // pos
-                        1 => Float32x2, // uv
-                        2 => Float32x4, // rgba
-                        3 => Float32, // size
-                        4 => Uint32, // flags
-                        5 => Float32, // feather
-                    ],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some(fs_entry),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                // Decal tangent frames flip with the surface normal and
-                // billboards face the camera; neither has a meaningful winding.
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                // The world must occlude fx quads, but overlapping blended
-                // quads must all draw; an unblended stage writes depth.
-                depth_write_enabled: Some(blend.is_none()),
-                depth_compare: Some(if always {
-                    wgpu::CompareFunction::Always
-                } else {
-                    wgpu::CompareFunction::LessEqual
+        [Some(wgpu::Face::Back), None].map(|cull_mode| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<FxVert>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3, // pos
+                            1 => Float32x2, // uv
+                            2 => Float32x4, // rgba
+                            3 => Float32, // size
+                            4 => Uint32, // flags
+                            5 => Float32, // feather
+                        ],
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs_entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
                 }),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: samples,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview_mask: None,
-            cache: None,
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    // The world must occlude fx quads, but overlapping blended
+                    // quads must all draw; an unblended stage writes depth.
+                    depth_write_enabled: Some(blend.is_none()),
+                    depth_compare: Some(if always {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    }),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: samples,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview_mask: None,
+                cache: None,
+            })
         })
     };
     let make = |label, fs_entry, blend, soft: bool| {
@@ -788,7 +798,7 @@ pub(super) fn create_fx_pass(
     });
 
     // distortion_scale_zfeather's emissive state: (SrcAlpha, InvSrcAlpha)
-    let distort_pipeline = make_in(
+    let distort_pipelines = make_in(
         "fx distortion pipeline",
         "fs_distort",
         alpha,
@@ -800,7 +810,7 @@ pub(super) fn create_fx_pass(
         soft_pipelines,
         always_pipelines,
         outdoor_pipelines,
-        distort_pipeline,
+        distort_pipelines,
         vertex_buf,
         index_buf,
         textures: HashMap::new(),

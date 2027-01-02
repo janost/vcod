@@ -29,7 +29,7 @@ pub struct Shader {
     /// Stage blocks killed by a failed `requires` or an unsupported tcGen;
     /// diagnostic only.
     pub dropped_stages: usize,
-    pub two_sided: bool,
+    pub cull: Cull,
     pub sort: Option<f32>,
     /// `polygonOffset`, `polygonOffset2` or `polygonOffsetConst`.
     pub polygon_offset: Option<PolygonOffset>,
@@ -298,7 +298,7 @@ impl Material {
             technique,
             sort: sh.sort_value(),
             surface: sh.surface.clone(),
-            cull: if sh.two_sided { Cull::None } else { Cull::Back },
+            cull: sh.cull,
             depth_bias: sh.depth_bias(),
             polygon_offset_keyword: sh.polygon_offset.is_some(),
             nofog: sh.nofog,
@@ -1536,10 +1536,11 @@ fn top_token(
             n
         }
         "cull" => {
-            sh.two_sided = matches!(
-                one_arg().map(|t| t.to_ascii_lowercase()).as_deref(),
-                Some("none") | Some("disable") | Some("twosided")
-            );
+            sh.cull = match one_arg().map(|t| t.to_ascii_lowercase()).as_deref() {
+                Some("none" | "disable" | "twosided") => Cull::None,
+                Some("back" | "backside" | "backsided") => Cull::Front,
+                _ => sh.cull,
+            };
             usize::from(one_arg().is_some())
         }
         "sort" => {
@@ -2388,13 +2389,14 @@ textures/sfx/test_water
     #[test]
     fn a_one_word_keyword_sets_its_field() {
         type Holds = fn(&Shader) -> bool;
-        let rows: [(&str, Holds); 9] = [
+        let rows: [(&str, Holds); 10] = [
             ("markShadow { nofog polygonOffset { map a.tga } }", |s| {
                 s.nofog
             }),
             ("t { { map a.tga } }", |s| !s.nofog),
-            ("t { cull none { map a.tga } }", |s| s.two_sided),
-            ("t { cull front { map a.tga } }", |s| !s.two_sided),
+            ("t { cull none { map a.tga } }", |s| s.cull == Cull::None),
+            ("t { cull front { map a.tga } }", |s| s.cull == Cull::Back),
+            ("t { cull back { map a.tga } }", |s| s.cull == Cull::Front),
             ("t { nomipmaps { map a.tga } }", |s| {
                 s.nomipmaps && !s.nopicmip
             }),
@@ -2774,7 +2776,7 @@ textures/sfx/test_water
             (4.0, 8.0, 0.0, 0.75)
         );
         assert!((flap.spread - 1.0 / 32.0).abs() < 1e-9);
-        assert!(sh.two_sided && sh.stages.len() == 1);
+        assert!(sh.cull == Cull::None && sh.stages.len() == 1);
         // the parser maps y with t and x with s
         let sh = parse_one("t { deformVertexes flap y 0 sin 1 2 0 1 { map a.tga } }");
         let [Deform::Flap(flap)] = sh.deforms.as_slice() else {

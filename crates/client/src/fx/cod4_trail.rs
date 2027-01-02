@@ -60,15 +60,15 @@ impl Falloff {
 }
 
 /// A dropped cross-section: its element state, the fx time it starts
-/// drawing, how far along the trail it fell, and the effect's right and up
-/// axes at the drop.
+/// drawing, how far along the trail it fell, and the axes its cut's vertices
+/// are on: the effect's left and down at the drop (iw3mp.exe 0x4a5c40, 0x49784c).
 struct Section {
     live: Live,
     start: f64,
     along: f32,
     ordinal: u32,
-    right: Vec3,
-    up: Vec3,
+    left: Vec3,
+    down: Vec3,
 }
 
 impl Section {
@@ -149,8 +149,8 @@ impl Trail {
             start: at + f64::from(delay_s),
             along,
             ordinal: self.dropped,
-            right: pose.axis[1],
-            up: pose.axis[2],
+            left: pose.axis[1],
+            down: -pose.axis[2],
         });
         self.dropped += 1;
     }
@@ -287,8 +287,8 @@ impl Trail {
 #[derive(Clone, Copy)]
 struct Cut {
     centre: Vec3,
-    right: Vec3,
-    up: Vec3,
+    left: Vec3,
+    down: Vec3,
     size: [f32; 2],
     rgba: [f32; 4],
     u: f32,
@@ -300,8 +300,8 @@ impl Cut {
         let rgb = s.live.rgb(frac);
         Cut {
             centre: s.live.position(((now - s.start) as f32).max(0.0)),
-            right: s.right,
-            up: s.up,
+            left: s.left,
+            down: s.down,
             size: [s.live.size(frac), s.live.size2(frac)],
             rgba: [rgb.x, rgb.y, rgb.z, s.live.alpha(frac)],
             u,
@@ -313,8 +313,8 @@ impl Cut {
     fn toward(&self, next: &Cut, f: f32) -> Cut {
         Cut {
             centre: self.centre.lerp(next.centre, f),
-            right: self.right.lerp(next.right, f),
-            up: self.up.lerp(next.up, f),
+            left: self.left.lerp(next.left, f),
+            down: self.down.lerp(next.down, f),
             u: self.u + (next.u - self.u) * f,
             ..*self
         }
@@ -322,12 +322,12 @@ impl Cut {
 
     /// The world point of a cut vertex at `pos` (in sizes).
     fn point(&self, pos: [f32; 2]) -> Vec3 {
-        self.centre + self.right * (pos[0] * self.size[0]) + self.up * (pos[1] * self.size[1])
+        self.centre + self.left * (pos[0] * self.size[0]) + self.down * (pos[1] * self.size[1])
     }
 
     /// A cut vertex's normal in the world.
     fn dir(&self, n: [f32; 2]) -> Vec3 {
-        self.right * n[0] + self.up * n[1]
+        self.left * n[0] + self.down * n[1]
     }
 }
 
@@ -426,6 +426,10 @@ mod tests {
         let mut q = Vec::new();
         t.quads(0.1, Vec3::new(50.0, 0.0, 100.0), &mut q);
         assert_eq!(q.len(), 10);
+        // A cut from right to left shows from above, and its second axis points down (iw3mp.exe
+        // 0x497690, 0x49784c). The two at the start have no length between them.
+        assert!((q[1..].iter()).all(|q| q.faces(Vec3::new(50.0, 0.0, 100.0))));
+        assert_eq!(t.cuts(0.1, 1.0, 0.0)[5].dir([0.0, 1.0]), Vec3::NEG_Z);
         // The texture's u runs a tenth of a repeat a section.
         assert!((q[5].uvs[2][0] - q[5].uvs[0][0] - 0.1).abs() < 1e-5);
         // The tag gone, the sections live out and the trail ends.

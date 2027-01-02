@@ -227,17 +227,17 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     // the opaque scene, then the split's copy, then the feathered run
     {
         let mut pass = begin(&mut enc, true);
-        pass.set_pipeline(&fx.pipelines[FxBlend::Opaque as usize]);
+        pass.set_pipeline(&fx.pipelines[FxBlend::Opaque as usize][1]);
         pass.draw_indexed(0..6, 0, 0..1);
     }
     soft.encode(&mut enc);
     {
         let mut pass = begin(&mut enc, false);
         pass.set_bind_group(2, soft.fx_bind_group(), &[]);
-        pass.set_pipeline(&fx.soft_pipelines[FxBlend::Alpha as usize]);
+        pass.set_pipeline(&fx.soft_pipelines[FxBlend::Alpha as usize][1]);
         pass.draw_indexed(6..12, 0, 0..1);
         pass.set_bind_group(3, &fx.clouds.outdoor_bg, &[]);
-        pass.set_pipeline(&fx.outdoor_pipelines[1]);
+        pass.set_pipeline(&fx.outdoor_pipelines[1][1]);
         pass.draw_indexed(12..18, 0, 0..1);
     }
     queue.submit([enc.finish()]);

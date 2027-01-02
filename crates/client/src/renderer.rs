@@ -28,11 +28,11 @@ use vcod_common::bsp::{self, DrawVert};
 use vcod_common::deform;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::material::{
-    AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, DLIGHT_IMAGE, Deform, DepthFunc, DrawClass,
-    FalloffKind, ImageRef, Material, MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_BLEND,
-    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv, TexFilter,
-    TexSemantic, Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, rgb_wave_value,
-    wave_value,
+    AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cull, DLIGHT_IMAGE, Deform, DepthFunc,
+    DrawClass, FalloffKind, ImageRef, Material, MaterialLib, ModelLight, PolygonOffset, RgbGen,
+    SORT_BLEND, SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv,
+    TexFilter, TexSemantic, Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods,
+    rgb_wave_value, wave_value,
 };
 use vcod_common::mesh::{self, Batch, IndexRange, MaterialKind};
 use vcod_common::model::{self, Vertex as VmVert};

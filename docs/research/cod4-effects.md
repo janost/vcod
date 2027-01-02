@@ -445,7 +445,13 @@ does the same, so the explode plays.
   into view as their tags turn them past the eye. VERIFIED (the film). The
   emissive state of every sprite, tail, trail and cloud visual in `common_mp`'s
   effects (995) culls back faces (`GFXS0_CULL_BACK`, 0x8000). VERIFIED (a scratch
-  walk of the zone). vcod's effect pass culls nothing.
+  walk of the zone). What is left is the side from which a triangle runs
+  clockwise. `FX_GenSpriteVerts` indexes its corners 0 1 2, 2 3 0 from the bottom
+  left over the top left (0x4972bd..0x497305), so a billboard always shows. So
+  does a tail: its side axis is its direction x the way to the eye
+  (0x497f04..0x497f42). A trail's sheets are fixed in space (16). VERIFIED (the
+  instructions). vcod: the effect pass culls by `Material::cull`
+  (`fx_pass::set_fx_quads`).
 - **The image stands upright.** VERIFIED (the instructions). 0x496ef0 turns the
   two axes it is given, `x` and `y`, to `A = x cos + y sin` and `B = x sin - y
   cos` (the `fchs` at 0x49706f), so B points down. Its corners are `-A + B`, `-A
@@ -1049,6 +1055,9 @@ one-shot 0x40 elements (9.1.1.4).
   fires the M16 on the live path, checks one tracer comes out a cap,
   12 segments and a cap, and that it lights the frame against the same
   frame without it. VERIFIED (the test, ours).
+  Its triangles index the first cap, then each segment's pair: 0 2 1, 2 4 1, 1 4 3
+  and on to the last cap (0x492c85..0x492d47), clockwise to the eye. VERIFIED (the
+  instructions).
 - An impact effect's decal element marks the wall. The kill shooter's
   30 own shots each place a mark (`wc/gfx_impact_concrete01..03`,
   `wc/gfx_impact_plaster01`, section 21) that lands on the map's mark world, its
@@ -1655,8 +1664,10 @@ material names a state for. VERIFIED (bytecode):
   section's right and up are the effect frame's second and third axes
   then, and it moves by the element's velocity graph from there. The
   draw (`FX_DrawTrail`) turns each live section into the cut's vertices
-  at `pos + pos[0] * size[0] * right + pos[1] * size[1] * up` (rotation
-  aside) and each index pair into a quad between neighbouring sections,
+  at `pos + pos[0] * size[0] * left - pos[1] * size[1] * up` (rotation
+  aside; 0x4a5c40 keeps the frame's axes 1 and 2, and 0x49784c negates the
+  second as 0x49706f does a sprite's; VERIFIED, the instructions) and each
+  index pair into a quad between neighbouring sections,
   `u` the section's distance over `repeatDist`, less the first section's
   whole repeats, plus the scroll's fraction of `msecDraw` over
   `scrollTimeMsec`; the first section, when it is the trail's very first,
@@ -1689,6 +1700,12 @@ material names a state for. VERIFIED (bytecode):
   whole past 20, so the crossed sheets read as a tube, never a flat
   sheet. A trail vertex's normal is `normal[0] * left + normal[1] * up`
   of its section. INFERRED (`FX_GenTrail_VertsForSegment`).
+- Each sheet of the five trails is in the list twice, its two ends swapped and
+  its normal turned round. VERIFIED (the zone). 0x497690 indexes a pair `i j` of
+  two sections `a`, `b` as `a_i a_j b_i`, `b_j b_i a_j`, and the material culls
+  back faces (9), so each side shows one of the two. VERIFIED (the instructions).
+  Drawn without the cull, a trail is twice as dense as in 1.7. VERIFIED (films of
+  a demo with the stock trails on moving tags).
 - vcod applies the factor once per quad, at its centre, since an `FxQuad` has
   one colour. Trap: without it the RPG's trail draws its four cuts whole from
   every side, as wide flat sheets.
