@@ -856,7 +856,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     if let Some(dir) = &args.script_dir {
         server.set_script_overrides(dir.clone());
     }
-    server.load(Some(&install)).context("loading the level")?;
+    server.start(Some(&install)).context("loading the level")?;
     // The zones that name the gametypes come with the load.
     let gametype = last_set(&args.set, "g_gametype").unwrap_or(&gametype);
     if let Some(have) = server.gametypes_without(gametype) {

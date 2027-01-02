@@ -633,3 +633,28 @@ fn a_cod4_rotation_goes_past_bad_entries() {
     assert!(sv.take_outgoing().iter().any(|(to, _)| *to == p.addr));
     assert_eq!(sv.cvar("rcon_password"), "hunter2");
 }
+
+/// A start (`G_InitGame` 0x80b56ee, 0x80b56f6) against the load the seeded matches use.
+#[test]
+fn two_starts_draw_their_own_script_numbers() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let draw = |seed: u64, pin: Option<u32>, start: bool| {
+        let mut sv = Cod4Server::new(super::test_harness::test_cfg("mp_crash", "war"), seed);
+        if let Some(pin) = pin {
+            sv.pin_game_seed(pin);
+        }
+        let up = if start {
+            sv.start(Some(&install))
+        } else {
+            sv.load(Some(&install))
+        };
+        up.unwrap();
+        let host = &mut sv.game.level.as_mut().unwrap().rt.host;
+        [(); 4].map(|()| host.script_irand(0, 30_000))
+    };
+    assert_ne!(draw(7, None, true), draw(9, None, true), "two clocks");
+    assert_eq!(draw(7, Some(5), true), draw(9, Some(5), true), "pinned");
+    assert_eq!(draw(7, None, false), draw(9, None, false), "a match's load");
+}
