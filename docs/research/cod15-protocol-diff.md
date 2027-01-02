@@ -723,7 +723,10 @@ entity method 1.1 lacks. The player method table is at 0x82ca0, 54 entries
   `_teams::SetSpectatePermissions` calls it on every team change.
 - What the mask does (INFERRED from control flow):
   - `SpectatorThink` (0x389eb) lets the sight edge end a follow only with free
-    flight allowed, and gives the spectator `ps.speed` 0 without it.
+    flight allowed, and gives the spectator `ps.speed` 0 without it. The
+    spawn's think does so too: a spectator a script spawns without free flight
+    is sent 0 from that frame on, on UO's `dom` and `bas` (VERIFIED, retail UO
+    1.51b recordings).
   - `Cmd_FollowCycle_f` (0x42aef) skips a client whose team is refused.
   - `SpectatorClientEndFrame` (0x39edd) drops a follow of a refused team, and
     cycles a spectator following nobody without free flight onto someone.

@@ -629,6 +629,15 @@ pub const ANIM_IDLE_SPEED: f32 = 10.0;
 /// player-model-anim-system.md, "How retail picks the movetype").
 pub const ANIM_STOP_SPEED: f32 = 120.0;
 
+/// What `SpectatorThink` stores in `ps.speed`: 0 where `allowSpectateTeam` refuses the free camera.
+fn free_flight_speed(no_spectate: u8) -> f32 {
+    if crate::follow::can_spectate(no_spectate, crate::follow::FREELOOK) {
+        pmove::SPEED_SPECTATOR
+    } else {
+        0.0
+    }
+}
+
 impl ClientSim {
     /// Alive in the world: `PM_NORMAL` and not dead.
     pub fn playing(&self) -> bool {
@@ -756,11 +765,17 @@ impl ClientSim {
         self.spawn_think(None);
     }
 
-    /// The other half of the same builtin: `spawnSpectator()` parks a client
-    /// at an intermission point through the very same `self spawn(origin,
-    /// angles)`, so a spectator moves for exactly the reasons a player does.
-    pub fn become_spectator(&mut self, origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) {
+    /// The same builtin for a spectator (`spawnSpectator()`). `no_spectate` is
+    /// [`Self::spectator_think`]'s, which the spawn's think is.
+    pub fn become_spectator(
+        &mut self,
+        origin: [f32; 3],
+        yaw_deg: f32,
+        cmd_angles: [i32; 3],
+        no_spectate: u8,
+    ) {
         self.respawn(PmType::Spectator, origin, yaw_deg, cmd_angles);
+        self.ps.speed = free_flight_speed(no_spectate);
         self.spawn_think(None);
         // The spectator arm copies no health: a spectator reads 0 where its
         // entity still holds 100.
@@ -1314,11 +1329,7 @@ impl ClientSim {
         collision: Option<&vcod_common::collision::CollisionWorld>,
     ) {
         let freelook = crate::follow::can_spectate(no_spectate, crate::follow::FREELOOK);
-        self.ps.speed = if freelook {
-            pmove::SPEED_SPECTATOR
-        } else {
-            0.0
-        };
+        self.ps.speed = free_flight_speed(no_spectate);
         if forced < 0
             && freelook
             && self.follow.target.is_some()
@@ -3208,7 +3219,7 @@ mod tests {
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         // The connect's own `spawnSpectator` is the first `EF_TELEPORT_BIT`
         // flip.
-        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles, 0);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.health = 100;
         sim.max_health = 100;
@@ -3307,7 +3318,7 @@ mod tests {
         let world = vcod_common::collision::test_world(&[]);
         let pm_flags = |sim: &ClientSim| sim.to_wire(p, 0, 0).field_i32(p, "pm_flags");
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles, 0);
         assert_eq!(pm_flags(&sim) & PMF_RESPAWNED, 0);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         assert_eq!(pm_flags(&sim), PMF_OWN_VIEW);
@@ -3874,7 +3885,7 @@ mod tests {
     fn wire_carries_the_pinned_constants_and_dynamic_fields() {
         let p = &PROTOCOL_V1;
         let mut sim = ClientSim::spectator([10.0, 20.0, 30.0], 90.0, NULL_USERCMD.angles);
-        sim.become_spectator([10.0, 20.0, 30.0], 90.0, NULL_USERCMD.angles);
+        sim.become_spectator([10.0, 20.0, 30.0], 90.0, NULL_USERCMD.angles, 0);
         let w = sim.to_wire(p, 3, 114_800);
         assert_eq!(w.field_i32(p, "pm_type"), 4);
         assert_eq!(w.field_i32(p, "speed"), 400);

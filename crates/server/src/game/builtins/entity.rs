@@ -482,7 +482,10 @@ fn spawn_think(
     sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(host.defs.proto);
     match mode {
         SpawnMode::Player => sim.become_player(origin, yaw_deg, last.angles),
-        SpawnMode::Spectator => sim.become_spectator(origin, yaw_deg, last.angles),
+        SpawnMode::Spectator => {
+            let refused = host.clients[slot].no_spectate;
+            sim.become_spectator(origin, yaw_deg, last.angles, refused)
+        }
         SpawnMode::Intermission => return (origin, yaw_deg, sim, Vec::new()),
     }
     let bodies = host.move_bodies(cx, slot);

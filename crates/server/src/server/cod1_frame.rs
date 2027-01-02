@@ -175,7 +175,8 @@ impl Cod1Module {
                         }
                     }
                     SpawnMode::Spectator => {
-                        sim.become_spectator(s.origin, s.yaw_deg, cmd_angles);
+                        let refused = rt.host.clients[s.slot].no_spectate;
+                        sim.become_spectator(s.origin, s.yaw_deg, cmd_angles, refused);
                         sim.spawn_think_on(
                             &last_cmd,
                             sv_time_ms,
