@@ -957,6 +957,19 @@ gets out where he sits, his health back at 100 (VERIFIED (live)).
 
 vcod: `fixed_dismount_spot`.
 
+#### `getDismountSpot()` on a tank or a jeep: vcod's own
+
+`CMD_VEH_GetDismountSpot` (0x903c6) passes entity 0 for the player (0x90434)
+and answers the vehicle's origin when the search finds no spot (0x90479).
+VERIFIED (the instructions). So a vehicle that client 0 does not sit in blocks
+its own search. VERIFIED (live), 1.51b `mp_foy` with two clients on foot: each
+of the 30 tanks and jeeps answers its origin. A Panzer IV with client 0 in the
+seat answers the spot beside it, (2685.95, 3036.79, 238.63).
+
+The one stock caller is ctf's `drop_flag`, so retail's flag ends inside the
+hull of the vehicle it is dropped in. vcod passes the vehicle for everyone and
+puts the flag beside it, where players reach it: a deliberate difference.
+
 #### The death's riders: `Scr_Vehicle_Die`
 
 `G_Damage` (0x4fedb) runs the die callback after the `damage` and `death`
