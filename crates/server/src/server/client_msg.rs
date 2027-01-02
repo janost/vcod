@@ -402,10 +402,21 @@ impl Server {
             // `SV_WWWDownload` (UO 0x808c298), the redirect's replies.
             "wwwdl" => {
                 let sub = args.split_whitespace().next().unwrap_or("");
+                let uo = self.game.proto.is_uo();
                 let Some(c) = self.core.clients[slot].as_mut() else {
                     return false;
                 };
-                match c.download.wwwdl(sub, &c.name) {
+                // 1.5b's redirect clears the name it sent (0x808b81e), so its
+                // warning prints ''; UO's keeps it (cod15-protocol-diff.md 14).
+                let name = c.download.name.clone();
+                if !uo {
+                    c.download.name.clear();
+                }
+                let reply = c.download.wwwdl(sub, &c.name);
+                if c.download.www.acked {
+                    c.download.name = name;
+                }
+                match reply {
                     Www::None => {}
                     Www::Gamestate if c.gamestate_last() => {}
                     Www::Gamestate => self.send_gamestate(slot),
