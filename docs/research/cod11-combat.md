@@ -6353,7 +6353,7 @@ VERIFIED: the entity field table's `origin` sits at gentity offset 308
 of its `trap_LinkEntity` (0x542f0). INFERRED: a script reading a grenade's
 `origin` reads `r.currentOrigin` as this frame's move left it. vcod copies
 each live missile's origin into the entity's script `origin` at the throw
-and after every missile pass (`Missiles::sync_origins`).
+and after every missile pass (`Missiles::sync_origin`).
 
 ### 12.4 `G_BounceMissile`
 

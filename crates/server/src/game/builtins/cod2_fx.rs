@@ -66,18 +66,8 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
     host.add_temp_entity(
         cx,
         TempEntity {
-            event: EV_PLAY_FX,
-            parm: id & 0xff,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: origin.to_array(),
-            scope: Scope::Pvs,
-            quake: None,
             origin2: Some(angles),
+            ..TempEntity::at(EV_PLAY_FX, id & 0xff, origin, Scope::Pvs)
         },
     );
     Ok(Value::Undefined)

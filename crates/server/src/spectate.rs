@@ -765,7 +765,6 @@ impl ClientSim {
         // The spectator arm copies no health: a spectator reads 0 where its
         // entity still holds 100.
         self.health = 0;
-        self.max_health = 0;
     }
 
     /// `ClientEndFrame`'s spawn arm (0x40f82): a client whose playerstate is still a follow's copy
@@ -808,9 +807,8 @@ impl ClientSim {
         self.frozen_command_time = Some(now_ms.wrapping_sub(SPAWN_THINK_MS as i32));
         self.spawn_think(None);
         // `ClientSpawn` zeroes the `gclient_t`, and the intermission arm never copies the
-        // health back. `Server`'s vitals mirror leaves such a sim alone.
+        // health back.
         self.health = 0;
-        self.max_health = 0;
     }
 
     /// Whether the other clients are sent an entity for it: retail links no
@@ -1429,18 +1427,8 @@ impl ClientSim {
     ) -> Vec<crate::game::temp_entity::TempEntity> {
         use crate::game::temp_entity::{Scope, TempEntity};
         let temp = |event: i32, at: [f32; 3]| TempEntity {
-            event,
-            parm: 0,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
             client_num: client_num as i32,
-            scale: 0,
-            origin: at,
-            scope: Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(event, 0, at, Scope::Pvs)
         };
         let temps = if self.pm_type == PmType::Normal && !self.dead {
             vec![
@@ -2572,9 +2560,9 @@ impl ClientSim {
                 self.ps.velocity[axis].to_bits() as i32,
             );
         }
-        // `G_PlayerVehiclePositionAndBlend` ends on the plain `BG_PlayerStateToEntityState` (UO
-        // 0x20a35): `pos.trType` 1 over the extrapolated write's fields (coduo-vehicles.md 11.4).
-        if self.seat.is_some() {
+        // A rider's and a gunner's placement end on the plain `BG_PlayerStateToEntityState` (UO
+        // 0x20a35): `pos.trType` 1 (coduo-vehicles.md 11.4, cod11-turrets.md 7.4).
+        if self.seat.is_some() || self.mounted_on.is_some() {
             set(EsField::PosTrType, trajectory::TR_INTERPOLATE);
         }
         // `ps.viewangles` whole, truncated to degrees (`BG_PlayerStateToEntityState`
@@ -3247,6 +3235,7 @@ mod tests {
         assert_eq!(view, [0.0, 90.0, 0.0]);
         assert_eq!(w.field_i32(p, "eFlags"), 24);
         assert_eq!(w.health(), 0, "the spawn's memset is never written back");
+        assert_eq!(w.max_health(), 100, "the spawn writes `sess.maxHealth`");
         assert_eq!(w.field_i32(p, "eventSequence"), 0);
     }
 

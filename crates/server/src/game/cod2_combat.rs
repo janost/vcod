@@ -1453,23 +1453,16 @@ impl Cod2Level {
         let dir = (end - start).normalize_or_zero();
         let reflect = dir + tr.normal * (-2.0 * dir.dot(tr.normal));
         if tr.surface_flags & SURF_NOIMPACT == 0 && tr.client.is_none() && tr.fraction < 1.0 {
+            let event = if w.rifle_bullet {
+                vcod_common::net::event_ids::EV_BULLET_HIT_LARGE
+            } else {
+                vcod_common::net::event_ids::EV_BULLET_HIT_SMALL
+            };
             self.temp_entity(TempEntity {
-                event: if w.rifle_bullet {
-                    vcod_common::net::event_ids::EV_BULLET_HIT_LARGE
-                } else {
-                    vcod_common::net::event_ids::EV_BULLET_HIT_SMALL
-                },
-                parm: dir_byte(tr.normal),
                 surf_type: ((tr.surface_flags & 0x1f0_0000) >> 20) as i32,
                 other: owner,
-                attacker: 0,
-                weapon: 0,
-                client_num: 0,
                 scale: dir_byte(reflect),
-                origin: hit.to_array(),
-                scope: Scope::Pvs,
-                quake: None,
-                origin2: None,
+                ..TempEntity::at(event, dir_byte(tr.normal), hit, Scope::Pvs)
             });
         }
         if tr.contents & CONTENTS_GLASS != 0 {
@@ -1815,18 +1808,9 @@ impl Cod2Level {
             (None, None) => (EV_MELEE_MISS, vcod_common::net::protocol::ENTITYNUM_WORLD),
         };
         self.temp_entity(TempEntity {
-            event,
-            parm: dir_byte(tr.normal),
-            surf_type: 0,
             other,
-            attacker: 0,
             weapon: i32::from(weapon),
-            client_num: 0,
-            scale: 0,
-            origin: hit.to_array(),
-            scope: Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(event, dir_byte(tr.normal), hit, Scope::Pvs)
         });
         if let Some(victim) = tr.client {
             let damage = (self.combat.rand.rand() % 5) as i32 + damage;
@@ -2080,17 +2064,10 @@ impl Cod2Level {
         }
     }
 
-    /// An entity number for a missile at `origin`: `G_Spawn` with classname `grenade`,
-    /// which the object table's wire pass leaves to [`Self::missile_entities`].
+    /// A missile's entity at `origin`, which [`Self::missile_entities`] sends.
     fn spawn_missile_entity(&mut self, origin: Vec3) -> Option<EntId> {
         self.rt.with_host(|h, cx| {
-            let id = h.ents.spawn(cx).ok()?;
-            if let crate::game::fields::Route::Engine { slot, .. } =
-                crate::game::fields::route_entity("classname")
-                && let Some(e) = h.ents.get_mut(id)
-            {
-                e.engine[slot] = Value::String(cx.intern_exact("grenade"));
-            }
+            let id = h.ents.spawn_classed(cx, "grenade").ok()?;
             set_origin(h, cx, id, origin);
             Some(id)
         })

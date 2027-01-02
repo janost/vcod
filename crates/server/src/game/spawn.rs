@@ -3,6 +3,7 @@
 
 use crate::configstrings::CsRange;
 use crate::game::builtins::cvar::{atof, atoi};
+use crate::game::entity::ENTITYNUM_WORLD;
 use crate::game::fields::{FieldType, Route};
 use crate::game::host::GameHost;
 use vcod_common::bsp::{field_value, spawn_string};
@@ -48,7 +49,10 @@ pub fn spawn_entities_from_string(
     let slots = &host.profile.spawn;
     let (ambient, message, northyaw) =
         (slots.ambient_slot, slots.message_slot, slots.northyaw_slot);
-    host.configstrings.set(ambient, worldspawn_ambient(&world));
+    // `n\<track>`; the gametype's `ambientPlay` overwrites it (0x61d72..0x61daa).
+    let track = spawn_string(&world, "ambienttrack").filter(|v| !v.is_empty());
+    host.configstrings
+        .set(ambient, track.map_or(String::new(), |v| format!("n\\{v}")));
     host.configstrings.set(
         message,
         spawn_string(&world, "message")
@@ -61,8 +65,9 @@ pub fn spawn_entities_from_string(
     // (cod15-movement.md, "ps.gravity").
     let gravity = spawn_string(&world, "gravity").unwrap_or("800");
     host.cvars.set("g_gravity", gravity);
-    host.configstrings
-        .set(northyaw, worldspawn_northyaw(&world));
+    // The key's raw text, never a formatted number (cod11-gsc-object-model.md 19).
+    let yaw = spawn_string(&world, "northyaw").filter(|v| !v.is_empty());
+    host.configstrings.set(northyaw, yaw.unwrap_or("0"));
     // `G_ParseScrVehicleInfo` runs ahead of every other alias of the level.
     let p = crate::tick_profile::phase("spawn/vehicle info");
     crate::game::vehicle::load_level(host);
@@ -206,14 +211,6 @@ fn model_index_of(block: &[(String, String)]) -> usize {
         .unwrap_or(0)
 }
 
-/// The submodel's box as `trap_SetBrushModel` sets `r.mins`/`r.maxs`.
-fn brush_shape(host: &GameHost, block: &[(String, String)]) -> ([f32; 3], [f32; 3]) {
-    host.model_bounds
-        .get(model_index_of(block))
-        .copied()
-        .unwrap_or(([0.0; 3], [0.0; 3]))
-}
-
 /// `SP_script_brushmodel` (0x60fb8): contents 1 and a link. `SP_script_model` (0x60ff4): contents
 /// 0x2080 and a link, filed under its model's bounds. A `script_origin` has contents 0 and never
 /// enters the tree.
@@ -227,7 +224,7 @@ pub fn link_script_entity(
     use crate::game::entity::{LinkKind, LinkShape};
     match classname {
         "script_brushmodel" => {
-            let (mins, maxs) = brush_shape(host, block);
+            let (mins, maxs) = host.brush_box(id);
             for contents in [CONTENTS_BRUSH_SET, CONTENTS_SCRIPT_BRUSHMODEL] {
                 let shape = LinkShape {
                     kind: LinkKind::ScriptBrush,
@@ -273,33 +270,6 @@ fn submodel_index(block: &[(String, String)]) -> Option<usize> {
         .parse()
         .ok()
         .filter(|&n| n > 0)
-}
-
-/// `SP_worldspawn` (0x61cec): `ambienttrack` as `n\\<track>`, or `""` with
-/// no such key (0x61d72..0x61daa). The gametype's `ambientPlay` overwrites it.
-fn worldspawn_ambient(world: &[(String, String)]) -> String {
-    match spawn_string(world, "ambienttrack") {
-        Some(v) if !v.is_empty() => format!("n\\{v}"),
-        _ => String::new(),
-    }
-}
-
-/// `SP_worldspawn` (0x61cec): the `northyaw` key's raw text, or the literal
-/// `"0"` when it is absent or empty; never a formatted number, so not
-/// `Cx::format_number` (cod11-gsc-object-model.md 19).
-fn worldspawn_northyaw(world: &[(String, String)]) -> String {
-    match spawn_string(world, "northyaw") {
-        Some(v) if !v.is_empty() => v.to_string(),
-        _ => "0".to_string(),
-    }
-}
-
-/// `SP_trigger_hurt` (0x64ef8): the `sound` key, `world_hurt_me` when it is absent (object model
-/// doc 19). An empty key is kept; retail's answer to one is not measured.
-fn trigger_hurt_sound(block: &[(String, String)]) -> String {
-    spawn_string(block, "sound")
-        .unwrap_or("world_hurt_me")
-        .to_string()
 }
 
 /// A trigger's spawn function, off a map block or a script `spawn`'s keys.
@@ -366,7 +336,10 @@ fn register_trigger(
         // CoD2's `SP_trigger_hurt` (0x811caba) reads the key and indexes
         // nothing (cod2-protocol.md 15.3).
         let sound = if host.profile.spawn.hurt_sound {
-            crate::game::trigger::hurt_sound_index(host, &trigger_hurt_sound(block))
+            // `SP_trigger_hurt` (0x64ef8; object model doc 19). Retail's answer to an empty key is
+            // not measured.
+            let alias = spawn_string(block, "sound").unwrap_or("world_hurt_me");
+            crate::game::trigger::hurt_sound_index(host, alias)
         } else {
             0
         };
@@ -443,52 +416,10 @@ fn round_trigger(
     )))
 }
 
-/// `G_SpawnTurret`'s sound aliases off the `weaponinfo` weapon file, in its order: two on CoD1
-/// (0x52c84; object model doc 19), four on CoD2 (0x810c6b2; cod2-turrets.md 2).
-fn turret_sound_aliases(
-    fs: Option<&dyn vcod_common::asset_source::AssetSource>,
-    weaponinfo: &str,
-    player_sounds: bool,
-) -> Vec<String> {
-    let Some(fs) = fs else {
-        return Vec::new();
-    };
-    let Some(bytes) = fs.read(&format!("weapons/mp/{weaponinfo}")) else {
-        return Vec::new();
-    };
-    let map = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&bytes));
-    let keys: &[&str] = if player_sounds {
-        &[
-            "loopFireSound",
-            "loopFireSoundPlayer",
-            "stopFireSound",
-            "stopFireSoundPlayer",
-        ]
-    } else {
-        &["loopFireSound", "stopFireSound"]
-    };
-    keys.iter()
-        .filter_map(|k| map.get(k))
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .collect()
-}
-
 /// `G_SpawnTurret`'s own bound (`docs/research/cod11-turrets.md`'s turret
 /// record table). A misc_mg42/misc_turret past the 32nd spawns as an entity
 /// with no record, rather than retail's fatal `Com_Error`.
 const MAX_TURRETS: usize = 32;
-
-/// `weapons/mp/{weaponinfo}`, parsed into a [`crate::game::turret::TurretDef`].
-/// Reads the same file `turret_sound_aliases` already read for the alias
-/// names, keyed by the entity's own `weaponinfo` value.
-fn turret_def(
-    fs: Option<&dyn vcod_common::asset_source::AssetSource>,
-    weaponinfo: &str,
-) -> Option<crate::game::turret::TurretDef> {
-    let bytes = fs?.read(&format!("weapons/mp/{weaponinfo}"))?;
-    crate::game::turret::TurretDef::parse(&vcod_common::text::latin1(&bytes))
-}
 
 /// The arc and `damage` spawn keys off the raw BSP pairs, the first copy of each (`G_SpawnString`,
 /// 1.1d 0x61390, CoD2 0x80f415e). Script never sees them, so `host.get_field` cannot.
@@ -503,10 +434,10 @@ fn turret_keys(pairs: &[(String, String)]) -> crate::game::turret::TurretKeys {
     }
 }
 
-fn register_sound_alias(host: &mut GameHost, name: String) {
+fn register_sound_alias(host: &mut GameHost, name: &str) {
     if let Err(e) = host
         .allocators
-        .index(&mut host.configstrings, CsRange::SoundAlias, &name)
+        .index(&mut host.configstrings, CsRange::SoundAlias, name)
     {
         log::warn!("gsc: sound alias {name:?} not indexed: {e:?}");
     }
@@ -555,7 +486,7 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
         }
         (!tr.startsolid).then(|| (world.collision.entity_num(&tr) as i32, Some(tr)))
     } else {
-        Some((ENTITYNUM_WORLD_I32, None))
+        Some((ENTITYNUM_WORLD as i32, None))
     };
     let Some((ground, tr)) = placed else {
         let class = cx.intern_folded("classname");
@@ -589,9 +520,6 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
     crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM);
 }
-
-/// `ENTITYNUM_WORLD`, the ground of an item placed with no map loaded.
-const ENTITYNUM_WORLD_I32: i32 = 1022;
 
 /// Whether a `bg_itemlist` row is a weapon's, `giType` 1.
 pub(crate) fn is_weapon_row(defs: &crate::defs::Defs, row: usize) -> bool {
@@ -961,12 +889,28 @@ pub(crate) fn spawn_turret(
             host.weapon_index(weaponinfo);
         }
     }
-    for alias in turret_sound_aliases(host.fs.as_deref().map(|f| f as _), weaponinfo, cod2_rules) {
+    let file = (host.fs.as_deref()).and_then(|fs| fs.read(&format!("weapons/mp/{weaponinfo}")));
+    let Some(file) = file else {
+        return Ok(());
+    };
+    let file = vcod_common::text::latin1(&file);
+    // `G_SpawnTurret`'s order: two on CoD1 (0x52c84; object model doc 19), four on CoD2 (0x810c6b2;
+    // cod2-turrets.md 2).
+    let sounds: &[&str] = if cod2_rules {
+        &[
+            "loopFireSound",
+            "loopFireSoundPlayer",
+            "stopFireSound",
+            "stopFireSoundPlayer",
+        ]
+    } else {
+        &["loopFireSound", "stopFireSound"]
+    };
+    let file_keys = vcod_common::xmodel::parse_weapon(&file);
+    for alias in sounds.iter().filter_map(|k| file_keys.get(k)) {
         register_sound_alias(host, alias);
     }
-    let bones = turret_bones(host, cx, id);
-    let rest = settle_turret_pitch(host, cx, id, bones.as_deref());
-    let Some(def) = turret_def(host.fs.as_deref().map(|f| f as _), weaponinfo) else {
+    let Some(def) = crate::game::turret::TurretDef::parse(&file) else {
         return Ok(());
     };
     if host.turrets.len() >= MAX_TURRETS {
@@ -974,21 +918,13 @@ pub(crate) fn spawn_turret(
         log::error!("G_SpawnTurret: max number of turrets ({MAX_TURRETS}) exceeded");
         return Ok(());
     }
-    let mut rec = crate::game::turret::TurretRecord::new(weaponinfo, def, *keys, rest);
+    let mut rec = crate::game::turret::TurretRecord::new(weaponinfo, def, *keys, 0.0);
     // `G_SpawnTurret` zeroes `angles2` and thinks `turret_think_init` 100 ms
     // on (0x52fd2).
     rec.angles2 = [0.0; 3];
     rec.init_at = Some(host.level_time_ms + 100);
-    rec.tags = bones
-        .as_deref()
-        .and_then(crate::game::turret::TurretTags::from_bones);
-    rec.gun = bones
-        .as_deref()
-        .and_then(crate::game::turret::GunRig::from_bones);
-    rec.model = turret_model(host, cx, id)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
     host.turrets.insert(id, rec);
+    turret_model_changed(host, cx, id);
     host.link_turret(cx, id);
     let health = cx.intern_folded("health");
     if matches!(
@@ -1001,8 +937,8 @@ pub(crate) fn spawn_turret(
     Ok(())
 }
 
-/// A turret's tags once a `setModel` gave it a model (`G_DObjUpdate`): a
-/// `spawnTurret` gun has none until then.
+/// A turret's tags, gun and rest pitch off its model, at the spawn and on a `setModel`
+/// (`G_DObjUpdate`): a `spawnTurret` gun has no model until then.
 pub(crate) fn turret_model_changed(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     if !host.turrets.contains_key(&id) {
         return;

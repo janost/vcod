@@ -90,16 +90,10 @@ impl GameHost {
             _ => return reply("PATCH_1_5_TIMEOUT_INVALIDGAMETYPE"),
         };
         if self.cvars.int("g_timeoutsAllowed") <= self.timeout.called[side] {
-            return vec![(
-                Some(slot),
-                format!("e \"PATCH_1_5_TIMEOUT_MAXCALLED\u{14}{name}\""),
-            )];
+            return reply(&format!("PATCH_1_5_TIMEOUT_MAXCALLED\u{14}{name}"));
         }
         if self.timeout.bank[side] < 1 {
-            return vec![(
-                Some(slot),
-                format!("e \"PATCH_1_5_TIMEOUT_MAXTIMEUSED\u{14}{name}\""),
-            )];
+            return reply(&format!("PATCH_1_5_TIMEOUT_MAXTIMEUSED\u{14}{name}"));
         }
         self.timeout.called[side] += 1;
         self.timeout.team = team;
@@ -139,6 +133,15 @@ impl GameHost {
             return reply("PATCH_1_5_TIMEIN_WRONGTEAM");
         }
         self.timeout.bank[0] -= now_ms.wrapping_sub(self.timeout.started_ms);
+        self.start_recovery(now_ms);
+        let who = self.timeout_name(slot);
+        vec![(
+            None,
+            format!("e \"PATCH_1_5_TIMEIN_CALLED_PLAYERNAME\u{15}{who}\""),
+        )]
+    }
+
+    fn start_recovery(&mut self, now_ms: i32) {
         self.timeout.length_ms = 0;
         let recovery = self.cvars.int("g_timeoutRecovery");
         self.timeout.recovery_until_ms = now_ms.wrapping_add(recovery);
@@ -146,11 +149,6 @@ impl GameHost {
             &recovery.to_string(),
             Some("PATCH_1_5_TIMEOUT_ENDING\u{15}"),
         );
-        let who = self.timeout_name(slot);
-        vec![(
-            None,
-            format!("e \"PATCH_1_5_TIMEIN_CALLED_PLAYERNAME\u{15}{who}\""),
-        )]
     }
 
     /// `CheckMatchTimeout`, once a frame after the vote check: a recovery ends, or a timeout that
@@ -168,13 +166,7 @@ impl GameHost {
         }
         let side = if t.team == Team::Allies { 0 } else { 1 };
         t.bank[side] -= t.length_ms;
-        t.length_ms = 0;
-        let recovery = self.cvars.int("g_timeoutRecovery");
-        self.timeout.recovery_until_ms = now_ms.wrapping_add(recovery);
-        self.set_timeout_configstrings(
-            &recovery.to_string(),
-            Some("PATCH_1_5_TIMEOUT_ENDING\u{15}"),
-        );
+        self.start_recovery(now_ms);
         for slot in self.client_slots() {
             self.client_commands
                 .push(slot, "e \"PATCH_1_5_TIMEOUT_EXPIRED\"".to_string());

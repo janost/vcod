@@ -309,6 +309,7 @@ pub struct Explosion {
 /// What one frame of the missile pass produced. `temp` holds the water
 /// entry splashes (12.1) only: both explode paths write the event onto the
 /// missile's own entity rather than spawning a temp entity (13).
+#[cfg(test)]
 pub struct MissileFrame {
     pub exploded: Vec<Explosion>,
     pub temp: Vec<crate::game::temp_entity::TempEntity>,
@@ -415,32 +416,12 @@ fn bounce_kept(v: Vec3, n: Vec3, soft: bool) -> Vec3 {
     ((r + nd * dot) * friction - nd * restitution).as_vec3()
 }
 
-/// A fresh entity with the classname a script's `getEntArray` looks for.
-/// `crate::game::wire` puts nothing on the wire for it, which is what
-/// keeps the entity from being sent twice.
-fn spawn_classed(ents: &mut ObjectTable, cx: &mut Cx, classname: &str) -> Result<EntId, ErrorKind> {
-    let id = ents.spawn(cx)?;
-    if let crate::game::fields::Route::Engine { slot, .. } =
-        crate::game::fields::route_entity("classname")
-        && let Some(e) = ents.get_mut(id)
-    {
-        e.engine[slot] = Value::String(cx.intern_exact(classname));
-    }
-    Ok(id)
-}
-
 impl Missile {
     /// The fields every spawn path starts from: no owner, model, events,
     /// shell or flags, the trajectories at rest at the origin; each path
     /// sets the rest.
     fn blank() -> Missile {
-        let rest = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: Vec3::ZERO,
-            delta: Vec3::ZERO,
-        };
+        let rest = Trajectory::at_rest(Vec3::ZERO);
         Missile {
             id: EntId(0, 0),
             owner: None,
@@ -605,18 +586,16 @@ impl Missile {
         let mut d = self.traj.delta.normalize_or_zero();
         d.z = d.z.abs();
         crate::game::temp_entity::TempEntity {
-            event: vcod_common::net::event_ids::EV_BULLET_HIT_SMALL,
-            parm: dir_to_byte(normal.into()),
             surf_type: WATER_SURF_TYPE,
             other: self.id.0,
-            attacker: 0,
             weapon: if self.uo { self.weapon as i32 } else { 0 },
-            client_num: 0,
             scale: dir_to_byte(d.into()),
-            origin: at.into(),
-            scope: crate::game::temp_entity::Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..crate::game::temp_entity::TempEntity::at(
+                vcod_common::net::event_ids::EV_BULLET_HIT_SMALL,
+                dir_to_byte(normal.into()),
+                at,
+                crate::game::temp_entity::Scope::Pvs,
+            )
         }
     }
 
@@ -822,21 +801,13 @@ impl Missile {
         // Off a player, or a script model a UO script gave `CONTENTS_BODY` (12.4).
         let silent = in_water || player.is_some();
         let soft = silent || model_body;
-        if self.uo {
-            // UO's `G_MissileImpact` bounces off a player or a vehicle that takes damage with no
-            // event (0x5d841).
-            let quiet = player.is_some()
+        // UO's `G_MissileImpact` bounces off a player or a vehicle that takes damage with no event
+        // (0x5d841).
+        let quiet = self.uo
+            && (player.is_some()
                 || (model.is_some() && model_takes_damage)
-                || models.iter().any(|m| m.id.0 == ground && m.takes_damage);
-            let loud = self.bounce(prev_ms, now_ms, &tr, ground, soft, silent, draws) && !quiet;
-            if loud {
-                self.events.add(EV_GRENADE_BOUNCE, material);
-                return Stepped::Bounced;
-            }
-            return Stepped::Settled;
-        }
-        let loud = self.bounce(prev_ms, now_ms, &tr, ground, soft, silent, draws);
-        if loud {
+                || models.iter().any(|m| m.id.0 == ground && m.takes_damage));
+        if self.bounce(prev_ms, now_ms, &tr, ground, soft, silent, draws) && !quiet {
             self.events.add(EV_GRENADE_BOUNCE, material);
             Stepped::Bounced
         } else {
@@ -887,21 +858,9 @@ impl Missile {
         let speed = x87::dot(damped, damped).sqrt() as f32;
         if n.z > GROUND_NORMAL_Z && speed < REST_SPEED {
             // `G_SetOrigin` and `G_SetAngle`: trType 0, trTime 0, no delta.
-            self.traj = Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: self.origin,
-                delta: Vec3::ZERO,
-            };
+            self.traj = Trajectory::at_rest(self.origin);
             let base = self.land_angles(prev_ms, now_ms, tr, true, draws);
-            self.apos = Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base,
-                delta: Vec3::ZERO,
-            };
+            self.apos = Trajectory::at_rest(base);
             return false;
         }
         let mut nudge = n * BOUNCE_NUDGE;
@@ -1003,13 +962,7 @@ impl Missile {
         // f32: truncated next, and no capture pins its last bit.
         let org = self.traj.evaluate_f32(now_ms).trunc();
         self.origin = org;
-        self.traj = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: org,
-            delta: Vec3::ZERO,
-        };
+        self.traj = Trajectory::at_rest(org);
         // The surface is written even off nothing (13.2). `trap_Trace` on a zero box meets no
         // static models: a frag on a crate's mesh packs a zero normal.
         let (normal, wet) = self.floor_below(world, org);
@@ -1047,20 +1000,13 @@ impl Missile {
             }
             _ => org,
         };
-        // `parent` is the vehicle for its shell, never its driver (UO 0x5e2fc; 13.7). The means of
-        // death is the spawn's `splashMethodOfDeath`.
+        // `parent` is the vehicle for its shell, never its driver (UO 0x5e2fc; 13.7).
         let owner = match (self.owner, self.shell.and_then(|s| s.vehicle)) {
             (None, _) if self.parent_unspawned => Some(Attacker::Unspawned),
             (Some(_), Some(vehicle)) => Some(Attacker::Entity(vehicle)),
             (owner, _) => owner.map(Attacker::Client),
         };
-        let (mod_, direct_mod) = if self.rocket {
-            ("MOD_PROJECTILE_SPLASH", "MOD_PROJECTILE")
-        } else if self.shell.is_some() {
-            ("MOD_ARTILLERY_SPLASH", "MOD_ARTILLERY")
-        } else {
-            ("MOD_GRENADE_SPLASH", "MOD_GRENADE")
-        };
+        let (mod_, direct_mod) = self.means();
         Explosion {
             owner,
             inflictor: self.id,
@@ -1075,6 +1021,17 @@ impl Missile {
             flight: Vec3::ZERO,
             shell_damage: 0,
             flown: 0.0,
+        }
+    }
+
+    /// The spawn's `splashMethodOfDeath` and `methodOfDeath`.
+    fn means(&self) -> (&'static str, &'static str) {
+        if self.rocket {
+            ("MOD_PROJECTILE_SPLASH", "MOD_PROJECTILE")
+        } else if self.shell.is_some() {
+            ("MOD_ARTILLERY_SPLASH", "MOD_ARTILLERY")
+        } else {
+            ("MOD_GRENADE_SPLASH", "MOD_GRENADE")
         }
     }
 
@@ -1101,13 +1058,7 @@ impl Missile {
         let base = self.traj.base;
         let org = Vec3::from_array([0, 1, 2].map(|i| snap_towards(c.at[i], base[i])));
         self.origin = org;
-        self.traj = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: org,
-            delta: Vec3::ZERO,
-        };
+        self.traj = Trajectory::at_rest(org);
         self.surf_type = c.material;
         if let Some(world) = world
             && self.uo
@@ -1132,11 +1083,7 @@ impl Missile {
         self.exploded_ms = Some(now_ms);
         let damage = self.shell.map_or(0, |s| s.damage);
         let vehicle = self.shell.and_then(|s| s.vehicle);
-        let (mod_, direct_mod) = if self.rocket {
-            ("MOD_PROJECTILE_SPLASH", "MOD_PROJECTILE")
-        } else {
-            ("MOD_ARTILLERY_SPLASH", "MOD_ARTILLERY")
-        };
+        let (mod_, direct_mod) = self.means();
         Explosion {
             owner: self.owner.map(Attacker::Client),
             inflictor: vehicle.unwrap_or(self.id),
@@ -1278,6 +1225,7 @@ impl Missiles {
     }
 
     /// `r.ownerNum` of a live missile: `Some(None)` once nobody owns it.
+    #[cfg(test)]
     pub fn owner_of(&self, id: EntId) -> Option<Option<usize>> {
         self.live.iter().find(|m| m.id == id).map(|m| m.owner)
     }
@@ -1318,7 +1266,7 @@ impl Missiles {
         fuse_left_ms: i32,
         now_ms: i32,
     ) -> Result<EntId, ErrorKind> {
-        let id = spawn_classed(ents, cx, "grenade")?;
+        let id = ents.spawn_classed(cx, "grenade")?;
         set_script_origin(ents, id, origin);
         let mut angles = vectoangles(velocity);
         angles.x = vcod_common::pmove::aim::angle_normalize_360(angles.x - LAUNCH_PITCH_LEAD);
@@ -1501,16 +1449,9 @@ impl Missiles {
         explosion_type: i32,
         now_ms: i32,
     ) -> Result<EntId, ErrorKind> {
-        let id = spawn_classed(ents, cx, "rocket")?;
+        let id = ents.spawn_classed(cx, "rocket")?;
         let origin = at + Vec3::Z * SHELL_LIFT;
         set_script_origin(ents, id, origin);
-        let stationary = |base| Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base,
-            delta: Vec3::ZERO,
-        };
         self.live.push(Missile {
             id,
             owner,
@@ -1518,10 +1459,10 @@ impl Missiles {
             weapon,
             traj: Trajectory {
                 delta: Vec3::new(0.0, 0.0, -shell.speed),
-                ..stationary(origin)
+                ..Trajectory::at_rest(origin)
             },
             // `vectoangles` of straight down.
-            apos: stationary(Vec3::new(90.0, 0.0, 0.0)),
+            apos: Trajectory::at_rest(Vec3::new(90.0, 0.0, 0.0)),
             // `G_DropArtillery` arms `G_ExplodeMissile` 15 s past the drop.
             explode_at_ms: i32::MAX,
             origin,
@@ -1553,7 +1494,7 @@ impl Missiles {
         arc: bool,
         now_ms: i32,
     ) -> Result<EntId, ErrorKind> {
-        let id = spawn_classed(ents, cx, "rocket")?;
+        let id = ents.spawn_classed(cx, "rocket")?;
         set_script_origin(ents, id, start);
         let dir = rocket_launch_dir(dir, self.falls);
         let delta = self
@@ -1580,13 +1521,7 @@ impl Missiles {
                 base: start,
                 delta,
             },
-            apos: Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: vectoangles(delta),
-                delta: Vec3::ZERO,
-            },
+            apos: Trajectory::at_rest(vectoangles(delta)),
             explode_at_ms: now_ms + life_ms,
             origin: start,
             last_run_ms: now_ms,
@@ -1606,6 +1541,7 @@ impl Missiles {
 
     /// One frame of every missile: the move, then its own fuse, then the
     /// exploded ones that have ridden out their event.
+    #[cfg(test)]
     pub fn run(
         &mut self,
         world: Option<&CollisionWorld>,
@@ -1766,13 +1702,7 @@ impl Missiles {
             return false;
         };
         m.origin = origin;
-        m.traj = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: origin,
-            delta: Vec3::ZERO,
-        };
+        m.traj = Trajectory::at_rest(origin);
         true
     }
 
@@ -1782,18 +1712,10 @@ impl Missiles {
     }
 
     /// One missile's `r.currentOrigin` into its script `origin`, as
-    /// [`Missiles::sync_origins`] does for all of them.
-    pub fn sync_origin(&self, ents: &mut ObjectTable, id: EntId) {
-        if let Some(m) = self.live.iter().find(|m| m.id == id) {
-            set_script_origin(ents, m.id, m.origin);
-        }
-    }
-
-    /// Every live missile's `r.currentOrigin` into its script `origin`, as
     /// `G_RunMissile` leaves it each frame (its stores at 0x54206 and 0x542e6
     /// are to `ent+0x13c`, the `origin` field's z).
-    pub fn sync_origins(&self, ents: &mut ObjectTable) {
-        for m in &self.live {
+    pub fn sync_origin(&self, ents: &mut ObjectTable, id: EntId) {
+        if let Some(m) = self.live.iter().find(|m| m.id == id) {
             set_script_origin(ents, m.id, m.origin);
         }
     }
@@ -1829,6 +1751,7 @@ impl Missiles {
     /// Test-facing: the draws the next throws and bounces take. A tumble draw is the rate itself, a
     /// floor contact's the factor its pitch rate is scaled by, a wall's the whole degrees added to
     /// it ([`Missile::land_angles`]).
+    #[cfg(any(test, feature = "testing"))]
     pub fn pin_draws(&mut self, draws: impl IntoIterator<Item = f64>) {
         self.draws.pinned = draws.into_iter().collect();
     }
@@ -1836,6 +1759,7 @@ impl Missiles {
     /// Test-facing: the next rockets' `trDelta`, in order, before the
     /// launch spread takes over again: each server draws its own spread, so
     /// a gate flies retail's rocket by pinning the delta its capture shows.
+    #[cfg(any(test, feature = "testing"))]
     pub fn pin_rocket_deltas(&mut self, deltas: impl IntoIterator<Item = Vec3>) {
         self.rocket_deltas = deltas.into_iter().collect();
     }
@@ -1888,7 +1812,7 @@ impl Draws {
 }
 
 /// What a script reads as a missile's `origin`.
-fn set_script_origin(ents: &mut ObjectTable, id: EntId, origin: Vec3) {
+pub(crate) fn set_script_origin(ents: &mut ObjectTable, id: EntId, origin: Vec3) {
     if let crate::game::fields::Route::Engine { slot, .. } =
         crate::game::fields::route_entity("origin")
         && let Some(e) = ents.get_mut_slot(id, slot)
@@ -2055,7 +1979,7 @@ mod tests {
         };
         assert_eq!(read(&mut host, &mut vm), Value::Vector(start.to_array()));
         ms.run(None, &[], &[], None, 500);
-        ms.sync_origins(&mut host.ents);
+        ms.sync_origin(&mut host.ents, id);
         let flown = ms.missiles()[0].origin;
         assert!(flown.x > 100.0, "it flew to {flown}");
         assert_eq!(read(&mut host, &mut vm), Value::Vector(flown.to_array()));
@@ -2298,13 +2222,7 @@ mod tests {
             let at = Vec3::new(0.0, 0.0, 200.0);
             armed(&mut ms, &mut host, &mut vm, at, Vec3::ZERO, 0);
             let m = ms.missiles_mut().next().unwrap();
-            m.traj = Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: at,
-                delta: Vec3::ZERO,
-            };
+            m.traj = Trajectory::at_rest(at);
             m.ground = ground;
             m.step(
                 Some(&world),

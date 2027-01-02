@@ -31,8 +31,6 @@ const SHARED: &[(u32, usize, &str)] = &[
     (0x55c9c, 2, "door arm and sine mover arm of Reached_BinaryMover"),
     (0x560ec, 2, "door rows with teams and sounds against sine mover rows"),
     (0x5f7ad, 2, "fire_grenade spawns the missile and calls set_uo_kind for the UO fields"),
-    (0x61cec, 2, "one reads the ambienttrack key, the other the northyaw key"),
-    (0x64ef8, 2, "one reads the sound spawn key, the other registers the trigger row"),
     (0x65ee8, 2, "precacheShader only registers a name; shader_index returns its 1 based number"),
     (0x66ed8, 2, "model_index_base cites G_ModelIndex only for its 1-based offsets"),
     (0x67938, 2, "add_temp_entity takes the entity number, build encodes its wire state"),

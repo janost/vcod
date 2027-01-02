@@ -681,7 +681,7 @@ fn physics_radii(cx: &Cx, a: &[Value], count: usize) -> Result<(Vec3, i32, f32),
 fn physics_temp(event: i32, origin: Vec3, outer: i32, words: [f32; 3]) -> TempEntity {
     TempEntity {
         origin2: Some(words),
-        ..super::sound::sound_temp(origin, event, outer, Scope::Broadcast)
+        ..TempEntity::at(event, outer, origin, Scope::Broadcast)
     }
 }
 
