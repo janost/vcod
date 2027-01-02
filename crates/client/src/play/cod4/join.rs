@@ -416,7 +416,7 @@ pub fn probe(
             println!("{ms:.0} spawned {sp}");
         }
         for f in s.take_fired() {
-            println!("{ms:.0} event {} entity {:?}", f.name, f.entity);
+            println!("{ms:.0} event {} entity {:?}", f.event.name(), f.entity);
         }
         for l in s.take_lines() {
             println!("{ms:.0} {l}");

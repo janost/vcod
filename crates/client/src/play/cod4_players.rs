@@ -10,6 +10,7 @@ use vcod_cod2::player::{
     Character, PlayerAnimSet, PlayerBody, PlayerRig, PosedPlayer, RigParts, posed,
 };
 use vcod_cod4::anim::BodySource;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::ragdoll::{DObj, Dvars, Explosion, RagdollDef, Ragdolls, SlotId, State as RagState};
 use vcod_common::playerpose::{Cod4Arith, LeanDvars};
 
@@ -1087,22 +1088,19 @@ pub fn explosion_at(f: &crate::play::cod4::Fired, radius: Option<f32>) -> Option
         impulse: Vec3::ZERO,
         scale: 1.0,
     };
-    match f.name {
-        "EV_GRENADE_EXPLODE" => e.outer = radius()?,
-        "EV_ROCKET_EXPLODE"
-        | "EV_ROCKET_EXPLODE_NOMARKS"
-        | "EV_CUSTOM_EXPLODE"
-        | "EV_CUSTOM_EXPLODE_NOMARKS" => {
+    match f.event {
+        Event::GrenadeExplode => e.outer = radius()?,
+        ev if ev.is_blast() => {
             e.outer = radius()?;
             e.inner = e.outer;
         }
-        "EV_PHYS_EXPLOSION_SPHERE" | "EV_PHYS_EXPLOSION_CYLINDER" => {
+        Event::PhysExplosionSphere | Event::PhysExplosionCylinder => {
             e.outer = f.parm as i32 as f32;
             e.inner = word(0);
             e.scale = word(1);
-            e.cylinder = f.name == "EV_PHYS_EXPLOSION_CYLINDER";
+            e.cylinder = f.event == Event::PhysExplosionCylinder;
         }
-        "EV_PHYS_EXPLOSION_JOLT" => {
+        Event::PhysExplosionJolt => {
             e.outer = f.parm as i32 as f32;
             e.inner = word(0);
             e.impulse = Vec3::new(word(1), word(2), word(3));

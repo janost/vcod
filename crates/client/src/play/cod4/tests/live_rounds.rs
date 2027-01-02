@@ -1,7 +1,7 @@
 //! Our rounds and the bots' on a live server, against what the server
 //! traces and bleeds.
 
-use vcod_cod4::net::events::event_name;
+use vcod_cod4::net::events::Event;
 
 use super::*;
 
@@ -49,10 +49,7 @@ fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
                 third_person: false,
             };
             let defs = sounds.weapons.clone();
-            for f in fired
-                .iter()
-                .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
-            {
+            for f in fired.iter().filter(|f| f.event.is_shot()) {
                 let Some(hit) = first_bullet(
                     f,
                     &weapons,
@@ -368,10 +365,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
                 flash: None,
                 third_person: false,
             };
-            for f in fired
-                .iter()
-                .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
-            {
+            for f in fired.iter().filter(|f| f.event.is_shot()) {
                 if let Some(h) = first_bullet(
                     f,
                     &weapons,
@@ -679,7 +673,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
                 third_person: false,
             };
             for f in &fired {
-                if f.name == "EV_BULLET_HIT" {
+                if f.event == Event::BulletHit {
                     let surf = f
                         .state
                         .as_ref()
@@ -695,7 +689,7 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
                     }
                     continue;
                 }
-                if !f.name.starts_with("EV_FIRE_WEAPON") {
+                if !f.event.is_shot() {
                     continue;
                 }
                 let world = crate::cod4_fx::ShotWorld {
@@ -862,7 +856,7 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
                     };
                     for f in fired
                         .iter()
-                        .filter(|f| f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON"))
+                        .filter(|f| f.entity.is_none() && f.event.is_shot())
                     {
                         let shot_world = crate::cod4_fx::ShotWorld {
                             clip: &world.clip,
@@ -997,7 +991,7 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
                     let (Some(_), Some(e), Some(aim)) = (f.entity, f.state.as_ref(), f.aim) else {
                         continue;
                     };
-                    if !f.name.starts_with("EV_FIRE_WEAPON") {
+                    if !f.event.is_shot() {
                         continue;
                     }
                     let wire = e.0[es_word!(ET_PLAYER, "legsAnim")] & !ANIM_TOGGLEBIT;
@@ -1081,7 +1075,7 @@ fn own_rounds(
                 s.take_commands();
                 s.scene();
                 for f in s.take_fired() {
-                    if f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON") {
+                    if f.entity.is_none() && f.event.is_shot() {
                         seeds.push((f.aim.map_or(-1, |a| a.seed), ads));
                     }
                 }
@@ -1237,7 +1231,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
                     let to = if seq < prev { seq + 256 } else { seq };
                     for q in prev.max(to.saturating_sub(4))..to {
                         let id = x.ps.get(&format!("events[{}]", q & 3)).unwrap_or(0);
-                        if event_name(id).is_some_and(|n| n.starts_with("EV_FIRE_WEAPON")) {
+                        if Event::from_wire(id).is_some_and(Event::is_shot) {
                             theirs.push((frame, since(t1)));
                         }
                     }
@@ -1247,10 +1241,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
             walked = total;
             let weapons = weapon_list(s.gamestate().unwrap());
             let cs = |k: u16| s.gamestate().unwrap().text(k);
-            for f in fired
-                .iter()
-                .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
-            {
+            for f in fired.iter().filter(|f| f.event.is_shot()) {
                 assert!(f.entity.is_none(), "{f:?}");
                 ours.push((frame, since(t1)));
                 flashes += effects

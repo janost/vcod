@@ -29,6 +29,7 @@ impl Cod2Level {
                     mins,
                     maxs,
                     contents: CONTENTS_BODY,
+                    capsule: true,
                 },
                 team: self.rt.client_team(slot).wire(),
                 health: self.rt.client_vitals(slot).health,

@@ -63,6 +63,7 @@ fn body(x: f32, y: f32, z: f32) -> Body {
         mins: Vec3::new(-15.0, -15.0, 0.0),
         maxs: Vec3::new(15.0, 15.0, 70.0),
         contents: CONTENTS_BODY,
+        capsule: true,
     }
 }
 

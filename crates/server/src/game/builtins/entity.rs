@@ -334,7 +334,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     host.set_field(cx, id, classname, player)?;
     // `ClientSpawn` runs a think before the builtin returns, so the thread reads the origin it
     // left. The sim moves in the frame's spawn pass; this is the same think on a fresh sim.
-    let (moved, view_yaw, sim, touched) = spawn_think(host, slot, mode, origin, angles[1]);
+    let (moved, view_yaw, sim, touched) = spawn_think(host, cx, slot, mode, origin, angles[1]);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
     let touch = cx.intern_exact("touch");
@@ -470,7 +470,8 @@ fn pinned_spot(
 /// UO 0x45409; 1.1d's null cmd), the view yaw in degrees, the sim and what the move touched. The
 /// spot itself with no world.
 fn spawn_think(
-    host: &GameHost,
+    host: &mut GameHost,
+    cx: &mut Cx,
     slot: usize,
     mode: SpawnMode,
     origin: [f32; 3],
@@ -484,7 +485,7 @@ fn spawn_think(
         SpawnMode::Spectator => sim.become_spectator(origin, yaw_deg, last.angles),
         SpawnMode::Intermission => return (origin, yaw_deg, sim, Vec::new()),
     }
-    let bodies = host.move_bodies(slot);
+    let bodies = host.move_bodies(cx, slot);
     // CoD4's level runs its own spawn think on its 1.7 pmove
     // (`game::cod4::level`): the script reads the spot.
     let world = host

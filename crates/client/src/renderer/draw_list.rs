@@ -319,8 +319,8 @@ impl ShaderList {
 /// The level's effect shaders in the order the cgame registers them.
 #[derive(Clone)]
 pub enum FxNames {
-    Cod1(Vec<String>),
-    Cod2(Vec<String>),
+    Cod1(Vec<Arc<str>>),
+    Cod2(Vec<Arc<str>>),
 }
 
 /// Where a CoD2 effect draws among the sorts: its surfaces' keys lie above every other's
@@ -343,7 +343,7 @@ pub(super) enum FxOrder {
     Cod1(SortedShaders),
     /// By the materials' addresses, which the hunk gives out downward (Mac 0x38358,
     /// CoD2MP_s.exe 0x42cb80): the last registered draws first.
-    Cod2(HashMap<String, u32>),
+    Cod2(HashMap<Arc<str>, u32>),
 }
 
 impl FxOrder {
@@ -366,7 +366,7 @@ impl FxOrder {
                     return p;
                 }
                 let next = u32::MAX - 1 - places.len() as u32;
-                places.insert(name.to_string(), next);
+                places.insert(name.into(), next);
                 next
             }
         }
@@ -382,7 +382,7 @@ pub(super) struct SortedShaders {
 }
 
 impl SortedShaders {
-    fn new(lib: &MaterialLib, names: &[String]) -> Self {
+    fn new(lib: &MaterialLib, names: &[Arc<str>]) -> Self {
         let mut order = SortedShaders {
             list: ShaderList::new(Vec::new(), ImageNumbers::default()),
             ids: HashMap::new(),

@@ -904,6 +904,74 @@ fn the_c4_shield_blast_meets_its_victims_in_retails_order() {
     );
 }
 
+/// Specops' C4 off usercmds: each press of the attack key is one `EV_DETONATE` 230 ms on and one
+/// `detonate` for the stock `watchC4Detonation`, with none thrown too; the thrown one goes off.
+#[test]
+fn the_attack_key_sets_off_the_thrown_c4() {
+    use clmsg::buttons::{ATTACK, DETONATE};
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let cs0 = vcod_common::text::latin1(side(&kill("target")).gs.configstring(0));
+    // Pressed on nothing, thrown, set off.
+    let [empty, throw, press] = [1_500, 4_000, 7_000].map(|t| ACT_MS + t);
+    let (mut lies, mut raised, mut states) = (Vec::new(), Vec::new(), Vec::new());
+    let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
+        let level = sv.game.level.as_mut().unwrap();
+        let Some(ps) = level.pm_state(1).filter(|_| svs >= 46_900) else {
+            return;
+        };
+        let defs = &level.rt.host.cod4().table.defs;
+        let c4 = defs.iter().position(|d| d.name == "c4_mp").expect("c4_mp");
+        let down = |at: i32| (at..at + 200).contains(&svs);
+        let cmd = UserCmd {
+            server_time: svs + 10,
+            weapon: if svs < ACT_MS {
+                ps.weapon as u8
+            } else {
+                c4 as u8
+            },
+            offhand: ps.off_hand_index as u8,
+            // Away from the wall by him.
+            angles: vcod_cod4::net::conn::cmd_angles([-15.0, 180.0, 0.0], ps.delta_angles),
+            buttons: match () {
+                _ if down(throw) => DETONATE,
+                _ if down(empty) || down(press) => ATTACK,
+                _ => 0,
+            },
+            ..Default::default()
+        };
+        probes[1].replay.clear();
+        probes[1].replay.push_back((svs, vec![cmd]));
+        let (c4s, seq) = (level.rt.host.cod4().missiles.len(), ps.event_sequence);
+        if lies.last() != Some(&c4s) {
+            lies.push(c4s);
+        }
+        states.push((svs, ps.weapon_state));
+        let ring = (seq - 4).max(0)..seq;
+        for k in ring.filter(|k| ps.events[(k & 3) as usize] == 63) {
+            if !raised.iter().any(|&(_, at)| at == k) {
+                raised.push((svs, k));
+            }
+        }
+    };
+    let classes = ["mr {sid} 15 specops_mp,0"; 2];
+    let until = press + 2_000;
+    let (_, aborts, _) = ours_set_up(&install, &cs0, &[], classes, None, &[], until, &mut hook);
+    assert!(aborts.is_empty(), "{aborts:?}");
+    let at: Vec<i32> = raised.iter().map(|&(t, _)| t).collect();
+    for (t, pressed) in at.iter().zip([empty, press]) {
+        assert!((200..=400).contains(&(t - pressed)), "{at:?}, {pressed}");
+    }
+    assert_eq!(at.len(), 2, "{at:?}");
+    for pressed in [empty, press] {
+        let held = |(t, s): &&(i32, i32)| *s == 21 && (0..1_500).contains(&(t - pressed));
+        let n = states.iter().filter(held).count();
+        assert!((15..=18).contains(&n), "{n} frames of 50 ms in state 21");
+    }
+    assert_eq!(lies, [0, 1, 0], "thrown, then gone");
+}
+
 /// The take's run knife (139, `MOD_MELEE`; cod4-collision.md 3.4.1.5): the miss
 /// event names the C4.
 #[test]
@@ -1324,7 +1392,12 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                     });
                 }
                 stand_at(level, 0, ground);
-                stand_at(level, 1, take.rounds[0].third.unwrap());
+                // Clear of the victim until he falls, or `StuckInClient` moves both.
+                stand_at(
+                    level,
+                    1,
+                    take.rounds[0].third.unwrap() + Vec3::new(40.0, 0.0, 10.0),
+                );
                 // The probe's victim dies once and respawns 500 ms before
                 // the kill, so its idle starts then.
                 assert_eq!(level.kill_command(0), None);
@@ -1353,6 +1426,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 }
                 stand_at(level, 0, ground);
                 assert_eq!(level.kill_command(0), None);
+                stand_at(level, 1, take.rounds[0].third.unwrap());
                 // Retail's `suicide` ran in the script pass of the frame its
                 // clone first moved in, ours between frames.
                 let next = level.level_time() + 50;

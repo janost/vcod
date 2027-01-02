@@ -4,13 +4,14 @@
 use super::args::{float, int};
 use crate::game::blast_walk::{self, Blast, Notifies, Victim};
 use crate::game::builtins::client::client_receiver;
-use crate::game::combat::{DFLAG_NO_KNOCKBACK, DFLAG_RADIUS};
+use crate::game::combat::{DFLAG_NO_KNOCKBACK, DFLAG_RADIUS, flesh_impacts};
 use crate::game::host::{GameHost, SimOp};
 use crate::game::script::CALLBACK_SETUP;
 use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Scope, TempEntity};
 use glam::Vec3;
 use vcod_common::collision::{CollisionWorld, Trace};
+use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::ENTITYNUM_WORLD;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Value};
 
@@ -89,7 +90,13 @@ pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
             Value::Entity(a) => a.0,
             _ => ENTITYNUM_WORLD,
         };
-        let pair = crate::game::combat::flesh_impacts(point, dir, rifle_bullet, other, slot);
+        // UO copies the attacker's `s.weapon` into both (game.mp.uo 0x478e0, 0x47993).
+        let proto = host.defs.proto;
+        let held = attacker_slot
+            .filter(|_| proto.is_uo())
+            .and_then(|a| host.clients[a].entity_state.as_ref())
+            .map_or(0, |e| e.get(proto, EsField::Weapon));
+        let pair = flesh_impacts(point, dir, rifle_bullet, other, held, slot);
         for te in pair {
             host.add_temp_entity(cx, te);
         }
@@ -1007,6 +1014,38 @@ mod tests {
         }
     "#;
 
+    #[test]
+    fn a_rounds_flesh_hit_names_the_attackers_weapon_on_uo_alone() {
+        use crate::game::profile::{COD1_11, COD1_15, COD1_UO};
+        use vcod_common::net::msg::EntityState;
+        for (game, sent) in [(&COD1_11, 0), (&COD1_15, 0), (&COD1_UO, 20)] {
+            let mut rt = ScriptRuntime::for_test_as(game, CALLBACK_SETUP, CALLBACKS);
+            join(&mut rt, &["victim", "killer"]);
+            rt.run_frame(0);
+            let proto = rt.host.defs.proto;
+            let fired = rt.host.defs.weapon_named("m1carbine_mp").unwrap();
+            let bullet = [("weaponType".to_string(), "bullet".to_string())];
+            let mut defs = vec![None; fired + 1];
+            defs[fired] = Some(vcod_common::weapon::WeaponDef::from_map(
+                &bullet.into_iter().collect(),
+            ));
+            rt.host.weapons = Rc::new(crate::weapons::WeaponTable::from_defs(defs));
+            let mut killer = EntityState::null(proto);
+            killer.set(proto, EsField::Weapon, 20);
+            rt.host.clients[1].entity_state = Some(killer);
+            rt.host.clients[0].vitals = vitals(100);
+            rt.deliver_hits(vec![hit(30)]);
+            assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+            let pair = rt.host.temp_entities.iter().map(|t| t.te.weapon);
+            assert_eq!(
+                pair.collect::<Vec<_>>(),
+                [sent; 2],
+                "protocol {}",
+                proto.transport.version
+            );
+        }
+    }
+
     /// Turrets doc 11, 12.6.
     #[test]
     fn a_gunners_kill_is_credited_to_the_gun() {
@@ -1737,6 +1776,12 @@ mod tests {
                 assert_eq!(hit(&mut host, cx), still, "notSolid {:?}", profile.game);
                 entity::solid(&mut host, cx, it, &[]).unwrap();
                 assert_eq!(hit(&mut host, cx), Some(id), "solid {:?}", profile.game);
+                // A tree `_treefall_gmi.gsc` let fall.
+                for (contents, met) in [(0, None), (0x2080, Some(id))] {
+                    let args = [Value::Int(contents)];
+                    crate::game::builtins::uo::set_contents(&mut host, cx, it, &args).unwrap();
+                    assert_eq!(hit(&mut host, cx), met, "setContents({contents:#x})");
+                }
                 // The trace before kept the model list: each change shows in the next one.
                 let origin = cx.intern_folded("origin");
                 for (y, met) in [(300.0, None), (0.0, Some(id))] {

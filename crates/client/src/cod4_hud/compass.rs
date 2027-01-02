@@ -4,6 +4,7 @@
 use vcod_cod4::es_word;
 use vcod_cod4::hud as h;
 use vcod_cod4::net::delta;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::ps_word;
 use vcod_cod4::scriptmenu::Layout;
@@ -127,8 +128,8 @@ impl Cod4Hud {
         };
         for f in fired {
             let Some(n) = f.entity else { continue };
-            match f.name {
-                "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" => {
+            match f.event {
+                Event::FireWeapon | Event::FireWeaponLastshot => {
                     let Some(e) = f.state.as_ref().filter(|e| e.etype() == ET_PLAYER) else {
                         continue;
                     };
@@ -143,7 +144,7 @@ impl Cod4Hud {
                         hold_ms: 0,
                     });
                 }
-                "EV_FIRE_WEAPON_MG42" => {
+                Event::FireWeaponMg42 => {
                     let Some(gunner) = player(f.parm) else {
                         continue;
                     };

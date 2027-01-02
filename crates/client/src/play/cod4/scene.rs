@@ -9,7 +9,7 @@ use vcod_cod2::player::{BodyFrame, Character, eflags as cod2_eflags};
 use vcod_cod2::trajectory::{self as tr2, Trajectory2};
 use vcod_cod4::net::conn::angle2short;
 use vcod_cod4::net::delta::{EntityState, PlayerState, cs_word, word_at};
-use vcod_cod4::net::events::event_name;
+use vcod_cod4::net::events::Event;
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::flags::{EF_NODRAW, PM_SPECTATOR, SNAPFLAG_SERVERCOUNT};
 use vcod_cod4::net::parse::{Gamestate, Snapshot};
@@ -479,15 +479,14 @@ impl Cod4Session {
             if let Some(old) = &self.level.ps_ring {
                 for k in cod4_predict::new_events(&ring, old) {
                     let id = p.ps.events[k];
-                    let Some(name) = event_name(id).filter(|_| id != 0) else {
+                    let Some(event) = Event::from_wire(id).filter(|_| id != 0) else {
                         continue;
                     };
-                    if name == "EV_NOAMMO" {
+                    if event == Event::Noammo {
                         self.level.ran_dry = Some(Dry::of(&p.ps));
                     }
                     self.level.fired.push(Fired {
-                        id,
-                        name,
+                        event,
                         entity: None,
                         server_time: p.ps.command_time,
                         parm: p.ps.event_parms[k],
@@ -495,8 +494,8 @@ impl Cod4Session {
                         state: None,
                         weapon: p.ps.weapon,
                         perks: client_perks(new, p.ps.client_num),
-                        aim: name
-                            .starts_with("EV_FIRE_WEAPON")
+                        aim: event
+                            .is_shot()
                             .then(|| self.level_def(p.ps.weapon))
                             .flatten()
                             .map(|d| crate::cod4_fx::Aim {
@@ -547,10 +546,12 @@ impl Cod4Session {
                 if fd.entity.is_some() {
                     continue;
                 }
-                if let Some(d) = def.as_ref().filter(|_| cod4_kick::is_fire(fd.name)) {
+                if let Some(d) = def.as_ref().filter(|_| fd.event.is_shot()) {
                     self.level.kick.fire(d, other, frac, restrict);
                 }
-                self.level.kick.land(fd.name, fd.parm, heights, render_time);
+                self.level
+                    .kick
+                    .land(fd.event, fd.parm, heights, render_time);
             }
             self.level.kick_seen = self.level.fired.len();
         }

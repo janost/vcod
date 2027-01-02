@@ -136,10 +136,12 @@ impl GameHost {
         // the `(location)` forms are left out.
         let (head, colour) = match mode {
             SayMode::Team | SayMode::Squad => {
-                let side = if team == Team::Axis {
-                    "GAME_AXIS"
-                } else {
-                    "GAME_ALLIES"
+                // CoD4's is the dvar as it stands (0x80aeb6f, 0x80aeba9).
+                let side = match team {
+                    Team::Axis if cod4 => self.cvars.get("g_TeamName_Axis"),
+                    Team::Axis => "GAME_AXIS",
+                    _ if cod4 => self.cvars.get("g_TeamName_Allies"),
+                    _ => "GAME_ALLIES",
                 };
                 if mode == SayMode::Squad {
                     let label = if squad == 1 {
@@ -455,6 +457,27 @@ mod tests {
             assert_eq!(
                 std::mem::take(&mut host.client_commands),
                 [(one(0), dead.clone()), (one(1), dead)]
+            );
+        }
+    }
+
+    /// Recordings off retail 1.7's server (cod2-protocol.md 15.5).
+    #[test]
+    fn a_cod4_team_say_names_the_faction() {
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = host(&mut vm, &["allies", "axis"]);
+        host.set_profile(&crate::game::profile::COD4);
+        for (slot, dvar, faction) in [
+            (0, "g_TeamName_Allies", "MPUI_MARINES_SHORT"),
+            (1, "g_TeamName_Axis", "MPUI_OPFOR_SHORT"),
+            (0, "g_TeamName_Allies", ""),
+        ] {
+            host.cvars.set(dvar, faction);
+            say(&mut vm, &mut host, slot, SayMode::Team, "go");
+            let line = format!("i \"\u{15}\u{15}^8(\u{14}{faction}\u{15})p{slot}^7: ^5go\"");
+            assert_eq!(
+                std::mem::take(&mut host.client_commands),
+                [(one(slot), line)]
             );
         }
     }

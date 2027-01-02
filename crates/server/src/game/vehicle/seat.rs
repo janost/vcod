@@ -11,7 +11,8 @@ use super::{MAX_SEATS, Vehicle};
 use crate::game::host::{ENTITYNUM_NONE, GameHost};
 use glam::{Quat, Vec3};
 use std::sync::{Arc, OnceLock};
-use vcod_common::collision::{ModelSurf, ModelTri};
+use vcod_common::collision::{MASK_PLAYERSOLID, ModelSurf, ModelTri};
+use vcod_common::movetrace::MoveWorld;
 use vcod_common::skeleton::{PoseBuffer, Skeleton};
 use vcod_gsc::{Cx, EntId, Host, Value};
 
@@ -376,82 +377,23 @@ pub fn usable(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize) -> bool 
     riders.into_iter().all(|r| host.same_team(cx, r, slot))
 }
 
-/// The use key's vehicle (`G_GetActivateEnt`'s vehicle arm): the usable
-/// vehicle the view's 128-unit ray meets first, before the world, and how
-/// far along.
-pub fn aimed_vehicle(
+/// What `slot`'s view from `muzzle` stops on inside the use key's reach, and where
+/// (`G_GetActivateEnt` 0x56e85).
+pub fn aimed_at(
     host: &mut GameHost,
     cx: &mut Cx,
     slot: usize,
-    eye: [f32; 3],
-    view: [f32; 3],
-) -> Option<(EntId, f32)> {
-    let fwd = Vec3::from(crate::game::spawn::angle_forward(view));
-    let eye = Vec3::from(eye);
-    let reach_of_wall = |host: &GameHost| {
-        host.world.as_ref().map_or(USE_REACH, |w| {
-            let tr = w.collision.point_trace(
-                eye,
-                eye + fwd * USE_REACH,
-                vcod_common::collision::CONTENTS_SOLID,
-                false,
-            );
-            tr.fraction * USE_REACH
-        })
+    muzzle: [f32; 3],
+    forward: [f32; 3],
+) -> (u32, [f32; 3]) {
+    let end = Vec3::from(muzzle) + Vec3::from(forward) * USE_REACH;
+    let bodies = host.move_bodies(cx, slot);
+    let Some(w) = host.world.as_ref() else {
+        return (ENTITYNUM_NONE as u32, end.to_array());
     };
-    let mut wall: Option<f32> = None;
-    let mut best: Option<(EntId, f32)> = None;
-    for id in host.vehicles.in_slot_order() {
-        if host.ents.get(id).is_none_or(|e| e.unlinked) {
-            continue;
-        }
-        let Some(v) = host.vehicles.live.get(&id) else {
-            continue;
-        };
-        let info = host.vehicles.info_of(v);
-        let o = Vec3::from(v.pose.origin);
-        let (lo, hi) = (Vec3::from(info.mins), Vec3::from(info.maxs));
-        // Out of the ray's reach however the hull is turned, a unit spare for the rounding.
-        if o.distance(eye) > USE_REACH + lo.abs().max(hi.abs()).length() + 1.0 {
-            continue;
-        }
-        let rot = vcod_common::turretpose::angles_quat(v.pose.angles);
-        let local_eye = rot.inverse() * (eye - o);
-        let local_dir = rot.inverse() * fwd;
-        let Some(t) = ray_box(local_eye, local_dir, lo, hi) else {
-            continue;
-        };
-        if t > USE_REACH || best.is_some_and(|(_, b)| b <= t) {
-            continue;
-        }
-        if t > *wall.get_or_insert_with(|| reach_of_wall(host)) + 1.0 {
-            continue;
-        }
-        if usable(host, cx, id, slot) {
-            best = Some((id, t));
-        }
-    }
-    best
-}
-
-/// The entry distance of a ray into a box, 0 from inside.
-fn ray_box(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
-    let (mut t0, mut t1) = (0.0f32, f32::MAX);
-    for i in 0..3 {
-        if d[i].abs() < 1e-6 {
-            if o[i] < lo[i] || o[i] > hi[i] {
-                return None;
-            }
-            continue;
-        }
-        let (a, b) = ((lo[i] - o[i]) / d[i], (hi[i] - o[i]) / d[i]);
-        t0 = t0.max(a.min(b));
-        t1 = t1.min(a.max(b));
-        if t0 > t1 {
-            return None;
-        }
-    }
-    Some(t0)
+    let w = MoveWorld::new(&w.collision, &bodies, slot as u32);
+    let hit = w.cg_trace(muzzle.into(), end, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID);
+    (w.entity_num(&hit), hit.endpos.to_array())
 }
 
 fn clock(host: &mut GameHost, slot: usize) -> &mut RiderClock {
@@ -615,7 +557,7 @@ pub fn unlink_player(
     if voluntary {
         if c.blocked_at != Some(now) {
             let velocity = host.vehicles.live[&id].velocity;
-            spot = super::dismount_spot(host, id, from, bounds, Some(velocity), Some(slot));
+            spot = super::dismount_spot(host, cx, id, from, bounds, Some(velocity), Some(slot));
         }
         if spot.is_none() {
             clock(host, slot).blocked_at = Some(now);

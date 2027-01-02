@@ -166,10 +166,13 @@ fn obituary_print(key: &str, name: &str, teammate: bool) -> String {
 /// One print's lines onto window `i` (`iw3mp.exe` 0x45d610, cod4-hud.md 4): each fades out the
 /// print of the line [`MSG_LINES`] above it, and [`MSG_SPARE`] more lines have room to do so.
 fn push_lines(window: &mut Vec<Line>, i: usize, lines: Vec<Vec<Piece>>, now: i32) {
-    let gone = window.iter().take_while(|l| l.end <= now).count();
+    let gone = window
+        .iter()
+        .take_while(|l| now.wrapping_sub(l.end) >= 0)
+        .count();
     window.drain(..gone);
     let print = window.last().map_or(0, |l| l.print.wrapping_add(1));
-    let mut end = now + MSG_MS[i];
+    let mut end = now.wrapping_add(MSG_MS[i]);
     for pieces in lines {
         if window.len() == MSG_LINES[i] + MSG_SPARE {
             window.remove(0);
@@ -182,12 +185,13 @@ fn push_lines(window: &mut Vec<Line>, i: usize, lines: Vec<Vec<Piece>>, now: i32
         });
         if let Some(out) = window.len().checked_sub(MSG_LINES[i] + 1) {
             let out = window[out].print;
-            let cut = now + FADE_OUT_MS[i];
+            let cut = now.wrapping_add(FADE_OUT_MS[i]);
+            let sooner = |at: i32| if cut.wrapping_sub(at) < 0 { cut } else { at };
             for l in window.iter_mut().filter(|l| l.print == out) {
-                l.end = l.end.min(cut);
+                l.end = sooner(l.end);
             }
             if out == print {
-                end = end.min(cut);
+                end = sooner(end);
             }
         }
     }
@@ -197,7 +201,8 @@ impl Line {
     /// 0x460e50: the fade in times the fade out.
     fn alpha(&self, i: usize, now: i32) -> f32 {
         let step = |ms: i32, over: i32| fguard::clamp(ms as f32 / over as f32, 0.0, 1.0);
-        step(now - self.at, FADE_IN_MS[i]) * step(self.end - now, FADE_OUT_MS[i])
+        let since = now.wrapping_sub(self.at);
+        step(since, FADE_IN_MS[i]) * step(self.end.wrapping_sub(now), FADE_OUT_MS[i])
     }
 }
 
@@ -248,7 +253,7 @@ impl Cod4Hud {
         let loc = |k: &str| l.localized.get(k).unwrap_or(k).to_string();
         let count = |i: u16| vcod_common::text::atoi(&s.configstring(i));
         let what = self.message(&s.configstring(CS_VOTE_STRING));
-        let secs = ((end - now) / 1000).max(0);
+        let secs = (end.wrapping_sub(now) / 1000).max(0);
         let first = format!("{}({secs}):{what}", loc("CGAME_VOTE"));
         let (yes, no) = (count(CS_VOTE_YES), count(CS_VOTE_NO));
         let second = if snap.ps.word(vcod_cod4::ps_word!("eFlags")) & EF_VOTED != 0 {
@@ -297,7 +302,7 @@ impl Cod4Hud {
         let Some((said, at)) = &self.center else {
             return;
         };
-        if now - at >= CENTER_MS {
+        if now.wrapping_sub(*at) >= CENTER_MS {
             return;
         }
         let w = text_width(l.fonts.pick(0, CENTER_SCALE, sp), said, CENTER_SCALE);
@@ -396,13 +401,19 @@ impl Cod4Hud {
         else {
             return;
         };
-        let lines: Vec<&Line> = lines.iter().filter(|x| now < x.end).collect();
+        let lines: Vec<&Line> = lines
+            .iter()
+            .filter(|x| x.end.wrapping_sub(now) > 0)
+            .collect();
         let f = l.fonts.pick(it.font, it.text_scale, sp);
         let h = (48.0 * it.text_scale).round();
         let n = lines.len();
         let slid: f32 = lines
             .iter()
-            .map(|x| (h * fguard::clamp(1.0 - (now - x.at) as f32 / SCROLL_MS, 0.0, 1.0)).round())
+            .map(|x| {
+                (h * fguard::clamp(1.0 - now.wrapping_sub(x.at) as f32 / SCROLL_MS, 0.0, 1.0))
+                    .round()
+            })
             .sum();
         for (row, line) in lines.iter().enumerate() {
             let y = match mode {
@@ -505,7 +516,7 @@ mod tests {
             return;
         }
         let mut last = 0;
-        let (hud, mut s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
+        let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
         let shell = Shell::cod4();
         let size = (1280.0, 960.0);
         let without = hud.build(&s, size, last, None, &shell).len();
@@ -522,6 +533,13 @@ mod tests {
             &format!("{} {}", last + 20_000, vcod_common::text::atoi(&id) + 1),
         );
         assert_eq!(hud.build(&s, size, last, None, &shell).len(), without);
+        // The vote's count, then a centre print, across the wrap.
+        let edge = i32::MAX - 100;
+        let end = format!("{} {id}", edge.wrapping_add(20_000));
+        s.set_configstring_for_test(13, &end);
+        assert!(hud.build(&s, size, edge, None, &shell).len() > 20);
+        hud.center = Some(("CGAME_YOUKILLED".into(), edge));
+        hud.build(&s, size, edge.wrapping_add(200), None, &shell);
     }
 
     #[test]
@@ -649,6 +667,15 @@ mod tests {
             let talking = hud.draw_signs(s, &signs, &view).len();
             let mates = signs.iter().filter(|p| p.team == p.viewer).count();
             assert_eq!(talking, mates, "a talk balloon over an enemy");
+            // `talkingicon` is a `2d` material, which 1.7 draws nowhere in the scene.
+            for (slot, name, drawn) in [(1, "headicon_american", true), (3, "talkingicon", false)] {
+                assert_eq!(s.configstring(vcod_cod4::hud::CS_HEAD_ICONS + slot), name);
+                for p in &mut signs {
+                    (p.eflags, p.icon, p.icon_team) = (0, i32::from(slot), 0);
+                }
+                let q = hud.draw_signs(s, &signs, &view).len();
+                assert_eq!(q, if drawn { signs.len() } else { 0 }, "{name}");
+            }
             assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()
@@ -743,18 +770,26 @@ mod tests {
     #[test]
     fn a_line_pushed_off_its_window_fades_with_its_print() {
         let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |_, _, _| {});
-        let mut alphas = |texts: &[&str], after: i32| {
+        let mut alphas_from = |from: i32, texts: &[&str], after: i32| {
             hud.windows = Default::default();
-            let from = 100_000;
             for (k, t) in texts.iter().enumerate() {
                 s.add_command_for_test(&format!("f \"{t}\""));
-                hud.update(&mut s, &[], from + 200 * k as i32, (1280.0, 960.0));
+                let at = from.wrapping_add(200 * k as i32);
+                hud.update(&mut s, &[], at, (1280.0, 960.0));
             }
-            let now = from + 200 * (texts.len() as i32 - 1) + after;
-            let shown = hud.windows[0].iter().filter(|l| now < l.end);
+            let now = from.wrapping_add(200 * (texts.len() as i32 - 1) + after);
+            let shown = hud.windows[0]
+                .iter()
+                .filter(|l| l.end.wrapping_sub(now) > 0);
             shown.map(|l| l.alpha(0, now)).collect::<Vec<_>>()
         };
         let six = ["a", "b", "c", "d", "e", "f"];
+        assert_eq!(
+            alphas_from(i32::MAX - 500, &six, 100),
+            [0.4, 0.8, 1.0, 1.0, 1.0, 0.4],
+            "across the wrap"
+        );
+        let mut alphas = |texts: &[&str], after: i32| alphas_from(100_000, texts, after);
         assert_eq!(alphas(&six[..4], 200), [1.0, 1.0, 1.0, 0.8]);
         assert_eq!(alphas(&six, 100), [0.4, 0.8, 1.0, 1.0, 1.0, 0.4]);
         assert_eq!(alphas(&six, 500), [1.0; 4]);

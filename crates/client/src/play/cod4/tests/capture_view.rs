@@ -424,7 +424,7 @@ fn predicted_own_events_fire_once() {
             s.step(ms).unwrap();
             s.scene();
             for f in s.take_fired().iter().filter(|f| f.entity.is_none()) {
-                *ours.entry(f.name).or_default() += 1;
+                *ours.entry(f.event.name()).or_default() += 1;
             }
         }
         // The snapshots' ring, each entry once, up to the last
@@ -525,7 +525,7 @@ fn replay_view(name: &str) -> Option<ViewCounts> {
         }
         for f in fired
             .iter()
-            .filter(|f| f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON"))
+            .filter(|f| f.entity.is_none() && f.event.is_shot())
         {
             n.shots += 1;
             for p in effects.plays(f, &list, &cs, &HashMap::new(), tags.as_ref()) {

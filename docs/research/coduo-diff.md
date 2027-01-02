@@ -954,9 +954,9 @@ replays the probe.
   `exec`, `isValidPlayer`, `getFullClipAmmo`. The stock UO MP scripts call
   about 45 builtins no 1.1 table has (VERIFIED, `dump_builtins.py` on 1.1
   against the scripts' call sites).
-- New engine notifies: `activated`, `deactivated`, `turret_fire`,
-  `turret_alt_fire`, `turret_gunner_fire`, `overheating`,
-  `vehicle_collision` on vehicles; `vehicle_activated`,
+- New engine notifies: `activated`, `deactivated` and `overheating` on
+  vehicles and turrets (21.3.2), `turret_fire`, `turret_alt_fire`,
+  `turret_gunner_fire`, `vehicle_collision` on vehicles; `vehicle_activated`,
   `vehicle_deactivated`, `artillery` on players (INFERRED from the scripts'
   `waittill`s and the notifying code).
 - Fields (VERIFIED): entity `vehicletype`, `capturing`, `vehicle_owner`;
@@ -3924,7 +3924,7 @@ ours handed the struck player the blast point 4 units off the face.
   (`mg42_bipod_*`, `mg42_turret_mp`, `PTRS41_Antitank_Rifle_mp`, the tank
   guns) carries 35, 8000, 10000, so only a round past 8000 units loses
   damage. vcod: `TurretDef::falloff`, handed to the round on UO only.
-- **Aim.** The manned aim (0x6b950) clamps the view off the gun into the
+- **Aim.** The manned aim (0x5b950) clamps the view off the gun into the
   arcs with no 15-degree step and no `SetClientViewAngle`, and no UO turret
   path writes `viewlocked` (VERIFIED (the instructions); live in
   `fixtures/turret/mp_carentan-dm-turret-uo.txt`, `cod11-turrets.md` 14.3).
@@ -3976,6 +3976,39 @@ ours handed the struck player the blast point 4 units off the face.
   capture's 301 lines, every printed digit, with ours holding the trigger
   as many frames as retail's heat rose. 1.1 and 1.5 do not compile these
   methods, so the probe is UO's alone.
+
+#### 21.3.2 A manned gun's notifies
+
+- `turret_use` (0x5c919) ends in `Scr_Notify(gun, activated, 1)` with its
+  third argument, the activator, as the one argument, and
+  `G_ClientStopUsingTurret` (0x5bcc8) in `Scr_Notify(gun, deactivated, 0)`
+  (INFERRED (decompile)). A vehicle's `activated` has the seat ahead of the
+  player (`coduo-vehicles.md` 11.1). `_turret_gmi.gsc` waits for both on
+  every gun, `_flak_gmi.gsc` only on its `script_vehicle`.
+- VERIFIED, live (retail 1.51b and its recorded demo, `tdm` on mp_carentan):
+  a gunner who mounts at 91000 ms, fires from 92500 to 93500 and lets go at
+  95000 is sent the bar at (502, 450) 128 by 4 from 91150, 126 by 5 from
+  91250, 122 at 92650 and 99 at 93550, white turning red with it, both
+  elements gone at 95100. vcod's 26 rows over the same script are the same in
+  every field and ms.
+
+#### 21.3.3 A flesh hit names the gun
+
+- `finishPlayerDamage` copies the attacker's `s.weapon` (`+0xcc`) into both
+  events of a `weaponType` 0 hit, 178 (0x478e0) and 179 or 180 (0x47993); 1.1's
+  and 1.5's leave the field 0 (VERIFIED (the instructions)).
+- The others' cgame takes 178's effect row and its sound off that weapon's
+  `ammoType` (19.1), so a rifle hit sent with weapon 0 is an
+  smg's to them (INFERRED (decompile), 0x30048e60). The victim's 179 and 180
+  (0x30049060) read no weapon (INFERRED (decompile)).
+- VERIFIED, films of 1.51's client on two recorded demos: two rifle hits with
+  weapon 0 and with 20 show the victim the same pictures.
+- A killcam that reaches back to a smoke grenade while it smoked starts its
+  smoke anew in 1.51's client, and the cloud stands after it unless a later
+  entity is sent under the grenade's number. VERIFIED, films of four recorded
+  demos: off retail's server it stood when 16 script origins held the free
+  numbers and not when the health of a dead player took number 177; off vcod's
+  the same two outcomes, whatever weapon the hits named.
 
 ### 21.4 Flamethrower
 
@@ -4527,6 +4560,36 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   range`, and the inverse ones `atan2` over `sqrt(1 - x*x)` times 180 over
   `M_PI` (VERIFIED, 1.1 disassembly; the UO rows by name,
   `tools/re/dump_builtins.py`). `probe_basend` calls `cos` and `sin`.
+
+#### 22.4.1 The trees a vehicle knocks over
+
+- `_treefall_gmi.gsc` (mp_berlin, mp_foy, mp_kursk, mp_ponyri) gives each
+  `script_model` with spawnflag 1 `setBounds((-6, -6, 0), (6, 6, 128))` and
+  `setContents(1)` a second into the level, waits for its `trigger`, lets it
+  fall about a `script_origin` and sets contents 0 (VERIFIED, the script).
+- **Who it stops.** A trace without the locational flag clips the model as
+  `CM_TempBoxModel(r.mins, r.maxs)` (`coduo_lnxded` 0x809a72a; INFERRED
+  (decompile)), a round or a grenade its mesh (cod11-combat.md 2.7).
+  VERIFIED, live, a scripted run on both servers: a man who holds forward
+  from 90 units west stops at (930.875, 2064) before the tree at (952, 2064)
+  and at (648.875, 2342.04) before the one at (670, 2342), vcod's printed
+  digits the same. A frag thrown at a tree takes the same bounces to the
+  hundredth.
+- **On the wire** the tree's `solid` is 10486022, 6 by 128 (VERIFIED, every
+  recording), and 0 once it fell (VERIFIED, the same). UO's cgame clips an
+  entity without `eFlags` 0x10 as that box in its prediction (0x300350d0;
+  INFERRED (decompile)).
+- **Who fells it.** VERIFIED, live, the same run: a Horch that meets a tree
+  420 ahead stands at y 1839.61 with the tree at roll 39.2 after 2 s, 1729.64
+  at 84.8 after 2.5 s and 1288.84 after 3.5 s, vcod's the same digits. A
+  Sherman fells one 250 ahead on both servers.
+- **Who passes it then.** With contents 0 the clip returns ahead of every
+  trace, so a fallen tree stops neither a man nor a round (INFERRED
+  (decompile), 0x809a72a).
+- vcod: `GameHost::model_bodies` is the list of them, which the players'
+  moves, the spawn's think, a dismount spot, the bipod's muzzle and the
+  vehicles' step clip; `a_model_a_script_made_solid_stops_a_man_on_foot` and
+  `a_driven_tank_knocks_a_solid_script_model_over_and_drives_on` hold it.
 
 ### 22.5 What the gate once missed
 

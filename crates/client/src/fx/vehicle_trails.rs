@@ -175,7 +175,7 @@ impl VehicleTrails {
                 }
                 // Syscall 0xe8 (CoDUOMP.exe 0x4a03f0) keeps the direction's length, so a
                 // short one throws the dust slower.
-                let (forward, right, up) = tangent_basis(dir);
+                let [forward, right, up] = tangent_basis(dir);
                 out.push(TrailPlay {
                     path: EFFECTS[s - 1],
                     at: SpawnAt::Oriented {

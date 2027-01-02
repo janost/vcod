@@ -161,7 +161,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     assert_eq!(table, live_table);
     // Events off the snapshots past the first, which both walked from
     // the same state.
-    let key = |f: &Fired| (f.name, f.entity, f.server_time, f.parm);
+    let key = |f: &Fired| (f.event, f.entity, f.server_time, f.parm);
     let after = |v: &[Fired]| -> Vec<_> {
         v.iter()
             .filter(|f| f.server_time > demo[0].server_time.raw())
@@ -488,7 +488,7 @@ fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
             "slot {i}"
         );
     }
-    let key = |f: &Fired| (f.name, f.entity, f.server_time, f.parm);
+    let key = |f: &Fired| (f.event, f.entity, f.server_time, f.parm);
     let after = |v: &[Fired]| -> Vec<_> {
         v.iter()
             .filter(|f| f.server_time > demo[0].server_time.raw())
@@ -521,8 +521,7 @@ fn a_demos_own_rounds_spread_as_retails() {
     while !s.finished() && now < 600_000.0 {
         s.step(now).unwrap();
         s.take_commands();
-        let own = (s.take_fired().into_iter())
-            .filter(|f| f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON"));
+        let own = (s.take_fired().into_iter()).filter(|f| f.entity.is_none() && f.event.is_shot());
         aims.extend(own.map(|f| f.aim.expect("a round without its spread")));
         s.scene();
         now += 50.0;
@@ -937,7 +936,7 @@ fn cod4_demo_sheds_old_snapshots_and_plays_on() {
             fired.extend(
                 d.take_fired()
                     .iter()
-                    .map(|f| (f.name, f.entity, f.server_time)),
+                    .map(|f| (f.event, f.entity, f.server_time)),
             );
             most = most.max(d.client().snapshots.len());
             now += 16.0;

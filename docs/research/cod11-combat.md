@@ -1439,7 +1439,7 @@ entity 170. INFERRED: only a script model whose origin a script put
 inside the swept box changes a bipod muzzle; brush entities clip through
 their brushes on the same arm (not measured). vcod: `bipod_muzzle` boxes
 the linked script models whose contents meet 0x11
-(`GameHost::muzzle_boxes`); `moveshot_ab`'s
+(`GameHost::model_bodies`); `moveshot_ab`'s
 `a_uo_bipod_muzzle_stops_on_a_script_model_as_on_retail` replays the
 point capture (`-moveshot-bipodpoint-uo.txt`, on the homepath with the
 steady mg30cal), every round on retail's unit, and fails with the world
@@ -2992,13 +2992,13 @@ no info is allocated (0x80bf9be) and its time block zeroed (0x38 bytes
 from `+0xc`) when given a goal weight; VERIFIED, 0x80bcc1e: one whose
 weight and goal both read 0 at the frame's weight step is freed, so set
 again it starts at time 0. VERIFIED, game.mp.uo `G_XAnimUpdate`
-(0x69983): every entity's weight step (`trap_DObjInitServerTime`) runs
+(0x59983): every entity's weight step (`trap_DObjInitServerTime`) runs
 before any time step (`G_XAnimUpdateEnt`), so a time step reads the
 frame's stepped weight. VERIFIED, game.mp.uo disassembly: the seat
 blend `G_PlayerVehiclePositionAndBlend` sets its two leaves and its group
 at rate 1.0 (`movl $0x3f800000,0x10(%esp)` at 0x908ef, 0x909c6 and
 0x90a41, ahead of `trap_XAnimSetGoalWeight`), and the gunner placement
-(0x6ac06) sets every goal weight at rate 1.0; a seat's legs anims carry
+(0x5ac06) sets every goal weight at rate 1.0; a seat's legs anims carry
 no `moveSpeed`, so their own rate is 1 (INFERRED, the clock's 0x2ada5
 arm). The UO seats' groups (`vehicleJeepDriverIdle` and kin) are
 `: complete` with no sync; the MG42 groups, the tank gunner's seat
@@ -8143,6 +8143,15 @@ last. 14.5's rows follow the same way: line 1's slot 0 straddles the split
 and slot 1 is wholly below it, so 0 is walked first whatever the
 `setOrigin` order; line 2's two straddle it and were set down 3 then 2, so 2
 comes first until `player_die` puts 3 at the head.
+
+VERIFIED (the instructions): a UO vehicle has `svFlags` 4 and a DObj
+(game.mp.uo 0x7c935). INFERRED (decompile), `coduo_lnxded` 0x8099dee: so the
+tree files it under its xmodel's bounds about its origin, while its `absmin`
+and `absmax` hold its turned collmap's cube. VERIFIED, live, 362 blasts along
+a scripted drive of a Horch and a Sherman on mp_foy, one each 100 ms: with
+that box vcod walks the rider and his vehicle in retail's order but for 10
+single samples where the two runs straddle a switch; filed under the cube 134
+came out the other way round.
 
 #### 14.7.1 The frame's links before the walk
 

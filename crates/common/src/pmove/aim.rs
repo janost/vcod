@@ -225,7 +225,7 @@ pub fn add_lean(pos: Vec3, yaw: f32, leanf: f32, arith: Arith) -> Vec3 {
 pub const BIPOD_REACH: f32 = 19.0;
 
 /// The mask of the bipod's trace (game.mp.uo 0x7ba74, uo cgame 0x3003fd11).
-pub const BIPOD_MASK: i32 = 0x11;
+const BIPOD_MASK: u32 = 0x11;
 
 /// `from` moved `reach` along `proneDirection`, or to where an 8-unit box stops (`CalcMuzzlePoint`
 /// 0x7b9b6, `CG_OffsetFirstPersonView` 0x3003fc85). An all solid trace leaves it.
@@ -233,7 +233,7 @@ pub fn bipod_point(w: &MoveWorld, from: Vec3, prone_direction: f32, reach: f32) 
     let yaw = prone_direction.to_radians();
     let end = from + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * reach;
     let half = Vec3::splat(8.0);
-    let t = w.box_trace(from, end, -half, half, BIPOD_MASK as u32);
+    let t = w.box_trace(from, end, -half, half, BIPOD_MASK);
     if t.allsolid { from } else { t.endpos }
 }
 

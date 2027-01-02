@@ -96,7 +96,7 @@ impl ClientBullets {
         round: &ClientRound,
         def: Option<&WeaponDef>,
         pose: &TagPose,
-        view: Option<View>,
+        view: View,
         trace: &dyn Fn(Vec3, Vec3, u32) -> RoundTrace,
         vehicles: &dyn Fn(Vec3, Vec3, Option<u32>) -> Option<RoundTrace>,
     ) -> Option<Outcome> {
@@ -107,10 +107,10 @@ impl ClientBullets {
         self.last = Some((frame, entity));
         let start = pose.origin;
         let altfire = tag.eq_ignore_ascii_case(TAG_ALTFIRE);
-        let axis = match view.filter(|_| altfire) {
-            Some(v) => {
-                let [fwd, _, _] = angle_vectors(Vec3::from(v.angles));
-                let aim = trace(v.origin, v.origin + fwd * ALTFIRE_AIM_RANGE, entity);
+        let axis = match altfire {
+            true => {
+                let [fwd, _, _] = angle_vectors(Vec3::from(view.angles));
+                let aim = trace(view.origin, view.origin + fwd * ALTFIRE_AIM_RANGE, entity);
                 let gun = vectoangles(pose.axis[0]);
                 let want = vectoangles((aim.endpos - start).normalize_or_zero());
                 let turn = |i: usize| {
@@ -119,7 +119,7 @@ impl ClientBullets {
                 };
                 angle_vectors(Vec3::new(turn(0), turn(1), gun[2]))
             }
-            None => pose.axis,
+            false => pose.axis,
         };
         // `hipSpreadStandMin` plus a draw of `hipSpreadMax` (the turret
         // files' `minSpread` and `maxSpread`), in degrees.
@@ -197,6 +197,11 @@ mod tests {
         }
     }
 
+    const VIEW: View = View {
+        origin: Vec3::ZERO,
+        angles: [0.0; 3],
+    };
+
     fn pose() -> TagPose {
         TagPose {
             origin: Vec3::new(0.0, 0.0, 100.0),
@@ -237,7 +242,7 @@ mod tests {
             &round(200, "tag_flash"),
             Some(&def),
             &pose(),
-            None,
+            VIEW,
             &trace,
             &no_vehicle,
         );
@@ -261,7 +266,7 @@ mod tests {
                 &round(200, "tag_flash"),
                 Some(&def),
                 &pose(),
-                None,
+                VIEW,
                 &trace,
                 &no_vehicle
             ),
@@ -273,7 +278,7 @@ mod tests {
                 &round(201, "tag_flash"),
                 Some(&def),
                 &pose(),
-                None,
+                VIEW,
                 &trace,
                 &no_vehicle
             )
@@ -296,7 +301,7 @@ mod tests {
                 &round(200, "tag_flash"),
                 Some(&def),
                 &pose(),
-                None,
+                VIEW,
                 &player,
                 &no_vehicle
             ),
@@ -313,7 +318,7 @@ mod tests {
                 &round(200, "tag_flash"),
                 Some(&def),
                 &pose(),
-                None,
+                VIEW,
                 &sky,
                 &no_vehicle
             ),
@@ -325,7 +330,7 @@ mod tests {
             &round(200, "tag_flash"),
             Some(&def),
             &pose(),
-            None,
+            VIEW,
             &open,
             &no_vehicle,
         ) else {
@@ -355,7 +360,7 @@ mod tests {
                 &round(200, TAG_ALTFIRE),
                 None,
                 &pose(),
-                Some(view),
+                view,
                 &aim,
                 &no_vehicle,
             ) {
@@ -391,7 +396,7 @@ mod tests {
             &round(200, "tag_secondary_flash"),
             Some(&def),
             &pose(),
-            None,
+            VIEW,
             &wall_at,
             &near,
         ) else {
@@ -404,7 +409,7 @@ mod tests {
             &round(200, TAG_ALTFIRE),
             Some(&def),
             &pose(),
-            None,
+            VIEW,
             &wall_at,
             &far,
         ) else {

@@ -140,7 +140,7 @@ impl Cod1Module {
                         sim.dobj_ahead = sim.ps.rules == vcod_common::pmove::MoveRules::Uo;
                         // The builtin's think on its fresh sim already ran
                         // this one's `ClientImpacts`.
-                        let bodies = rt.host.move_bodies(s.slot);
+                        let bodies = rt.with_host(|host, cx| host.move_bodies(cx, s.slot));
                         let (think, _) = sim.spawn_think_on(
                             &last_cmd,
                             sv_time_ms,

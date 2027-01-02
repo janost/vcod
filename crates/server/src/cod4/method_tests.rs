@@ -573,3 +573,37 @@ fn every_method_the_stock_scripts_call_reaches_the_player() {
     let now = level.level_time();
     run(&mut Two { level, now }, SETUP, ROWS);
 }
+
+/// The icons' places among `war`'s on mp_crash: the two friend icons, then the quick messages'.
+#[test]
+fn a_head_icon_reaches_the_other_players() {
+    let Some((mut sv, mut probes, mut now)) = super::vote_tests::two_playing() else {
+        return;
+    };
+    super::vote_tests::run_ms(&mut sv, &mut probes, &mut now, 20_000);
+    let level = sv.game.level.take().unwrap();
+    let now = level.level_time();
+    let mut t = Two { level, now };
+    let he = t.level.rt.client_entity(0).unwrap();
+    for (k, (icon, team, want)) in [
+        ("headicon_american", "allies", (1, 2)),
+        ("talkingicon", "axis", (3, 1)),
+        ("", "none", (0, 0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src =
+            format!("wear{k}() {{ self.headicon = \"{icon}\"; self.headiconteam = \"{team}\"; }}");
+        t.level.rt.install_for_test(&src);
+        t.level.rt.start_thread_for_test(he, &format!("wear{k}"));
+        t.frame(0);
+        let sent = seen(&mut t, 1);
+        let e = sent.iter().find(|e| e.number() == 0).expect("his body");
+        let words = ["iHeadIcon", "iHeadIconTeam"].map(|n| {
+            let table = EntityState::table(e.etype());
+            e.0[table.iter().find(|f| f.name == n).unwrap().word()]
+        });
+        assert_eq!((words[0], words[1]), want, "{icon:?}");
+    }
+}

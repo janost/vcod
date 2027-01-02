@@ -717,7 +717,7 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
     let after = [0.0, 180.0].map(|yaw| hinted(&mut run, yaw));
     assert_eq!((before, after), ([true, true], [true, false]));
     assert_eq!(zone, 118);
-    assert_eq!(seen, [(2, (2, 0, zone)), (1, (w + 4, u32::MAX, drop))]);
+    assert_eq!(seen, [(2, (1, 0, zone)), (1, (w + 4, u32::MAX, drop))]);
 }
 
 /// The retail SAW capture's impacts read `otherEntityNum` 393, the gun (cod4-effects.md 12.4).

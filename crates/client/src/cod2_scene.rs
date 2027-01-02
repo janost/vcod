@@ -375,7 +375,7 @@ impl Cod2Scene {
                 .bindings
                 .entry(name.to_string())
                 .or_insert_with(|| rig.skeleton.bind(&clip));
-            let t = (now_ms - start).max(0) as f32 / 1000.0;
+            let t = now_ms.wrapping_sub(start).max(0) as f32 / 1000.0;
             pose.apply_weighted(&clip, binding, clip.frame_pos(t, clip.looping), w);
         }
         apply_controller(&mut pose, &rig.skeleton, aim.barrel);
@@ -629,7 +629,7 @@ impl Cod2Draw {
     /// The bodies' clock: (render time, frame time, newest snapshot time).
     fn clock(&mut self, frame: &Frame) -> (i32, i32, i32) {
         let now = frame.time_ms;
-        let dt = self.last_ms.map_or(0, |l| (now - l).max(0));
+        let dt = self.last_ms.map_or(0, |l| now.wrapping_sub(l).max(0));
         self.last_ms = Some(now);
         (now, dt, frame.snap.server_time.raw())
     }
@@ -1065,6 +1065,15 @@ pub(crate) mod tests {
             let flash = draw.tags()[&g.number].flash.expect("the gun's flash tag");
             assert_eq!(flash.origin, m);
             assert!(flash.axis[0].dot((m - g.origin).normalize()) > 0.5);
+        }
+        // The guns' clips and the bodies' clock across the wrap.
+        let mut scene = Cod2Scene::default();
+        let mut draw = Cod2Draw::new();
+        for t in [i32::MAX - 5, i32::MIN + 5] {
+            assert!(scene.gun_pose(&weapons, &fs, guns[0], t).is_some());
+            let mut wrapped = mid(&view);
+            wrapped.time_ms = t;
+            assert_eq!(draw.count(&wrapped, &weapons, &fs).guns_posed, 3);
         }
     }
 
