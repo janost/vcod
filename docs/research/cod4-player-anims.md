@@ -316,6 +316,35 @@ not yet confirmed on 1.7.
   a gunner, matched to 0.003, and his controls to 0.02 degrees. VERIFIED
   (the test).
 
+### 6.3 A clip that starts again
+
+- The torso's setter starts its clip with the restart flag, the legs' without
+  (`iw3mp.exe` 0x405a90, the test at 0x405e8c and the call at 0x405ebb;
+  `cod4_lnxded` 0x804bb9e, 0x804be12 and 0x804be58: the flag is that the lerp
+  frame is not `ci+0x37c`). A death goes in without it. So a legs clip that only
+  flips its toggle plays on. VERIFIED (the instructions).
+- With the flag, a node that has weight and gets a blend stays as it is, and a new
+  one at time 0 and 0.001 of the goal comes in beside it. The old one goes to 0
+  over the blend and its time runs on. With no blend, or at weight 0, the node
+  goes back to time 0 (0x5827d0, 0x582700, 0x584470; `cod4_lnxded` 0x81bde56,
+  0x81bdb4e, 0x81b9fcc). VERIFIED (the instructions). The same code leaves a node
+  alone that is at time 0, or that looped in the last step. VERIFIED (the
+  instructions).
+- So on the frame a burst's next round starts the fire clip again, a body still
+  stands in the recoil of the last one, and its tags with it. VERIFIED
+  (`another_players_rounds_leave_where_retails_do`).
+- The 1.7 server does it live. Five men tapped at each other on mp_crash under gdb:
+  each of 430 restarts left the old node at weight 1 with a blend of 30 ms. Bullets
+  from cmds posed the man 52 times before his next step (0x81b4c8c, from 0x817e184),
+  each time with the old node at weight 1 and the new one at 0.001 and time 0. The
+  next server frame ends the blend, so only such a trace meets the old pose.
+  VERIFIED (the trace).
+- CoD2 (cod2-player-anims.md 7) and CoD1's three (cod11-combat.md 3.1.5) have one
+  node for a clip and set its time back.
+- vcod: `ChannelClock::set`, the flavour `Cod4`, on the client and the server. Left
+  out: the test for a clip that looped in the last step. Its two nodes lie within
+  one frame of each other.
+
 ## 7. The anim script in pmove
 
 The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
