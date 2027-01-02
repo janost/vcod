@@ -330,6 +330,11 @@ not yet confirmed on 1.7.
   0x81bdb4e, 0x81b9fcc). VERIFIED (the instructions). The same code leaves a node
   alone that is at time 0, or that looped in the last step. VERIFIED (the
   instructions).
+- The new node goes before the old one among the children (0x5840e0 with its last
+  argument 0 stops at the first child of the same or a higher clip, 0x58417a;
+  `cod4_lnxded` 0x81bdc1b), and the lookup by clip returns the first match
+  (0x583a20). So 1.7 reads the new node's time. VERIFIED (the instructions, and
+  `shots/scenes/crash_clips` at 42350: the torso's clip 316 at 0).
 - So on the frame a burst's next round starts the fire clip again, a body still
   stands in the recoil of the last one, and its tags with it. VERIFIED
   (`another_players_rounds_leave_where_retails_do`).
