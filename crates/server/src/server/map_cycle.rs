@@ -1371,41 +1371,41 @@ mod tests {
     /// the axis' 5 here.
     #[test]
     fn a_restart_s_burst_keeps_the_write_order() {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
-            return;
-        };
-        let huff = Huffman::new();
-        let now = Instant::now();
-        let mut sv = Server::new(cfg(), now);
-        sv.overlay_script(
-            "maps/mp/gametypes/dm",
-            "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+        const DM: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); setCullFog(0, 9000, 1, 1, 1, 0); \
              if (getcvar(\"probe_restarted\") == \"\") setcvar(\"probe_restarted\", \"1\"); \
-             else { setTeamScore(\"allies\", 3); setTeamScore(\"axis\", 2); } }",
-        );
-        sv.load_scripts(Rc::new(fs)).expect("load the scripts");
-        let mut nc = begun(&mut sv, now);
-        for _ in 0..4 {
-            sv.tick(now);
-            for (_, pkt) in sv.take_outgoing() {
-                server_commands(&mut nc, &pkt, &huff);
+             else { setTeamScore(\"allies\", 3); setTeamScore(\"axis\", 2); } }";
+        let huff = Huffman::new();
+        for (mut sv, _) in each_build(Some(DM)) {
+            let now = Instant::now();
+            let mut nc = begun(&mut sv, now);
+            for _ in 0..4 {
+                sv.tick(now);
+                for (_, pkt) in sv.take_outgoing() {
+                    server_commands(&mut nc, &pkt, &huff);
+                }
             }
-        }
-        sv.map_restart(&mut Redirect::log())
-            .expect("the restart failed");
-        let mut seen: Vec<String> = Vec::new();
-        for _ in 0..4 {
-            sv.tick(now);
-            for (_, pkt) in sv.take_outgoing() {
-                seen.extend(server_commands(&mut nc, &pkt, &huff));
+            sv.map_restart(&mut Redirect::log())
+                .expect("the restart failed");
+            let mut seen: Vec<String> = Vec::new();
+            for _ in 0..4 {
+                sv.tick(now);
+                for (_, pkt) in sv.take_outgoing() {
+                    seen.extend(server_commands(&mut nc, &pkt, &huff));
+                }
             }
+            let build = sv.protocol().transport.version;
+            let at = |s: &str| seen.iter().position(|c| c == s);
+            assert!(
+                matches!((at("d 6 3"), at("d 5 2")), (Some(a), Some(b)) if a < b),
+                "{build}: the allies' `d 6` not ahead of the axis' `d 5` in {seen:?}"
+            );
+            let slot = sv.protocol().cs.fog;
+            let fog = format!("d {slot} {}", sv.configstring(slot));
+            assert!(
+                at(&fog).is_some(),
+                "{build}: the fog's old value is not sent again, no {fog:?} in {seen:?}"
+            );
         }
-        let at = |s: &str| seen.iter().position(|c| c == s);
-        assert!(
-            matches!((at("d 6 3"), at("d 5 2")), (Some(a), Some(b)) if a < b),
-            "the allies' `d 6` not ahead of the axis' `d 5` in {seen:?}"
-        );
     }
 
     /// Compared against the config's own value, every restart would escalate.
