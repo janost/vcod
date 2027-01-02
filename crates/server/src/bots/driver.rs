@@ -3465,15 +3465,27 @@ fn hunt_vantage(g: &NavGraph, world: &World, from: [f32; 3], spot: [f32; 3]) -> 
     super::hunt::vantage(g, from.into(), spot.into(), &sees).map(Into::into)
 }
 
+/// Where the drop and wall probes feel from: the feet of a standing body, or the floor under one
+/// that hops ([`crate::nav::floor_of_hop`]). Nowhere on a ladder or in a fall.
+fn probe_feet(world: &vcod_common::collision::CollisionWorld, b: &Body) -> Option<Vec3> {
+    match (b.on_ladder, b.on_ground) {
+        (true, _) => None,
+        (_, true) => Some(b.origin),
+        _ => crate::nav::floor_of_hop(world, b.origin),
+    }
+}
+
 /// [`BotView::drop_ahead`] for the body in `slot`: per octant, the drop [`crate::nav::drop_ahead`]
-/// feels standing on the ground off a ladder; `planned`'s when its plan felt from these feet and
-/// its creases read as here ([`crate::nav::Creases::merge`]).
+/// feels from its [`probe_feet`]; `planned`'s when its plan felt from there and its creases read as
+/// here ([`crate::nav::Creases::merge`]).
 fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Option<f32>; 8] {
-    let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
-    let (Some(body), Some(world)) = (standing, w.world()) else {
+    let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
         return [None; 8];
     };
-    let feet = body.origin.to_array().map(f32::to_bits);
+    let Some(from) = probe_feet(&world.collision, &body) else {
+        return [None; 8];
+    };
+    let feet = from.to_array().map(f32::to_bits);
     let key = W::STILL_WORLD.then_some(feet);
     if let Some(d) = key.and_then(|k| w.driver().probes.borrow().drops.get(&k).copied()) {
         return d;
@@ -3481,7 +3493,7 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
     let creases = &mut w.driver().creases.borrow_mut();
     let d = match planned.filter(|p| p.0 == feet && creases.merge(&p.2)) {
         Some((_, d, _)) => d,
-        None => drops(&world.collision, body.origin, &mut **creases),
+        None => drops(&world.collision, from, &mut **creases),
     };
     if let Some(k) = key {
         Probes::keep(&mut w.driver().probes.borrow_mut().drops, k, d);
@@ -3617,21 +3629,23 @@ fn drops(
 }
 
 /// [`BotView::wall_ahead`] for the body in `slot`: per octant, whether
-/// [`crate::nav::wall_ahead`] pins it standing on the ground off a ladder;
-/// `planned`'s when its plan felt from these feet.
+/// [`crate::nav::wall_ahead`] pins it standing at its [`probe_feet`];
+/// `planned`'s when its plan felt from there.
 fn wall_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Walled>) -> [bool; 8] {
-    let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
-    let (Some(body), Some(world)) = (standing, w.world()) else {
+    let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
         return [false; 8];
     };
-    let feet = body.origin.to_array().map(f32::to_bits);
+    let Some(from) = probe_feet(&world.collision, &body) else {
+        return [false; 8];
+    };
+    let feet = from.to_array().map(f32::to_bits);
     let key = W::STILL_WORLD.then_some(feet);
     if let Some(d) = key.and_then(|k| w.driver().probes.borrow().walls.get(&k).copied()) {
         return d;
     }
     let d = match planned.filter(|p| p.0 == feet) {
         Some((_, d)) => d,
-        None => walls(&world.collision, body.origin),
+        None => walls(&world.collision, from),
     };
     if let Some(k) = key {
         Probes::keep(&mut w.driver().probes.borrow_mut().walls, k, d);
@@ -4740,19 +4754,21 @@ fn plan_one<W: BotWorld>(
             stalled,
         });
     }
-    if let Some(b) = input.body.filter(|b| b.on_ground && !b.on_ladder) {
-        let feet = b.origin.to_array().map(f32::to_bits);
-        let collision = &cx.world.collision;
+    let collision = &cx.world.collision;
+    let from = (bot.reads_drops(&view) || bot.reads_walls(&view))
+        .then(|| input.body.as_ref().and_then(|b| probe_feet(collision, b)));
+    if let Some(from) = from.flatten() {
+        let feet = from.to_array().map(f32::to_bits);
         if bot.reads_drops(&view) && !(W::STILL_WORLD && cx.probes.drops.contains_key(&feet)) {
             let mut read = crate::nav::CreaseRead {
                 base: cx.creases,
                 fresh: Vec::new(),
             };
-            let d = drops(collision, b.origin, &mut read);
+            let d = drops(collision, from, &mut read);
             plan.drops = Some((feet, d, read.fresh));
         }
         if bot.reads_walls(&view) && !(W::STILL_WORLD && cx.probes.walls.contains_key(&feet)) {
-            plan.walls = Some((feet, walls(collision, b.origin)));
+            plan.walls = Some((feet, walls(collision, from)));
         }
     }
     plan
@@ -4768,6 +4784,38 @@ mod tests {
 
     /// A named change to a scene, for a table of cases.
     type Case<T> = (&'static str, fn(&mut T));
+
+    /// On a block 100 high, its east side 20 off and a wall at its west: standing, in a hop of 10,
+    /// past a jump's height over it and on a ladder.
+    #[test]
+    fn a_hopping_body_feels_the_drop_and_the_wall_beside_it() {
+        let w = vcod_common::collision::test_world(&[
+            (Vec3::new(-64.0, -256.0, 0.0), Vec3::new(0.0, 256.0, 100.0)),
+            (
+                Vec3::new(-64.0, -256.0, 100.0),
+                Vec3::new(-36.0, 256.0, 300.0),
+            ),
+        ]);
+        let read = |up: f32, on_ground: bool, on_ladder: bool| {
+            let body = Body {
+                origin: Vec3::new(-20.0, 0.0, 100.0 + up),
+                velocity: Vec3::ZERO,
+                yaw: 0.0,
+                playing: true,
+                on_ground,
+                on_ladder,
+            };
+            let from = probe_feet(&w, &body)?;
+            let drops = drops(&w, from, &mut crate::nav::Creases::default());
+            Some((drops.map(|d| d.is_some()), walls(&w, from)))
+        };
+        let standing = read(0.0, true, false).unwrap();
+        assert!(standing.0[0] && !standing.0[2], "{:?}", standing.0);
+        assert!(standing.1[4] && !standing.1[0], "{:?}", standing.1);
+        assert_eq!(read(10.0, false, false), Some(standing), "a hop");
+        assert_eq!(read(60.0, false, false), None, "a fall");
+        assert_eq!(read(10.0, false, true), None, "a ladder");
+    }
 
     /// The foot lies 17 flat from the landing over it, 43 under.
     #[test]
