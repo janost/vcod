@@ -20,7 +20,8 @@ use crate::game::builtins::cvar::atof;
 pub struct ClientVoice {
     pub queued: Vec<(u8, Vec<u8>)>,
     /// `muteList`: 65 entries, as `SV_MutePlayer_f` takes 0..=64 (CoD4
-    /// `cmp eax,0x40; ja` at 0x81702ae, CoD2 `uVar2 < 0x41` at 0x8090a5a).
+    /// `cmp eax,0x40; ja` at 0x81702ae, CoD2 `uVar2 < 0x41` at 0x8090a5a). A muted slot stays
+    /// muted for its next player, as in retail.
     pub muted: [bool; 65],
     /// `sendVoice`.
     pub send: bool,

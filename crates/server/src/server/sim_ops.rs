@@ -82,7 +82,7 @@ pub(super) fn apply_sim_ops(
         let Some(c) = clients.get_mut(slot).and_then(Option::as_mut) else {
             continue;
         };
-        let st = c.last_processed_st;
+        let st = c.level.last_processed_st;
         let Some(sim) = c.sim.as_mut() else {
             continue;
         };

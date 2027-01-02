@@ -405,7 +405,7 @@ impl Server {
         let state = c
             .sim
             .as_ref()?
-            .to_entity(self.game.proto, slot, c.last_processed_st);
+            .to_entity(self.game.proto, slot, c.level.last_processed_st);
         let (now, proto) = (self.core.sv_time_ms, self.game.proto);
         self.game.module.script.as_mut().map(|rt| {
             rt.host

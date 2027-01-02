@@ -367,6 +367,10 @@ pub struct ClientSim {
     pub head_icon_team: i32,
     damage: DamageAccum,
     feedback: DamageFeedback,
+    /// UO's `fdc <entnum>` (`Cmd_FlameDamageClient_f`, game.mp.uo 0x4ee2c):
+    /// whose flame the client says it stands in and the `level.time` it
+    /// said so.
+    pub flame: Option<(u32, i32)>,
     /// The last hit another client dealt this life: his slot, the `sv_time` and
     /// the direction from him to this body (zero without one). Read by the bots
     /// (`bots::Hurt`).
@@ -706,6 +710,7 @@ impl ClientSim {
             dead_eye: false,
             damage: DamageAccum::default(),
             feedback: DamageFeedback::default(),
+            flame: None,
             last_hit: None,
             dead_yaw: 0,
             pain_after_ms: 0,
@@ -4985,6 +4990,7 @@ mod tests {
                 yaw: 3,
                 pitch: 4,
             },
+            flame: Some((1, 32)),
             last_hit: Some((1, 33, [1.0; 3])),
             dead_yaw: 34,
             pain_after_ms: 35,
@@ -5111,6 +5117,7 @@ mod tests {
                 head_icon_team,
                 damage,
                 feedback,
+                flame,
                 last_hit,
                 dead_yaw,
                 pain_after_ms,
@@ -5244,6 +5251,7 @@ mod tests {
                 cursor_hint,
                 cursor_hint_val,
                 cursor_hint_string,
+                flame,
                 last_hit,
                 dead_yaw,
                 pain_after_ms,

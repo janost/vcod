@@ -251,7 +251,7 @@ impl Cod1Module {
 }
 
 /// What the engine lends the game for one call: the client table (each
-/// slot's `sim`, `last_cmd` and `flame` are the game's half of it), the
+/// slot's `sim` and `gamestate.last_cmd` are the game's half of it), the
 /// map, the paks, the protocol, the clocks and the process's `rand()`.
 pub(super) struct Lend<'a> {
     pub(super) clients: &'a mut Vec<Option<Client>>,

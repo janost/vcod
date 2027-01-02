@@ -515,6 +515,35 @@ mod tests {
         assert_eq!(s.ps, f.ps);
     }
 
+    /// The ring-age print at CoD2MP_s.exe 0x413815: frame 2 stays a base while at most 1920 entities
+    /// were read since it began. A message that fails fills nothing.
+    #[test]
+    fn a_base_the_parse_ring_overwrote_is_invalid() {
+        let crowd = Frame2 {
+            entities: (0..480).map(EntityState2::null).collect(),
+            ..frame(1000, dead())
+        };
+        let mut parser = joined(&gamestate());
+        send(&mut parser, 2, |w| {
+            write_snapshot(w, None, 0, 4, &crowd, |_| None, 0)
+        })
+        .unwrap();
+        for (n, valid) in [(3, true), (4, true), (5, true), (6, true), (7, false)] {
+            let mut w = MsgWriter::new();
+            write_snapshot(&mut w, Some(&crowd), n as u8 - 2, 4, &crowd, |_| None, 0);
+            let mut late = w.into_ops();
+            late.push(0xee);
+            assert!(parser.parse(n, &late).is_err());
+            send(&mut parser, n, |w| {
+                write_snapshot(w, Some(&crowd), n as u8 - 2, 4, &crowd, |_| None, 0)
+            })
+            .unwrap();
+            let s = parser.frame(n).unwrap();
+            assert_eq!((s.entities.len(), s.valid), (480, valid), "{n}");
+        }
+        assert_eq!(parser.last_snapshot, Some(6));
+    }
+
     #[test]
     fn a_message_that_fails_late_changes_nothing() {
         let gs = Gamestate2 {

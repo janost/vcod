@@ -24,6 +24,35 @@ pub use super::msg::{
 const RING_CAP: usize = 32;
 /// Slots of each ring snapshots are parsed into, one of entities and one of clients.
 const PARSE_RING: usize = 2048;
+/// How many of them may fill after a delta's base before the base counts as overwritten.
+const PARSE_RING_REACH: i32 = PARSE_RING as i32 - 128;
+
+/// Where the parse rings stand (`cl.parseEntitiesNum` and `cl.parseClientsNum`, from 0 at each
+/// gamestate) and where each kept frame starts in them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ParseRings {
+    end: [i32; 2],
+    starts: [[i32; 2]; RING_CAP],
+}
+
+impl ParseRings {
+    /// Whether frame `num` can still be a delta's base (`Delta parseEntitiesNum too old.`:
+    /// CoDMP.exe 0x415cf0, 1.5 0x417527, UO 0x4189b4, CoD2 0x413815, CoD4 0x47389f).
+    pub fn reach(&self, num: i32) -> bool {
+        let start = self.starts[num as usize % RING_CAP];
+        (0..2).all(|k| self.end[k].wrapping_sub(start[k]) <= PARSE_RING_REACH)
+    }
+
+    /// A frame of so many entities and clients was read, and kept as number `kept`.
+    pub fn fill(&mut self, kept: Option<i32>, entities: usize, clients: usize) {
+        if let Some(num) = kept {
+            self.starts[num as usize % RING_CAP] = self.end;
+        }
+        for (end, n) in self.end.iter_mut().zip([entities, clients]) {
+            *end = end.wrapping_add(n as i32);
+        }
+    }
+}
 
 /// One frame. `E` holds an entity and `C` the roster: owned in a client, shared where a server
 /// sends one frame's states to every client ([`SentSnapshot`]).
@@ -199,6 +228,7 @@ impl<E, C> Snapshot<E, C> {
 pub struct SnapshotRing {
     slots: Vec<Option<Snapshot>>,
     newest_num: Option<u32>,
+    rings: ParseRings,
     /// Frames read whose base was gone: a sender deltas against one the peer never acked.
     pub missing_base: u32,
     baselines: HashMap<u32, EntityState>,
@@ -215,6 +245,7 @@ impl SnapshotRing {
         SnapshotRing {
             slots: vec![None; RING_CAP],
             newest_num: None,
+            rings: ParseRings::default(),
             missing_base: 0,
             baselines: HashMap::new(),
         }
@@ -229,6 +260,7 @@ impl SnapshotRing {
     pub fn clear(&mut self) {
         self.slots.iter_mut().for_each(|s| *s = None);
         self.newest_num = None;
+        self.rings = ParseRings::default();
     }
 
     fn slot(num: u32) -> usize {
@@ -287,8 +319,8 @@ impl SnapshotRing {
         out
     }
 
-    /// Parse from after the `svc_snapshot` op. A frame whose base is missing is read to its end
-    /// and not kept: `None`.
+    /// Parse from after the `svc_snapshot` op. A frame whose base is missing or overwritten is read
+    /// to its end and not kept: `None`.
     pub fn parse_into(
         &mut self,
         r: &mut MsgReader,
@@ -311,7 +343,7 @@ impl SnapshotRing {
         let base = (delta_num > 0)
             .then(|| self.get(delta_num as u32))
             .flatten();
-        let missing = delta_num > 0 && base.is_none();
+        let missing = delta_num > 0 && (base.is_none() || !self.rings.reach(delta_num));
         let null = PlayerState::null(p);
         let ps = read_delta_playerstate(r, p, base.map_or(&null, |b| &b.ps));
         let entities = parse_packet_entities(r, p, base.map(|b| &b.entities), &self.baselines);
@@ -322,6 +354,8 @@ impl SnapshotRing {
             "snapshot {message_num} overran the message"
         );
 
+        let kept = (!missing).then_some(message_num as i32);
+        self.rings.fill(kept, entities.len(), clients.len());
         let snap: Snapshot = Snapshot {
             server_time,
             message_num,
@@ -829,6 +863,32 @@ pub(crate) mod tests {
             !r.is_overflowed(),
             "an invalid frame is still fully consumed"
         );
+    }
+
+    /// `Delta parseEntitiesNum too old.`, CoDMP.exe 0x415ce5..0x415d1b: frame 10 stays a base while
+    /// at most 1920 entities were read since it began, a refused frame's among them.
+    #[test]
+    fn a_base_the_parse_ring_overwrote_invalidates() {
+        let p = &PROTOCOL_V1;
+        let h = Huffman::new();
+        let mut ring = SnapshotRing::new();
+        let crowd: Vec<_> = (0..480).map(|n| (n, None)).collect();
+        let mut read = |n: u32, back: u8| {
+            let mut w = MsgWriter::new();
+            let changed = if back == 0 { &crowd[..] } else { &[] };
+            write_snapshot(&mut w, 48_000, back, [0.0; 3], changed, &[]);
+            let data = w.finish(&h);
+            let mut r = MsgReader::new(&data, &h);
+            let s = ring.parse_into(&mut r, p, n).unwrap();
+            s.map(|s| s.entities.len())
+        };
+        assert_eq!(read(10, 0), Some(480));
+        for n in 11..=14 {
+            assert_eq!(read(n, (n - 10) as u8), Some(480), "{n}");
+        }
+        assert_eq!(read(15, 5), None);
+        assert_eq!(read(16, 5), None, "frame 11 went with the refused one's");
+        assert_eq!(read(17, 3), Some(480));
     }
 
     fn snap(message_num: u32, delta_num: i32, server_time: i32) -> Snapshot {

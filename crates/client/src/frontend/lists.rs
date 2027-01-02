@@ -464,7 +464,7 @@ mod tests {
         ] {
             ui.add_favorite("Home", addr);
             assert_eq!(ui.fav_message, format!("Looking up {addr}..."));
-            let until = Instant::now() + std::time::Duration::from_secs(20);
+            let until = Instant::now() + crate::harness::HELPER_WAIT;
             while ui.fav_lookup.is_some() && Instant::now() < until {
                 ui.frame(Instant::now(), &Shell::new());
                 std::thread::sleep(std::time::Duration::from_millis(1));
