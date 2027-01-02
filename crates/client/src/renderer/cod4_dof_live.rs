@@ -146,7 +146,7 @@ fn feather(rig: &mut Rig, seen: &mut Seen) {
             corner(-40.0, -40.0),
         ],
         uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-        rgba: [1.0; 4],
+        rgba: [[1.0; 4]; 4],
         shader: shader.into(),
         depth_hack: false,
     };

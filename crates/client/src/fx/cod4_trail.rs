@@ -41,21 +41,12 @@ pub struct Falloff {
 }
 
 impl Falloff {
-    /// The shader's factor for a vertex at `pos` with unit `normal`, seen
-    /// from `eye`.
-    pub fn factor(&self, eye: Vec3, pos: Vec3, normal: Vec3) -> f32 {
+    /// The colour the vertex shader gives a vertex at `pos` with `normal`, seen from `eye`.
+    fn apply(&self, [r, g, b, a]: [f32; 4], eye: Vec3, pos: Vec3, normal: Vec3) -> [f32; 4] {
         let d = (pos - eye).normalize_or_zero().dot(normal);
-        fguard::clamp(d * d * self.parms[0] + self.parms[1], 0.0, 1.0)
-    }
-
-    /// Scales a colour by factor `k`: the colour by `lerp(end, begin, k)`,
-    /// the alpha by `k`.
-    fn apply(&self, rgba: &mut [f32; 4], k: f32) {
-        let (rgb, alpha) = rgba.split_at_mut(3);
-        for ((c, b), e) in rgb.iter_mut().zip(self.begin).zip(self.end) {
-            *c *= e + (b - e) * k;
-        }
-        alpha[0] *= k;
+        let f = fguard::clamp(d * d * self.parms[0] + self.parms[1], 0.0, 1.0);
+        let tint = |c: usize| self.end[c] + (self.begin[c] - self.end[c]) * f;
+        [r * tint(0), g * tint(1), b * tint(2), a * f]
     }
 }
 
@@ -249,32 +240,20 @@ impl Trail {
         let cuts = self.cuts(now, repeat, u_shift);
         let vert = |k: u16| &def.verts[usize::from(k).min(def.verts.len() - 1)];
         for (a, b) in cuts.iter().zip(cuts.iter().skip(1)) {
-            let mean = std::array::from_fn::<f32, 4, _>(|c| 0.5 * (a.rgba[c] + b.rgba[c]));
             for &[i, j] in def.inds.as_chunks::<2>().0 {
                 let (vi, vj) = (vert(i), vert(j));
-                let corners = [
-                    a.point(vi.pos),
-                    a.point(vj.pos),
-                    b.point(vj.pos),
-                    b.point(vi.pos),
-                ];
-                let mut rgba = mean;
-                if let Some(fo) = &self.def.falloff {
-                    // The shader fades per vertex; a quad has one colour,
-                    // so it takes the factor at its centre.
-                    let normal =
-                        (a.dir(vi.normal) + a.dir(vj.normal) + b.dir(vi.normal) + b.dir(vj.normal))
-                            .normalize_or_zero();
-                    let centre = corners.iter().sum::<Vec3>() / 4.0;
-                    fo.apply(&mut rgba, fo.factor(eye, centre, normal));
-                }
-                // `u` is the first texture coordinate, along the trail
-                // (cod4-effects.md 16, the packed vertex).
+                // the index pattern splits this ring as iw3mp.exe 0x497690 does, `a_j` to `b_i`
+                let corners = [(a, vj), (b, vj), (b, vi), (a, vi)];
                 out.push(FxQuad {
                     blast: 0,
-                    verts: corners.map(|p| p.to_array()),
-                    uvs: [[a.u, vi.tex], [a.u, vj.tex], [b.u, vj.tex], [b.u, vi.tex]],
-                    rgba,
+                    verts: corners.map(|(cut, v)| cut.point(v.pos).to_array()),
+                    // `u` is the first texture coordinate, along the trail
+                    // (cod4-effects.md 16, the packed vertex).
+                    uvs: corners.map(|(cut, v)| [cut.u, v.tex]),
+                    rgba: corners.map(|(cut, v)| match &self.def.falloff {
+                        Some(fo) => fo.apply(cut.rgba, eye, cut.point(v.pos), cut.dir(v.normal)),
+                        None => cut.rgba,
+                    }),
                     shader: self.shader.clone(),
                     depth_hack: false,
                 });
@@ -376,7 +355,7 @@ mod tests {
 
     /// `smoke_geotrail_rpg`'s `gfx_smoke_trail02_godray`.
     #[test]
-    fn a_falloff_ribbon_fades_edge_on() {
+    fn a_falloff_ribbon_fades_by_the_angle_at_each_corner() {
         let el = Arc::new(Element {
             prim: Primitive::new(Kind::Particle, 0),
             atlas: Default::default(),
@@ -390,19 +369,23 @@ mod tests {
         });
         let mut t = Trail::start(el, def, "trail".into(), at(0.0), 0.0, &mut rng);
         t.advance(Some(at(100.0)), 0.1, &mut rng);
-        let alpha = |eye: Vec3| {
+        // past the two sections at the start, which have no length between them
+        let corners = |eye: Vec3| {
             let mut q = Vec::new();
             t.quads(0.1, eye, &mut q);
-            q[5].rgba[3]
+            q.iter().skip(1).map(|q| q.rgba).collect::<Vec<_>>()
         };
-        let full = {
-            let mut q = Vec::new();
-            t.quads(0.1, Vec3::new(55.0, 0.0, 1000.0), &mut q);
-            q[5].rgba[3]
-        };
-        assert!(full > 0.0);
-        assert!((alpha(Vec3::new(55.0, 0.0, 1000.0)) - full).abs() < 1e-6);
-        assert_eq!(alpha(Vec3::new(55.0, 1000.0, 0.0)), 0.0, "edge-on");
+        let above = corners(Vec3::new(55.0, 0.0, 1000.0));
+        assert!(above.iter().flatten().all(|c| c[3] > 0.89), "{above:?}");
+        let edge_on = corners(Vec3::new(55.0, 1000.0, 0.0));
+        assert!(edge_on.iter().flatten().all(|c| c[3] == 0.0), "{edge_on:?}");
+        // low over its start it fades along its length, and two quads meet in one colour
+        let low = corners(Vec3::new(0.0, 0.0, 20.0));
+        for w in low.windows(2) {
+            assert_eq!([w[0][1], w[0][2]], [w[1][0], w[1][3]]);
+        }
+        let ends = [low[0][0][3], low[low.len() - 1][1][3]];
+        assert!(ends[0] > 0.89 && ends[1] < 0.3, "{ends:?}");
     }
 
     #[test]

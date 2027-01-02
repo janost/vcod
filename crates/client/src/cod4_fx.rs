@@ -2853,7 +2853,7 @@ pub(crate) mod tests {
         assert!(reach > 0.0);
         // `gfx_smoke_trail02_godray` is an `effect_falloff` set: from the side at the trail's
         // height the flat cut is edge-on, the upright one face-on.
-        let alphas: Vec<f32> = q.iter().map(|q| q.rgba[3]).collect();
+        let alphas: Vec<f32> = q.iter().flat_map(|q| q.rgba.map(|c| c[3])).collect();
         assert!(alphas.contains(&0.0), "{alphas:?}");
         assert!(alphas.iter().any(|&a| a > 0.1), "{alphas:?}");
         fx.set_tag_bolts(&HashMap::new());
@@ -3351,8 +3351,8 @@ pub(crate) mod tests {
             sim.play(&fs, &sim::Play::at("fx/test.efx", at), 0.0);
             sim.step(0.5, 0.5, None);
             let quads = sim.build_quads(Vec3::X * 500.0, Vec3::Y, Vec3::Z, 0.5);
-            let smoke = quads.iter().find(|q| q.rgba[0] < 1.0);
-            smoke.expect("the lit smoke").rgba
+            let smoke = quads.iter().find(|q| q.rgba[0][0] < 1.0);
+            smoke.expect("the lit smoke").rgba[0]
         };
         let (plain, dark) = (first(None), first(Some([88, 80, 64])));
         let want = 1.0 + 89.0 / 255.0 * (2.0 * 90.0 / 255.0 - 1.0);
@@ -3882,7 +3882,7 @@ pub(crate) mod tests {
                 .filter_map(|q| {
                     let c = q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0;
                     let near = fires.iter().any(|f| (c - *f).truncate().length() < 250.0);
-                    near.then(|| ((c - eye).length(), q.rgba[3]))
+                    near.then(|| ((c - eye).length(), q.rgba[0][3]))
                 })
                 .collect::<Vec<_>>()
         };

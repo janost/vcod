@@ -1726,9 +1726,19 @@ material names a state for. VERIFIED (bytecode):
   back faces (9), so each side shows one of the two. VERIFIED (the instructions).
   Drawn without the cull, a trail is twice as dense as in 1.7. VERIFIED (films of
   a demo with the stock trails on moving tags).
-- vcod applies the factor once per quad, at its centre, since an `FxQuad` has
-  one colour. Trap: without it the RPG's trail draws its four cuts whole from
-  every side, as wide flat sheets.
+- The colour is a vertex's too. 0x497750 copies a section's visual state (colour
+  at +0x38) and 0x4977d0 writes that colour to each of its vertices (0x497953), so a
+  quad runs from one section's colour to the next one's. The trail's very first
+  section has alpha 0 there (0x4989dc..0x4989e6), and the lerped tail point keeps
+  the spent section's size and colour at the end of its life (0x4988a4..0x4989be,
+  0x499287). VERIFIED (the instructions). The alpha of each section of
+  `smoke_geotrail_hellfire` is a random mix of two curves, 229 and 62 at half its
+  life, so one colour a quad shows as steps of 100 units. VERIFIED (the zone, a film
+  of the stock trails in both clients).
+- vcod: `FxQuad::rgba` has a colour for each corner, and `Falloff::apply` is the
+  shader's at each. A trail's ring starts at `a_j`, so that the index pattern splits
+  it from `a_j` to `b_i` as 0x497690 does. Trap: without the falloff the RPG's trail
+  draws its four cuts whole from every side, as wide flat sheets.
 - `CG_Missile` plays the weapon's `projTrailEffect` bolted to the
   missile's `tag_fx` once an entity (the trail flag, cleared by
   `CG_ResetEntity`). INFERRED.

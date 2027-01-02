@@ -239,7 +239,8 @@ pub struct FxQuad {
     pub blast: u32,
     pub verts: [[f32; 3]; 4],
     pub uvs: [[f32; 2]; 4],
-    pub rgba: [f32; 4],
+    /// Each corner's.
+    pub rgba: [[f32; 4]; 4],
     pub shader: Arc<str>,
     /// `depthHack`: it draws in the view weapon's depth range, over the world.
     pub depth_hack: bool,
@@ -2186,7 +2187,7 @@ fn make_quad(center: Vec3, x: Vec3, y: Vec3, rgb: Vec3, alpha: f32, shader: &Arc
         blast: 0,
         verts,
         uvs,
-        rgba: [rgb.x, rgb.y, rgb.z, alpha],
+        rgba: [[rgb.x, rgb.y, rgb.z, alpha]; 4],
         shader: shader.clone(),
         depth_hack: false,
     }
@@ -2400,7 +2401,7 @@ fn push_quads<'a>(
                         blast: 0,
                         verts,
                         uvs,
-                        rgba: [rgb.x, rgb.y, rgb.z, alpha],
+                        rgba: [[rgb.x, rgb.y, rgb.z, alpha]; 4],
                         shader: shader.clone(),
                         depth_hack: p.depth_hack,
                     });
@@ -3658,7 +3659,7 @@ mod tests {
         // half-size at mid-life: 2 + (4-2)*0.5 = 3
         assert!((quad_half_x(&q[0]) - 3.0).abs() < 1e-3);
         // No `useAlpha`: the half-faded alpha scales the rgb.
-        assert_eq!(q[0].rgba, [0.5, 0.5, 0.5, 1.0]);
+        assert_eq!(q[0].rgba, [[0.5, 0.5, 0.5, 1.0]; 4]);
         s.step(0.6, 1.1, None); // past 1s life
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 1.1).is_empty());
     }
@@ -3674,7 +3675,7 @@ mod tests {
         let colour = |e: &Emitter, t: f32| {
             let mut s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
             s.step(t, f64::from(t), None);
-            s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, f64::from(t))[0].rgba
+            s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, f64::from(t))[0].rgba[0]
         };
         let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
         let rgb = [0.8804, 0.71765, 0.6196];

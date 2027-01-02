@@ -137,7 +137,7 @@ impl WorldView {
             blast: 0,
             verts: self.corners(at, size)?.map(|p| p.to_array()),
             uvs: HudQuad::UNIT_UVS,
-            rgba,
+            rgba: [rgba; 4],
             shader: material.into(),
             depth_hack: false,
         })

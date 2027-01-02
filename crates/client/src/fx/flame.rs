@@ -1314,7 +1314,7 @@ impl FlameSystem {
                         (p - up + right).to_array(),
                     ],
                     uvs: [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
-                    rgba: colour(c.kind, frac, halve),
+                    rgba: [colour(c.kind, frac, halve); 4],
                     shader: shader.clone(),
                     depth_hack: false,
                 })

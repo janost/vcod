@@ -588,7 +588,10 @@ mod tests {
                 let q = fx.build_quads(Vec3::new(-200.0, 0.0, 50.0), Vec3::Y, Vec3::Z, now);
                 for quad in &q {
                     assert!(quad.verts.iter().flatten().all(|v| v.is_finite()), "{n}");
-                    assert!(quad.rgba.iter().all(|v| (0.0..=1.0).contains(v)), "{n}");
+                    assert!(
+                        quad.rgba.iter().flatten().all(|v| (0.0..=1.0).contains(v)),
+                        "{n}"
+                    );
                 }
                 quads += q.len();
                 lights += fx.lights(Vec3::ZERO, now).len();
