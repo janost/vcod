@@ -985,6 +985,16 @@ a contact is `box.hi.z > o.z`, `box.lo.z < o.z + height` and
 `|m - o|^2 < (radius + w)^2` in the plane, all strict. VERIFIED (the
 instructions). `isTouching` runs it whichever of the two is the receiver.
 
+Under `svFlags` 0x40, a `trigger_disk`, the contact is `|m - o|^2 >= (w +
+maxs.x - 64)^2` at any height (0x8091be0..0x8091c5a; CoD4 0x817c8b4..0x817c914):
+outside the circle of its `radius`, where the link's box holds the trigger pass
+to 64 past it. VERIFIED (the instructions). Live on CoD2 1.3, a copy of
+mp_toujane with a disk of 200 for a script model (not kept): a `script_origin`
+`isTouching` it at 200 off and out to 375, not at 199 and nearer, where a
+`trigger_radius` of 200 reads the reverse. VERIFIED (the run). That the
+`"trigger"` notify follows the same contact is INFERRED. In the stock maps only
+two single player ones have a disk.
+
 VERIFIED (live, CoD2 1.3 on mp_toujane, CoD4 1.7 on mp_countdown, the same
 answers; the probe is not kept): `spawn("trigger_radius", origin, flags, radius,
 height)` at an offset from a standing player.

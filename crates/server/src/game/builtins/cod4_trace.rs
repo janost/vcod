@@ -14,11 +14,13 @@ use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::clip::Cod4Clip;
+use crate::game::cod4::corpse::EF_FRESH;
 use crate::game::cod4::radius::world_clear;
 use crate::game::combat::{Attacker, Pass};
 use crate::game::host::GameHost;
 use vcod_common::contents::MASK_SIGHT;
 use vcod_common::contents::cod4::MASK_SHOT;
+use vcod_common::net::msg::EsField;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("bullettrace", bullet_trace),
@@ -28,7 +30,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 
 /// A clone's `r.contents` (`PlayerCmd_ClonePlayer`, 0x80ad1d8): its 0x4000
 /// stays in [`MASK_SHOT`] without `hitCharacters`, so the bullet traces
-/// meet a corpse either way (cod4-collision.md 3.4.1.7).
+/// meet a fresh corpse either way (cod4-collision.md 3.4.1.7).
 const CONTENTS_CLONE: u32 = 0x400_4000;
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
@@ -230,10 +232,16 @@ fn sight_body(host: &GameHost, start: Vec3, end: Vec3, pass: Pass, mask: u32) ->
 
 /// The body queue's clones `mask` meets, where their moves left them, each
 /// the box `clonePlayer` copied off the live body (cod4-combat.md 5.2).
+/// `BodyEnd` takes 0x4000 off them with the fresh bit (5.3).
 fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
     if mask & CONTENTS_CLONE == 0 {
         return Vec::new();
     }
+    let p = &crate::game::cod4::COD4_HOST_PROTO;
+    let fresh = |n: u32| {
+        let flags = host.bodies.body(n).map(|b| b.state.get(p, EsField::EFlags));
+        flags.is_some_and(|f| f & EF_FRESH != 0)
+    };
     let body =
         |(entity, c): (u32, &crate::game::bodies::BodyMove)| crate::game::cod4::clip::Body4 {
             entity,
@@ -243,7 +251,8 @@ fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
             contents: CONTENTS_CLONE,
             owner: None,
         };
-    host.bodies.corpses().map(body).collect()
+    let corpses = host.bodies.corpses().filter(|&(n, _)| fresh(n));
+    corpses.map(body).collect()
 }
 
 /// One script trace's inputs: the segment, the mask and the entity it
@@ -835,8 +844,10 @@ PROBE pass done";
         let p = &crate::game::cod4::COD4_HOST_PROTO;
         rt.with_host(|host, cx| {
             // The clone's slot, its move state set for the `corpse_` rows only.
-            let e = vcod_common::net::msg::EntityState::null(p);
-            assert_eq!(host.bodies.push_raw(e, 0, p, None), clone.entity);
+            let mut e = vcod_common::net::msg::EntityState::null(p);
+            e.set(p, EsField::EFlags, EF_FRESH);
+            let think = Some((EF_FRESH, 1_000));
+            assert_eq!(host.bodies.push_raw(e, 0, p, think), clone.entity);
             let mut bad = Vec::new();
             let rows = vcod_cod4::testing::body_passed_rows(GSC);
             assert_eq!(rows.len(), 56);
@@ -871,6 +882,25 @@ PROBE pass done";
                 bad.len(),
                 bad.join("\n")
             );
+            // `BodyEnd` takes the clone out of the bullet mask, where it still lies.
+            let corpse = crate::game::bodies::BodyMove {
+                origin: clone.origin,
+                maxs: clone.maxs,
+                anim: None,
+            };
+            let (from, to) = (
+                clone.origin + Vec3::new(-100.0, 0.0, 35.0),
+                clone.origin + Vec3::new(100.0, 0.0, 35.0),
+            );
+            let mut met = |now: i32| {
+                host.bodies.run_think(clone.entity, now, p);
+                host.bodies.body_mut(clone.entity).unwrap().moving = Some(corpse);
+                locational4(host, cx, from, to, NONE, MASK_SHOT)
+                    .unwrap()
+                    .entity_num
+            };
+            assert_eq!(met(999), clone.entity, "a fresh clone");
+            assert_eq!(met(1_000), NONE, "past BodyEnd");
         });
     }
 }
