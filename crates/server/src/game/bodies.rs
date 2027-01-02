@@ -798,6 +798,8 @@ mod tests {
         let seated = EF_IN_VEHICLE_V22 | EF_HULL_VIEW_V22;
         dead.set(p, EsField::EFlags, seated);
         q.push(dead, Some(4), 1000, DEAD_HEIGHT, p);
+        let flags = |q: &BodyQueue| q.entities().next().unwrap().1.get(p, EsField::EFlags);
+        assert_eq!(flags(&q) & seated, EF_HULL_VIEW_V22, "the clone");
         let mut released = dying(p, 4);
         set(&mut released, "pos.trBase[0]", -40.0);
         set(&mut released, "pos.trBase[1]", 0.0);
@@ -807,7 +809,7 @@ mod tests {
         let body = q.entities().next().unwrap().1;
         assert_eq!(body.origin(p)[..2], [32.0, 16.0]);
         assert_eq!(body.field_f32(p, "apos.trBase[1]"), 90.0);
-        assert_eq!(body.get(p, EsField::EFlags) & seated, EF_HULL_VIEW_V22);
+        assert_eq!(flags(&q) & seated, EF_HULL_VIEW_V22, "once refreshed");
         assert_eq!(body.field_i32(p, "legsAnim"), 18);
     }
 
