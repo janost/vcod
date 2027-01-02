@@ -60,7 +60,7 @@ pub(super) fn compass_friend(
             return None;
         }
         let link = links[n].get_or_insert_with(|| {
-            let e = other.to_entity(p, n, c.last_processed_st);
+            let e = other.to_entity(p, n, c.level.last_processed_st);
             crate::world::entity_link(vis, &e, time, p)
         });
         let at = || *viewer.get_or_init(|| crate::world::Viewer::at(vis, eye));
@@ -120,7 +120,11 @@ impl Server {
                 |slot| {
                     let zombie = zombies.get(slot).and_then(Option::as_ref);
                     let c = clients.get(slot)?.as_ref().or(zombie)?;
-                    Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
+                    Some(
+                        c.sim
+                            .as_ref()?
+                            .to_entity(proto, slot, c.level.last_processed_st),
+                    )
                 },
                 proto,
             );
@@ -192,7 +196,11 @@ impl Server {
                     .map(|(_, e)| e.clone());
                 if sim.linked() {
                     let mut e = copied.unwrap_or_else(|| {
-                        sim.to_entity(self.game.proto, i, c.as_ref().unwrap().last_processed_st)
+                        sim.to_entity(
+                            self.game.proto,
+                            i,
+                            c.as_ref().unwrap().level.last_processed_st,
+                        )
                     });
                     // Killed after its end frame copied it, its session
                     // still `playing` there: the corpse relink still lands.
@@ -322,7 +330,7 @@ impl Server {
             .map(|(slot, c)| {
                 let c = c.as_ref()?;
                 let sim = c.sim.as_ref().filter(|s| s.own_view)?;
-                Some(sim.to_wire(self.game.proto, slot as i32, c.last_processed_st))
+                Some(sim.to_wire(self.game.proto, slot as i32, c.level.last_processed_st))
             })
             .collect();
         let follow_frames: Vec<Option<FollowFrame>> = (0..self.core.clients.len())
@@ -340,7 +348,7 @@ impl Server {
                         let tc = self.core.clients.get(t)?.as_ref()?;
                         let ts = tc.sim.as_ref()?;
                         let mut ps = wires[t].clone().unwrap_or_else(|| {
-                            ts.to_wire(self.game.proto, t as i32, tc.last_processed_st)
+                            ts.to_wire(self.game.proto, t as i32, tc.level.last_processed_st)
                         });
                         if let Some(last) = ts.end_frame_wire.as_ref() {
                             // `CheckTeamStatus` runs after every end frame, the follower's copy too.
@@ -476,7 +484,7 @@ impl Server {
             // Exactly the last cmd the sim consumed: the client replays
             // everything past it (protocol-1.1.md).
             c.link.was_active = true;
-            let command_time = c.last_processed_st;
+            let command_time = c.level.last_processed_st;
             let message_num = c.link.netchan.outgoing_sequence;
             // The frame's `ps.clientNum`, which the single-client flags test
             // against and whose entity the frame leaves out.
@@ -574,7 +582,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
 
             // The last acked frame, if still in the ring and within the byte-wide deltaNum.
             // No margin of 3 as retail's: both rings read a slot before it is overwritten.
-            let base = u32::try_from(c.delta_message)
+            let base = u32::try_from(c.gamestate.delta_message)
                 .ok()
                 .and_then(|n| c.sent_frame(n))
                 .filter(|b| {
@@ -605,7 +613,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                 // A client replays every usercmd newer than `ps.commandTime`: at a `lead`
                 // of zero or less it has none. Retail's runs 0..34 ms (protocol-1.1.md).
                 let lead = self.core.sv_time_ms - command_time;
-                let queued = c.pending.len();
+                let queued = c.level.pending.len();
                 let m = moved.get(slot).copied().unwrap_or_default();
                 let processed = m.processed;
                 let span = match (m.first_cmd_st, m.last_cmd_st) {
@@ -678,7 +686,7 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
                 let sim = c.sim.as_ref().filter(|s| s.own_view)?;
                 let wire = sim.end_frame_wire.as_ref().filter(|_| sent);
                 let mut ps = wire.cloned().unwrap_or_else(|| {
-                    sim.to_wire(self.game.proto, slot as i32, c.last_processed_st)
+                    sim.to_wire(self.game.proto, slot as i32, c.level.last_processed_st)
                 });
                 if let Some(rt) = self.game.module.script.as_mut() {
                     let team = rt.client_team(slot).wire();
@@ -734,7 +742,7 @@ mod tests {
             .iter()
             .flatten()
             .filter(|c| c.is_bot())
-            .flat_map(|c| c.pending.iter().map(|q| q.packet))
+            .flat_map(|c| c.level.pending.iter().map(|q| q.packet))
             .collect();
         assert!(packets.len() >= 3, "every bot queued a cmd: {packets:?}");
         assert!(packets.iter().all(|&p| p == before + 1), "{packets:?}");

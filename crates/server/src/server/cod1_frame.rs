@@ -38,8 +38,10 @@ impl Cod1Module {
             for (slot, c) in clients.iter().enumerate() {
                 if let Some(c) = c {
                     let mirror = &mut rt.host.clients[slot];
-                    mirror.buttons = moved[slot].last_buttons.unwrap_or(c.last_cmd.buttons);
-                    mirror.last_cmd = c.last_cmd;
+                    mirror.buttons = moved[slot]
+                        .last_buttons
+                        .unwrap_or(c.gamestate.last_cmd.buttons);
+                    mirror.last_cmd = c.gamestate.last_cmd;
                 }
             }
             // `addTestClient` can run on any script entry (a load's settle
@@ -95,8 +97,8 @@ impl Cod1Module {
                 };
                 // The client's own angles: `spawn_delta_angles` subtracts them,
                 // so a spectator who looked around is not turned.
-                let cmd_angles = c.last_cmd.angles;
-                let last_cmd = c.last_cmd;
+                let cmd_angles = c.gamestate.last_cmd.angles;
+                let last_cmd = c.gamestate.last_cmd;
                 let Some(sim) = c.sim.as_mut() else {
                     continue;
                 };
@@ -192,7 +194,7 @@ impl Cod1Module {
                 // The spawn's own think runs a player or a spectator up to
                 // the frame's clock; the intermission arm runs no pmove.
                 if s.mode != SpawnMode::Intermission {
-                    c.last_processed_st = sv_time_ms;
+                    c.level.last_processed_st = sv_time_ms;
                 }
             }
             // The machine's own switches first, or the mirror below starts the
@@ -705,7 +707,8 @@ impl Cod1Module {
                         continue;
                     };
                     let from = from as usize;
-                    if c.last_cmd.wbuttons & vcod_common::net::msg::WBUTTON_IN_FLAME_V22 == 0
+                    if c.gamestate.last_cmd.wbuttons & vcod_common::net::msg::WBUTTON_IN_FLAME_V22
+                        == 0
                         || sv_time_ms - FLAME_REPORT_MS >= at
                         || clients.get(from).and_then(Option::as_ref).is_none()
                     {
@@ -764,8 +767,10 @@ impl Cod1Module {
                 let buttons = moved
                     .get(slot)
                     .and_then(|m| m.last_buttons)
-                    .unwrap_or(c.last_cmd.buttons);
-                let Some(sim) = c.sim.as_mut() else { continue };
+                    .unwrap_or(c.gamestate.last_cmd.buttons);
+                let Some(sim) = c.sim.as_mut() else {
+                    continue;
+                };
                 crate::tick_trace::step!("ClientEndFrame aim slot {slot}");
                 let mirror = &mut rt.host.clients[slot];
                 mirror.pm_type = sim.wire_pm_type();
@@ -806,7 +811,7 @@ impl Cod1Module {
                 sim.commit_pose(
                     crate::spectate::EndFrame {
                         frametime_ms: FRAME_MS,
-                        command_time: c.last_processed_st,
+                        command_time: c.level.last_processed_st,
                         now_ms: sv_time_ms,
                         client_num: slot as i32,
                     },
@@ -831,7 +836,7 @@ impl Cod1Module {
                     rt.host.clients[slot].dobj = sim.dobj(slot);
                 }
                 sim.end_frame_entity = sim.linked().then(|| {
-                    let e = sim.to_entity(proto, slot, c.last_processed_st);
+                    let e = sim.to_entity(proto, slot, c.level.last_processed_st);
                     (sv_time_ms, e)
                 });
                 let Some(shot) = shot else {

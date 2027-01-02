@@ -48,7 +48,7 @@ fn zombie_message(
     c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
     let message_num = c.link.netchan.outgoing_sequence;
     let ps = fresh.clone().unwrap_or_else(|| {
-        c.frames[message_num as usize % crate::client::SV_PACKET_BACKUP]
+        c.level.frames[message_num as usize % crate::client::SV_PACKET_BACKUP]
             .as_ref()
             .map_or_else(|| msg::PlayerState::null(proto), |f| f.ps.clone())
     });
@@ -83,9 +83,7 @@ impl Server {
         c.state = ClientState::Primed;
         // The client restarts its usercmd chain on every gamestate it
         // receives, so the base it deltas against restarts here too.
-        c.last_cmd = NULL_USERCMD;
-        c.delta_message = -1;
-        c.gamestate_message_num = i64::from(c.link.netchan.outgoing_sequence);
+        c.gamestate = SentGamestate::new(c.link.netchan.outgoing_sequence.into());
         let mut w = MsgWriter::new();
         write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
         c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
@@ -514,8 +512,8 @@ impl Server {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
         sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(proto);
         client.sim = Some(sim);
-        client.last_processed_st = sv_time_ms;
-        client.last_usercmd_st = sv_time_ms;
+        client.level.last_processed_st = sv_time_ms;
+        client.level.last_usercmd_st = sv_time_ms;
         log::info!("client {slot} {name:?} connected (test client)");
         *entry = Some(client);
     }

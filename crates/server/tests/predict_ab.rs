@@ -84,7 +84,7 @@ struct Run<'a> {
     /// The other players, the same on both sides; the sim is client 0.
     bodies: Vec<Body>,
     weapons: &'a [Option<WeaponDef>],
-    /// `c.last_processed_st`: the server's clock for this client.
+    /// `c.level.last_processed_st`: the server's clock for this client.
     st: i32,
     last_cmd: UserCmd,
     /// Current view in ANGLE2SHORT units, pitch and yaw.

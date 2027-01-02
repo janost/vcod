@@ -122,7 +122,7 @@ impl Server {
             let answered = if restarted {
                 c.state == ClientState::Primed
             } else {
-                i64::from(m.message_ack) > c.gamestate_message_num
+                i64::from(m.message_ack) > c.gamestate.message
             };
             if !answered {
                 return;
@@ -139,14 +139,14 @@ impl Server {
             return;
         }
 
-        let base = c.last_cmd;
+        let base = c.gamestate.last_cmd;
         let Some((ops, last_cmd)) = self.parse_client_ops(c, &m, base) else {
             log::debug!("client {slot}: message from {from} does not decode");
             return;
         };
         // The new delta base commits before any op runs; a message that fails
         // to decode left it alone above.
-        self.core.clients[slot].as_mut().unwrap().last_cmd = last_cmd;
+        self.core.clients[slot].as_mut().unwrap().gamestate.last_cmd = last_cmd;
         let c = self.core.clients[slot].as_mut().unwrap();
         c.accept(&m, from, now, sv_time_ms);
         if c.state != ClientState::Connected {
@@ -187,7 +187,7 @@ impl Server {
                     }
                     // `SV_UserMove` sets `deltaMessage` before anything else.
                     let c = self.core.clients[slot].as_mut().unwrap();
-                    c.delta_message = if delta { c.message_ack } else { -1 };
+                    c.gamestate.delta_message = if delta { c.message_ack } else { -1 };
                     self.user_move(slot, cmds);
                 }
             }
@@ -486,7 +486,11 @@ impl Server {
             "kill" => {
                 let packet = self.game.packet_seq;
                 if let Some(c) = self.core.clients[slot].as_mut()
-                    && !c.commands_at.iter().any(|(_, k)| *k == PacketCommand::Kill)
+                    && !c
+                        .level
+                        .commands_at
+                        .iter()
+                        .any(|(_, k)| *k == PacketCommand::Kill)
                 {
                     c.queue_command(packet, PacketCommand::Kill);
                 }
@@ -570,10 +574,11 @@ impl Server {
             return;
         };
         c.stamp_acked(acked);
-        c.pending
+        c.level
+            .pending
             .extend(cmds.into_iter().map(|cmd| QueuedCmd { packet, cmd }));
-        let excess = c.pending.len().saturating_sub(MAX_PENDING_CMDS);
-        c.pending.drain(..excess);
+        let excess = c.level.pending.len().saturating_sub(MAX_PENDING_CMDS);
+        c.level.pending.drain(..excess);
     }
 
     /// `SV_ExecuteClientMessage` (0x80872ec) once a message's client
@@ -1307,7 +1312,7 @@ mod tests {
         let c = sv.core.clients[0].as_ref().unwrap();
         assert_eq!(c.link.last_client_command, last + 1000);
         assert_eq!(
-            c.commands_at.len(),
+            c.level.commands_at.len(),
             usize::from(crate::engine::commands::GAME_COMMANDS_PER_FRAME)
         );
     }

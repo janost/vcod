@@ -107,7 +107,7 @@ impl Bare for Cod1Player {
         build_connect(userinfo)
     }
     fn waiting(c: &Client<Self>) -> usize {
-        c.pending.len()
+        c.level.pending.len()
     }
 }
 

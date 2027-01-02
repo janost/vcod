@@ -183,7 +183,11 @@ impl Server {
                 continue;
             };
             let name = c.link.raw_name().to_string();
-            c.reset_for_level();
+            // Back to `CS_CONNECTED`, the netchan and both reliable rings kept.
+            c.state = ClientState::Connected;
+            c.gamestate = SentGamestate::new(-1);
+            c.level = ClientLevel::default();
+            c.sim = None;
             if let Some(rt) = self.game.module.script.as_mut() {
                 rt.reconnect_client(slot, name);
             }
@@ -443,8 +447,9 @@ impl Server {
             };
             let was_active = c.state == ClientState::Active;
             let name = c.link.raw_name().to_string();
-            let entering = c.last_cmd;
-            c.reset_for_restart();
+            let entering = c.gamestate.last_cmd;
+            c.level = ClientLevel::default();
+            c.sim = None;
             // Guarded: a client a ring behind is dropped. 1.5 and UO send `B`
             // for a restart that drops `pers[]` (UO 0x8088325), 1.1 always `n`.
             let restart = if save_persist {

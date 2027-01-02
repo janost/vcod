@@ -339,8 +339,9 @@ It is in the engine.
 
 - `Server::spawn_server` (`crates/server/src/server/map_cycle.rs`) carries the
   list: `snap_flag_server_bit` is step 13, the `loadingnewmap` out-of-band
-  step 3, and `Client::reset_for_level` (`crates/server/src/client.rs`) is
-  step 22's effect on each surviving client.
+  step 3, and the new `ClientLevel` and `SentGamestate`
+  (`crates/server/src/client.rs`) are step 22's effect on each surviving
+  client.
 - 3.1's negative is kept by the caller set, not a gate inside one function:
   `send_configstring_update` sends whatever it is handed,
   `broadcast_configstring_changes`, which a client's message runs (a frame's
@@ -571,7 +572,7 @@ message unread for every other state.
   and the hit-location table are not re-read, since a restart changes
   neither the paks nor the map.
 - Retail's restart has no baseline pass, and vcod's has none either.
-- `EF_TELEPORT_BIT` does not cross `Client::reset_for_restart`: step 11
+- `EF_TELEPORT_BIT` does not cross a restart, which drops the `sim`: step 11
   rebuilds `ClientSim` (`crates/server/src/spectate.rs`) through
   `enter_world`, the new one starts with the bit clear, and the incoming
   level's first spawn flips it to 24. VERIFIED, the retail round-restart
