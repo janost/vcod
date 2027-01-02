@@ -14,13 +14,11 @@ use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::clip::Cod4Clip;
-use crate::game::cod4::corpse::EF_FRESH;
 use crate::game::cod4::radius::world_clear;
 use crate::game::combat::{Attacker, Pass};
 use crate::game::host::GameHost;
 use vcod_common::contents::MASK_SIGHT;
 use vcod_common::contents::cod4::MASK_SHOT;
-use vcod_common::net::msg::EsField;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("bullettrace", bullet_trace),
@@ -232,16 +230,11 @@ fn sight_body(host: &GameHost, start: Vec3, end: Vec3, pass: Pass, mask: u32) ->
 
 /// The body queue's clones `mask` meets, where their moves left them, each
 /// the box `clonePlayer` copied off the live body (cod4-combat.md 5.2).
-/// `BodyEnd` takes 0x4000 off them with the fresh bit (5.3).
+/// `BodyEnd` takes 0x4000 off them (5.3).
 fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
     if mask & CONTENTS_CLONE == 0 {
         return Vec::new();
     }
-    let p = &crate::game::cod4::COD4_HOST_PROTO;
-    let fresh = |n: u32| {
-        let flags = host.bodies.body(n).map(|b| b.state.get(p, EsField::EFlags));
-        flags.is_some_and(|f| f & EF_FRESH != 0)
-    };
     let body =
         |(entity, c): (u32, &crate::game::bodies::BodyMove)| crate::game::cod4::clip::Body4 {
             entity,
@@ -251,8 +244,7 @@ fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
             contents: CONTENTS_CLONE,
             owner: None,
         };
-    let corpses = host.bodies.corpses().filter(|&(n, _)| fresh(n));
-    corpses.map(body).collect()
+    host.bodies.fresh_corpses().map(body).collect()
 }
 
 /// One script trace's inputs: the segment, the mask and the entity it
@@ -402,7 +394,9 @@ mod tests {
     static SIGHT_PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/sight_face");
 
+    use crate::game::cod4::corpse::EF_FRESH;
     use crate::game::cod4::level::{Cod4Level, probe_level};
+    use vcod_common::net::msg::EsField;
 
     /// `level`'s log lines that start with `key`, once its probe is done.
     fn probe_lines(mut level: Cod4Level, key: &str) -> Vec<String> {

@@ -170,6 +170,15 @@ pub(super) struct Side {
 }
 
 impl Side {
+    /// Retail's draw at each of his deaths (`Cod2HostState::death_pins`).
+    pub(super) fn death_anims(&self) -> std::collections::VecDeque<i32> {
+        let dead = |s: &Snap| word(&s.ps, "pm_type") >= 6;
+        let deaths = (self.snaps.windows(2)).filter(|w| !dead(&w[0]) && dead(&w[1]));
+        deaths
+            .map(|w| word(&w[1].ps, "legsAnim") as i32 & !vcod_cod2::pmove::anim::ANIM_TOGGLEBIT)
+            .collect()
+    }
+
     pub(super) fn at(&self, time: i32) -> Option<&Snap> {
         self.snaps.iter().find(|s| s.time == time)
     }

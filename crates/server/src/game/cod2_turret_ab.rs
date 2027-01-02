@@ -14,6 +14,7 @@ use vcod_gsc::EntId;
 
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_combat_ab::{Capture, Side, Snap, parse, weapon_from_wire};
+use crate::server::MAX_CLIENTS;
 
 /// One retail capture beside `probe_turret.gsc`: the gun it mans, retail's number and where it
 /// stands. The gametype's cvars come off the capture's header.
@@ -353,6 +354,12 @@ fn marks(log: &[String]) -> BTreeMap<i32, [Vec3; 3]> {
 
 fn replay(fx: &Fixture) -> Option<Tally> {
     let (mut level, gun, runs, mut done) = spawned(fx)?;
+    // A man who respawns over his corpse is put where its death anim lets the trace fall.
+    let pins = &mut level.rt.host.cod2_mut().death_pins;
+    pins.resize_with(MAX_CLIENTS, Default::default);
+    for run in &runs {
+        pins[run.slot] = run.side.death_anims();
+    }
     let mut t = Tally::default();
     let main = runs.last().unwrap();
     let mut now = main.side.snaps[0].time;
