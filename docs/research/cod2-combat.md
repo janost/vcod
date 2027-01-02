@@ -1927,7 +1927,9 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   `(int)vectoyaw(vDir) - (int)viewYaw` (the yaw wrapped into 0..360): two
   truncations and an int subtraction. The Mac build subtracts in float.
   VERIFIED, the lnxded decompile and the captures (181 where the float
-  subtraction gives 180).
+  subtraction gives 180). A suicide runs `player_die` alone and leaves the
+  flinch and the damage timer as they were. VERIFIED (a recording off retail's
+  server: 0 after one).
 - `Player_UpdateLookAtEntity` (Mac 0x1cd1d4) clears `pm_flags` 0x300000,
   then traces 15000 units (rodata 0x326400) along the view under mask
   0x22802801. A playing body met there sets 0x100000 for a teammate
