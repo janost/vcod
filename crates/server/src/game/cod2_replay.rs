@@ -218,6 +218,23 @@ pub(super) fn eword(e: &[u32; ENTITY_FIELDS], name: &str) -> u32 {
     e[field_index(&ENTITY_STATE_FIELDS, name)]
 }
 
+/// Each `(x, y, z)` of a log line.
+pub(super) fn vectors(line: &str) -> Vec<Vec3> {
+    line.split('(')
+        .skip(1)
+        .map(|v| {
+            let n: Vec<f32> = v
+                .split(')')
+                .next()
+                .unwrap()
+                .split(',')
+                .map(|x| x.trim().parse().unwrap())
+                .collect();
+            Vec3::new(n[0], n[1], n[2])
+        })
+        .collect()
+}
+
 /// A `PROBE damage` / `PROBE killed` line split into its words and its
 /// vectors.
 pub(super) fn probe_parts(line: &str) -> (Vec<String>, Vec<Vec3>) {
