@@ -2064,17 +2064,10 @@ impl Cod2Level {
         }
     }
 
-    /// An entity number for a missile at `origin`: `G_Spawn` with classname `grenade`,
-    /// which the object table's wire pass leaves to [`Self::missile_entities`].
+    /// A missile's entity at `origin`, which [`Self::missile_entities`] sends.
     fn spawn_missile_entity(&mut self, origin: Vec3) -> Option<EntId> {
         self.rt.with_host(|h, cx| {
-            let id = h.ents.spawn(cx).ok()?;
-            if let crate::game::fields::Route::Engine { slot, .. } =
-                crate::game::fields::route_entity("classname")
-                && let Some(e) = h.ents.get_mut(id)
-            {
-                e.engine[slot] = Value::String(cx.intern_exact("grenade"));
-            }
+            let id = h.ents.spawn_classed(cx, "grenade").ok()?;
             set_origin(h, cx, id, origin);
             Some(id)
         })

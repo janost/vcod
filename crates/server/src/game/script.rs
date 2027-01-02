@@ -406,19 +406,8 @@ impl ScriptRuntime {
         };
         let host = &mut self.host;
         let spawned = self.vm.with_cx(|cx| {
-            let id = host.ents.spawn(cx)?;
-            if let crate::game::fields::Route::Engine { slot, .. } =
-                crate::game::fields::route_entity("classname")
-                && let Some(e) = host.ents.get_mut(id)
-            {
-                e.engine[slot] = Value::String(cx.intern_exact("rocket"));
-            }
-            if let crate::game::fields::Route::Engine { slot, .. } =
-                crate::game::fields::route_entity("origin")
-                && let Some(e) = host.ents.get_mut(id)
-            {
-                e.engine[slot] = Value::Vector(at.to_array());
-            }
+            let id = host.ents.spawn_classed(cx, "rocket")?;
+            crate::game::missile::set_script_origin(&mut host.ents, id, at);
             Ok::<_, vcod_gsc::ErrorKind>(id)
         });
         let id = match spawned {

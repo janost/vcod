@@ -515,6 +515,18 @@ impl ObjectTable {
         Ok(self.place(cx, n))
     }
 
+    /// A missile's or a barrage's entity, with the classname a script's `getEntArray` looks for.
+    /// `crate::game::wire` puts nothing on the wire for it, so it is not sent twice.
+    pub fn spawn_classed(&mut self, cx: &mut Cx, classname: &str) -> Result<EntId, ErrorKind> {
+        let id = self.spawn(cx)?;
+        if let Route::Engine { slot, .. } = crate::game::fields::route_entity("classname")
+            && let Some(e) = self.get_mut(id)
+        {
+            e.engine[slot] = Value::String(cx.intern_exact(classname));
+        }
+        Ok(id)
+    }
+
     /// [`Self::spawn`] and [`Self::free`] at once, for a map entity whose spawn function only frees
     /// it: no script runs between the two, so only the number's move shows.
     pub fn spawn_freed(&mut self) -> Result<(), ErrorKind> {
