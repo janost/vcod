@@ -1906,7 +1906,7 @@ kar98k rounds from 1340 that meet a wall, a killing head shot
   words, `pm_flags`, `pm_time` and velocity, the shooter's weapon words
   and rounds, the event entities and the missiles.
 
-All match where `GAPS` does not name a row. VERIFIED, the gate.
+All match. VERIFIED, the gate.
 
 - `P_DamageFeedback` (Mac 0x1a3366), from `ClientEndFrame` (0x1a47a8)
   after `Player_UpdateLookAtEntity` and once `gclient+0x2810` has taken
@@ -2199,7 +2199,7 @@ the target's bones and logs where they stand every frame from 8500 to
   normal retail's does: the blast, its damage and the target's words
   after it match. The flight after the body is off only in the last bits
   of `trBase` (81.89673 against 81.896774 at 10050, before the pose and
-  the walk below) and `trDelta` (6e-5 at most; `GAPS`). VERIFIED, `hit-throw`'s frames
+  the walk below) and `trDelta` (6e-5 at most). VERIFIED, `hit-throw`'s frames
   (`COMBAT_MISSILES=hit-throw`). Posed in retail's arithmetic
   (cod2-player-anims.md 11), `trDelta[2]` goes wrong in 3 rows where it
   went in 6, the rest as they were. VERIFIED, the gate. With the body's

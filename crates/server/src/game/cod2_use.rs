@@ -492,7 +492,7 @@ mod tests {
             f.frame();
             let mp40 = mp40 as i32;
             let gun_weapon = f.level.gun_keys(gun).unwrap().weapon as i32;
-            let hint = |f: &crate::game::cod2_fight::Fight| {
+            let hint = |f: &crate::game::cod2_replay::Drive| {
                 let g = f.level.players[0].as_ref().unwrap().gunner;
                 (g.hint, g.hint_string, g.hint_ent)
             };
@@ -549,7 +549,7 @@ mod tests {
             return;
         };
         use vcod_cod2::pmove::weapon::wpf::RELOAD_REQUEST;
-        let flags = |f: &crate::game::cod2_fight::Fight| {
+        let flags = |f: &crate::game::cod2_replay::Drive| {
             f.level.players[0].as_ref().unwrap().ps.pm_flags & RELOAD_REQUEST
         };
         assert_eq!(f.level.players[0].as_ref().unwrap().gunner.hint_ent, None);

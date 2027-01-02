@@ -4,8 +4,7 @@
 
 use std::rc::Rc;
 
-use crate::game::cod2::Cod2Level;
-use crate::game::script::MenuRef;
+use crate::game::cod2_replay::Drive;
 use vcod_common::pk3::Pk3Fs;
 
 pub(crate) const GAMETYPES: [&str; 5] = ["dm", "tdm", "sd", "ctf", "hq"];
@@ -37,120 +36,6 @@ pub(crate) fn stock_maps(fs: &Pk3Fs) -> Vec<String> {
     maps
 }
 
-/// The menu a stock weapon menu's first rifle answers.
-fn rifle(menu: &str) -> &'static str {
-    match menu {
-        "weapon_american" => "m1garand_mp",
-        "weapon_british" => "enfield_mp",
-        "weapon_russian" => "mosin_nagant_mp",
-        _ => "kar98k_mp",
-    }
-}
-
-/// A level and its clock, driven one 50 ms frame at a time with a cmd per
-/// joined client per frame.
-pub(crate) struct Drive {
-    pub level: Cod2Level,
-    pub now: i32,
-    pub slots: usize,
-    /// Each slot's forward move.
-    pub forward: Vec<i8>,
-}
-
-impl Drive {
-    pub fn load(fs: Rc<Pk3Fs>, map: &str, gametype: &str, set: &[(&str, &str)]) -> Drive {
-        // `developer 0`, the server's default: a runtime error ends only
-        // its instruction (still listed in `aborts`), as retail's does.
-        let mut cvars = crate::cvars::Cvars::new();
-        for (k, v) in set {
-            cvars.set(k, v);
-        }
-        let level = Cod2Level::load(fs, map, gametype, cvars, 0)
-            .unwrap_or_else(|e| panic!("{map} {gametype}: {e:#}"));
-        Drive {
-            level,
-            now: 0,
-            slots: 0,
-            forward: Vec::new(),
-        }
-    }
-
-    pub fn frame(&mut self) {
-        self.now += 50;
-        for slot in 0..self.slots {
-            let cmd = vcod_cod2::net::UserCmd2 {
-                server_time: self.now,
-                forward_move: self.forward[slot],
-                angles: [0, (self.now * 8 + slot as i32 * 20000) & 0xffff, 0],
-                ..Default::default()
-            };
-            self.level.client_think(slot, &cmd);
-        }
-        self.level.run_frame(self.now);
-    }
-
-    pub fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            self.frame();
-        }
-    }
-
-    /// The menus the level precached (configstrings from 1246).
-    fn menus(&self) -> Vec<String> {
-        let cs = self.level.rt.configstrings();
-        (1246..1246 + 32)
-            .map(|i| cs[i].clone())
-            .filter(|s| !s.is_empty())
-            .collect()
-    }
-
-    /// Two clients connect, begin, pick `allies` and `axis` off the team
-    /// menu and the first rifle off their weapon menu.
-    pub fn join_two(&mut self) {
-        self.slots = 2;
-        self.forward = vec![0; 2];
-        self.level.connect(0, "a");
-        self.level.connect(1, "b");
-        self.frame();
-        self.level.begin(0);
-        self.level.begin(1);
-        self.frame();
-        let menus = self.menus();
-        let team = menus
-            .iter()
-            .find(|m| m.starts_with("team_"))
-            .cloned()
-            .expect("a team menu");
-        for (slot, t) in ["allies", "axis"].into_iter().enumerate() {
-            self.level
-                .rt
-                .menu_response(slot, &MenuRef::Name(team.clone()), t);
-        }
-        self.frames(4);
-        let weapon_menus: Vec<&String> =
-            menus.iter().filter(|m| m.starts_with("weapon_")).collect();
-        for slot in 0..2 {
-            let menu = weapon_menus.get(slot).copied().cloned().unwrap_or_default();
-            self.level
-                .rt
-                .menu_response(slot, &MenuRef::Name(menu.clone()), rifle(&menu));
-        }
-        self.frames(4);
-    }
-
-    /// The script errors the level raised.
-    pub fn aborts(&self) -> Vec<String> {
-        self.level.rt.aborts()
-    }
-
-    pub fn session(&mut self, slot: usize) -> String {
-        self.level
-            .rt
-            .client_field(slot, "sessionstate")
-            .unwrap_or_default()
-    }
-}
-
 /// One gametype on one map: `Err` names what failed.
 fn census_one(fs: &Rc<Pk3Fs>, map: &str, gametype: &str, secs: usize) -> Result<(), String> {
     let bytes = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
@@ -167,11 +52,11 @@ fn census_one(fs: &Rc<Pk3Fs>, map: &str, gametype: &str, secs: usize) -> Result<
     if !left.is_empty() {
         return Err(format!("unanswered {left:?}"));
     }
-    d.join_two();
+    d.join(&[("a", Some("allies")), ("b", Some("axis"))]);
     let mut errs = Vec::new();
     for slot in 0..2 {
-        if d.session(slot) != "playing" {
-            errs.push(format!("slot {slot} {}", d.session(slot)));
+        if d.field(slot, "sessionstate") != "playing" {
+            errs.push(format!("slot {slot} {}", d.field(slot, "sessionstate")));
             continue;
         }
         let o = d.level.players[slot].as_ref().unwrap().ps.origin;
@@ -183,9 +68,9 @@ fn census_one(fs: &Rc<Pk3Fs>, map: &str, gametype: &str, secs: usize) -> Result<
             errs.push(format!("slot {slot} spawned at {o} on no spawn point"));
         }
     }
-    d.forward = vec![127; 2];
+    d.forward = [127; 2];
     d.frames(secs * 20);
-    let aborts = d.aborts();
+    let aborts = d.level.rt.aborts();
     if !aborts.is_empty() {
         errs.push(aborts.join("\n"));
     }

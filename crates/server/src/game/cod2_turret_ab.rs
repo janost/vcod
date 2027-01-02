@@ -13,7 +13,9 @@ use vcod_cod2::pmove::PlayerState;
 use vcod_gsc::EntId;
 
 use crate::game::cod2::Cod2Level;
-use crate::game::cod2_combat_ab::{Capture, Side, Snap, parse, weapon_from_wire};
+use crate::game::cod2_replay::{
+    Capture, Side, Snap, load_probe, parse, run_cmds, weapon_from_wire,
+};
 use crate::server::MAX_CLIENTS;
 
 /// One retail capture beside `probe_turret.gsc`: the gun it mans, retail's number and where it
@@ -126,20 +128,7 @@ fn spawned(fx: &Fixture) -> Option<(Cod2Level, EntId, Vec<Run>, Vec<i32>)> {
     }
     runs.push(run_of(fx, runs.len(), main));
     let gsc = std::fs::read_to_string(format!("{FIXTURES}/probe_turret.gsc")).unwrap();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    for (k, v) in &cvar_sets {
-        cvars.set(k, v);
-    }
-    let mut level = Cod2Level::load_with_script(
-        fs,
-        &map,
-        "probe_turret",
-        ("maps/mp/gametypes/probe_turret".to_string(), gsc),
-        cvars,
-        0,
-    )
-    .unwrap();
+    let mut level = load_probe(fs, &map, "probe_turret", gsc, &cvar_sets, 0);
     let slots: Vec<usize> = runs.iter().map(|r| r.slot).collect();
     let mut now = 0;
     let idle = |level: &mut Cod2Level, now: &mut i32| {
@@ -370,33 +359,11 @@ fn replay(fx: &Fixture) -> Option<Tally> {
             now += 50;
             level.run_frame(now);
         }
-        // Each client's cmds up to its snapshot's `commandTime`, the
-        // clients' packets in the order they were sent.
-        let mut due: Vec<(i32, usize, UserCmd2)> = Vec::new();
-        for (r, run) in runs.iter().enumerate() {
-            let Some((rs, _)) = run.at(snap.time) else {
-                continue;
-            };
-            let ct = rs.ps.f[0] as i32;
-            for (c, cmd) in run.side.cmds.iter().enumerate() {
-                if cmd.server_time > done[r] && cmd.server_time <= ct {
-                    let sent = run.side.sent.get(c).copied().unwrap_or(cmd.server_time);
-                    due.push((sent, run.slot, *cmd));
-                }
-            }
-            done[r] = done[r].max(ct);
-        }
-        due.sort_by_key(|&(sent, slot, c)| (sent, slot, c.server_time));
-        let mut packet = None;
-        for (sent, slot, cmd) in &due {
-            if runs.len() > 1 && packet != Some((*sent, *slot)) {
-                packet = Some((*sent, *slot));
-                level.packet();
-            }
-            // The capture's weapon byte as sent: the level registers its
-            // weapons in retail's order (cod2-protocol.md 15.3).
-            level.client_think(*slot, cmd);
-        }
+        // The capture's weapon byte as sent: the level registers its
+        // weapons in retail's order (cod2-protocol.md 15.3).
+        let sides: Vec<&Side> = runs.iter().map(|r| &r.side).collect();
+        let snaps: Vec<Option<&Snap>> = runs.iter().map(|r| Some(r.at(snap.time)?.0)).collect();
+        run_cmds(&mut level, &sides, &snaps, &mut done);
         now = snap.time;
         level.run_frame(now);
         let mut bad = Vec::new();

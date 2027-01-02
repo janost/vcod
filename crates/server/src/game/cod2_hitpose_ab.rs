@@ -11,15 +11,11 @@ use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::pmove::PlayerState;
 
 use super::cod2_antilag_ab::{DumpedTrace, bones_off, dumped_traces};
-use super::cod2_combat_ab::{parse, weapon_from_wire, word};
+use super::cod2_replay::{load_probe, parse, take_snapshot, vectors, weapon_from_wire, word};
 use crate::game::cod2::Cod2Level;
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/hitpose");
-
-/// The rounds the replay still places off retail's, by frame time, each
-/// with its section of cod2-combat.md.
-const GAPS: &[(i32, &str)] = &[];
 
 /// What one round found: (time, retail hit location, ours, how far along
 /// the line ours sits past retail's, the target's `eFlags`, the bones the
@@ -43,12 +39,7 @@ fn replay(
     let shooter = parse(&read(name));
     let target = parse(&read(&format!("{name}-b")));
     let gsc = std::fs::read_to_string(format!("{FIXTURES}/probe_hitpose.gsc")).unwrap();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    for (k, v) in &shooter.cvars {
-        cvars.set(k, v);
-    }
-    let playing = |s: &super::cod2_combat_ab::Snap| word(&s.ps, "pm_type") == 0;
+    let playing = |s: &super::cod2_replay::Snap| word(&s.ps, "pm_type") == 0;
     let start = target
         .side
         .snaps
@@ -56,18 +47,14 @@ fn replay(
         .find(|s| playing(s))
         .map(|s| s.time)
         .expect("the target never plays");
-    let mut level = Cod2Level::load_with_script(
+    let mut level = load_probe(
         fs.clone(),
         &shooter.map,
         "probe_hitpose",
-        (
-            "maps/mp/gametypes/probe_hitpose".to_string(),
-            gsc.to_string(),
-        ),
-        cvars,
+        gsc,
+        &shooter.cvars,
         start - 2000,
-    )
-    .expect("load probe_hitpose");
+    );
     level.connect(0, "target");
     level.run_frame(start - 1950);
     level.begin(0);
@@ -84,20 +71,7 @@ fn replay(
         .filter_map(|l| l.strip_prefix("damage "))
         .map(|l| {
             let w: Vec<&str> = l.split_whitespace().collect();
-            let vecs: Vec<Vec3> = l
-                .split('(')
-                .skip(1)
-                .map(|v| {
-                    let n: Vec<f32> = v
-                        .split(')')
-                        .next()
-                        .unwrap()
-                        .split(',')
-                        .map(|x| x.trim().parse().unwrap())
-                        .collect();
-                    Vec3::new(n[0], n[1], n[2])
-                })
-                .collect();
+            let vecs = vectors(l);
             let time: i32 = w[1].parse().unwrap();
             let offset: i32 = l.rsplit(' ').next().unwrap().parse().unwrap();
             (time, vecs[0], vecs[1], w[6].to_string(), time - offset)
@@ -111,21 +85,7 @@ fn replay(
         let Some(snap) = target.side.ran_at(t) else {
             continue;
         };
-        let mut done = {
-            let p = level.players[0].as_mut().expect("connected");
-            p.ps = PlayerState::from_wire(&snap.ps);
-            weapon_from_wire(p, &snap.ps);
-            if let Some(c) = target
-                .side
-                .cmds
-                .iter()
-                .rev()
-                .find(|c| c.server_time <= p.ps.command_time)
-            {
-                p.oldcmd = *c;
-            }
-            p.ps.command_time
-        };
+        let mut done = take_snapshot(&mut level, 0, &target.side, snap);
         level.run_frame(t);
         // The shooter's look-at, which the replay leaves out of the level,
         // builds the target once a frame (cod2-combat.md 9.5).
@@ -176,7 +136,7 @@ fn replay(
 /// one (cod2-combat.md 9.5).
 pub(super) fn run_packets(
     level: &mut Cod2Level,
-    side: &super::cod2_combat_ab::Side,
+    side: &super::cod2_replay::Side,
     done: &mut i32,
     sent: i32,
 ) {
@@ -216,14 +176,8 @@ fn retail_rounds_strike_vcods_posed_body() {
         bones += n;
         wrong.extend(off_bones.into_iter().map(|o| format!("{}: {o}", r.time)));
         // The round's fraction on its own line, word for word.
-        let off = r.ours != r.retail || r.along != Some(0.0);
-        let gap = GAPS.iter().any(|g| g.0 == r.time);
-        if off != gap {
-            wrong.push(if gap {
-                format!("{line} (right, GAPS names it)")
-            } else {
-                line
-            });
+        if r.ours != r.retail || r.along != Some(0.0) {
+            wrong.push(line);
         }
     }
     eprintln!(
@@ -268,12 +222,6 @@ fn retail_bones_follow_a_knocked_body() {
     let shooter = parse(&read("hit-tags"));
     let target = parse(&read("hit-tags-b"));
     let gsc = std::fs::read_to_string(format!("{dir}/probe_combat.gsc")).unwrap();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    // vcod's `linkTo` reaches no CoD2 player bone: the gate poses them.
-    for (k, v) in shooter.cvars.iter().filter(|c| c.0 != "probe_tags") {
-        cvars.set(k, v);
-    }
     let cvar = |n: &str| {
         shooter
             .cvars
@@ -288,24 +236,11 @@ fn retail_bones_follow_a_knocked_body() {
         .filter_map(|l| l.strip_prefix("tags "))
         .map(|l| {
             let time = l.split_whitespace().next().unwrap().parse().unwrap();
-            let vecs = l
-                .split('(')
-                .skip(1)
-                .map(|v| {
-                    let n: Vec<f32> = v
-                        .split(')')
-                        .next()
-                        .unwrap()
-                        .split(',')
-                        .map(|x| x.trim().parse().unwrap())
-                        .collect();
-                    Vec3::new(n[0], n[1], n[2]) + base
-                })
-                .collect();
+            let vecs: Vec<Vec3> = vectors(l).into_iter().map(|v| v + base).collect();
             (time, vecs)
         })
         .collect();
-    let playing = |s: &super::cod2_combat_ab::Snap| word(&s.ps, "pm_type") == 0;
+    let playing = |s: &super::cod2_replay::Snap| word(&s.ps, "pm_type") == 0;
     let start = target
         .side
         .snaps
@@ -313,18 +248,19 @@ fn retail_bones_follow_a_knocked_body() {
         .find(|s| playing(s))
         .map(|s| s.time)
         .expect("the target never plays");
-    let mut level = Cod2Level::load_with_script(
+    // vcod's `linkTo` reaches no CoD2 player bone: the gate poses them.
+    let sets: Vec<_> = (shooter.cvars.iter())
+        .filter(|c| c.0 != "probe_tags")
+        .cloned()
+        .collect();
+    let mut level = load_probe(
         fs.clone(),
         &shooter.map,
         "probe_combat",
-        (
-            "maps/mp/gametypes/probe_combat".to_string(),
-            gsc.to_string(),
-        ),
-        cvars,
+        gsc,
+        &sets,
         start - 2000,
-    )
-    .expect("load probe_combat");
+    );
     level.connect(0, "target");
     level.run_frame(start - 1950);
     level.begin(0);

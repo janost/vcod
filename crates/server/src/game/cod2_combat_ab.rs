@@ -1,5 +1,5 @@
 //! Two-client retail captures (`crates/cod2/tests/fixtures/combat/`, the recipes in their headers)
-//! replayed on `Cod2Level`: cod2-combat.md 9. A difference must be named in [`GAPS`].
+//! replayed on `Cod2Level`: cod2-combat.md 9.
 //! `COMBAT_ONLY=<name>` replays one capture, `COMBAT_MISSILES=<name>` prints its missiles frame by
 //! frame.
 
@@ -7,12 +7,13 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use glam::Vec3;
-use vcod_cod2::net::delta::{CLIENT_FIELDS, ENTITY_FIELDS, field_index};
-use vcod_cod2::net::fields::{CLIENT_STATE_FIELDS, ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
-use vcod_cod2::net::{PlayerState2, UserCmd2};
-use vcod_cod2::pmove::PlayerState;
+use vcod_cod2::net::delta::{ENTITY_FIELDS, field_index};
+use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
 
 use crate::game::cod2::Cod2Level;
+use crate::game::cod2_replay::{
+    Capture, Ents, Side, Snap, eword, load_probe, parse, probe_parts, run_cmds, take_snapshot, word,
+};
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/combat");
@@ -37,10 +38,6 @@ const CAPTURES: &[&str] = &[
     "hit-melee",
     "hit-scope",
 ];
-
-/// What the replay still gets wrong: (capture, check, count, why). The
-/// counts are exact. Each reason names its section of cod2-combat.md.
-const GAPS: &[(&str, &str, usize, &str)] = &[];
 
 /// (capture, seed, skip): the glibc seed of `G_InitGame`'s `srand`, which `Rand_Init` seeds
 /// `holdrand` with too, and the draws made before the replay's first, found by search
@@ -148,82 +145,6 @@ const SPENT_ROCKET_WORDS: &[&str] = &[
     "eventParms[0]",
 ];
 
-pub(super) type Ents = BTreeMap<u32, [u32; ENTITY_FIELDS]>;
-/// The roster by client number (`r` lines; empty in captures made before
-/// move_probe logged it).
-pub(super) type Roster = BTreeMap<u32, [u32; CLIENT_FIELDS]>;
-
-pub(super) struct Snap {
-    pub(super) time: i32,
-    pub(super) ps: PlayerState2,
-    pub(super) ents: Ents,
-    pub(super) clients: Roster,
-}
-
-#[derive(Default)]
-pub(super) struct Side {
-    pub(super) cmds: Vec<UserCmd2>,
-    /// Each cmd's first packet, by that packet's newest cmd time: the
-    /// order the server ran them in, as near as the log tells.
-    pub(super) sent: Vec<i32>,
-    pub(super) snaps: Vec<Snap>,
-}
-
-impl Side {
-    /// Retail's draw at each of his deaths (`Cod2HostState::death_pins`).
-    pub(super) fn death_anims(&self) -> std::collections::VecDeque<i32> {
-        let dead = |s: &Snap| word(&s.ps, "pm_type") >= 6;
-        let deaths = (self.snaps.windows(2)).filter(|w| !dead(&w[0]) && dead(&w[1]));
-        deaths
-            .map(|w| word(&w[1].ps, "legsAnim") as i32 & !vcod_cod2::pmove::anim::ANIM_TOGGLEBIT)
-            .collect()
-    }
-
-    pub(super) fn at(&self, time: i32) -> Option<&Snap> {
-        self.snaps.iter().find(|s| s.time == time)
-    }
-
-    /// The playerstate the end frame at `time` ran with. A frame with no snapshot read no packet
-    /// before the next one, so it takes that one's (cod2-player-anims.md 7). `None` before the
-    /// first snapshot.
-    pub(super) fn ran_at(&self, time: i32) -> Option<&Snap> {
-        if self.snaps.first()?.time > time {
-            return None;
-        }
-        self.snaps.iter().find(|s| s.time >= time)
-    }
-
-    /// The send time of the packet that first carried the cmd at `time`.
-    pub(super) fn sent_at(&self, time: i32) -> i32 {
-        self.cmds
-            .iter()
-            .position(|c| c.server_time == time)
-            .and_then(|k| self.sent.get(k).copied())
-            .unwrap_or(time)
-    }
-
-    /// The cmds past `done` whose packets were sent by `sent`, each with
-    /// its packet's send time: whole packets, as the server runs them.
-    pub(super) fn packets_by(&self, done: i32, sent: i32) -> Vec<(i32, UserCmd2)> {
-        self.cmds
-            .iter()
-            .enumerate()
-            .map(|(k, c)| (self.sent.get(k).copied().unwrap_or(c.server_time), *c))
-            .filter(|(s, c)| c.server_time > done && *s <= sent)
-            .collect()
-    }
-}
-
-pub(super) struct Capture {
-    pub(super) map: String,
-    pub(super) cvars: Vec<(String, String)>,
-    pub(super) probes: Vec<String>,
-    pub(super) side: Side,
-    /// The server's `srand()` and `rand()` calls in order, when traced:
-    /// (`srand`, `level.time`, the call site, the seed or the value).
-    pub(super) rand: Vec<(bool, i32, u32, u32)>,
-}
-
 /// `G_InitGame`'s `srand` (lnxded 0x810911e).
 const SRAND_INIT_GAME: u32 = 0x0810_911e;
 
@@ -244,144 +165,6 @@ impl Capture {
         let after = draws[skip..].iter().copied().filter(|&t| t < end).collect();
         Some((self.rand[at].3, skip, after))
     }
-}
-
-pub(super) fn parse(text: &str) -> Capture {
-    let mut cap = Capture {
-        map: String::new(),
-        cvars: Vec::new(),
-        probes: Vec::new(),
-        side: Side::default(),
-        rand: Vec::new(),
-    };
-    let mut ps = PlayerState2::default();
-    let mut ents = Ents::new();
-    let mut clients = Roster::new();
-    for line in text.lines() {
-        if let Some(p) = line.split_once("PROBE ").filter(|_| line.starts_with('#')) {
-            cap.probes.push(p.1.to_string());
-            continue;
-        }
-        let mut w = line.split_whitespace();
-        match w.next() {
-            Some("#") => match w.next() {
-                Some("map") => cap.map = w.next().unwrap().to_string(),
-                Some("made") => {
-                    let rest = line.trim_end_matches(')');
-                    let words: Vec<&str> = rest.split_whitespace().collect();
-                    for k in 0..words.len() {
-                        // The script's spot: `<script> <map> <x> <y> <z> <yaw>`.
-                        if words[k].ends_with("run_probe_cod2.sh") && k + 6 < words.len() {
-                            for (n, v) in ["probe_x", "probe_y", "probe_z", "probe_yaw"]
-                                .iter()
-                                .zip(&words[k + 3..k + 7])
-                            {
-                                cap.cvars.push((n.to_string(), v.to_string()));
-                            }
-                        }
-                        if words[k] == "+set" && k + 2 < words.len() {
-                            cap.cvars
-                                .push((words[k + 1].to_string(), words[k + 2].to_string()));
-                        }
-                    }
-                }
-                Some(k @ ("srand" | "rand")) => {
-                    let mut n = || w.next().unwrap();
-                    let time = n().parse().unwrap();
-                    let site = u32::from_str_radix(n(), 16).unwrap();
-                    cap.rand
-                        .push((k == "srand", time, site, n().parse().unwrap()));
-                }
-                _ => {}
-            },
-            Some("c") => {
-                let n: Vec<i64> = w
-                    .enumerate()
-                    .map(|(k, t)| {
-                        if k == 1 {
-                            i64::from_str_radix(t, 16).unwrap()
-                        } else {
-                            t.parse().unwrap()
-                        }
-                    })
-                    .collect();
-                cap.side.cmds.push(UserCmd2 {
-                    server_time: n[0] as i32,
-                    buttons: n[1] as i32,
-                    weapon: n[2] as u8,
-                    off_hand_index: n[3] as u8,
-                    angles: [n[4] as i32, n[5] as i32, n[6] as i32],
-                    forward_move: n[7] as i8,
-                    right_move: n[8] as i8,
-                });
-            }
-            Some("p") => {
-                let at = cap.side.cmds.last().map_or(0, |c| c.server_time);
-                let n = cap.side.cmds.len();
-                cap.side.sent.resize(n, at);
-            }
-            Some("s") => {
-                let _msg = w.next();
-                let time = w.next().unwrap().parse().unwrap();
-                for kv in w {
-                    let (k, v) = kv.split_once('=').unwrap();
-                    let v = u32::from_str_radix(v, 16).unwrap();
-                    // `S[i]`, `A[i]`, `C[i]`: the stats, reserve and clip.
-                    let slot = |k: &str| k[2..k.len() - 1].parse::<usize>().unwrap();
-                    match k.as_bytes()[0] {
-                        b'S' if k.starts_with("S[") => ps.stats[slot(k)] = v as i32,
-                        b'A' if k.starts_with("A[") => ps.ammo[slot(k)] = v as i32,
-                        b'C' if k.starts_with("C[") => ps.ammoclip[slot(k)] = v as i32,
-                        _ => ps.f[field_index(&PLAYER_STATE_FIELDS, k)] = v,
-                    }
-                }
-                cap.side.snaps.push(Snap {
-                    time,
-                    ps: ps.clone(),
-                    ents: ents.clone(),
-                    clients: clients.clone(),
-                });
-            }
-            Some("e") => {
-                let n: u32 = w.next().unwrap().parse().unwrap();
-                let e = ents.entry(n).or_insert([0; ENTITY_FIELDS]);
-                for kv in w {
-                    let (k, v) = kv.split_once('=').unwrap();
-                    e[field_index(&ENTITY_STATE_FIELDS, k)] = u32::from_str_radix(v, 16).unwrap();
-                }
-                cap.side.snaps.last_mut().unwrap().ents = ents.clone();
-            }
-            Some("e-") => {
-                let n: u32 = w.next().unwrap().parse().unwrap();
-                ents.remove(&n);
-                cap.side.snaps.last_mut().unwrap().ents = ents.clone();
-            }
-            Some("r") => {
-                let n: u32 = w.next().unwrap().parse().unwrap();
-                let c = clients.entry(n).or_insert([0; CLIENT_FIELDS]);
-                for kv in w {
-                    let (k, v) = kv.split_once('=').unwrap();
-                    c[field_index(&CLIENT_STATE_FIELDS, k)] = u32::from_str_radix(v, 16).unwrap();
-                }
-                cap.side.snaps.last_mut().unwrap().clients = clients.clone();
-            }
-            Some("r-") => {
-                let n: u32 = w.next().unwrap().parse().unwrap();
-                clients.remove(&n);
-                cap.side.snaps.last_mut().unwrap().clients = clients.clone();
-            }
-            _ => {}
-        }
-    }
-    cap
-}
-
-pub(super) fn word(ps: &PlayerState2, name: &str) -> u32 {
-    ps.f[field_index(&PLAYER_STATE_FIELDS, name)]
-}
-
-pub(super) fn eword(e: &[u32; ENTITY_FIELDS], name: &str) -> u32 {
-    e[field_index(&ENTITY_STATE_FIELDS, name)]
 }
 
 /// The word as the wire carries it (see `moves_ab::on_wire`).
@@ -423,42 +206,6 @@ type Found = BTreeMap<String, (usize, String)>;
 fn note(found: &mut Found, check: &str, what: String) {
     let e = found.entry(check.to_string()).or_insert((0, what));
     e.0 += 1;
-}
-
-/// A `PROBE damage` / `PROBE killed` line split into its words and its
-/// vectors.
-pub(super) fn probe_parts(line: &str) -> (Vec<String>, Vec<Vec3>) {
-    let mut words = Vec::new();
-    let mut vecs = Vec::new();
-    let mut rest = line;
-    while !rest.is_empty() {
-        if let Some(r) = rest.strip_prefix('(') {
-            let (inner, after) = r.split_once(')').unwrap();
-            let v: Vec<f32> = inner
-                .split(',')
-                .map(|t| t.trim().parse().unwrap())
-                .collect();
-            vecs.push(Vec3::new(v[0], v[1], v[2]));
-            rest = after.trim_start();
-        } else {
-            let (w, after) = rest.split_once(' ').unwrap_or((rest, ""));
-            words.push(w.to_string());
-            rest = after.trim_start();
-        }
-    }
-    (words, vecs)
-}
-
-/// The `PM_Weapon` timers retail's snapshot carries, onto `p`'s state.
-pub(super) fn weapon_from_wire(p: &mut crate::game::cod2::Cod2Player, w: &PlayerState2) {
-    let short = |n: &str| word(w, n) as u16 as i16 as i32;
-    p.ws.state = word(w, "weaponstate") as i32;
-    p.ws.weapon_time = short("weaponTime");
-    p.ws.weapon_delay = short("weaponDelay");
-    p.ws.grenade_time_left = short("grenadeTimeLeft");
-    p.ws.weap_anim = word(w, "weapAnim") as i32;
-    p.ws.pos_frac = f32::from_bits(word(w, "fWeaponPosFrac"));
-    p.ps.weapon_state = p.ws.state;
 }
 
 /// The event entities and missiles of `level` this frame, as the wire
@@ -507,64 +254,11 @@ fn is_missile(e: &[u32; ENTITY_FIELDS]) -> bool {
         || (eword(e, "eType") == 0 && eword(e, "pos.trType") == 5)
 }
 
-/// Puts retail's playerstate of `side`'s snapshot at `time` on `slot` and
-/// returns its `commandTime`, the last cmd already run.
-fn take_snapshot(level: &mut Cod2Level, slot: usize, side: &Side, time: i32) -> i32 {
-    let snap = side.at(time).expect("a snapshot at the replay's start");
-    let p = level.players[slot].as_mut().expect("both connected");
-    p.ps = PlayerState::from_wire(&snap.ps);
-    weapon_from_wire(p, &snap.ps);
-    let done = p.ps.command_time;
-    if let Some(c) = side.cmds.iter().rev().find(|c| c.server_time <= done) {
-        p.oldcmd = *c;
-    }
-    done
-}
-
-/// Each client's cmds past `done` up to its snapshot's `commandTime`, the
-/// two interleaved by send time: which packet came first is not logged. A
-/// client without a snapshot runs none.
-fn run_cmds(
-    level: &mut Cod2Level,
-    sides: [&Side; 2],
-    snaps: [Option<&Snap>; 2],
-    done: &mut [i32; 2],
-) {
-    let mut due: Vec<(i32, usize, UserCmd2)> = Vec::new();
-    for (slot, snap) in snaps.iter().enumerate() {
-        let Some(snap) = snap else { continue };
-        let ct = word(&snap.ps, "commandTime") as i32;
-        let side = sides[slot];
-        for (k, c) in side.cmds.iter().enumerate() {
-            if c.server_time > done[slot] && c.server_time <= ct {
-                let sent = side.sent.get(k).copied().unwrap_or(c.server_time);
-                due.push((sent, slot, *c));
-            }
-        }
-        done[slot] = done[slot].max(ct);
-    }
-    due.sort_by_key(|&(sent, slot, c)| (sent, slot, c.server_time));
-    let mut packet = None;
-    for (sent, slot, c) in &due {
-        // Each packet resets the skeleton cache.
-        if packet != Some((*sent, *slot)) {
-            packet = Some((*sent, *slot));
-            level.packet();
-        }
-        level.client_think(*slot, c);
-    }
-}
-
 fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
     let read = |n: &str| std::fs::read_to_string(format!("{FIXTURES}/{n}.txt")).unwrap();
     let shooter = parse(&read(name));
     let target = parse(&read(&format!("{name}-b")));
     let gsc = std::fs::read_to_string(format!("{FIXTURES}/probe_combat.gsc")).unwrap();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    for (k, v) in &shooter.cvars {
-        cvars.set(k, v);
-    }
     // The first snapshot time both clients share once both are playing.
     let playing = |s: &Snap| word(&s.ps, "pm_type") == 0 && word(&s.ps, "weapon") != 0;
     let start = shooter
@@ -601,18 +295,14 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
         .as_ref()
         .map(|t| (t.0, t.1))
         .or_else(|| SEEDS.iter().find(|s| s.0 == name).map(|s| (s.1, s.2)));
-    let mut level = Cod2Level::load_with_script(
+    let mut level = load_probe(
         fs.clone(),
         &shooter.map,
         "probe_combat",
-        (
-            "maps/mp/gametypes/probe_combat".to_string(),
-            gsc.to_string(),
-        ),
-        cvars,
+        gsc,
+        &shooter.cvars,
         t0,
-    )
-    .expect("load probe_combat");
+    );
     // `G_InitGame`'s seed: the spawns' script draws take `holdrand` from it.
     if let Some((seed, _)) = seed {
         level.combat.rand.reseed(seed);
@@ -630,7 +320,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
         }
         let snaps = [0, 1].map(|s| done[s].and_then(|_| sides[s].at(t)));
         let mut d = done.map(|d| d.unwrap_or(0));
-        run_cmds(&mut level, sides, snaps, &mut d);
+        run_cmds(&mut level, &sides, &snaps, &mut d);
         for s in 0..2 {
             if done[s].is_some() {
                 done[s] = Some(d[s]);
@@ -639,12 +329,18 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
         level.run_frame(t);
         for (slot, side) in sides.iter().enumerate() {
             if done[slot].is_none() && t == firsts[slot] && t < start {
-                done[slot] = Some(take_snapshot(&mut level, slot, side, t));
+                let snap = side.at(t).expect("a snapshot at its first");
+                done[slot] = Some(take_snapshot(&mut level, slot, side, snap));
             }
         }
     }
     // Both bodies as retail's snapshot has them.
-    let mut done = [0, 1].map(|slot| take_snapshot(&mut level, slot, sides[slot], start));
+    let mut done = [0, 1].map(|slot| {
+        let snap = sides[slot]
+            .at(start)
+            .expect("a snapshot at the replay's start");
+        take_snapshot(&mut level, slot, sides[slot], snap)
+    });
     // glibc's `rand()` from where the replay starts.
     if let Some((seed, skip)) = seed {
         level.combat.pin_rand(seed, skip);
@@ -673,7 +369,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
         let (Some(rs), Some(rt)) = (shooter.side.at(t), target.side.at(t)) else {
             continue;
         };
-        run_cmds(&mut level, sides, [Some(rt), Some(rs)], &mut done);
+        run_cmds(&mut level, &sides, &[Some(rt), Some(rs)], &mut done);
         tag(&mut our_draws, &level, t - 50);
         level.run_frame(t);
         if t < end {
@@ -956,7 +652,7 @@ fn retail_combat_replays_on_cod2_level() {
         return;
     };
     let fs = Rc::new(fs);
-    let mut unexplained = Vec::new();
+    let mut wrong = Vec::new();
     let only = std::env::var("COMBAT_ONLY").ok();
     for name in CAPTURES
         .iter()
@@ -965,29 +661,12 @@ fn retail_combat_replays_on_cod2_level() {
         let found = replay(&fs, name);
         eprintln!("{name:<14} {} checks wrong", found.len());
         for (check, (n, first)) in &found {
-            let gap = GAPS.iter().find(|g| g.0 == *name && g.1 == check);
-            eprintln!(
-                "    {check}: {n}{}, first {first}",
-                gap.map_or(String::new(), |g| format!(" (gap: {})", g.3))
-            );
-            match gap {
-                Some(g) if g.2 == *n => {}
-                Some(g) => unexplained.push(format!("{name} {check}: {n}, GAPS says {}", g.2)),
-                None => unexplained.push(format!("{name} {check}: {n}, first {first}")),
-            }
-        }
-        for g in GAPS.iter().filter(|g| g.0 == *name) {
-            if !found.contains_key(g.1) {
-                unexplained.push(format!(
-                    "{name} {}: right everywhere, GAPS says {}",
-                    g.1, g.2
-                ));
-            }
+            wrong.push(format!("{name} {check}: {n}, first {first}"));
         }
     }
     assert!(
-        unexplained.is_empty(),
-        "combat checks wrong outside GAPS:\n{}",
-        unexplained.join("\n")
+        wrong.is_empty(),
+        "combat checks wrong:\n{}",
+        wrong.join("\n")
     );
 }

@@ -4,8 +4,8 @@
 //! others, then six by a single blow, then two whose callback waits before it clones, then seven
 //! that start in solid, and last a man thrown and moved by `setOrigin` and by `linkTo`.
 
-use crate::game::cod2_combat_ab::{parse, probe_parts, word};
 use crate::game::cod2_movers_ab::{joined, probe, replay, vec};
+use crate::game::cod2_replay::{parse, probe_parts, word};
 
 const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/bodies/toujane-bodies.txt");
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/bodies/probe_bodies.gsc");

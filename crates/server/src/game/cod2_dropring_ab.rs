@@ -5,9 +5,8 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use vcod_cod2::net::UserCmd2;
-
 use crate::game::cod2::Cod2Level;
+use crate::game::cod2_replay::{Capture, load_probe, parse};
 
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/dropring/probe_dropring.gsc");
 const CAP2: &str = include_str!("../../../cod2/tests/fixtures/dropring/toujane-cap2.txt");
@@ -32,11 +31,9 @@ struct Log {
 }
 
 impl Log {
+    /// A log line past its `PROBE `.
     fn line(&mut self, text: &str) {
-        let Some(at) = text.find("PROBE ") else {
-            return;
-        };
-        let w: Vec<&str> = text[at + 6..].split_whitespace().collect();
+        let w: Vec<&str> = text.split_whitespace().collect();
         match w.first() {
             Some(&"cvar") => self.cvar.push(w.join(" ")),
             Some(&"drop") => self.drops.push(Drop {
@@ -65,119 +62,38 @@ impl Log {
 /// Each snapshot's (or frame's) time and the entity numbers it holds.
 type Frames = Vec<(i32, BTreeSet<u32>)>;
 
-struct Capture {
-    /// The recipe's `+set name value`s.
-    sets: Vec<(String, String)>,
-    cmds: Vec<UserCmd2>,
-    /// The first snapshot's time: the spawn.
-    first: i32,
-    snaps: Frames,
-    log: Log,
-}
-
-fn parse(text: &str) -> Capture {
-    let mut c = Capture {
-        sets: Vec::new(),
-        cmds: Vec::new(),
-        first: 0,
-        snaps: Vec::new(),
-        log: Log::default(),
-    };
-    let mut present = BTreeSet::new();
-    for line in text.lines() {
-        if let Some(how) = line.strip_prefix("# made by: ") {
-            let mut w = how.split_whitespace().map(|t| t.trim_end_matches(')'));
-            while let Some(t) = w.next() {
-                if t == "+set" {
-                    let (k, v) = (w.next().unwrap(), w.next().unwrap());
-                    c.sets.push((k.to_string(), v.to_string()));
-                }
-            }
-            continue;
-        }
-        if line.starts_with('#') {
-            c.log.line(line);
-            continue;
-        }
-        let mut w = line.split_whitespace();
-        match w.next() {
-            Some("c") => {
-                let n: Vec<i64> = w
-                    .enumerate()
-                    .map(|(k, t)| {
-                        if k == 1 {
-                            i64::from_str_radix(t, 16).unwrap()
-                        } else {
-                            t.parse().unwrap()
-                        }
-                    })
-                    .collect();
-                c.cmds.push(UserCmd2 {
-                    server_time: n[0] as i32,
-                    buttons: n[1] as i32,
-                    weapon: n[2] as u8,
-                    off_hand_index: n[3] as u8,
-                    angles: [n[4] as i32, n[5] as i32, n[6] as i32],
-                    forward_move: n[7] as i8,
-                    right_move: n[8] as i8,
-                });
-            }
-            Some("s") => {
-                let time = w.nth(1).unwrap().parse().unwrap();
-                if c.snaps.is_empty() {
-                    c.first = time;
-                }
-                c.snaps.push((time, present.clone()));
-            }
-            Some(kind @ ("e" | "e-")) => {
-                let n: u32 = w.next().unwrap().parse().unwrap();
-                if kind == "e" {
-                    present.insert(n);
-                } else {
-                    present.remove(&n);
-                }
-                c.snaps.last_mut().unwrap().1 = present.clone();
-            }
-            _ => {}
-        }
+/// The capture, its drops, and the entities each snapshot holds.
+fn capture(text: &str) -> (Capture, Log, Frames) {
+    let cap = parse(text);
+    let mut log = Log::default();
+    for line in &cap.probes {
+        log.line(line);
     }
-    c
+    let snaps = (cap.side.snaps.iter())
+        .map(|s| (s.time, s.ents.keys().copied().collect()))
+        .collect();
+    (cap, log, snaps)
 }
 
 /// Ours over the capture's steps: the log, and the entities each frame
 /// holds by its time.
 fn replay(c: &Capture) -> Option<(Log, Frames)> {
     let fs = vcod_common::testing::cod2_fs()?;
-    let mut cvars = crate::cvars::Cvars::new();
-    for (k, v) in [
-        ("probe_x", "-299"),
-        ("probe_y", "997"),
-        ("probe_z", "43"),
-        ("probe_yaw", "90"),
-        ("developer", "1"),
-    ] {
-        cvars.set(k, v);
-    }
-    for (k, v) in &c.sets {
-        cvars.set(k, v);
-    }
-    let mut level = Cod2Level::load_with_script(
+    let first = c.side.snaps[0].time;
+    let mut level = load_probe(
         Rc::new(fs),
         "mp_toujane",
         "probe_dropring",
-        (
-            "maps/mp/gametypes/probe_dropring".to_string(),
-            GSC.to_string(),
-        ),
-        cvars,
-        c.first - 2000,
-    )
-    .expect("load probe_dropring");
+        GSC,
+        &c.cvars,
+        first - 2000,
+    );
     level.connect(0, "vcodmoves");
-    let mut now = c.first - 1950;
+    let mut now = first - 1950;
     level.run_frame(now);
     level.begin(0);
     let mut frames = Vec::new();
+    let cmds = &c.side.cmds;
     let mut ci = 0;
     let done = |level: &Cod2Level| {
         level
@@ -187,10 +103,10 @@ fn replay(c: &Capture) -> Option<(Log, Frames)> {
             .iter()
             .any(|(_, t)| t.contains("PROBE dropring done"))
     };
-    while !done(&level) && now < c.first + 15_000 {
+    while !done(&level) && now < first + 15_000 {
         now += 50;
-        while ci < c.cmds.len() && c.cmds[ci].server_time <= now {
-            level.client_think(0, &c.cmds[ci]);
+        while ci < cmds.len() && cmds[ci].server_time <= now {
+            level.client_think(0, &cmds[ci]);
             ci += 1;
         }
         level.run_frame(now);
@@ -198,7 +114,9 @@ fn replay(c: &Capture) -> Option<(Log, Frames)> {
     }
     let mut log = Log::default();
     for (_, t) in &level.rt.host.game_log {
-        log.line(t);
+        if let Some((_, probe)) = t.split_once("PROBE ") {
+            log.line(probe);
+        }
     }
     Some((log, frames))
 }
@@ -206,23 +124,23 @@ fn replay(c: &Capture) -> Option<(Log, Frames)> {
 /// The diffs between retail's run and ours: the cvar reads, each drop's
 /// survivors, and the drops each drop's frame holds.
 fn diffs(text: &str) -> Option<Vec<String>> {
-    let c = parse(text);
+    let (c, retail, snaps) = capture(text);
     let (ours, frames) = replay(&c)?;
     let mut out = Vec::new();
-    if ours.cvar != c.log.cvar {
+    if ours.cvar != retail.cvar {
         out.push(format!(
             "cvar: ours {:?} retail {:?}",
-            ours.cvar, c.log.cvar
+            ours.cvar, retail.cvar
         ));
     }
-    if ours.drops.len() != c.log.drops.len() {
+    if ours.drops.len() != retail.drops.len() {
         out.push(format!(
             "drops: ours {} retail {}",
             ours.drops.len(),
-            c.log.drops.len()
+            retail.drops.len()
         ));
     }
-    for (k, (a, r)) in ours.drops.iter().zip(&c.log.drops).enumerate() {
+    for (k, (a, r)) in ours.drops.iter().zip(&retail.drops).enumerate() {
         if a.alive != r.alive {
             out.push(format!(
                 "drop {k} alive: ours {:?} retail {:?}",
@@ -235,7 +153,7 @@ fn diffs(text: &str) -> Option<Vec<String>> {
                 .find(|(s, _)| *s == t)
                 .map(|(_, p)| log.held(p))
         };
-        let (a_held, r_held) = (held(&frames, &ours, a.time), held(&c.snaps, &c.log, r.time));
+        let (a_held, r_held) = (held(&frames, &ours, a.time), held(&snaps, &retail, r.time));
         if r_held.is_some() && a_held != r_held {
             out.push(format!(
                 "drop {k} frame holds: ours {a_held:?} retail {r_held:?}"
@@ -255,15 +173,11 @@ fn gate(text: &str) {
 /// The third drop frees the second, the farther from the client, the fourth the first.
 #[test]
 fn retail_drop_ring_eviction_replays_on_the_cod2_server() {
-    let c = parse(CAP2);
-    let alive: Vec<&str> = c.log.drops.iter().map(|d| d.alive.as_str()).collect();
+    let (_, log, snaps) = capture(CAP2);
+    let alive: Vec<&str> = log.drops.iter().map(|d| d.alive.as_str()).collect();
     assert_eq!(alive, ["", "1", "10", "001"]);
-    let (t, ref snap) = *c
-        .snaps
-        .iter()
-        .find(|(t, _)| *t == c.log.drops[2].time)
-        .unwrap();
-    assert_eq!(c.log.held(snap), [0, 2], "retail's snapshot at {t}");
+    let (t, ref snap) = *snaps.iter().find(|(t, _)| *t == log.drops[2].time).unwrap();
+    assert_eq!(log.held(snap), [0, 2], "retail's snapshot at {t}");
     gate(CAP2);
 }
 
