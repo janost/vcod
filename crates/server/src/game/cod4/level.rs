@@ -1149,7 +1149,7 @@ impl Cod4Level {
         // victims' playerstates inside the call, ahead of any `spawn` after.
         self.apply_damage_ops();
         for s in std::mem::take(&mut self.rt.host.client_spawns) {
-            self.client_spawn(s.slot, s.origin, [0.0, s.yaw_deg, 0.0], s.mode);
+            self.client_spawn(s.slot, s.origin, s.angles, s.mode);
         }
         // What the spawn's memset takes of these the builtin has dropped.
         self.apply_set_origins();
