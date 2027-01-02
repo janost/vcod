@@ -15,7 +15,7 @@ pub const ZOMBIETIME_S: &str = "2";
 pub const RECONNECT_LIMIT_S: &str = "3";
 /// `SV_CheckTimeouts` drops a client on its sixth stale frame.
 pub const TIMEOUT_FRAMES: u32 = 5;
-pub use crate::engine::download::{DownloadCvars, Www};
+pub use crate::engine::download::DownloadCvars;
 
 /// One client's transfer state (client +0x20c68 .. +0x20e14).
 pub type Download = crate::engine::download::Download<Cod2Game>;

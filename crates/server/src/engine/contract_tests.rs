@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::bans::guid_of;
 use super::clock_tests::{Cod1Player, Cod2Player, Player};
-use super::conn::ConnGame;
+use super::conn::FrameOf;
 use super::console::ConsoleGame;
 use super::link::{Lan, PER_IP_CVAR, PER_IP_REFUSAL};
 use super::ratelimit::{
@@ -116,7 +116,7 @@ impl Bare for Cod1Player {
 }
 
 impl Bare for Cod2Player {
-    type Frame = <Cod2Game as ConnGame>::Frame;
+    type Frame = (i32, FrameOf<Cod2Game>);
     const VERSION: &'static str = "1.3";
     const INFO_COUNTS: [&'static str; 2] = ["3", "3"];
     const REFUSED_KEEPS_SLOT: bool = false;
@@ -154,7 +154,7 @@ impl Bare for Cod2Player {
 }
 
 impl Bare for Probe {
-    type Frame = <Cod4Game as ConnGame>::Frame;
+    type Frame = (i32, FrameOf<Cod4Game>);
     const VERSION: &'static str = "1.7";
     const INFO_COUNTS: [&'static str; 2] = Cod2Player::INFO_COUNTS;
     const REFUSED_KEEPS_SLOT: bool = false;

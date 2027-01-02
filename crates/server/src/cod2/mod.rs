@@ -70,24 +70,17 @@ pub struct Cod2Config {
 
 use crate::engine::slot::State;
 
-/// A CoD2 client slot (`engine::slot::Conn`); its frames are the message
-/// number each went in and the frame.
-pub type Client = crate::engine::slot::Conn<(i32, Frame2), Cod2Client>;
+/// A CoD2 client slot.
+pub type Client = crate::engine::slot::Conn<Cod2Game>;
 
 /// What a CoD2 slot keeps beside the engine's connection.
 pub struct Cod2Client {
     /// A bare server's spectator; with a level the playerstate is the
     /// level's (`Cod2Level::players`).
     ps: PlayerState,
-    download: house::Download,
     /// An `addTestClient` client: the bots' pass thinks for it on a
     /// random cmd, where a vcod bot (`bot` alone) has its brain.
     test: bool,
-}
-
-/// `SV_UserinfoChanged` (0x80907cc) copies the name into 0x20 bytes.
-impl crate::engine::slot::ConnExtra for Cod2Client {
-    const NAME_MAX: usize = 31;
 }
 
 /// The pure lists of `SV_SpawnServer` (cod2-protocol.md 11.3).
@@ -340,8 +333,9 @@ impl crate::engine::GameModule for Cod2Game {
 }
 
 impl conn::ConnGame for Cod2Game {
-    type Frame = (i32, Frame2);
     type Extra = Cod2Client;
+    /// `SV_UserinfoChanged` (0x80907cc) copies it into 0x20 bytes.
+    const NAME_MAX: usize = 31;
 
     fn dvars(&self) -> &crate::cvars::Cvars {
         self.cvars()
@@ -370,8 +364,19 @@ impl conn::ConnGame for Cod2Game {
     fn takes_commands(c: &Client) -> bool {
         !c.extra.test
     }
-    fn downloading(c: &Client) -> bool {
-        !c.extra.download.name.is_empty()
+    fn write_gamestate(e: &Cod2Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
+        let strings = e.core.configstrings.iter().enumerate();
+        let gs = Gamestate2 {
+            server_command_sequence: sequence,
+            configstrings: strings
+                .filter(|(_, s)| !s.is_empty())
+                .map(|(i, s)| (i as u16, s.clone()))
+                .collect(),
+            baselines: e.game.baselines.clone(),
+            client_num: slot as i32,
+            checksum_feed: e.core.checksum_feed,
+        };
+        PROTOCOL_118.write_gamestate(w, &gs);
     }
     fn flushed(e: &mut Cod2Server) {
         e.follow_maxclients();
@@ -734,7 +739,7 @@ impl Cod2Server {
         let ops = self.core.huff.decompress_block(&m.ops);
         // A downloading client's messages are read whatever their serverId
         // (`SV_ExecuteClientMessage` 0x809114e).
-        let stale = id != running && c.extra.download.name.is_empty();
+        let stale = id != running && !c.download.active();
         let restarted = id & 0xf0 == running & 0xf0;
         // Nothing comes of any other stale message, so the netchan does not
         // take it: vcod's, a forged one is no client's (cod2-protocol.md 2.2).
@@ -940,47 +945,6 @@ impl Cod2Server {
             .is_some_and(|c| c.state != State::Zombie)
     }
 
-    /// The engine's `vdr` and download commands (`.data` 0x817d9e0,
-    /// cod2-protocol.md 17.5).
-    fn download_command(&mut self, slot: usize, args: &[String]) {
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        let atoi = crate::game::builtins::cvar::atoi;
-        let svs = self.core.sv_time_ms;
-        let Some(c) = self.core.clients[slot].as_mut() else {
-            return;
-        };
-        match args[0].as_str() {
-            // `vdr` (0x80907ba): the pure verdict back to unknown.
-            "vdr" => c.pure = None,
-            "download" => c.extra.download.begin(arg(1)),
-            "nextdl" => {
-                if !c.extra.download.next_dl(atoi(arg(1)), svs) {
-                    self.drop_client(slot, "broken download");
-                }
-            }
-            "stopdl" => {
-                if !c.extra.download.name.is_empty() {
-                    log::debug!(
-                        "clientDownload: {slot} : file {:?} aborted",
-                        c.extra.download.name
-                    );
-                }
-                c.extra.download.close();
-            }
-            // One gamestate a message turn, however many `donedl`s ask.
-            "donedl" if conn::gamestate_last(c) => {}
-            "donedl" => self.send_gamestate(slot),
-            "retransdl" => c.extra.download.transfer.retransmit(atoi(arg(1))),
-            "wwwdl" => match c.extra.download.wwwdl(arg(1), &c.name) {
-                house::Www::None => {}
-                house::Www::Gamestate if conn::gamestate_last(c) => {}
-                house::Www::Gamestate => self.send_gamestate(slot),
-                house::Www::Drop(why) => self.drop_client(slot, why),
-            },
-            _ => {}
-        }
-    }
-
     /// `SV_UserinfoChanged` (0x80907cc): the rate, the snapshot interval,
     /// `sendVoice` off the rate and `cl_voice`, the www flag, then the
     /// game's `ClientUserinfoChanged`.
@@ -1146,36 +1110,6 @@ impl Cod2Server {
         self.flush_game_commands();
     }
 
-    /// `SV_SendClientGameState`: the unacknowledged commands, the whole
-    /// configstring table and the baselines, then `CS_PRIMED`.
-    fn send_gamestate(&mut self, slot: usize) {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: self
-                .core
-                .configstrings
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| !s.is_empty())
-                .map(|(i, s)| (i as u16, s.clone()))
-                .collect(),
-            baselines: self.game.baselines.clone(),
-            client_num: slot as i32,
-            checksum_feed: self.core.checksum_feed,
-        };
-        let c = self.core.clients[slot].as_mut().unwrap();
-        let mut w = MsgWriter::new();
-        conn::write_pending_commands::<Cod2Game>(&mut w, c);
-        PROTOCOL_118.write_gamestate(
-            &mut w,
-            &Gamestate2 {
-                server_command_sequence: c.link.netchan.reliable_sequence as i32,
-                ..gs
-            },
-        );
-        self.transmit_gamestate(slot, w.into_ops());
-    }
-
     /// `SV_DropClient` (0x808f02e; cod2-protocol.md 17.3): the slot turns `CS_ZOMBIE` and carries
     /// the client's `w`; everyone else reads the reason as `e` (a localized one behind `\x14`, a
     /// plain disconnect not at all) and the slot's `J`. A bot's slot is free at once.
@@ -1188,7 +1122,7 @@ impl Cod2Server {
         }
         log::info!("cod2: client {slot} dropped: {reason}");
         c.state = State::Zombie;
-        c.extra.download.close();
+        c.download.close();
         let bot = c.bot;
         let name = c.name.clone();
         let addr = c.link.addr;
@@ -1420,7 +1354,7 @@ impl Cod2Server {
         let c = self.core.clients[slot].as_mut().unwrap();
         let mut w = MsgWriter::new();
         if in_world {
-            conn::write_pending_commands::<Cod2Game>(&mut w, c);
+            conn::write_pending_commands(&mut w, c);
             let to = Frame2 {
                 server_time: Msec::from_raw(svs),
                 ps,
@@ -1442,8 +1376,7 @@ impl Cod2Server {
                 c.rates.snapshot_msec,
             );
             let open = |name: &str| house::open_download(&home, &base, name);
-            c.extra
-                .download
+            c.download
                 .write(&mut w, svs, budget, &dl_cvars, c.rates.wants_www, &open);
         }
         c.link.ping_ring[c.link.netchan.outgoing_sequence as usize % PACKET_BACKUP] = (svs, -1);
@@ -1528,11 +1461,7 @@ impl Cod2Server {
             rates,
             lan,
             voice::client_voice(userinfo, rates.rate),
-            Cod2Client {
-                ps,
-                download: house::Download::default(),
-                test: false,
-            },
+            Cod2Client { ps, test: false },
         )
     }
 

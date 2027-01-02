@@ -70,8 +70,8 @@ pub struct Cod4Config {
 
 use crate::engine::slot::State;
 
-/// A CoD4 client slot (`engine::slot::Conn`).
-pub type Client = crate::engine::slot::Conn<(i32, Frame4), Cod4Client>;
+/// A CoD4 client slot.
+pub type Client = crate::engine::slot::Conn<Cod4Game>;
 
 /// What a CoD4 slot keeps beside the engine's connection.
 pub struct Cod4Client {
@@ -86,19 +86,12 @@ pub struct Cod4Client {
     /// The `getchallenge` hex the client sent, its GUID (VERIFIED live, the
     /// console's `guid "<hex>"`).
     guid: String,
-    /// The file in flight (cod4-handshake.md 11).
-    download: download::Download,
     /// The exponent of the next unacked back-off draw (slot +0x804f8,
     /// 0..=8); see [`Cod4Server::transmit`].
     stall_exp: u32,
     /// `SV_ClientCommand`'s flood count (slot +0x21458): game commands
     /// still let through inside the 800 ms window ([`flood_check`]).
     flood_count: i32,
-}
-
-/// `SV_UserinfoChanged` (0x8170320) copies the name into 0x10 bytes.
-impl crate::engine::slot::ConnExtra for Cod4Client {
-    const NAME_MAX: usize = 15;
 }
 
 /// The pure lists: `sv_iwds`/`sv_iwdNames` in search order and the keyed
@@ -365,8 +358,9 @@ impl crate::engine::GameModule for Cod4Game {
 }
 
 impl conn::ConnGame for Cod4Game {
-    type Frame = (i32, Frame4);
     type Extra = Cod4Client;
+    /// `SV_UserinfoChanged` (0x8170320) copies it into 0x10 bytes.
+    const NAME_MAX: usize = 15;
 
     fn dvars(&self) -> &crate::cvars::Cvars {
         self.cvars()
@@ -393,8 +387,17 @@ impl conn::ConnGame for Cod4Game {
     fn ignorable(text: &str) -> bool {
         ignorable(text)
     }
-    fn downloading(c: &Client) -> bool {
-        c.extra.download.active()
+    const DONEDL_CLOSES: bool = true;
+    /// The configstrings by the default rule.
+    fn write_gamestate(e: &Cod4Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
+        let gs = Gamestate::from_table(
+            sequence,
+            &e.core.configstrings,
+            &e.game.baselines,
+            slot as i32,
+            e.core.checksum_feed,
+        );
+        PROTOCOL_17.write_gamestate(w, &gs);
     }
     fn configstring_piece(i: usize) -> usize {
         vcod_common::net::configstring::piece_cod4(i)
@@ -1060,7 +1063,7 @@ impl Cod4Server {
                 return false;
             }
             Some("download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl") => {
-                return self.download_command(slot, &args);
+                self.download_command(slot, &args);
             }
             Some(m @ ("muteplayer" | "unmuteplayer")) => {
                 let mute = m == "muteplayer";
@@ -1099,55 +1102,6 @@ impl Cod4Server {
         self.core.clients[slot]
             .as_ref()
             .is_some_and(|c| c.state != State::Zombie)
-    }
-
-    /// The engine's download commands (the table at 0x826d398, cod4-handshake.md
-    /// 11). False when the client was dropped.
-    fn download_command(&mut self, slot: usize, args: &[String]) -> bool {
-        let svs = self.core.sv_time_ms;
-        let arg = args.get(1).map_or("", String::as_str);
-        let atoi = crate::game::builtins::cvar::atoi;
-        let Some(c) = self.core.clients[slot].as_mut() else {
-            return false;
-        };
-        match args[0].as_str() {
-            "download" => c.extra.download.begin(arg),
-            "nextdl" => {
-                if !c.extra.download.next_dl(atoi(arg), svs) {
-                    self.drop_client(slot, "broken download");
-                    return false;
-                }
-            }
-            "stopdl" => {
-                if c.extra.download.active() {
-                    log::debug!(
-                        "clientDownload: {slot} : file {:?} aborted",
-                        c.extra.download.name
-                    );
-                }
-                c.extra.download.close();
-            }
-            // 0x816fd00: the transfer closed, then `SV_SendClientGameState`.
-            "donedl" => {
-                log::debug!("clientDownload: {slot} Done");
-                c.extra.download.close();
-                // One gamestate a message turn, however many `donedl`s ask.
-                if !conn::gamestate_last(c) {
-                    self.send_gamestate(slot);
-                }
-            }
-            "retransdl" => c.extra.download.transfer.retransmit(atoi(arg)),
-            _ => match c.extra.download.wwwdl(arg, &c.name) {
-                download::Www::None => {}
-                download::Www::Gamestate if conn::gamestate_last(c) => {}
-                download::Www::Gamestate => self.send_gamestate(slot),
-                download::Www::Drop(reason) => {
-                    self.drop_client(slot, reason);
-                    return false;
-                }
-            },
-        }
-        true
     }
 
     /// `ClientCommand` for what the engine leaves to the game: `mr <serverId>
@@ -1320,25 +1274,6 @@ impl Cod4Server {
         }
     }
 
-    /// `SV_SendClientGameState`: the unacknowledged commands, the
-    /// configstrings by the default rule, the baselines, then
-    /// `CS_CLIENTLOADING`.
-    fn send_gamestate(&mut self, slot: usize) {
-        let feed = self.core.checksum_feed;
-        let c = self.core.clients[slot].as_mut().unwrap();
-        let mut w = MsgWriter::new();
-        conn::write_pending_commands::<Cod4Game>(&mut w, c);
-        let gs = Gamestate::from_table(
-            c.link.netchan.reliable_sequence as i32,
-            &self.core.configstrings,
-            &self.game.baselines,
-            slot as i32,
-            feed,
-        );
-        PROTOCOL_17.write_gamestate(&mut w, &gs);
-        self.transmit_gamestate(slot, w.into_ops());
-    }
-
     /// `SV_DropClient` (0x817096e; cod4-handshake.md 2): the slot turns `CS_ZOMBIE`, everyone else
     /// reads `e "\x15<name>^7 \x14<reason>"` (no `\x14` for a reason the server's strings lack)
     /// and `K <slot>`, the client his `w` or, still loading, an OOB `disconnect`.
@@ -1483,7 +1418,7 @@ impl Cod4Server {
         };
         let mut w = MsgWriter::new();
         if matches!(c.state, State::Active | State::Zombie) {
-            conn::write_pending_commands::<Cod4Game>(&mut w, c);
+            conn::write_pending_commands(&mut w, c);
             let mut ps = level_ps.unwrap_or_else(|| {
                 spectator_ps(slot, origin, angles, c.extra.command_time.max(svs - frame))
             });
@@ -1505,7 +1440,7 @@ impl Cod4Server {
                 &self.game.baselines,
             );
         }
-        if c.extra.download.active() && c.state != State::Zombie {
+        if c.download.active() && c.state != State::Zombie {
             let rate = c.rates.send_rate(max_rate);
             let budget = crate::engine::download::blocks_per_message(rate, c.rates.snapshot_msec);
             let wants_www =
@@ -1517,8 +1452,7 @@ impl Cod4Server {
                 download::servable(install.home(), install.fs_game(), name)
                     .and_then(|p| crate::download::DownloadFile::open(&p))
             };
-            c.extra
-                .download
+            c.download
                 .write(&mut w, svs, budget, &dl_cvars, wants_www, &open);
         }
         c.link.ping_ring[c.link.netchan.outgoing_sequence as usize % PACKET_BACKUP] = (svs, -1);
@@ -1563,7 +1497,6 @@ impl Cod4Server {
                 stats: Stats(Box::new([0; vcod_cod4::net::stats::STATS_BYTES])),
                 stat_packets: 0,
                 guid,
-                download: download::Download::default(),
                 stall_exp: 0,
                 flood_count: 0,
             },

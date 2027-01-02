@@ -15,6 +15,7 @@ use vcod_common::net::protocol::{SnapshotHead, WireGame};
 
 use super::commands;
 use super::console::{Adr, ConsoleGame, Ping, Seat};
+use super::download::{DownloadWire, Www};
 use super::link;
 use super::slot::{Conn, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
@@ -22,13 +23,11 @@ use crate::cvars::Cvars;
 use crate::rcon::{Redirect, Verdict};
 
 /// A game whose slots are [`Conn`]s: what the shared routines ask of it.
-pub trait ConnGame:
-    ConsoleGame + GameModule<Client = Conn<<Self as ConnGame>::Frame, <Self as ConnGame>::Extra>>
-{
-    /// The frame a slot's ring files by message number.
-    type Frame;
+pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>> {
     /// The game's half of a slot.
     type Extra;
+    /// The most characters `cl->name` holds.
+    const NAME_MAX: usize;
 
     /// The one dvar table, the level's while one runs.
     fn dvars(&self) -> &Cvars;
@@ -52,12 +51,14 @@ pub trait ConnGame:
     fn takes_commands(_c: &Self::Client) -> bool {
         true
     }
-    /// Whether a download is in flight: such a client is not idle.
-    fn downloading(c: &Self::Client) -> bool;
     /// The longest piece of configstring `i` one command carries.
     fn configstring_piece(_i: usize) -> usize {
         PIECE
     }
+    /// `donedl` closes the transfer too (CoD4 0x816fd00).
+    const DONEDL_CLOSES: bool = false;
+    /// The gamestate `slot` loads, its last server command `sequence`.
+    fn write_gamestate(e: &Engine<Self>, w: &mut MsgWriter, slot: usize, sequence: i32);
     /// After [`Engine::flush_game_commands`] took the level's.
     fn flushed(_e: &mut Engine<Self>) {}
     /// One `svc_serverCommand`.
@@ -123,6 +124,9 @@ pub trait ConnGame:
     fn free_level_slot(e: &mut Engine<Self>, slot: usize);
 }
 
+/// The game's snapshot frame.
+pub type FrameOf<G> = <<G as GameModule>::Wire as WireGame>::Frame;
+
 /// How long a live slot must have been silent before a connect with
 /// another challenge may take it ([`Engine::connect_slot`]).
 pub(crate) const RECONNECT_SILENCE_MS: i32 = 3000;
@@ -141,7 +145,7 @@ pub struct Admit {
 }
 
 /// `c` as the console reads it, `hex` the GUID its challenge kept.
-pub fn seat<'a, G: ConnGame>(c: &'a G::Client, hex: &str) -> Seat<'a> {
+pub fn seat<'a, G: ConnGame>(c: &'a Conn<G>, hex: &str) -> Seat<'a> {
     let zombie = c.state == State::Zombie;
     Seat {
         name: if zombie { "" } else { &c.name },
@@ -186,7 +190,11 @@ pub enum Incoming {
 }
 
 /// The slot holding `from`'s address and `qport`.
-pub fn slot_of<F, X>(core: &EngineCore<Conn<F, X>>, from: SocketAddr, qport: u16) -> Option<usize> {
+pub fn slot_of<G: ConnGame>(
+    core: &EngineCore<Conn<G>>,
+    from: SocketAddr,
+    qport: u16,
+) -> Option<usize> {
     core.clients.iter().position(|c| {
         c.as_ref()
             .is_some_and(|c| c.link.addr.ip() == from.ip() && c.link.netchan.qport == qport)
@@ -194,8 +202,8 @@ pub fn slot_of<F, X>(core: &EngineCore<Conn<F, X>>, from: SocketAddr, qport: u16
 }
 
 /// The slot a netchan packet from `from` is for, by its qport.
-pub fn sender_slot<F, X>(
-    core: &EngineCore<Conn<F, X>>,
+pub fn sender_slot<G: ConnGame>(
+    core: &EngineCore<Conn<G>>,
     from: SocketAddr,
     pkt: &[u8],
 ) -> Option<usize> {
@@ -206,7 +214,11 @@ pub fn sender_slot<F, X>(
 /// `SV_PacketEvent`'s slot by address and qport, the acknowledges checked (cod2-protocol.md 2.2);
 /// one of a message never sent is dropped too (vcod's). Nothing is committed yet but retail's
 /// clamp: a forged message moves neither the sequence nor the address ([`commit`]).
-pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: &[u8]) -> Incoming {
+pub fn incoming<G: ConnGame>(
+    core: &mut EngineCore<Conn<G>>,
+    from: SocketAddr,
+    pkt: &[u8],
+) -> Incoming {
     if pkt.len() < 6 {
         return Incoming::Dropped;
     }
@@ -232,7 +244,13 @@ pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: 
 /// `Netchan_Process`'s commit: the sequence, the address (NAT may move its port; the qport is
 /// its identity), the acknowledge and, but for a zombie, `lastPacketTime`. A message not
 /// `read` to its end moves nothing past `Link::in_window`, though its answer goes out.
-pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, read: bool, svs: i32) {
+pub fn commit<G: ConnGame>(
+    c: &mut Conn<G>,
+    from: SocketAddr,
+    m: &ClientMessage,
+    read: bool,
+    svs: i32,
+) {
     if !read && !c.link.in_window(m) {
         return;
     }
@@ -249,7 +267,7 @@ pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, rea
 
 /// Whether the last message sent a slot is its gamestate: another `donedl` then
 /// is a flood, each one a whole gamestate built (vcod's limit).
-pub fn gamestate_last<F, X>(c: &Conn<F, X>) -> bool {
+fn gamestate_last<G: ConnGame>(c: &Conn<G>) -> bool {
     c.gamestate_message >= 0
         && i64::from(c.gamestate_message) == i64::from(c.link.netchan.outgoing_sequence) - 1
 }
@@ -291,13 +309,13 @@ pub const MAX_DELTA_AGE: i32 = PACKET_BACKUP as i32 - 3;
 /// `SV_WriteSnapshotToClient` (cod2_lnxded 0x80985c8): `to` deltaed from the frame last
 /// acknowledged while that is past the gamestate and young enough, else whole. Flags: the
 /// count bit, 1 while the rate holds messages back, 2 for a zombie never sent one active.
-pub fn write_snapshot<W: WireGame, X>(
-    wire: &W,
+pub fn write_snapshot<G: ConnGame>(
+    wire: &G::Wire,
     w: &mut MsgWriter,
-    c: &mut Conn<(i32, W::Frame), X>,
-    to: W::Frame,
+    c: &mut Conn<G>,
+    to: FrameOf<G>,
     server_flags: u8,
-    baselines: &W::Baselines,
+    baselines: &<G::Wire as WireGame>::Baselines,
 ) {
     let message = c.link.netchan.outgoing_sequence as i32;
     let from = (c.state == State::Active
@@ -326,7 +344,7 @@ pub fn write_snapshot<W: WireGame, X>(
 
 /// The unacknowledged server commands, each `svc_serverCommand`; every
 /// one of them now sent.
-pub fn write_pending_commands<G: ConnGame>(w: &mut MsgWriter, c: &mut G::Client) {
+pub fn write_pending_commands<G: ConnGame>(w: &mut MsgWriter, c: &mut Conn<G>) {
     c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
     let mask = c.link.netchan.reliable.len() - 1;
     // The ack may stand past the sequence (`reliable_ack_behind`).
@@ -432,6 +450,52 @@ impl<G: ConnGame> Engine<G> {
         c.link.last_client_command = seq;
         c.link.netchan.last_client_command_string = text.to_string();
         CommandSeq::Next
+    }
+
+    /// The engine's `vdr` and download commands (CoD2 0x817d9e0, cod2-protocol.md 17.5; CoD4
+    /// 0x826d398, cod4-handshake.md 11).
+    pub(crate) fn download_command(&mut self, slot: usize, args: &[String]) {
+        let arg = args.get(1).map_or("", String::as_str);
+        let atoi = crate::game::builtins::cvar::atoi;
+        let svs = self.core.sv_time_ms;
+        let Some(c) = self.core.clients[slot].as_mut() else {
+            return;
+        };
+        match args[0].as_str() {
+            // The pure verdict back to unknown (CoD2 0x80907ba).
+            "vdr" => c.pure = None,
+            "download" => c.download.begin(arg),
+            "nextdl" => {
+                if !c.download.next_dl(atoi(arg), svs) {
+                    G::drop_client(self, slot, "broken download");
+                }
+            }
+            "stopdl" => {
+                if c.download.active() {
+                    log::debug!(
+                        "clientDownload: {slot} : file {:?} aborted",
+                        c.download.name
+                    );
+                }
+                c.download.close();
+            }
+            "donedl" => {
+                if G::DONEDL_CLOSES {
+                    c.download.close();
+                }
+                // One gamestate a message turn, however many `donedl`s ask.
+                if !gamestate_last(c) {
+                    self.send_gamestate(slot);
+                }
+            }
+            "retransdl" => c.download.transfer.retransmit(atoi(arg)),
+            _ => match c.download.wwwdl(arg, &c.name) {
+                Www::None => {}
+                Www::Gamestate if gamestate_last(c) => {}
+                Www::Gamestate => self.send_gamestate(slot),
+                Www::Drop(why) => G::drop_client(self, slot, why),
+            },
+        }
     }
 
     /// `SV_AddServerCommand` for one game or engine command, its type read
@@ -546,7 +610,7 @@ impl<G: ConnGame> Engine<G> {
         };
         if !G::back_off(self, slot, sequence) {
             let c = self.core.clients[slot].as_mut().unwrap();
-            let idle = c.state != State::Active && !G::downloading(c);
+            let idle = c.state != State::Active && !c.download.active();
             match link::pace(
                 svs,
                 bytes,
@@ -583,17 +647,21 @@ impl<G: ConnGame> Engine<G> {
         c.link.unsent = pkts.into();
     }
 
-    /// `SV_SendClientGameState`'s tail: the message the gamestate's `ops`
-    /// go in marked, the client `CS_PRIMED` with no delta base and no pure
-    /// verdict, the message sent.
-    pub(crate) fn transmit_gamestate(&mut self, slot: usize, ops: Vec<u8>) {
+    /// `SV_SendClientGameState`: the unacknowledged commands and the gamestate, its message
+    /// marked, the client `CS_PRIMED` with no delta base and no pure verdict.
+    pub(crate) fn send_gamestate(&mut self, slot: usize) {
+        let mut w = MsgWriter::new();
+        let c = self.core.clients[slot].as_mut().unwrap();
+        write_pending_commands(&mut w, c);
+        let sequence = c.link.netchan.reliable_sequence as i32;
+        G::write_gamestate(self, &mut w, slot, sequence);
         let c = self.core.clients[slot].as_mut().unwrap();
         c.gamestate_message = c.link.netchan.outgoing_sequence as i32;
         c.state = State::Primed;
         c.delta_message = -1;
         c.pure = None;
         log::info!("client {slot} gamestate, message {}", c.gamestate_message);
-        self.transmit(slot, ops);
+        self.transmit(slot, w.into_ops());
     }
 
     /// Whether `slot` takes a turn in `SV_SendClientMessages`
