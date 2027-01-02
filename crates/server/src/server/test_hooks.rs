@@ -391,14 +391,6 @@ impl Server {
         Some((link.absmin, link.absmax))
     }
 
-    /// Whether submodel `m`'s brushes clip.
-    pub fn test_model_linked(&self, m: usize) -> bool {
-        self.game
-            .world
-            .as_ref()
-            .is_some_and(|w| w.collision.model_linked(m))
-    }
-
     /// Where a standing player dropped at `p` comes to rest; `None` when it
     /// starts inside geometry or finds no floor within 256 units.
     pub fn test_ground_under(&self, p: [f32; 3]) -> Option<[f32; 3]> {

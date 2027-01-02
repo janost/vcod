@@ -83,7 +83,6 @@ fn game(
         hostname: "vehicles".into(),
         max_clients: 8,
         gametype,
-        test_entities: 0,
         trace: false,
         bots,
         bots_shoot: true,

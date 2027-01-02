@@ -40,8 +40,8 @@ struct Node {
     dist: f32,
     /// OR of the entity contents under the node, which a query tests first.
     mask: i32,
-    ents: Option<u32>,
-    statics: Option<u32>,
+    /// The head of each list, by [`ENTS`] and [`STATICS`].
+    heads: [Option<u32>; 2],
     parent: Option<NodeId>,
     /// `+0x20`: the side above `dist`.
     above: Option<NodeId>,
@@ -49,27 +49,29 @@ struct Node {
     below: Option<NodeId>,
 }
 
-/// One entity's place in the tree and the `gentity` fields a query reads.
+const ENTS: usize = 0;
+const STATICS: usize = 1;
+
+/// A place in one of a node's two lists.
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(PartialEq))]
+struct Filed {
+    node: Option<NodeId>,
+    next: Option<u32>,
+    /// The xy box it is filed under: an entity's last link that placed it.
+    bounds: Bounds2,
+}
+
+/// The `gentity` fields of one entity that the tree reads.
 #[derive(Clone, Copy, Default)]
 #[cfg_attr(test, derive(PartialEq))]
 struct EntLink {
-    node: Option<NodeId>,
-    next: Option<u32>,
-    /// The contents and the xy box of the last link that placed it.
+    /// The contents of the last link that placed it.
     stored_contents: i32,
-    stored: Bounds2,
     /// `r.absmin`/`r.absmax` and `r.contents` as the last link left them.
     absmin: [f32; 3],
     absmax: [f32; 3],
     contents: i32,
-}
-
-#[derive(Clone, Copy, Default)]
-#[cfg_attr(test, derive(PartialEq))]
-struct StaticLink {
-    node: NodeId,
-    next: Option<u32>,
-    bounds: Bounds2,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -236,7 +238,8 @@ pub struct AreaTree {
     free: Vec<NodeId>,
     world: Bounds2,
     ents: Vec<EntLink>,
-    statics: Vec<StaticLink>,
+    /// The entities' places by number and the static models' in load order.
+    filed: [Vec<Filed>; 2],
 }
 
 impl AreaTree {
@@ -263,7 +266,7 @@ impl AreaTree {
             free: (1..=POOL as NodeId).rev().collect(),
             world,
             ents: vec![EntLink::default(); max_entities],
-            statics: Vec::new(),
+            filed: [vec![Filed::default(); max_entities], Vec::new()],
         }
     }
 
@@ -337,12 +340,15 @@ impl AreaTree {
     /// What an entity's last link handed the tree, `None` while it is not
     /// linked: a game function that relinks in place starts from it.
     pub fn last_link(&self, ent: u32) -> Option<Link> {
-        let e = self.ents.get(ent as usize).filter(|e| e.node.is_some())?;
+        let f = self.filed[ENTS]
+            .get(ent as usize)
+            .filter(|f| f.node.is_some())?;
+        let e = &self.ents[ent as usize];
         Some(Link {
             absmin: e.absmin,
             absmax: e.absmax,
             contents: e.contents,
-            tree: Some((e.stored.mins, e.stored.maxs)),
+            tree: Some((f.bounds.mins, f.bounds.maxs)),
         })
     }
 
@@ -354,9 +360,12 @@ impl AreaTree {
 
     /// The xy box an entity's last link filed it under, `None` while it is
     /// not linked.
+    #[cfg(test)]
     pub fn filed(&self, ent: u32) -> Option<([f32; 2], [f32; 2])> {
-        let e = self.ents.get(ent as usize).filter(|e| e.node.is_some())?;
-        Some((e.stored.mins, e.stored.maxs))
+        let f = self.filed[ENTS]
+            .get(ent as usize)
+            .filter(|f| f.node.is_some())?;
+        Some((f.bounds.mins, f.bounds.maxs))
     }
 
     /// `G_ShutdownGame`'s free of every entity in use, which a
@@ -370,10 +379,10 @@ impl AreaTree {
 
     /// The contents an entity last linked with, 0 when it is not linked.
     pub fn contents(&self, ent: u32) -> i32 {
-        self.ents
+        self.filed[ENTS]
             .get(ent as usize)
-            .filter(|e| e.node.is_some())
-            .map_or(0, |e| e.contents)
+            .filter(|f| f.node.is_some())
+            .map_or(0, |_| self.ents[ent as usize].contents)
     }
 
     /// A write of `r.contents` with no link behind it (`SP_trigger_hurt`,
@@ -404,14 +413,14 @@ impl AreaTree {
             maxs: [maxs[0], maxs[1]],
         };
         let mut region = self.world;
-        let node = self.descend(&b, &mut region);
-        let id = self.statics.len() as u32;
-        self.statics.push(StaticLink {
-            node,
-            next: None,
+        // A static model carries no contents the entity query reads.
+        let (node, _) = self.descend(&b, &mut region, 0);
+        let id = self.filed[STATICS].len() as u32;
+        self.filed[STATICS].push(Filed {
             bounds: b,
+            ..Filed::default()
         });
-        self.file_static(node, id);
+        self.file(STATICS, node, id);
         self.push_down(node, region);
     }
 
@@ -432,26 +441,26 @@ impl AreaTree {
         }
         let b = link.tree_box();
         loop {
-            let old = self.ents[e];
+            let (old, at) = (self.ents[e], self.filed[ENTS][e].node);
             let mut region = self.world;
             let cod4 = self.rules == Rules::Cod4;
             let keeps = |node: NodeId| {
-                old.node == Some(node) && (cod4 || old.stored_contents & !link.contents == 0)
+                at == Some(node) && (cod4 || old.stored_contents & !link.contents == 0)
             };
-            let (node, straddles) = self.descend_ent(&b, &mut region, link.contents);
+            let (node, straddles) = self.descend(&b, &mut region, link.contents);
             if straddles && keeps(node) {
                 self.ents[e].stored_contents = link.contents;
-                self.ents[e].stored = b;
+                self.filed[ENTS][e].bounds = b;
                 return;
             }
-            if old.node.is_none() {
-                self.file_ent(node, ent);
+            if at.is_none() {
+                self.file(ENTS, node, ent);
             } else if !keeps(node) {
                 self.unlink(ent);
                 continue;
             }
             self.ents[e].stored_contents = link.contents;
-            self.ents[e].stored = b;
+            self.filed[ENTS][e].bounds = b;
             self.push_down(node, region);
             return;
         }
@@ -461,29 +470,29 @@ impl AreaTree {
     /// back to the pool, and the masks above recomputed.
     pub fn unlink(&mut self, ent: u32) {
         let e = ent as usize;
-        let Some(node) = self.ents.get(e).and_then(|l| l.node) else {
+        let list = &mut self.filed[ENTS];
+        let Some(node) = list.get(e).and_then(|f| f.node) else {
             return;
         };
-        let next = self.ents[e].next;
-        self.ents[e].node = None;
-        self.ents[e].next = None;
-        if self.nodes[node as usize].ents == Some(ent) {
-            self.nodes[node as usize].ents = next;
+        let next = list[e].next;
+        list[e].node = None;
+        list[e].next = None;
+        if self.nodes[node as usize].heads[ENTS] == Some(ent) {
+            self.nodes[node as usize].heads[ENTS] = next;
         } else {
-            let mut at = self.nodes[node as usize].ents;
+            let mut at = self.nodes[node as usize].heads[ENTS];
             while let Some(i) = at {
-                if self.ents[i as usize].next == Some(ent) {
-                    self.ents[i as usize].next = next;
+                if list[i as usize].next == Some(ent) {
+                    list[i as usize].next = next;
                     break;
                 }
-                at = self.ents[i as usize].next;
+                at = list[i as usize].next;
             }
         }
         let mut n = node;
         loop {
             let nd = self.nodes[n as usize];
-            if nd.ents.is_some() || nd.statics.is_some() || nd.above.is_some() || nd.below.is_some()
-            {
+            if nd.heads != [None; 2] || nd.above.is_some() || nd.below.is_some() {
                 break;
             }
             self.nodes[n as usize].mask = 0;
@@ -502,10 +511,10 @@ impl AreaTree {
             let nd = self.nodes[i as usize];
             let mut mask = nd.above.map_or(0, |c| self.nodes[c as usize].mask)
                 | nd.below.map_or(0, |c| self.nodes[c as usize].mask);
-            let mut e = nd.ents;
+            let mut e = nd.heads[ENTS];
             while let Some(x) = e {
                 mask |= self.ents[x as usize].contents;
-                e = self.ents[x as usize].next;
+                e = self.filed[ENTS][x as usize].next;
             }
             self.nodes[i as usize].mask = mask;
             at = nd.parent;
@@ -548,13 +557,12 @@ impl AreaTree {
             self.trace_walk(nd.above, centre, ext, mask, out);
             self.trace_walk(nd.below, centre, ext, mask, out);
         }
-        let mut at = nd.ents;
+        let mut at = nd.heads[ENTS];
         while let Some(i) = at {
-            let e = &self.ents[i as usize];
-            if e.contents & mask != 0 {
+            if self.ents[i as usize].contents & mask != 0 {
                 out.push(i);
             }
-            at = e.next;
+            at = self.filed[ENTS][i as usize].next;
         }
     }
 
@@ -572,14 +580,14 @@ impl AreaTree {
         if nd.mask & mask == 0 {
             return;
         }
-        let mut at = nd.ents;
+        let mut at = nd.heads[ENTS];
         while let Some(i) = at {
             let e = &self.ents[i as usize];
             let touches = (0..3).all(|k| maxs[k] >= e.absmin[k] && mins[k] <= e.absmax[k]);
             if e.contents & mask != 0 && touches {
                 out.push(i);
             }
-            at = e.next;
+            at = self.filed[ENTS][i as usize].next;
         }
         if let Some(c) = nd.above
             && nd.dist < maxs[nd.axis]
@@ -593,10 +601,9 @@ impl AreaTree {
         }
     }
 
-    /// The walk down from the root for an entity, OR-ing its contents into
-    /// every node: the node it stops at, that node's region, and whether it
-    /// stopped because the box touches the split.
-    fn descend_ent(&mut self, b: &Bounds2, region: &mut Bounds2, contents: i32) -> (NodeId, bool) {
+    /// The walk down from the root for a box, OR-ing `contents` into every node: the node it
+    /// stops at, that node's region, and whether it stopped because the box touches the split.
+    fn descend(&mut self, b: &Bounds2, region: &mut Bounds2, contents: i32) -> (NodeId, bool) {
         let mut n = ROOT;
         loop {
             self.nodes[n as usize].mask |= contents;
@@ -617,117 +624,58 @@ impl AreaTree {
         }
     }
 
-    /// [`Self::descend_ent`] for a static model, which carries no mask the
-    /// entity query reads.
-    fn descend(&self, b: &Bounds2, region: &mut Bounds2) -> NodeId {
-        let mut n = ROOT;
-        loop {
-            let nd = self.nodes[n as usize];
-            let next = if nd.dist < b.mins[nd.axis] {
-                region.mins[nd.axis] = nd.dist;
-                nd.above
-            } else if nd.dist <= b.maxs[nd.axis] {
-                return n;
-            } else {
-                region.maxs[nd.axis] = nd.dist;
-                nd.below
-            };
-            match next {
-                Some(c) => n = c,
-                None => return n,
-            }
-        }
-    }
-
-    /// Files entity `ent` in `n`'s list: at the head, or by number on 1.7.
-    fn file_ent(&mut self, n: NodeId, ent: u32) {
-        self.ents[ent as usize].node = Some(n);
+    /// Files `id` in `n`'s list `kind`: at the head, or by number on 1.7.
+    fn file(&mut self, kind: usize, n: NodeId, id: u32) {
+        let list = &mut self.filed[kind];
+        list[id as usize].node = Some(n);
         let mut prev = None;
-        let mut at = self.nodes[n as usize].ents;
-        if self.rules == Rules::Cod4 {
-            while let Some(i) = at.filter(|&i| i < ent) {
-                prev = Some(i);
-                at = self.ents[i as usize].next;
-            }
-        }
-        self.ents[ent as usize].next = at;
-        match prev {
-            None => self.nodes[n as usize].ents = Some(ent),
-            Some(p) => self.ents[p as usize].next = Some(ent),
-        }
-    }
-
-    fn file_static(&mut self, n: NodeId, id: u32) {
-        self.statics[id as usize].node = n;
-        let mut prev = None;
-        let mut at = self.nodes[n as usize].statics;
+        let mut at = self.nodes[n as usize].heads[kind];
         if self.rules == Rules::Cod4 {
             while let Some(i) = at.filter(|&i| i < id) {
                 prev = Some(i);
-                at = self.statics[i as usize].next;
+                at = list[i as usize].next;
             }
         }
-        self.statics[id as usize].next = at;
+        list[id as usize].next = at;
         match prev {
-            None => self.nodes[n as usize].statics = Some(id),
-            Some(p) => self.statics[p as usize].next = Some(id),
+            None => self.nodes[n as usize].heads[kind] = Some(id),
+            Some(p) => list[p as usize].next = Some(id),
         }
     }
 
     /// `0x8058f80`: moves every entry of `n` that lies wholly on one side of the split into that
-    /// child ([`Self::file_ent`]), one level. The child is cut on `region`, `n`'s own, not on its
+    /// child ([`Self::file`]), one level. The child is cut on `region`, `n`'s own, not on its
     /// half. One that cannot be made ends the pass; on 1.7 (0x811f572) the pass goes on.
     fn push_down(&mut self, n: NodeId, region: Bounds2) {
         let (axis, dist) = (self.nodes[n as usize].axis, self.nodes[n as usize].dist);
-        let mut prev: Option<u32> = None;
-        let mut at = self.nodes[n as usize].ents;
-        while let Some(i) = at {
-            let e = self.ents[i as usize];
-            let above = dist < e.stored.mins[axis];
-            if !above && e.stored.maxs[axis] >= dist {
-                prev = Some(i);
-                at = e.next;
-                continue;
-            }
-            let Some(child) = self.child(n, above, &region) else {
-                if self.rules == Rules::Cod1 {
-                    return;
+        for kind in [ENTS, STATICS] {
+            let mut prev: Option<u32> = None;
+            let mut at = self.nodes[n as usize].heads[kind];
+            while let Some(i) = at {
+                let f = self.filed[kind][i as usize];
+                let above = dist < f.bounds.mins[axis];
+                if !above && f.bounds.maxs[axis] >= dist {
+                    prev = Some(i);
+                    at = f.next;
+                    continue;
                 }
-                prev = Some(i);
-                at = e.next;
-                continue;
-            };
-            at = e.next;
-            self.file_ent(child, i);
-            self.nodes[child as usize].mask |= e.contents;
-            match prev {
-                None => self.nodes[n as usize].ents = at,
-                Some(p) => self.ents[p as usize].next = at,
-            }
-        }
-        let mut prev: Option<u32> = None;
-        let mut at = self.nodes[n as usize].statics;
-        while let Some(i) = at {
-            let s = self.statics[i as usize];
-            let above = dist < s.bounds.mins[axis];
-            if !above && s.bounds.maxs[axis] >= dist {
-                prev = Some(i);
-                at = s.next;
-                continue;
-            }
-            let Some(child) = self.child(n, above, &region) else {
-                if self.rules == Rules::Cod1 {
-                    return;
+                let Some(child) = self.child(n, above, &region) else {
+                    if self.rules == Rules::Cod1 {
+                        return;
+                    }
+                    prev = Some(i);
+                    at = f.next;
+                    continue;
+                };
+                at = f.next;
+                self.file(kind, child, i);
+                if kind == ENTS {
+                    self.nodes[child as usize].mask |= self.ents[i as usize].contents;
                 }
-                prev = Some(i);
-                at = s.next;
-                continue;
-            };
-            at = s.next;
-            self.file_static(child, i);
-            match prev {
-                None => self.nodes[n as usize].statics = at,
-                Some(p) => self.statics[p as usize].next = at,
+                match prev {
+                    None => self.nodes[n as usize].heads[kind] = at,
+                    Some(p) => self.filed[kind][p as usize].next = at,
+                }
             }
         }
     }

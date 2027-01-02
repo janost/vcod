@@ -585,7 +585,6 @@ mod tests {
                 hostname: "vcod test".into(),
                 max_clients: 4,
                 gametype: "dm".into(),
-                test_entities: 0,
                 trace: false,
                 bots: 0,
                 bots_shoot: false,

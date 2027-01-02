@@ -359,22 +359,11 @@ impl std::ops::Deref for ConfigStrings {
     }
 }
 
-/// One next-free cursor per range, named: a range without a field fails
-/// `next_mut`'s match. Not `Default`-derived, or the first allocation would
-/// land in configstring 0, the serverinfo.
+/// Not `Default`-derived, or the first allocation would land in configstring 0, the serverinfo.
 pub struct Allocators {
     layout: &'static CsLayout,
-    status_icon: usize,
-    head_icon: usize,
-    tag: usize,
-    model: usize,
-    sound_alias: usize,
-    effect: usize,
-    fx_tag: usize,
-    shell_shock: usize,
-    menu: usize,
-    localized: usize,
-    shader: usize,
+    /// The next free slot of each range, by `CsRange as usize`.
+    next: [usize; CsRange::ALL.len()],
     /// CoD4's `constantConfigStrings`, `(slot, default)`
     /// ([`Self::with_constants`]); `None` on CoD1 and CoD2.
     constants: Option<&'static [(u16, &'static str)]>,
@@ -415,20 +404,9 @@ pub fn weapon_model_index(cs: &[String], layout: &CsLayout, name: &str) -> i32 {
 
 impl Allocators {
     pub fn new(layout: &'static CsLayout) -> Self {
-        let first = |r: CsRange| layout.bounds(r).0;
         Allocators {
             layout,
-            status_icon: first(CsRange::StatusIcon),
-            head_icon: first(CsRange::HeadIcon),
-            tag: first(CsRange::Tag),
-            model: first(CsRange::Model),
-            sound_alias: first(CsRange::SoundAlias),
-            effect: first(CsRange::Effect),
-            fx_tag: first(CsRange::FxTag),
-            shell_shock: first(CsRange::ShellShock),
-            menu: first(CsRange::Menu),
-            localized: first(CsRange::Localized),
-            shader: first(CsRange::Shader),
+            next: layout.ranges.map(|r| r.0),
             constants: None,
         }
     }
@@ -448,7 +426,7 @@ impl Allocators {
             let used = (lo..=hi)
                 .rev()
                 .find(|&i| cs.get(i).is_some_and(|s| !s.is_empty()));
-            *a.next_mut(range) = used.map_or(lo, |i| i + 1);
+            a.next[range as usize] = used.map_or(lo, |i| i + 1);
         }
         a
     }
@@ -487,38 +465,6 @@ impl Allocators {
             .or_else(|| (lo..=hi).find(|&i| empty(i)))
     }
 
-    fn next(&self, range: CsRange) -> usize {
-        match range {
-            CsRange::StatusIcon => self.status_icon,
-            CsRange::HeadIcon => self.head_icon,
-            CsRange::Tag => self.tag,
-            CsRange::Model => self.model,
-            CsRange::SoundAlias => self.sound_alias,
-            CsRange::Effect => self.effect,
-            CsRange::FxTag => self.fx_tag,
-            CsRange::ShellShock => self.shell_shock,
-            CsRange::Menu => self.menu,
-            CsRange::Localized => self.localized,
-            CsRange::Shader => self.shader,
-        }
-    }
-
-    fn next_mut(&mut self, range: CsRange) -> &mut usize {
-        match range {
-            CsRange::StatusIcon => &mut self.status_icon,
-            CsRange::HeadIcon => &mut self.head_icon,
-            CsRange::Tag => &mut self.tag,
-            CsRange::Model => &mut self.model,
-            CsRange::SoundAlias => &mut self.sound_alias,
-            CsRange::Effect => &mut self.effect,
-            CsRange::FxTag => &mut self.fx_tag,
-            CsRange::ShellShock => &mut self.shell_shock,
-            CsRange::Menu => &mut self.menu,
-            CsRange::Localized => &mut self.localized,
-            CsRange::Shader => &mut self.shader,
-        }
-    }
-
     /// An existing name returns its slot, a new one the next free slot, an exhausted range is an
     /// error. Case-folded, as every indexer behind these ranges is (`G_ModelIndex` 0x66ed8,
     /// `G_FindConfigstringIndex` 0x66e30, the menu and icon builtins 0x5a92c..0x5aae4).
@@ -549,12 +495,12 @@ impl Allocators {
             }
             return Ok(slot);
         }
-        let next = *self.next_mut(range);
+        let next = self.next[range as usize];
         if next > hi {
             return Err(ErrorKind::BadType("configstring range exhausted"));
         }
         cs.set(next, name);
-        *self.next_mut(range) = next + 1;
+        self.next[range as usize] = next + 1;
         Ok(next)
     }
 
@@ -633,7 +579,7 @@ impl Allocators {
         let end = if self.constants.is_some() {
             hi + 1
         } else {
-            self.next(range)
+            self.next[range as usize]
         };
         (lo..end).find(|&s| cs[s].eq_ignore_ascii_case(name))
     }

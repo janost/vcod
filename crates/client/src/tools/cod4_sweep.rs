@@ -256,8 +256,6 @@ pub(crate) struct Opts {
     level_secs: u64,
     /// A server tick past this goes to the log with its phases.
     tick_log_ms: f32,
-    /// A logged tick says what it slept on (`tick_profile::Watch`).
-    tick_watch: bool,
 }
 
 /// The bytes malloc holds for live allocations, MB (glibc's `mallinfo2`;
@@ -461,7 +459,6 @@ pub(crate) fn soak(
         render_hz: env_num("VCOD_SOAK_RENDER_HZ", render_hz),
         level_secs: env_num("VCOD_SWEEP_LEVEL_SECS", past_limit),
         tick_log_ms: env_num("VCOD_SOAK_TICK_LOG_MS", STALL_MS),
-        tick_watch: env_num("VCOD_SOAK_TICK_WATCH", 0) == 1,
     };
     let maps = env_list("VCOD_SWEEP_MAPS").unwrap_or_else(|| game.stock_maps());
     let gametypes = env_list("VCOD_SWEEP_GAMETYPES")
@@ -823,9 +820,6 @@ fn serve<S: Game>(
     let mut next = Instant::now();
     let mut buf = [0u8; 4096];
     tick_profile::enable();
-    // `VCOD_SOAK_TICK_WATCH=1`: what a logged tick slept on, and what the
-    // process's other threads did meanwhile (`tick_profile::Watch`).
-    let watch = opts.tick_watch.then(tick_profile::Watch::start).flatten();
     let deadline = Instant::now()
         + Duration::from_secs((opts.level_secs + 60) * (gametypes.len() as u64 + 1) + 120);
     while !shared.client_gone.load(Ordering::Relaxed) {
@@ -850,14 +844,10 @@ fn serve<S: Game>(
         // (`wait_for_graph`); a live server builds it in the background.
         let graph_ready = shared.graph.lock().unwrap().is_some();
         let sched = tick_profile::sched();
-        if let Some(w) = &watch {
-            w.begin();
-        }
         let t0 = Instant::now();
         tick(&mut sv, now);
         let tick_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let phases = tick_profile::take();
-        let waits = watch.as_ref().map(|w| w.end()).unwrap_or_default();
         let split = tick_profile::Split::since(sched, tick_ms);
         for (to, p) in sv.take_outgoing() {
             let _ = sock.send_to(&p, to);
@@ -874,9 +864,6 @@ fn serve<S: Game>(
                     split.map_or_else(|| "no schedstat".into(), |s| s.to_string()),
                     tick_profile::format(&phases, 1.0)
                 );
-                if !waits.is_empty() {
-                    eprintln!("  waits: {waits}");
-                }
             }
             level.timed(tick_ms, split);
         }

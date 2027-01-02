@@ -13,8 +13,7 @@
 #   WRAP          a command each map's run goes through (a memory-capped
 #                 scope, `nice`), word split; default `nice -n 10`
 #   VCOD_SOAK_MINUTES, VCOD_SOAK_RENDER_HZ, VCOD_SWEEP_GAMETYPES,
-#   VCOD_SWEEP_LEVEL_SECS, VCOD_SOAK_TICK_LOG_MS, VCOD_SOAK_CLIENT_LOG_MS,
-#   VCOD_SOAK_TICK_WATCH
+#   VCOD_SWEEP_LEVEL_SECS, VCOD_SOAK_TICK_LOG_MS, VCOD_SOAK_CLIENT_LOG_MS
 #   pass through (the tool's module doc says what they do)
 #   LVP_ICD       lavapipe's ICD json: sets VK_DRIVER_FILES and
 #                 WGPU_BACKEND=vulkan (or pass those two through)

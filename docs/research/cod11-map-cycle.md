@@ -354,9 +354,8 @@ It is in the engine.
 - Step 21 runs on every load, the first map's included
   (`Server::load_scripts` runs the three settle frames and the baseline
   pass as `spawn_server` does). `rebuild_baselines` writes what
-  `crate::game::wire::baseline_entities` builds after the settle frames,
-  plus `--test-entities`: the snapshot set plus the linked entities no
-  snapshot carries:
+  `crate::game::wire::baseline_entities` builds after the settle frames:
+  the snapshot set plus the linked entities no snapshot carries:
   - Every trigger. Its spawn sets `SVF_NOCLIENT` (`r.svFlags` 1 at `+0xf4`)
     and the brush model's `s.index`, and `SV_LinkEntity` packs `solid`
     0xffffff for a brush model. VERIFIED: `InitTrigger` (0x65784),
