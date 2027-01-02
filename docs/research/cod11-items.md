@@ -1726,7 +1726,7 @@ of `ScriptRuntime::run_frame`, after the thread pass (14.2), and the generic
 think pass leaves `ThinkFn::RespawnItem` to it. `ItemState` carries `pos` and
 `apos` while they are not stationary, which `crate::game::wire` sends in place
 of the `origin` and `angles` fields. `CollisionWorld::item_trace` is the
-capsule sweep with the static models, and the loader keeps world brushes
+capsule sweep past the static models (14.11), and the loader keeps world brushes
 carrying 0x80000000 as volumes for `point_contents`.
 
 `dropItem`'s weapon arm poses the dropper's rig off the `HostClient::dobj`
@@ -1895,6 +1895,24 @@ four of the twelve at 0.5 or above. vcod's `crandom` takes the sign by protocol
 and its `_15` and `_uo`: with each return's draw read back to the middle of
 the range its delay truncates from, ours returns the colt on retail's frame
 all six times on each patch, every item line retail's.
+
+### 14.11 Static models never stop an item
+
+- VERIFIED, the relocations of 1.1d's `game.mp.i386.so`: `FinishSpawningItem`
+  (0x4e372, 0x4e3da) and `G_BounceItem`'s start-solid sweep (0x4e988, 0x4e9b4) and
+  `G_RunItem` (0x4ebb6, 0x4ebe6) call `trap_TraceCapsule` or `trap_Trace`.
+- VERIFIED (the instructions): only the locational trace asks `SV_Trace` for the
+  static models (1.1d: cod11-mantle.md, "Static models are clipped as a segment";
+  1.5b's three calls at 0x808e6d2, 0x808e756 and 0x808eac2 and UO's at 0x808f4d8,
+  0x808f55c and 0x808f8c8 pass 1 from the third alone).
+- VERIFIED, retail UO 1.51b's gamestate on mp_cassino (`fixtures/net/gamestate-uo.bin`):
+  the ten panzerfausts placed inside an `ammo_panzerfaust_box3` rest at the floor
+  plus 1.125, through the 0.117 of the box's own bottom. No other stock UO map
+  places an item in such a box.
+
+So a drop falls through a table or a crate that only has its mesh, and rests on
+one a mapper wrapped in clip brushes. vcod: `uo_cassinos_baselines_match_retail`
+holds every baseline of that gamestate.
 
 
 ## 15. The weapon list
