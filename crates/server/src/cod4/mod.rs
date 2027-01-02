@@ -79,7 +79,8 @@ pub struct Cod4Client {
     /// The predicted origin and its time the newest move carried
     /// (`SV_UserMove`'s +0x63c and +0x648, 0x817270a..0x8172752).
     predicted: ([f32; 3], i32),
-    /// The 0x2000-byte stats block and which of its seven packets came.
+    /// The 0x2000-byte stats block and which of its seven packets came. A new level clears only
+    /// the count: nothing reads the block before all seven are in again.
     stats: Stats,
     stat_packets: u8,
     /// The `getchallenge` hex the client sent, its GUID (VERIFIED live, the
@@ -526,7 +527,10 @@ impl conn::ConnGame for Cod4Game {
     fn back_off(e: &mut Cod4Server, slot: usize, sequence: i32) -> bool {
         let svs = e.core.sv_time_ms;
         let c = e.core.clients[slot].as_mut().unwrap();
-        if c.state == State::Active && c.delta_message >= 0 && sequence - c.delta_message > 28 {
+        if c.state == State::Active
+            && c.gamestate.delta_message >= 0
+            && sequence - c.gamestate.delta_message > 28
+        {
             let k = e.game.hold.irand(0, 1 << c.extra.stall_exp);
             c.link.next_message_ms = svs + k * c.rates.snapshot_msec;
             c.extra.stall_exp = (c.extra.stall_exp + 1).min(8);
@@ -1029,7 +1033,7 @@ impl Cod4Server {
             log::debug!("cod4: client {slot}: message from {from} under another serverId");
             return;
         }
-        let resend = m.message_ack > c.gamestate_message;
+        let resend = m.message_ack > c.gamestate.message;
         // Read to its `clc_EOF` before the netchan takes it: a forged or garbled one runs
         // nothing and moves neither the sequence nor the address.
         let read = c.state > State::Connected && !stale;
@@ -1176,7 +1180,7 @@ impl Cod4Server {
     ) {
         crate::tick_trace::step!("SV_UserMove slot {slot}");
         let c = self.core.clients[slot].as_mut().unwrap();
-        c.delta_message = if delta { message_ack } else { -1 };
+        c.gamestate.delta_message = if delta { message_ack } else { -1 };
         // `cmdCount < 1` (0x81725bd) and `cmdCount > MAX_PACKET_USERCMDS`
         // (0x81725c3) print and return before a cmd is read.
         if cmds.is_empty() || cmds.len() > clmsg::MAX_PACKET_USERCMDS {

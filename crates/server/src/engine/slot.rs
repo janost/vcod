@@ -1,7 +1,7 @@
 //! The part of a client slot every server keeps under the same rules
-//! ([`Link`]): the netchan and the reliable rings' acks, the frames a delta is
-//! taken from, the pings, the message pacing and the timeout clock. CoD2 and
-//! CoD4 share the rest of the slot too ([`Conn`]); CoD1's client keeps its own.
+//! ([`Link`]): the netchan and the reliable rings' acks, the pings, the message
+//! pacing and the timeout clock. CoD2 and CoD4 share the rest of the slot too
+//! ([`Conn`]); CoD1's client keeps its own.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -23,8 +23,7 @@ const UNREAD_SEQUENCE_WINDOW: u32 = 32;
 /// forged ([`Link::reads_under`]): the longest a client can go unanswered for it.
 const READ_UNDER_MS: i32 = 3000;
 
-/// `F` is the game's sent frame, filed by message number.
-pub struct Link<F> {
+pub struct Link {
     pub addr: SocketAddr,
     pub netchan: ServerNetchan,
     pub userinfo: String,
@@ -40,9 +39,6 @@ pub struct Link<F> {
     pub next_reliable_ms: i32,
     /// vcod's own limits on the game commands the flood rule lets through.
     pub game_commands: super::commands::GameCommands,
-    /// Frames sent to this client, by message number `% PACKET_BACKUP`;
-    /// the delta base for a later frame is picked from here.
-    pub frames: Vec<Option<F>>,
     /// `frames[].messageSent` and `.messageAcked` by `outgoingSequence & 31`:
     /// the server clock when the message went out, and when the last move
     /// message acking it arrived, -1 until then.
@@ -74,8 +70,8 @@ pub struct Link<F> {
     pub was_active: bool,
 }
 
-impl<F> Link<F> {
-    /// A fresh connection: nothing acked or sent, the rings empty, every
+impl Link {
+    /// A fresh connection: nothing acked or sent, the ring empty, every
     /// clock at 0 (a caller on another clock sets its own).
     pub fn new(addr: SocketAddr, netchan: ServerNetchan, userinfo: String) -> Self {
         Link {
@@ -87,7 +83,6 @@ impl<F> Link<F> {
             reliable_sent: 0,
             next_reliable_ms: 0,
             game_commands: Default::default(),
-            frames: Self::no_frames(),
             ping_ring: [(0, 0); PACKET_BACKUP],
             ping: 999,
             next_message_ms: 0,
@@ -103,11 +98,6 @@ impl<F> Link<F> {
     /// The userinfo's `name` as sent.
     pub fn raw_name(&self) -> &str {
         vcod_common::net::info_value_for_key(&self.userinfo, "name").unwrap_or("")
-    }
-
-    /// An empty frame ring.
-    pub fn no_frames() -> Vec<Option<F>> {
-        (0..PACKET_BACKUP).map(|_| None).collect()
     }
 
     /// Whether a client message's `reliableAcknowledge` is a ring or more behind
@@ -151,7 +141,7 @@ pub const NO_NETCHAN_TIMEOUT_S: i32 = 15;
 /// The timeout, in ms, `SV_CheckTimeouts` holds a CoD1 or CoD2 slot to:
 /// `sv_timeout`, capped at [`NO_NETCHAN_TIMEOUT_S`] until a netchan
 /// message from the client has been taken.
-pub fn timeout_ms<F>(link: &Link<F>, sv_timeout_s: i32) -> i32 {
+pub fn timeout_ms(link: &Link, sv_timeout_s: i32) -> i32 {
     let s = if link.netchan.incoming_sequence == 0 {
         sv_timeout_s.min(NO_NETCHAN_TIMEOUT_S)
     } else {
@@ -180,24 +170,45 @@ pub enum State {
     Active,
 }
 
-/// A CoD2 or CoD4 client slot: the connection both engines keep alike,
-/// `extra` the game's own half.
-pub struct Conn<G: ConnGame> {
-    /// Its userinfo changes through [`Conn::set_userinfo`] only. Its frames
-    /// are the message number each went in and the frame.
-    pub link: Link<(i32, FrameOf<G>)>,
-    /// `cl->name`, the engine's copy: `status`, `kick`, `getstatus` and the
-    /// drop line read it. The game holds its own (`game::netname`).
-    pub name: String,
-    pub state: State,
-    /// The message the gamestate went in; an older acknowledge is ignored.
-    pub gamestate_message: i32,
+/// The gamestate last sent a CoD2 or CoD4 slot and what it starts anew, replaced whole when the
+/// next goes out. A new level leaves it: a message that acknowledges past it asks for that one.
+pub struct SentGamestate<F> {
+    /// The message it went in, -1 before the first; an older acknowledge is
+    /// ignored.
+    pub message: i32,
     /// The frame the client's last `clc_move` acknowledged, -1 for none.
     pub delta_message: i32,
     /// `lastUsercmd.serverTime`: a cmd at or before it is not thought again.
     pub last_cmd_time: i32,
     /// `pureAuthentic`, `SV_VerifyIwds_f`'s verdict: `None` until a `cp`.
     pub pure: Option<bool>,
+    /// The frames sent, each with its message, by that `% PACKET_BACKUP`: a
+    /// later frame's delta base is picked from here.
+    pub frames: Vec<Option<(i32, F)>>,
+}
+
+impl<F> SentGamestate<F> {
+    pub fn new(message: i32) -> Self {
+        SentGamestate {
+            message,
+            delta_message: -1,
+            last_cmd_time: 0,
+            pure: None,
+            frames: (0..PACKET_BACKUP).map(|_| None).collect(),
+        }
+    }
+}
+
+/// A CoD2 or CoD4 client slot: the connection both engines keep alike,
+/// `extra` the game's own half.
+pub struct Conn<G: ConnGame> {
+    /// Its userinfo changes through [`Conn::set_userinfo`] only.
+    pub link: Link,
+    /// `cl->name`, the engine's copy: `status`, `kick`, `getstatus` and the
+    /// drop line read it. The game holds its own (`game::netname`).
+    pub name: String,
+    pub state: State,
+    pub gamestate: SentGamestate<FrameOf<G>>,
     /// `SV_UserinfoChanged`'s rate, snapshot interval and www flag.
     pub rates: Rates,
     /// `Sys_IsLANAddress` of the address: its messages go out every frame.
@@ -229,7 +240,7 @@ impl<G: ConnGame> Conn<G> {
     /// A client `connectResponse` just went to at `svs_ms`: nothing sent
     /// or acknowledged, not pure yet.
     pub fn connected(
-        link: Link<(i32, FrameOf<G>)>,
+        link: Link,
         svs_ms: i32,
         rates: Rates,
         lan: bool,
@@ -240,10 +251,7 @@ impl<G: ConnGame> Conn<G> {
             name: link.raw_name().chars().take(G::NAME_MAX).collect(),
             link,
             state: State::Connected,
-            gamestate_message: -1,
-            delta_message: -1,
-            last_cmd_time: 0,
-            pure: None,
+            gamestate: SentGamestate::new(-1),
             rates,
             lan,
             bot: false,

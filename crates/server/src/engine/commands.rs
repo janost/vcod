@@ -114,22 +114,16 @@ pub fn client_copy(text: &str) -> Cow<'_, str> {
 
 /// [`queue`] under [`COD2`], for CoD2 and CoD4: false on
 /// [`Queued::Overflow`].
-pub fn add<F>(
-    link: &mut Link<F>,
-    kept: &mut [bool],
-    active: bool,
-    text: &str,
-    reliable: bool,
-) -> bool {
+pub fn add(link: &mut Link, kept: &mut [bool], active: bool, text: &str, reliable: bool) -> bool {
     queue(&COD2, link, kept, active, text, reliable) != Queued::Overflow
 }
 
 /// Queues `text` on `link`'s ring; `kept` is each slot's type, true for `SV_CMD_RELIABLE`. A
 /// client not active or [`Rules::pending`] behind loses its unsent type 0 commands and takes no
 /// new one (CoD2 0x8094660); a new command replaces the first unsent one it [`supersedes`].
-pub fn queue<F>(
+pub fn queue(
     rules: &Rules,
-    link: &mut Link<F>,
+    link: &mut Link,
     kept: &mut [bool],
     active: bool,
     text: &str,
@@ -160,7 +154,7 @@ pub fn queue<F>(
 
 /// `text` on the end of the ring with no squash or replace; false, and
 /// nothing written, when the ring is full of unacked commands.
-pub fn append<F>(link: &mut Link<F>, kept: &mut [bool], text: &str, reliable: bool) -> bool {
+pub fn append(link: &mut Link, kept: &mut [bool], text: &str, reliable: bool) -> bool {
     let ring = kept.len();
     let seq = link.netchan.reliable_sequence as i32 + 1;
     if seq - link.reliable_ack > ring as i32 {
@@ -175,7 +169,7 @@ pub fn append<F>(link: &mut Link<F>, kept: &mut [bool], text: &str, reliable: bo
 
 /// The squash: the unsent type 0 commands leave the ring, the rest close
 /// up.
-pub fn squash<F>(link: &mut Link<F>, kept: &mut [bool]) {
+pub fn squash(link: &mut Link, kept: &mut [bool]) {
     edit_unsent(link, kept, |cmds| cmds.retain(|(_, kept)| *kept));
 }
 
@@ -205,18 +199,14 @@ fn slot(seq: i32, ring: usize) -> usize {
 
 /// The sequence numbers no message has carried yet:
 /// `reliableSent + 1 ..= reliableSequence`.
-fn unsent<F>(link: &Link<F>) -> std::ops::RangeInclusive<i32> {
+fn unsent(link: &Link) -> std::ops::RangeInclusive<i32> {
     link.reliable_sent + 1..=link.netchan.reliable_sequence as i32
 }
 
 /// Takes the unsent commands (text, type 1) out of the ring, lets `edit`
 /// drop some, and packs the rest back from `reliableSent + 1`, the
 /// sequence ending on the last of them.
-fn edit_unsent<F>(
-    link: &mut Link<F>,
-    kept: &mut [bool],
-    edit: impl FnOnce(&mut Vec<(String, bool)>),
-) {
+fn edit_unsent(link: &mut Link, kept: &mut [bool], edit: impl FnOnce(&mut Vec<(String, bool)>)) {
     let ring = kept.len();
     let mut cmds: Vec<(String, bool)> = unsent(link)
         .map(|seq| slot(seq, ring))

@@ -533,6 +533,9 @@ const ROWS: &[Row<Two>] = rows! {
          self setOrigin(level.at + (0, 0, 90)); self linkTo(level.hold);" => stands, Is(911_231);
     unlink: "self unlink(); level.hold delete();"
         => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL);
+    // A spot's pitch is the view's too (`SetClientViewAngle`, 0x80a77f6).
+    spawn: "self spawn(self.origin, (20, 60, 0));"
+        => |t| float(t, ps!(3 "viewangles")[0]).round() as i32, Is(20);
     // The session keeps the speed scale and the client state's perks.
     spawn: "self setPerk(\"specialty_fastreload\"); self setMoveSpeedScale(0.25); \
          self spawn(self.origin, self.angles);" => kept, Is(2540);

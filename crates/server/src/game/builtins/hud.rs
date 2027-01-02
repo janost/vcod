@@ -7,6 +7,7 @@ use crate::game::builtins::entity::entity_receiver;
 use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
+use vcod_common::game::Game;
 use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
@@ -433,21 +434,37 @@ pub fn scale_over_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Val
 }
 
 /// `<hudelem> fadeOverTime(time)` (0x4c720): takes no target. The live `color` becomes `fromColor`,
-/// and the script writes the new one afterwards.
+/// and the script writes the new one afterwards. CoD4's (0x808efe6) keeps what a running fade shows.
 pub fn fade_over_time(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t] = args else {
         return Err(ErrorKind::BadType("fadeOverTime takes a time"));
     };
     let ms = tween_ms(cx, Some(t))?;
-    let from_color = crate::game::wire::hud_field_i32(host, id, "color");
+    let color = crate::game::wire::hud_field_i32(host, id, "color");
     let now = host.level_time_ms;
+    let cod4 = host.profile.game == Game::Cod4;
     with_hud(host, id, |s| {
+        let from_color = if cod4 { faded(s, color, now) } else { color };
         s.fade_start = now;
         s.fade_ms = ms;
         s.from_color = from_color;
     })?;
     Ok(Value::Undefined)
+}
+
+/// The colour the fade of `s` to `color` has reached (`cod4_lnxded` 0x80525a4), each byte cut off.
+fn faded(s: &HudState, color: i32, now: i32) -> i32 {
+    let at = now.wrapping_sub(s.fade_start);
+    if at >= s.fade_ms {
+        return color;
+    }
+    let t = f64::from(at.max(0)) / f64::from(s.fade_ms);
+    let (from, to) = (s.from_color.to_le_bytes(), color.to_le_bytes());
+    i32::from_le_bytes(std::array::from_fn(|i| {
+        let (from, to) = (f64::from(from[i]), f64::from(to[i]));
+        ((to - from) * t + from) as f32 as u8
+    }))
 }
 
 /// `<hudelem> moveOverTime(time)` (0x4c7ec, method 11): the same shape as
@@ -751,6 +768,34 @@ pub(crate) mod tests {
                 assert_eq!((s.scoord, s.tcoord), (1.0, 1.0), "and the coordinates");
             }
         });
+    }
+
+    /// `cod4_lnxded` 0x808efe6 into 0x80525a4, `cod2_lnxded` 0x81044f8.
+    #[test]
+    fn a_fade_set_over_a_running_one_starts_where_that_stands_on_cod4_alone() {
+        use crate::game::profile::{COD2, COD4};
+        for (profile, want) in [(&COD4, [0, 127, 255]), (&COD2, [255, 255, 255])] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+            vm.with_cx(|cx| {
+                // Clear to solid in a second, then the next fade `after` ms on.
+                let from = [0, 500, 1000].map(|after| {
+                    let id = ent(new_hud_elem(&mut host, cx, None, &[]).unwrap());
+                    let recv = Some(Target::Entity(id));
+                    let alpha = cx.intern_folded("alpha");
+                    for (now, a) in [(1000, 0.0), (1000, 1.0), (1000 + after, 0.5)] {
+                        host.level_time_ms = now;
+                        if a != 0.0 {
+                            fade_over_time(&mut host, cx, recv, &[Value::Float(1.0)]).unwrap();
+                        }
+                        host.set_field(cx, id, alpha, Value::Float(a)).unwrap();
+                    }
+                    let from = host.ents.get(id).unwrap().hud.unwrap().from_color;
+                    i32::from(from.to_le_bytes()[3])
+                });
+                assert_eq!(from, want, "{:?}", profile.game);
+            });
+        }
     }
 
     #[test]

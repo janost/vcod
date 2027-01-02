@@ -18,7 +18,7 @@ use super::commands;
 use super::console::{Adr, ConsoleGame, Ping, Seat};
 use super::download::{DownloadWire, Www};
 use super::link;
-use super::slot::{Conn, Link, PACKET_BACKUP, State};
+use super::slot::{Conn, Link, PACKET_BACKUP, SentGamestate, State};
 use super::{Engine, EngineCore, GameModule};
 use crate::cvars::Cvars;
 use crate::game::say::{SayMode, concat_args};
@@ -312,8 +312,8 @@ pub fn commit<G: ConnGame>(
 /// Whether the last message sent a slot is its gamestate: another `donedl` then
 /// is a flood, each one a whole gamestate built (vcod's limit).
 fn gamestate_last<G: ConnGame>(c: &Conn<G>) -> bool {
-    c.gamestate_message >= 0
-        && i64::from(c.gamestate_message) == i64::from(c.link.netchan.outgoing_sequence) - 1
+    c.gamestate.message >= 0
+        && i64::from(c.gamestate.message) == i64::from(c.link.netchan.outgoing_sequence) - 1
 }
 
 /// What [`Engine::take_client_command`] made of a `clc_clientCommand`'s
@@ -363,13 +363,13 @@ pub fn write_snapshot<G: ConnGame>(
 ) {
     let message = c.link.netchan.outgoing_sequence as i32;
     let from = (c.state == State::Active
-        && c.delta_message > 0
-        && c.delta_message > c.gamestate_message
-        && message - c.delta_message < MAX_DELTA_AGE)
+        && c.gamestate.delta_message > 0
+        && c.gamestate.delta_message > c.gamestate.message
+        && message - c.gamestate.delta_message < MAX_DELTA_AGE)
         .then(|| {
-            c.link.frames[c.delta_message as usize % PACKET_BACKUP]
+            c.gamestate.frames[c.gamestate.delta_message as usize % PACKET_BACKUP]
                 .as_ref()
-                .filter(|(n, _)| *n == c.delta_message)
+                .filter(|(n, _)| *n == c.gamestate.delta_message)
                 .map(|(_, f)| f)
         })
         .flatten();
@@ -379,11 +379,11 @@ pub fn write_snapshot<G: ConnGame>(
     let flags =
         server_flags | u8::from(c.link.rate_delayed) | if c.link.was_active { 0 } else { 2 };
     let head = SnapshotHead {
-        delta_num: from.map_or(0, |_| (message - c.delta_message) as u8),
+        delta_num: from.map_or(0, |_| (message - c.gamestate.delta_message) as u8),
         snap_flags: u32::from(flags),
     };
     wire.write_snapshot(w, from, &to, head, baselines);
-    c.link.frames[message as usize % PACKET_BACKUP] = Some((message, to));
+    c.gamestate.frames[message as usize % PACKET_BACKUP] = Some((message, to));
 }
 
 /// The unacknowledged server commands, each `svc_serverCommand`; every
@@ -529,7 +529,7 @@ impl<G: ConnGame> Engine<G> {
                 let (keyed, feed) = (G::keyed_iwds(self), self.core.checksum_feed);
                 let ok = vcod_common::pak_checksum::verify_iwd_cp(&argv, keyed, feed);
                 log::debug!("client {slot} cp {}", if ok { "ok" } else { "bad" });
-                self.core.clients[slot].as_mut().unwrap().pure = Some(ok);
+                self.core.clients[slot].as_mut().unwrap().gamestate.pure = Some(ok);
             }
             "disconnect" => self.drop_client(slot, "EXE_DISCONNECTED"),
             // `SV_UpdateUserinfo_f` (CoD2 0x8090a04, CoD4 0x8170536).
@@ -663,9 +663,12 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// `SV_ClientEnterWorld`.
+    /// `SV_ClientEnterWorld` (CoD2 0x808f628, CoD4 0x8172888): his first snapshot
+    /// is due now, not at a loading client's next keepalive.
     pub(crate) fn enter_world(&mut self, slot: usize) {
-        self.core.clients[slot].as_mut().unwrap().state = State::Active;
+        let c = self.core.clients[slot].as_mut().unwrap();
+        c.state = State::Active;
+        c.link.next_message_ms = self.core.sv_time_ms;
         log::info!("client {slot} entered the world");
         G::begin(self, slot);
     }
@@ -681,10 +684,10 @@ impl<G: ConnGame> Engine<G> {
             c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = self.core.sv_time_ms;
         }
         if c.state == State::Primed {
-            c.last_cmd_time = first;
+            c.gamestate.last_cmd_time = first;
             self.enter_world(slot);
         }
-        let refusal = match self.core.clients[slot].as_ref().unwrap().pure {
+        let refusal = match self.core.clients[slot].as_ref().unwrap().gamestate.pure {
             _ if !G::pure(self) => return true,
             Some(true) => return true,
             None => "EXE_CANNOTVALIDATEPURECLIENT",
@@ -701,11 +704,13 @@ impl<G: ConnGame> Engine<G> {
         let newest = cmds.last().map_or(0, |c| c.0);
         for (time, cmd) in cmds {
             let c = self.core.clients[slot].as_mut().unwrap();
-            if time > newest || time <= c.last_cmd_time || time.wrapping_sub(now) > G::CMD_AHEAD_MS
+            if time > newest
+                || time <= c.gamestate.last_cmd_time
+                || time.wrapping_sub(now) > G::CMD_AHEAD_MS
             {
                 continue;
             }
-            c.last_cmd_time = time;
+            c.gamestate.last_cmd_time = time;
             if c.state == State::Active && !G::think(self, slot, &cmd) {
                 return self.drop_client(slot, crate::game::inactivity::DROPPED);
             }
@@ -779,7 +784,7 @@ impl<G: ConnGame> Engine<G> {
         };
         match args[0].as_str() {
             // The pure verdict back to unknown (CoD2 0x80907ba).
-            "vdr" => c.pure = None,
+            "vdr" => c.gamestate.pure = None,
             "download" => c.download.begin(arg),
             "nextdl" => {
                 if !c.download.next_dl(atoi(arg), svs) {
@@ -943,7 +948,7 @@ impl<G: ConnGame> Engine<G> {
                     if (1..RATE_CAP_HINT).contains(&max_rate)
                         && delayed
                         && c.state == State::Active
-                        && c.delta_message > c.gamestate_message
+                        && c.gamestate.delta_message > c.gamestate.message
                         && !std::mem::replace(&mut self.core.rate_cap_told, true)
                     {
                         log::info!(
@@ -972,11 +977,10 @@ impl<G: ConnGame> Engine<G> {
         let sequence = c.link.netchan.reliable_sequence as i32;
         G::write_gamestate(self, &mut w, slot, sequence);
         let c = self.core.clients[slot].as_mut().unwrap();
-        c.gamestate_message = c.link.netchan.outgoing_sequence as i32;
+        let message = c.link.netchan.outgoing_sequence as i32;
+        c.gamestate = SentGamestate::new(message);
         c.state = State::Primed;
-        c.delta_message = -1;
-        c.pure = None;
-        log::info!("client {slot} gamestate, message {}", c.gamestate_message);
+        log::info!("client {slot} gamestate, message {message}");
         self.transmit(slot, w.into_ops());
     }
 

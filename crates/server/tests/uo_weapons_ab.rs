@@ -584,22 +584,23 @@ fn a_reported_flame_burns_every_frame_while_the_bit_is_held() {
     let mut frame = |a: &mut vcod_common::net::NetClient<common::ClientEnd>,
                      b: &mut vcod_common::net::NetClient<common::ClientEnd>,
                      now: &mut Instant,
-                     wbuttons: u8| {
+                     wbuttons: u8,
+                     buttons: u8| {
         *now += Duration::from_millis(common::FRAME_MS as u64);
-        for (cl, wb) in [(&mut *a, wbuttons), (&mut *b, 0)] {
+        for (cl, wb, btn) in [(&mut *a, wbuttons, buttons), (&mut *b, 0, 0)] {
             let mut cmd = common::holding(cl);
-            cmd.wbuttons = wb;
+            (cmd.wbuttons, cmd.buttons) = (wb, btn);
             cl.send_frame(&cmd);
         }
         common::step_pair(&mut sv, (&qa, a), (&qb, b), *now);
     };
     for _ in 0..10 {
-        frame(&mut a, &mut b, &mut now, 0);
+        frame(&mut a, &mut b, &mut now, 0, 0);
     }
     assert_eq!(health(&a), 100);
     a.send_reliable("fdc 1");
     for _ in 0..4 {
-        frame(&mut a, &mut b, &mut now, 0);
+        frame(&mut a, &mut b, &mut now, 0, 0);
     }
     assert_eq!(health(&a), 100, "no damage without the bit");
     let damage_event = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
@@ -609,7 +610,7 @@ fn a_reported_flame_burns_every_frame_while_the_bit_is_held() {
     };
     let mut seen = vec![(health(&a), damage_event(&a))];
     for _ in 0..6 {
-        frame(&mut a, &mut b, &mut now, 1);
+        frame(&mut a, &mut b, &mut now, 1, 0);
         seen.push((health(&a), damage_event(&a)));
     }
     let drops: Vec<i32> = seen[1..].windows(2).map(|w| w[0].0 - w[1].0).collect();
@@ -623,6 +624,34 @@ fn a_reported_flame_burns_every_frame_while_the_bit_is_held() {
         seen.windows(2)
             .all(|w| (w[1].0 < w[0].0) == (w[1].1 != w[0].1)),
         "the feedback rides the burn's frame: {seen:?}"
+    );
+
+    // `ClientSpawn`'s memset takes the report (0x45062): who burns to death and skips the killcam
+    // is back inside its 3 s, and his new life does not burn.
+    for _ in 0..20 {
+        frame(&mut a, &mut b, &mut now, 0, 0);
+    }
+    a.send_reliable("fdc 1");
+    let own = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
+        let s = cl.snapshots().newest().unwrap();
+        (s.ps.field_i32(p, "clientNum") == 0).then(|| s.ps.health())
+    };
+    let (mut died, mut killcam, mut lived) = (false, false, Vec::new());
+    for i in 0..2900 / common::FRAME_MS {
+        let tap = killcam && i % 2 == 0;
+        let buttons = if tap { BUTTON_USE } else { 0 };
+        frame(&mut a, &mut b, &mut now, 1, buttons);
+        match own(&a) {
+            None => killcam = true,
+            Some(h) if h <= 0 => died = true,
+            Some(h) if died => lived.push(h),
+            _ => {}
+        }
+    }
+    assert!(!lived.is_empty(), "no new life inside the report's 3 s");
+    assert!(
+        lived.iter().all(|&h| h == 100),
+        "a new life burns: {lived:?}"
     );
 }
 

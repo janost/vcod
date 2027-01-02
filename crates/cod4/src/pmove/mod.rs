@@ -1063,14 +1063,18 @@ fn update_prone_still(pm: &mut Pmove) {
     }
 }
 
-/// `EF_FIRING` (cleared at 0x805bde0). Without the weapon defs a round to fire is assumed.
+/// `EF_FIRING` (cleared at 0x805bde0). Without the weapon defs a round to fire is assumed, but for
+/// a spectator, whose hand is empty.
 fn firing(pm: &Pmove) -> bool {
     let ps = &*pm.ps;
     pm.cmd.buttons & button::ATTACK != 0
         && ps.pm_type != pm_type::INTERMISSION
         && ps.pm_flags & pmf::RESPAWNED == 0
         && matches!(ps.weapon_state, state::READY | state::FIRE)
-        && pm.defs.is_none_or(|d| weapon::ammo_available(ps, d) != 0)
+        && match pm.defs {
+            Some(d) => weapon::ammo_available(ps, d) != 0,
+            None => ps.pm_type != pm_type::SPECTATOR,
+        }
 }
 
 /// A linked player or a gunner: off the ladder and the ground, standing

@@ -277,7 +277,7 @@ impl ScriptRuntime {
             self.vm
                 .with_cx(|cx| crate::game::item::misc_spawner_think(host, cx, id));
         }
-        host.run_turret_think(id);
+        self.vm.with_cx(|cx| host.run_turret_think(cx, id));
         step
     }
 
