@@ -1028,7 +1028,7 @@ impl Bot {
     }
 
     fn goal_any(&self, view: &BotView) -> Goal {
-        if view.dead || !view.playing {
+        if view.dead || !view.playing || view.frozen {
             return Goal::Hold;
         }
         // A throw under way holds, but for a live frag near.
@@ -1736,6 +1736,13 @@ impl Bot {
             return cmd;
         }
         self.respawn_ticks = 0;
+        // No key goes through: it is not stuck.
+        if view.frozen {
+            self.restart_stall(view.origin);
+            self.unstick_ticks = 0;
+            cmd.angles = cmd_angles(view, [yaw_diff(view.view[0], 0.0), view.view[1]]);
+            return cmd;
+        }
         // A seat ends any retreat: the vehicle is the bot's cover now.
         if view.seat.is_some() {
             self.retreat = None;

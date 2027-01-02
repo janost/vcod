@@ -548,6 +548,8 @@ Cannot:
 
 ### CoD4
 
+- While the script freezes it, before and after a match, a bot stands
+  still and turns nothing, as a player there.
 - Gametypes: `war`, `dm`, `sd`, `sab`, `dom` and `koth`.
 - Menus: the team menu, then the class menu with a stock class, the one
   the fewest other bots carry. A new level, round or rotation keeps the
