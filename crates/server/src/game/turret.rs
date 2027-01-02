@@ -116,6 +116,8 @@ pub struct TurretRecord {
     /// `s.angles2`: barrel pitch, yaw, and the slew's leftover step.
     pub angles2: [f32; 3],
     pub owner: Option<usize>,
+    /// CoD2: the gun's own `s.otherEntityNum`, its last gunner (0x810c478), whom no release clears.
+    pub named: i32,
     /// Retail's busy byte: 1 manned, 2 release asked for by a use press.
     pub busy: u8,
     pub cooldown_ms: i32,
@@ -270,6 +272,7 @@ impl TurretRecord {
             rest_pitch,
             angles2: [rest_pitch, 0.0, 0.0],
             owner: None,
+            named: 0,
             busy: 0,
             cooldown_ms: 0,
             loop_left_ms: 0,

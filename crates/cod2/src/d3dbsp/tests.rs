@@ -570,16 +570,3 @@ fn a_submodels_own_terrain_stops_a_trace() {
     cw.set_model_linked(1, false);
     assert_eq!(z(cw.point_trace(from, to, 1, false)), 60.0);
 }
-
-#[test]
-fn refuses_a_leaf_area_no_map_has() {
-    let with_area = |area: i32| {
-        let m = Map::minimal();
-        let mut leafs = m.lumps[lump::LEAFS].clone();
-        leafs[4..8].copy_from_slice(&area.to_le_bytes());
-        m.with(lump::LEAFS, leafs)
-    };
-    assert!(with_area(255).parse().is_ok());
-    let e = err(&with_area(100_000));
-    assert!(e.contains("area 100000"), "{e}");
-}

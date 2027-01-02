@@ -298,6 +298,12 @@ impl Cod2Level {
         } else {
             eflags &= !0x40000;
         }
+        // A gunner names his gun (0x80dfe91), and nobody from his release on (0x810b9a4).
+        if ps.e_flags & vcod_cod2::net::flags::EF_TURRET_STANCE as u32 != 0 {
+            seti(es!("otherEntityNum"), player.gunner.viewlocked_ent as i32);
+        } else if player.gunner.let_go == Some(self.level_time()) {
+            eflags |= vcod_cod2::net::flags::EF_TURRET_STANCE;
+        }
         seti(es!("eFlags"), eflags);
         seti(es!("solid"), player.solid);
         seti(es!("clientNum"), slot as i32);
@@ -356,17 +362,7 @@ impl Cod2Level {
                 .body_entities(PROTOCOL_118.as_cod1_shim())
                 .map(|(n, e)| (n, (e, false))),
         );
-        // A temp entity is raised in 1.1's numbering and built in CoD2's;
-        // one CoD2 has no event for stays off the wire.
-        let temps: Vec<(u32, EntityState, bool)> = level
-            .rt
-            .temp_entities()
-            .filter_map(|(n, te)| {
-                let broadcast = te.scope == crate::game::temp_entity::Scope::Broadcast;
-                Some((n, temp_entity(te, n)?, broadcast))
-            })
-            .collect();
-        out.extend(temps.into_iter().map(|(n, e, b)| (n, (e, b))));
+        out.extend(level.temps());
         out.extend(
             level
                 .missile_entities()
@@ -374,6 +370,25 @@ impl Cod2Level {
                 .map(|(n, e)| (n, (e, true))),
         );
         out
+    }
+
+    /// The live temp entities, each with whether it is broadcast: raised in 1.1's numbering and
+    /// built in CoD2's. One CoD2 has no event for stays off the wire.
+    fn temps(&self) -> Vec<(u32, (EntityState, bool))> {
+        let temps = self.rt.temp_entities().filter_map(|(n, te)| {
+            let broadcast = te.scope == crate::game::temp_entity::Scope::Broadcast;
+            Some((n, (temp_entity(te, n)?, broadcast)))
+        });
+        temps.collect()
+    }
+
+    /// `SV_CreateBaseline`: every linked entity as the load left it, a temp entity too
+    /// (cod2-protocol.md 14).
+    pub fn baselines(&mut self) -> BTreeMap<u32, EntityState2> {
+        let mut all = self.rt.baseline_entities(PROTOCOL_118.as_cod1_shim());
+        all.extend(self.temps().into_iter().map(|(n, (e, _))| (n, e)));
+        let sent = all.values().filter_map(to_cod2_entity);
+        sent.map(|e| (e.number, e)).collect()
     }
 
     /// `G_GetClientState` for `slot` named `name`: its team, body model
@@ -445,6 +460,11 @@ impl Cod2Level {
         .collect()
     }
 
+    /// The distance squared `G_setfog` (0x80fe4bc) keeps for the three culls.
+    pub(super) fn fog_cull(&self) -> Option<f32> {
+        crate::world::fog_cull(&self.rt.configstrings()[PROTOCOL_118.cs.fog])
+    }
+
     fn cull(
         &self,
         ents: &[Culled],
@@ -460,13 +480,14 @@ impl Cod2Level {
         // The eye's cluster and area, placed once for every entity.
         let viewer = std::cell::OnceCell::new();
         let at = || *viewer.get_or_init(|| crate::world::Viewer::at(vis, eye));
+        let fog = self.fog_cull();
         ents.iter()
             .filter(|c| c.n != client_num && !hidden.contains(&c.n))
             // 1.5's rule: an entity touching no cluster is not sent.
             .filter(|c| {
                 c.link
                     .as_ref()
-                    .is_none_or(|l| crate::world::link_in_view(vis, at, l, false, None))
+                    .is_none_or(|l| crate::world::link_in_view(vis, at, l, false, fog))
             })
             .map(|c| {
                 let mut e = c.e;

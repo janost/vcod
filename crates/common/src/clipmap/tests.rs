@@ -229,23 +229,12 @@ mod rich {
 
     pub fn slope() -> CPlane {
         let n = Vec3::new(-0.5, 0.0, 1.0).normalize();
-        plane(n, n.dot(Vec3::new(128.0, 0.0, 0.0)))
+        CPlane::new(n, n.dot(Vec3::new(128.0, 0.0, 0.0)))
     }
 
     pub fn corner() -> CPlane {
         let n = Vec3::new(1.0, 1.0, 0.0).normalize();
-        plane(n, n.dot(Vec3::new(256.0, 0.0, 0.0)))
-    }
-
-    fn plane(normal: Vec3, dist: f32) -> CPlane {
-        let kind = (0..3).find(|&k| normal[k] == 1.0).unwrap_or(3) as u8;
-        let signbits = (0..3).fold(0u8, |s, k| s | (u8::from(normal[k] < 0.0) << k));
-        CPlane {
-            normal,
-            dist,
-            kind,
-            signbits,
-        }
+        CPlane::new(n, n.dot(Vec3::new(256.0, 0.0, 0.0)))
     }
 
     /// Lump 31's record for `a, b, c`: `s` is `b`'s barycentric weight and
@@ -369,8 +358,8 @@ mod rich {
         let edges = [(0, 2), (0, 1), (1, 2), (2, 3), (3, 0)].map(|(a, b)| edge(v[a], v[b]));
         let mut m = ClipMap {
             planes: vec![
-                plane(Vec3::X, 0.0),
-                plane(Vec3::new(1.0, -1.0, 0.0).normalize(), 0.0),
+                CPlane::new(Vec3::X, 0.0),
+                CPlane::new(Vec3::new(1.0, -1.0, 0.0).normalize(), 0.0),
                 slope(),
                 corner(),
             ],

@@ -2,6 +2,7 @@
 //! docs/research/bsp-ibsp59-format.md.
 
 use crate::bytes::{f32_at, i32_at, u16_at, u32_at, vec3_at};
+use crate::clipmap::TraceFloats;
 use crate::fguard;
 use crate::text::{MAX_TOKEN, byte_slice};
 use anyhow::{Result, anyhow, ensure};
@@ -430,6 +431,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         static_lods: Vec::new(),
         nodes,
         leafs,
+        link_floats: TraceFloats::Cod4Client,
         pvs,
         terrain,
         patches,
@@ -1307,6 +1309,10 @@ mod tests {
             anyhow::Ok(vis)
         };
         assert_ne!(run(&good).unwrap().stats.occluders, 0);
+        // CoD1's box up to the plane from behind is on both sides of it (`cod_lnxded` 0x80c8634).
+        let vis = parse(&good).unwrap().visibility();
+        let touching = vis.link_clusters([-8.0, 0.0, 0.0], [0.0, 1.0, 1.0]);
+        assert_eq!(touching.clusters.len(), 2);
         crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
             let _ = run(b);
         });

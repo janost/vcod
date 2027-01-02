@@ -249,6 +249,12 @@ VERIFIED: every plane, child, brush and lump-24 reference is in range; `cluster`
 
 Each leaf's brush run and partition run is its own: on all 173 IBSP maps in the 1.1, 1.5, UO and third-party paks the runs never overlap and sum to exactly the lengths of lumps 22 and 23 (VERIFIED, 2026-11-18). A brush in two leafs is listed twice. `bsp::parse` refuses runs that sum past 4 times their lump, vcod's bound: `LeafWalk` copies each leaf's run.
 
+#### A point on a node's plane
+
+VERIFIED (the instructions), `CM_PointLeafnum`'s walk (1.1d `cod_lnxded` 0x80539e0..0x8053a26, 1.5b 0x8057357..0x80573fb, UO `coduo_lnxded` 0x8057184, CoD2 1.3 `cod2_lnxded` 0x8058b97..0x8058c16): a node takes its back child when 0 is above the distance, else its front child, so a point on the plane goes to the front. The client's camera cell takes the back child (`0x4e2be0`, below).
+
+VERIFIED, retail UO 1.51b against vcod with the back child, a free spectator put at the same spots of mp_arnhem: at (77, 753, 248), on a plane at z 248, retail sends 25 entities, and the back leaf is solid (cluster -1), from which none is sent. At (-2240, 224, 344), (-2078, 0, 344) and (896, 576, 48), each on an axial plane too, the two leaves' clusters differ and so do the lists.
+
 ### Lump 28, PVS
 
 `i32 cluster_count; i32 row_bytes;` then `cluster_count` rows of `row_bytes` bytes; bit `c` of row `r` is set when cluster `c` is visible from `r` (Q3 `visData`). mp_pavlov: 666 clusters, 88 bytes per row, lump length exactly `8 + 666 * 88`. mp_neuville ships no PVS (lump length 0), so a reader needs a fallback. The client renderer never reads it (below); the server's snapshot visibility does.
