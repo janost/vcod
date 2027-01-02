@@ -69,7 +69,6 @@ fn face_off(sv: &mut vcod_server::Server, pair: [usize; 2], spot: ([f32; 3], [f3
 #[test]
 fn two_bots_join_through_the_stock_menus_and_wander() {
     let Some((mut sv, mut now)) = server_with(2, false) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     common::pin_carentan_pair(&mut sv);
@@ -119,7 +118,6 @@ fn two_bots_join_through_the_stock_menus_and_wander() {
 #[test]
 fn a_dead_bot_respawns_and_keeps_playing() {
     let Some((mut sv, mut now)) = server_with(2, true) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -166,7 +164,6 @@ fn a_dead_bot_respawns_and_keeps_playing() {
 #[test]
 fn a_bot_with_shoot_off_never_presses_the_trigger() {
     let Some((mut sv, mut now)) = server_with(2, false) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -198,7 +195,6 @@ fn a_bot_with_shoot_off_never_presses_the_trigger() {
 #[test]
 fn bots_spawn_again_after_a_dm_map_restart() {
     let Some((mut sv, mut now)) = server_on(3, false, "dm") else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -225,7 +221,6 @@ fn bots_spawn_again_after_a_dm_map_restart() {
 #[test]
 fn bots_roam_far_along_the_graph() {
     let Some((mut sv, mut now)) = server_with(2, false) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     run(&mut sv, &mut now, 60);
@@ -256,7 +251,6 @@ fn bots_roam_far_along_the_graph() {
 #[test]
 fn a_bot_walks_toward_gunfire_it_cannot_see() {
     let Some((mut sv, mut now)) = server_with(3, true) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -311,7 +305,6 @@ fn a_bot_walks_toward_gunfire_it_cannot_see() {
 #[ignore = "builds mp_hurtgen's graph and runs a bot for 25 s of game time; run with --ignored"]
 fn a_bot_held_in_mp_hurtgens_crease_kills_itself() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut cfg = cfg(1, false, "dm");
@@ -351,7 +344,6 @@ fn a_bot_held_in_mp_hurtgens_crease_kills_itself() {
 #[ignore = "builds mp_rocket's graph and runs a bot for 10 s of game time; run with --ignored"]
 fn a_bot_held_in_mp_rockets_crease_runs_out() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut cfg = cfg(1, false, "dm");
@@ -389,7 +381,6 @@ fn a_bot_held_in_mp_rockets_crease_runs_out() {
 #[ignore = "builds mp_ship's graph and runs a bot for 30 s of game time; run with --ignored"]
 fn a_bot_in_mp_ships_boat_drops_out_over_its_rim() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut cfg = cfg(1, false, "dm");
@@ -423,7 +414,6 @@ fn a_bot_in_mp_ships_boat_drops_out_over_its_rim() {
 #[ignore = "builds mp_ship's graph and runs two bots for 20 s of game time; run with --ignored"]
 fn bots_meeting_head_on_at_a_ladder_take_turns() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut cfg = cfg(2, false, "dm");
@@ -489,7 +479,6 @@ fn bots_meeting_head_on_at_a_ladder_take_turns() {
 #[ignore = "builds mp_ship's graph and runs two bots on its crow's nest ladder from 18 starts; run with --ignored"]
 fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let fs = Rc::new(fs);
@@ -557,7 +546,6 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
 #[ignore = "builds mp_ship's graph and runs a bot up a ladder from 5 starts; run with --ignored"]
 fn a_bot_climbs_over_mp_ships_hold_ladder_top() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let fs = Rc::new(fs);
@@ -601,7 +589,6 @@ fn a_bot_climbs_over_mp_ships_hold_ladder_top() {
 #[ignore = "builds mp_ship's graph and runs a bot down a ladder; run with --ignored"]
 fn a_bot_climbs_down_mp_ships_mast_from_the_spar() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let fs = Rc::new(fs);
@@ -638,7 +625,6 @@ fn a_bot_climbs_down_mp_ships_mast_from_the_spar() {
 #[ignore = "builds mp_depot's graph and runs a bot 28 times down off its roof; run with --ignored"]
 fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let fs = Rc::new(fs);
@@ -705,7 +691,6 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
 #[ignore = "builds mp_ship's graph and runs a bot down four drops from 5 starts each; run with --ignored"]
 fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let fs = Rc::new(fs);
@@ -764,7 +749,6 @@ fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
 #[ignore = "builds mp_ship's graph and runs a bot at three lips; run with --ignored"]
 fn a_bot_at_a_run_does_not_coast_over_a_lip() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let fs = Rc::new(fs);
@@ -834,7 +818,6 @@ fn a_bot_at_a_run_does_not_coast_over_a_lip() {
 #[ignore = "builds mp_cassino's UO graph and runs a bot for 30 s of game time; run with --ignored"]
 fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     let mut cfg = cfg(1, false, "tdm");
@@ -1033,10 +1016,7 @@ fn kills(sv: &vcod_server::Server) -> Vec<Vec<String>> {
 /// made odd), three rockets a base (`BAS_HEALTH`, 3000; stock is 24500);
 /// the round has to end on its bases. `None` without a UO install.
 fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server> {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
-        return None;
-    };
+    let fs = vcod_common::testing::uo_fs()?;
     let mut cfg = cfg(bots, shoot, "bas");
     cfg.map = map.into();
     let health = std::env::var("BAS_HEALTH").unwrap_or_else(|_| "3000".into());
@@ -1103,7 +1083,7 @@ fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server>
                             b.breached,
                             b.planted,
                             b.blows_in,
-                            b.charge.map(|c| c.1.map(|v| v as i32))
+                            b.charge.map(|c| c.origin.map(|v| v as i32))
                         );
                     }
                 }
@@ -1309,7 +1289,6 @@ fn a_bot_does_not_see_through_a_prop_that_a_round_flies_through() {
 #[ignore = "builds mp_foy's UO graph and runs a bot for 20 s of game time; run with --ignored"]
 fn a_bot_in_mp_foys_hollow_kills_itself() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     let mut cfg = cfg(1, false, "tdm");
@@ -1425,7 +1404,6 @@ fn a_fighting_uo_bot_yells_a_stock_quick_message() {
 #[ignore = "builds mp_rhinevalley's UO graph and runs a bot from four starts, ~55 s; run with --ignored"]
 fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
     if vcod_common::testing::uo_fs().is_none() {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     }
     for (start, within) in [
@@ -1519,7 +1497,6 @@ fn stock_seconds(fs: &vcod_common::pk3::Pk3Fs, lhs: &str) -> i32 {
 #[ignore = "loads an sd level per install, ~1 s; run with --ignored"]
 fn the_fuse_matches_the_stock_script() {
     let Some(installs) = stock_installs() else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     for (dir, fs, map) in installs {
@@ -1533,7 +1510,6 @@ fn the_fuse_matches_the_stock_script() {
 #[ignore = "loads an sd level per install, ~1 s; run with --ignored"]
 fn the_defuse_time_matches_the_stock_script() {
     let Some(installs) = stock_installs() else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     for (dir, fs, map) in installs {
@@ -1547,7 +1523,6 @@ fn the_defuse_time_matches_the_stock_script() {
 #[ignore = "loads a tdm level per install, ~1 s; run with --ignored"]
 fn the_bomb_times_are_none_off_sd() {
     let Some(installs) = stock_installs() else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     for (dir, fs, map) in installs {

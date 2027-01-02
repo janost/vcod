@@ -22,10 +22,6 @@ const MAP: &str = "mp_carentan";
 const PROBE_SRC: &str = "../gsc/tests/fixtures/semantics/client-probes/probe_weapsel.gsc";
 const FIXTURE: &str = "tests/fixtures/playerstate/mp_carentan-dm-weapsel-raise.txt";
 
-/// Rows that are known divergences, each a substring of the row it excuses
-/// and a ruling in the research doc.
-const GAPS: &[&str] = &[];
-
 /// One snapshot, either side, in retail's time.
 #[derive(Default, Clone, Debug)]
 struct Sample {
@@ -329,7 +325,6 @@ fn the_weapon_selection_matches_retail_on_mp_carentan() {
     let cap = parse(&text);
     let ours = replay(&mut rig, &cap);
     assert_eq!(rig.sv.script_aborts(), Vec::<String>::new());
-    let mut rows = diff(&cap.retail, &ours);
-    rows.retain(|r| !GAPS.iter().any(|g| r.contains(g)));
+    let rows = diff(&cap.retail, &ours);
     assert!(rows.is_empty(), "{}", rows.join("\n"));
 }

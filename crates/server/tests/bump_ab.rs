@@ -250,7 +250,6 @@ fn delta(ours: &PlayerState, retail: &Snap) -> Delta {
 struct Row {
     phase: String,
     retail: Snap,
-    free: Delta,
     rebased: Delta,
     ours_free: Vec3,
     ours_rebased: Vec3,
@@ -338,7 +337,6 @@ fn replay(
         rows.push(Row {
             phase: phase.clone(),
             retail: s.clone(),
-            free: delta(&free, s),
             rebased: delta(&rebased, s),
             ours_free: free.origin,
             ours_rebased: rebased.origin,
@@ -363,66 +361,6 @@ fn replay(
         case.file
     );
     rows
-}
-
-struct Stats {
-    max_dz: f32,
-    max_dxy: f32,
-    p95_dz: f32,
-    p95_dxy: f32,
-    p99_dz: f32,
-    p99_dxy: f32,
-    outliers: usize,
-    ground_disagreements: usize,
-    n: usize,
-}
-
-fn stats<'a>(rows: impl Iterator<Item = &'a Row>, pick: impl Fn(&Row) -> Delta) -> Stats {
-    let d: Vec<Delta> = rows.map(pick).collect();
-    let mut dz: Vec<f32> = d.iter().map(|d| d.dz.abs()).collect();
-    let mut dxy: Vec<f32> = d.iter().map(|d| d.dxy).collect();
-    dz.sort_by(f32::total_cmp);
-    dxy.sort_by(f32::total_cmp);
-    let at = |v: &[f32], q: f32| v.get((q * v.len() as f32) as usize).copied().unwrap_or(0.0);
-    Stats {
-        max_dz: dz.last().copied().unwrap_or(0.0),
-        max_dxy: dxy.last().copied().unwrap_or(0.0),
-        p95_dz: at(&dz, 0.95),
-        p95_dxy: at(&dxy, 0.95),
-        p99_dz: at(&dz, 0.99),
-        p99_dxy: at(&dxy, 0.99),
-        outliers: d.iter().filter(|d| d.dz.abs() > 1.0 || d.dxy > 1.0).count(),
-        ground_disagreements: d.iter().filter(|d| d.ground_disagrees).count(),
-        n: d.len(),
-    }
-}
-
-impl std::fmt::Display for Stats {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(
-            f,
-            "n={} max dz {:.3} dxy {:.3} p95 dz {:.3} dxy {:.3} p99 dz {:.3} dxy {:.3} past-a-unit {} ground {}",
-            self.n,
-            self.max_dz,
-            self.max_dxy,
-            self.p95_dz,
-            self.p95_dxy,
-            self.p99_dz,
-            self.p99_dxy,
-            self.outliers,
-            self.ground_disagreements
-        )
-    }
-}
-
-fn phases(rows: &[Row]) -> Vec<&str> {
-    let mut out: Vec<&str> = Vec::new();
-    for r in rows {
-        if out.last() != Some(&r.phase.as_str()) {
-            out.push(&r.phase);
-        }
-    }
-    out
 }
 
 /// Loads the map the way the slope gate does, with `dm`'s gameobject rule,
@@ -520,26 +458,8 @@ fn no_jump_landing_arms_the_0x2000_lockout() {
     );
 }
 
-/// Rebased rows that miss for reasons outside player clipping: phase, snapshot
-/// `commandTime`, the most the row may miss by and why. An entry that starts to
-/// match fails.
-const GAPS: &[(&str, i32, f32, &str)] = &[];
-
-/// The most a row outside `GAPS` may differ from retail, per axis: none,
-/// since the body sweep took 1.1d's rounding (player-clip doc 2.4).
-const ROW_TOLERANCE: f32 = 0.0;
-
-fn is_gap(r: &Row) -> bool {
-    GAPS.iter()
-        .any(|(p, ct, ..)| *p == r.phase && *ct == r.retail.ct)
-}
-
-fn size(d: Delta) -> f32 {
-    d.dz.abs().max(d.dxy)
-}
-
 fn misses(d: Delta) -> bool {
-    size(d) > ROW_TOLERANCE || d.ground_disagrees
+    d.dz != 0.0 || d.dxy != 0.0 || d.ground_disagrees
 }
 
 /// The walker's centre distance from the target's, on the floor plane.
@@ -549,17 +469,11 @@ fn dist(p: Vec3, spot: Vec3) -> f32 {
 
 #[test]
 fn the_mover_bumps_where_retail_does() {
-    let mut ran = 0;
     for case in CASES {
         let Some((world, weapons)) = load(case) else {
             continue;
         };
-        println!("{}", case.file);
         bumps_where_retail_does(case, &world, weapons.defs());
-        ran += 1;
-    }
-    if ran == 0 {
-        eprintln!("COD_DIR unset or has no main/: skipping");
     }
 }
 
@@ -567,11 +481,6 @@ fn bumps_where_retail_does(case: &Case, world: &CollisionWorld, weapons: &[Optio
     let fx = fixture(case.file);
     let rows = replay(&fx, case, world, weapons);
     assert!(rows.len() > 1000, "only {} snapshots", rows.len());
-    for p in phases(&rows) {
-        let of = || rows.iter().filter(move |r| r.phase == p);
-        println!("{p:<18} free    {}", stats(of(), |r| r.free));
-        println!("{p:<18} rebased {}", stats(of(), |r| r.rebased));
-    }
     // The head-on stop and the glance's closest pass, ours from the phase's
     // free run: the stop is what pins `BODY_RADIUS_EPS`.
     for stance in ["stand", "crouch", "prone"] {
@@ -581,7 +490,6 @@ fn bumps_where_retail_does(case: &Case, world: &CollisionWorld, weapons: &[Optio
             dist(last.retail.origin, fx.spot),
             dist(last.ours_free, fx.spot),
         );
-        println!("{headon}: stop retail {retail:.4} ours {ours:.4}");
         assert!(
             (retail - 30.125).abs() < 0.01 && (ours - retail).abs() < 0.01,
             "{headon}: stop retail {retail:.4} ours {ours:.4}"
@@ -594,7 +502,6 @@ fn bumps_where_retail_does(case: &Case, world: &CollisionWorld, weapons: &[Optio
                 .fold(f32::MAX, f32::min)
         };
         let (retail, ours) = (min(|r| r.retail.origin), min(|r| r.ours_free));
-        println!("{glance}: closest retail {retail:.4} ours {ours:.4}");
         // Inside the 0.125: retail backs off only a hit on the bare radius.
         // 1.1d's glances pass under 30.1; UO's crouched one at 30.1039.
         let inside = if case.rules == MoveRules::V1_1 {
@@ -607,23 +514,22 @@ fn bumps_where_retail_does(case: &Case, world: &CollisionWorld, weapons: &[Optio
             "{glance}: closest retail {retail:.4} ours {ours:.4}"
         );
     }
-    for (phase, ct, max, why) in GAPS {
-        let row = rows
-            .iter()
-            .find(|r| r.phase == *phase && r.retail.ct == *ct)
-            .unwrap_or_else(|| panic!("GAPS names {phase} ct={ct}, which the fixture lacks"));
-        assert!(
-            misses(row.rebased) && size(row.rebased) <= *max,
-            "GAPS entry {phase} ct={ct} ({why}, at most {max}) reads {:?}",
-            row.rebased
-        );
-    }
-    let kept = || rows.iter().filter(|r| !is_gap(r));
-    println!("rebased outside GAPS {}", stats(kept(), |r| r.rebased));
-    if let Some(r) = kept().find(|r| misses(r.rebased)) {
-        panic!(
-            "{}: {} ct={} misses outside GAPS: retail {:?} ours {:?}, {:?}",
-            case.file, r.phase, r.retail.ct, r.retail.origin, r.ours_rebased, r.rebased
-        );
-    }
+    // Bit for bit: the body sweep takes 1.1d's rounding (player-clip doc 2.4).
+    let missed: Vec<String> = rows
+        .iter()
+        .filter(|r| misses(r.rebased))
+        .take(3)
+        .map(|r| {
+            format!(
+                "{} ct={}: retail {:?} ours {:?}, {:?}",
+                r.phase, r.retail.ct, r.retail.origin, r.ours_rebased, r.rebased
+            )
+        })
+        .collect();
+    assert!(
+        missed.is_empty(),
+        "{}: rebased rows miss:\n{}",
+        case.file,
+        missed.join("\n")
+    );
 }

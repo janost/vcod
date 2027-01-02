@@ -511,13 +511,44 @@ fn retail_gunner_killed_on_the_gun_replays_on_the_cod2_server() {
 
 /// mp_carentan's mg42 manned by the dm client, the clock at the mount.
 fn manned() -> Option<(Cod2Level, EntId, usize, i32)> {
-    let (mut level, gun, runs, done) = spawned(&MG42)?;
-    let slot = runs[0].slot;
+    manned_as(&MG42, 0)
+}
+
+/// The gun of `fixture` manned by the client in `slot`.
+fn manned_as(fixture: &Fixture, slot: usize) -> Option<(Cod2Level, EntId, usize, i32)> {
+    let (mut level, gun, _, done) = spawned(fixture)?;
     level.mount_turret(slot, gun);
     let now = done[0] + 50;
     level.run_frame(now);
     assert_eq!(level.manned_gun(slot), Some(gun));
     Some((level, gun, slot, now))
+}
+
+/// A recording off retail's server of a gunner seen by a second player (cod2-turrets.md 15).
+#[test]
+fn a_gunner_and_his_gun_name_each_other_to_the_others() {
+    let Some((mut level, gun, slot, now)) = manned_as(&SHARE, 1) else {
+        return;
+    };
+    let named = |level: &mut Cod2Level| {
+        let world = level.world_entities(0);
+        let word = |n: u32, k: &str| {
+            let e = crate::game::cod2_wire::to_cod2_entity(&world[&n].0).unwrap();
+            e.f[field_index(&vcod_cod2::net::fields::ENTITY_STATE_FIELDS, k)] as i32
+        };
+        let him = (
+            word(slot as u32, "eFlags") & 0x300,
+            word(slot as u32, "otherEntityNum"),
+        );
+        (him, word(gun.0, "otherEntityNum"))
+    };
+    let (g, s) = (gun.0 as i32, slot as i32);
+    assert_eq!(named(&mut level), ((0x300, g), s));
+    level.players[slot].as_mut().unwrap().gunner.busy = 2;
+    level.run_frame(now + 50);
+    assert_eq!(named(&mut level), ((0x300, 0), s), "the release");
+    level.run_frame(now + 100);
+    assert_eq!(named(&mut level), ((0, 0), s), "the frame after");
 }
 
 /// A spectator pick or the map's intermission does it.

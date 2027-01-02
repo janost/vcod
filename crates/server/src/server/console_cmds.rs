@@ -701,7 +701,6 @@ mod tests {
     #[test]
     fn games_mp_log_follows_the_levels() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let tmp = tempfile::tempdir().unwrap();
@@ -751,7 +750,6 @@ mod tests {
     #[test]
     fn uo_map_execs_the_maps_gametype_cfg() {
         let Some(mut fs) = vcod_common::testing::uo_fs() else {
-            eprintln!("COD_DIR is not a UO install: skipping");
             return;
         };
         fs.overlay("mp_carentan_tdm.cfg", b"set vc_cfg tdm\n".to_vec());
@@ -810,10 +808,7 @@ mod tests {
     /// A UO server running mp_carentan tdm with `files` over the paks, started
     /// with the `words` of a rotation; `None` without a UO install.
     fn uo_carentan(files: &[(&str, &str)], words: Vec<UoWord>, now: Instant) -> Option<Server> {
-        let Some(mut fs) = vcod_common::testing::uo_fs() else {
-            eprintln!("COD_DIR is not a UO install: skipping");
-            return None;
-        };
+        let mut fs = vcod_common::testing::uo_fs()?;
         for (name, text) in files {
             fs.overlay(name, vcod_common::text::latin1_bytes(text));
         }
@@ -967,7 +962,6 @@ mod tests {
     #[test]
     fn script_usage_orders_files_as_retail() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -1054,7 +1048,6 @@ mod tests {
     #[test]
     fn script_usage_counts_as_retail() {
         let Some(ours) = usage_under("probe_usage", PROBE_USAGE, "1", ["", "", ""]) else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let retail = include_str!(concat!(
@@ -1069,7 +1062,6 @@ mod tests {
     #[test]
     fn script_usage_prints_offsets_at_developer_0() {
         let Some(ours) = usage_under("probe_usage", PROBE_USAGE, "0", ["", "", ""]) else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let retail = usage_reply(include_str!(concat!(
@@ -1108,7 +1100,6 @@ mod tests {
         ));
         let Some(base) = usage_under("probe_usage_ents", SRC, "1", ["base", "x", "classname"])
         else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let retail = usage_reply(include_str!(concat!(
@@ -1891,7 +1882,6 @@ mod tests {
         assert!(sv.take_outgoing().is_empty());
 
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping the restart");
             return;
         };
         sv.game.fs = Some(Rc::new(fs));
@@ -1908,7 +1898,6 @@ mod tests {
     #[test]
     fn devmap_turns_cheats_on_and_map_turns_them_off() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let t = Instant::now();
@@ -1960,7 +1949,6 @@ mod tests {
     #[test]
     fn a_restart_over_rcon_prints_the_game_banner() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let t = Instant::now();
@@ -1983,7 +1971,6 @@ mod tests {
     #[test]
     fn a_map_change_over_rcon_prints_the_spawn_and_the_search_path() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let t = Instant::now();

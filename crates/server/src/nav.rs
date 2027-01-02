@@ -62,8 +62,8 @@ pub use graph::{Edge, Landing, NavGraph};
 use memo::WalkMemo;
 pub(crate) use probe::under_ground;
 pub(crate) use probe::{
-    CreaseCache, CreaseRead, NARROW_AHEAD, drop_ahead, hazard, narrow_footing, wall_ahead,
-    wall_slide, wall_within,
+    CreaseCache, CreaseRead, NARROW_AHEAD, drop_ahead, floor_of_hop, hazard, narrow_footing,
+    wall_ahead, wall_slide, wall_within,
 };
 pub use probe::{
     Creases, Pin, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw,

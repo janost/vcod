@@ -147,7 +147,6 @@ fn teams(sv: &mut Server) -> ((usize, usize), (usize, usize)) {
 #[test]
 fn addbot_removebot_and_listbots_over_rcon() {
     let Some((mut sv, mut now)) = server("tdm", 8) else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     let mut none: Vec<Human> = Vec::new();
@@ -407,7 +406,6 @@ fn skill_takes_decimals_and_refuses_text() {
 #[test]
 fn a_voted_map_change_keeps_a_slow_loading_client() {
     let Some((mut sv, mut now)) = server("tdm", 64) else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     let mut humans = vec![human(0, "allies", now), human(1, "axis", now)];
@@ -450,7 +448,6 @@ fn a_voted_map_change_keeps_a_slow_loading_client() {
 #[test]
 fn sixty_one_bots_join_at_once_and_stay() {
     let Some((mut sv, mut now)) = server("tdm", 61) else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     rcon(&mut sv, &mut now, "addbot 61");
@@ -465,7 +462,6 @@ fn sixty_one_bots_join_at_once_and_stay() {
 #[test]
 fn a_single_player_map_leaves_the_level_running() {
     let Some(fs) = vcod_common::testing::uo_fs().or_else(vcod_common::testing::game_fs) else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     let single = ["foy", "airfield"]

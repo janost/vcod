@@ -14,23 +14,10 @@ use std::rc::Rc;
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 
-/// Entities vcod knowingly does not reproduce, each with the reason. Empty
-/// is the goal, and a listed gap that starts matching fails the guard below,
-/// so the list cannot rot into a lie.
-const GAPS: &[(&str, &str)] = &[];
-
-/// Fields vcod does not reproduce, as `(map, field, reason)`. One that stops
-/// differing on its map fails.
-const FIELD_GAPS: &[(&str, &str, &str)] = &[];
-
 /// Retail drops an item with `trap_TraceCapsule` where we trace a box, so its resting z and
 /// the normal it aligns to differ, at most 0.024 units and 0.035 degrees measured. Twice
 /// that; it also takes `+0.0` for `-0.0`, a flat floor's pitch.
 const FLOAT_EPS: f32 = 0.05;
-
-/// Entities we send that no sample shows. A new one is a question: either we
-/// send what retail does not, or the trace never walked that corner.
-const EXTRAS_ALLOWED: &[(&str, &str)] = &[];
 
 fn cfg(map: &str) -> vcod_server::ServerConfig {
     vcod_server::ServerConfig {
@@ -236,19 +223,12 @@ fn compare(map: &str, retail: &BTreeMap<u32, EntityState>, ours: &BTreeMap<u32, 
     let p = &PROTOCOL_V1;
     let mut findings: Vec<String> = Vec::new();
     let mut matched: BTreeSet<u32> = BTreeSet::new();
-    let mut gaps_hit: BTreeSet<&str> = BTreeSet::new();
-    let mut field_gaps_hit: BTreeSet<&str> = BTreeSet::new();
 
     for (num, want) in retail {
         let found = ours.iter().find(|(_, got)| key(p, got) == key(p, want));
         let Some((got_num, got)) = found else {
             let d = describe(p, *num, want);
-            match GAPS.iter().find(|(g, _)| d.starts_with(g)) {
-                Some((g, _)) => {
-                    gaps_hit.insert(g);
-                }
-                None => findings.push(format!("missing: {d}")),
-            }
+            findings.push(format!("missing: {d}"));
             continue;
         };
         matched.insert(*got_num);
@@ -261,10 +241,6 @@ fn compare(map: &str, retail: &BTreeMap<u32, EntityState>, ours: &BTreeMap<u32, 
         for (i, f) in p.entity_fields.iter().enumerate() {
             let (a, b) = (got.fields[i], want.fields[i]);
             if a == b {
-                continue;
-            }
-            if FIELD_GAPS.iter().any(|(m, g, _)| *m == map && *g == f.name) {
-                field_gaps_hit.insert(f.name);
                 continue;
             }
             // `bits == 0` is this codec's float (docs/protocol-1.1.md, "Delta
@@ -294,27 +270,7 @@ fn compare(map: &str, retail: &BTreeMap<u32, EntityState>, ours: &BTreeMap<u32, 
             continue;
         }
         let d = describe(p, *num, got);
-        if EXTRAS_ALLOWED.iter().any(|(a, _)| d.starts_with(a)) {
-            continue;
-        }
         findings.push(format!("extra: {d}"));
-    }
-
-    // A gap that starts matching is a lie the list can no longer tell.
-    for (g, why) in GAPS {
-        assert!(
-            gaps_hit.contains(g),
-            "{map}: GAPS lists {g:?} ({why}) but it is not missing any more; drop it"
-        );
-    }
-    for (m, g, why) in FIELD_GAPS {
-        if *m != map {
-            continue;
-        }
-        assert!(
-            field_gaps_hit.contains(g),
-            "{map}: FIELD_GAPS lists {g:?} ({why}) but it matches everywhere now; drop it"
-        );
     }
 
     assert!(
@@ -329,7 +285,6 @@ fn compare(map: &str, retail: &BTreeMap<u32, EntityState>, ours: &BTreeMap<u32, 
 
 fn check(map: &str) {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping {map}");
         return;
     };
     let (trace, path) = retail(map);

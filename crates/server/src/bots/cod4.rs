@@ -1152,6 +1152,7 @@ impl Cod4Bots {
             climbing: ps.pm_flags & pmf::MANTLE != 0,
             climb_offered: ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0,
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
+            frozen: ps.pm_flags & pmf::FROZEN != 0,
             stranded: self.stranded(origin),
             on_ladder,
             mounted: self.manning(slot),

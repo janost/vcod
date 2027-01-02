@@ -135,6 +135,7 @@ impl Cod1Module {
                 match s.mode {
                     SpawnMode::Player => {
                         sim.become_player(s.origin, s.yaw_deg, cmd_angles);
+                        sim.set_spawn_view(s.angles, cmd_angles);
                         // UO's `G_DObjUpdate` (0x77df9) rebuilds a client's
                         // DObj when the spawning thread sets his model.
                         sim.dobj_ahead = sim.ps.rules == vcod_common::pmove::MoveRules::Uo;
@@ -175,7 +176,9 @@ impl Cod1Module {
                         }
                     }
                     SpawnMode::Spectator => {
-                        sim.become_spectator(s.origin, s.yaw_deg, cmd_angles);
+                        let refused = rt.host.clients[s.slot].no_spectate;
+                        sim.become_spectator(s.origin, s.yaw_deg, cmd_angles, refused);
+                        sim.set_spawn_view(s.angles, cmd_angles);
                         sim.spawn_think_on(
                             &last_cmd,
                             sv_time_ms,
@@ -185,7 +188,8 @@ impl Cod1Module {
                         );
                     }
                     SpawnMode::Intermission => {
-                        sim.become_intermission(s.origin, s.yaw_deg, cmd_angles, sv_time_ms)
+                        sim.become_intermission(s.origin, s.yaw_deg, cmd_angles, sv_time_ms);
+                        sim.set_spawn_view(s.angles, cmd_angles);
                     }
                 }
                 (sim.ps.ammo, sim.ps.ammoclip) = ammo;

@@ -42,8 +42,8 @@ needs, and the soak, perf and off-LAN scripts stop on the first one missing
 | Env | Install | Runs |
 |---|---|---|
 | `COD_DIR` | CoD1 1.1 | the 1.1 tests and gates |
-| `COD_DIR` | CoD1 1.5 (`main/` with stock paks only: `--example stock_tree`, below) | `configstrings_15_ab`, `timeout_15_ab`, `legs_ab`'s 1.5 walks (the stop and go too), `turret_ab`'s 1.5 replay, the client's `play::loopback` on the 1.5 wire |
-| `COD_DIR` | UO (`uo/` beside 1.5's `main/`) | the UO tests and what reads only data 1.5 and UO share: `moves_ab`'s UO replays (sprint, mounts, cook), `configstrings_uo_ab`, `playerstate_uo_ab`, `playerstate_combat_ab`'s UO capture, `mount_uo_ab`, `uo_weapons_ab`, `legs_ab`'s UO walks, `turret_ab`'s UO replay |
+| `COD_DIR` | CoD1 1.5 (`main/` with stock paks only: `--example stock_tree`, below) | `configstrings_ab`'s 1.5 tables, `timeout_15_ab`, `legs_ab`'s 1.5 walks (the stop and go too), `turret_ab`'s 1.5 replay, the client's `play::loopback` on the 1.5 wire |
+| `COD_DIR` | UO (`uo/` beside 1.5's `main/`) | the UO tests and what reads only data 1.5 and UO share: `moves_ab`'s UO replays (sprint, mounts, cook), `configstrings_ab`'s and `playerstate_ab`'s UO tests, `playerstate_combat_ab`'s UO capture, `mount_uo_ab`, `uo_weapons_ab`, `legs_ab`'s UO walks, `turret_ab`'s UO replay |
 | `COD2_DIR` | CoD2 1.3 | the CoD2 tests, the `cod2_map_census` and `cod2_soak` tools |
 | `COD4_DIR` | CoD4 1.7 | the CoD4 tests, `cod4_live_*`, the `cod4_map_sweep` and `cod4_soak` tools |
 
@@ -218,14 +218,12 @@ the test's doc comment has the environment it reads.
 | a shader, a render layout, a draw path | `tools/render_gate.sh --ignored`, or `cargo test -p vcod --lib -- renderer::pipeline_check` | 25 s for `pipeline_check` on lavapipe, 2 to 20 s a live test |
 | CoD2 gametypes | `tools/gate.sh cod2` | 18 s |
 | CoD4 hit boxes per map | `tools/gate.sh cod4` | 22 s |
-| what the guard posts see; what their builds cost | `post_census`; `cover_build::` in release | 1 min at 1.1, 18 min at UO; 10 s to 2 min |
-| the cost of a bot's line-of-sight trace | `trace_cost`, in release | 1 min |
 | the CoD4x join and downloads | `play::cod4::tests::cod4x::` with `COD4X_DEDRUN`, `COD4_DIR` | 10 to 55 s each |
 | the CoD4 voice relay against retail | `play::cod4::tests::voice::cod4_retail_voice_` with `COD4_LNXDED_DIR`, `COD4_DIR` | 15 s |
 
 The ignored gates run in the dev profile, which the suite has built: a release
 build costs more than it saves. Measurements (`bot_match`, `nav_build`, the
-gsc bench, the `tool:` tests that time something) run in release.
+other examples, the `tool:` tests that time something) run in release.
 
 A bot test that asserts an outcome stands on no one seed's draw: it pins the
 draw, or passes on the first of a seed set that gets there. Sweep a new
@@ -444,7 +442,7 @@ judged over many matches, and a red there opens a ticket. The three
 
 - `cargo run --release -p vcod-server --features testing --example bot_match -- [seed...]
   [KEY=VALUE...]` plays seeded matches in every game (`GAME=`). It is the one
-  bot measuring tool: extend it, add no other example. The item that prints
+  tool that measures bot play: extend it, add no other. The item that prints
   a line says what it counts. An unknown key prints the table of knobs.
 - A bot behaviour change reports its before and after on the same seeds, map
   and gametype.
@@ -453,6 +451,10 @@ judged over many matches, and a red there opens a ticket. The three
   9.1), `TICKDUMP=<dir>` writes each tick's phases.
 - `--example ship_stalls` counts stalls on mp_ship. `--example bot_vehicles`
   (UO) plays each seed with the bots' vehicles off and on.
+- `--example post_census` prints what the guard posts see, per objective and
+  way in (1 min at 1.1, 18 min at UO). `--example cover_build` times their
+  builds (10 s to 2 min). `--example trace_cost` times a bot's line-of-sight
+  trace (1 min).
 - `--example nav_build` prints a build-time table (`UO=1`, `RULES=`,
   `GAME=cod4`). Its `digest` is equal for two builds only when they built the
   same graph: the check for a collision change meant to move no trace. Compare
@@ -509,8 +511,7 @@ A candidate behind a trial plays master's match up to the window instead:
 
 ## The gsc interpreter
 
-`cargo test --release -p vcod-gsc --test gsc bench:: -- --ignored
---nocapture` runs `tests/bench.rs`: CoD2's `getSpawnpoint_DM` loops for
+`cargo run --release -p vcod-gsc --example gsc_bench` runs CoD2's `getSpawnpoint_DM` loops for
 60 spawns over a table host, best of ten, and the result it must keep. A
 change to the interpreter, the heap or the scheduler reports it before and
 after in its commit body.

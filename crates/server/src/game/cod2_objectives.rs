@@ -7,7 +7,7 @@ use vcod_gsc::{ArrayKey, EntId, Host, Target, Value};
 
 use super::builtins::entity::get_ent_array;
 use super::script::{
-    CtfFlag, ScriptRuntime, SdObjectives, Sides, UoObjectives, live, team_of, truthy,
+    Charge, CtfFlag, ScriptRuntime, SdObjectives, Sides, UoObjectives, live, team_of, truthy,
 };
 use super::trigger::entity_abs_bounds;
 
@@ -66,11 +66,8 @@ impl ScriptRuntime {
                 .collect();
             let planted = cx.intern_folded("bombplanted");
             let bomb = if truthy(cx.get_field(level, planted)) {
-                entities(host, cx, "bombtrigger").first().map(|&id| {
-                    let origin = cx.intern_folded("origin");
-                    let at = host.vec_field_at(cx, id, origin).to_array();
-                    (at, entity_abs_bounds(host, cx, id))
-                })
+                (entities(host, cx, "bombtrigger").first())
+                    .map(|&id| Charge::on_trigger(host, cx, id))
             } else {
                 None
             };

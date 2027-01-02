@@ -244,7 +244,6 @@ fn retail_wire(section: &str) -> BTreeMap<u32, Sent> {
 #[test]
 fn spawned_sine_movers_swing_and_drop_the_map_like_retail() {
     let Some(ours) = run_ours(|b| b, 200) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let text = std::fs::read_to_string(SPAWNED).unwrap();
@@ -268,7 +267,6 @@ fn spawned_sine_movers_swing_and_drop_the_map_like_retail() {
 #[test]
 fn map_placed_sine_movers_read_their_keys_like_retail() {
     let Some(ours) = run_ours(sine_bsp, 900) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let text = std::fs::read_to_string(PLACED).unwrap();

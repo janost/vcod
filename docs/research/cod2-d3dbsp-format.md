@@ -222,7 +222,8 @@ VERIFIED, census:
   through lump 27 and its collision AABB range (words 8, 9).
 - `cluster` and `cell` are -1 on exactly the same leafs.
 - `area` is 0 or -1 on 14 maps and 1 on two leafs of one map; words 7 and 8
-  are 0 everywhere.
+  are 0 everywhere. The snapshot culls of 1.3 do not read it, unlike CoD1's
+  (`docs/research/cod2-protocol.md` 14).
 - Every reached leaf's brushes lie in model 0's brush range, and its AABB
   roots in the part of lump 34 before the first submodel's.
 - Every node in lump 34 that a leaf lists is a root (no node lists it as a
@@ -1100,8 +1101,6 @@ the counts below.
   Whether the single-player maps fill them, and with what, was not checked.
 - Which basis each of the four lightmap coefficients holds, and which channel
   order the A8R8G8B8 images take in memory on the PC build.
-- The leaf's `area` word: read by neither loader here, so whether anything in
-  1.3 uses areas for the snapshot cull (CoD 1's does) is open.
 - What reads lump 28 at runtime, if anything.
 - Which bit 0x800000 is: every player and shot mask carries it and no
   `surfaceparm` sets it.

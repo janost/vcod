@@ -1004,7 +1004,7 @@ fn lerp4(p1: [f32; 4], p2: [f32; 4], f: f32) -> [f32; 4] {
 /// `BoxOnPlaneSide` (0x080aa17e): 1 in front, 2 behind, 3 across. 1.7 goes by the sign bits: the
 /// client's (`iw3mp.exe` 0x562300) is in front when the far corner is at or over `dist`, the
 /// server's (inlined, `cod4_lnxded` 0x8118dee) only over it (cod4-collision.md 3.3, 3.5).
-fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane, floats: TraceFloats) -> u8 {
+pub(crate) fn box_on_plane_side(lo: Vec3, hi: Vec3, p: &super::CPlane, floats: TraceFloats) -> u8 {
     let n = p.normal;
     let pick = |bit: u8, k: usize, near: bool| {
         // Sign bit set: the far corner on that axis is the min.

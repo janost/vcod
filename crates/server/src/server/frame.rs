@@ -299,7 +299,6 @@ mod tests {
     #[test]
     fn the_script_clock_matches_probe_startclock() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -1095,6 +1094,8 @@ mod tests {
             let tree = f.culled.values().find(|e| e.wire.origin(p)[0] == 100.0);
             let sent = tree.map(|e| e.wire.field_i32(p, "solid"));
             assert_eq!(sent, Some(solid), "{thread}");
+            let set: Vec<_> = f.set_bounds.into_values().collect();
+            assert_eq!(set, [([-6.0, -6.0, 0.0], [6.0, 6.0, 128.0])], "{thread}");
         }
     }
 

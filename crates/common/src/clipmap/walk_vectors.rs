@@ -64,18 +64,6 @@ fn out(t: &mut Tokens) -> Out {
     )
 }
 
-/// `CMod_LoadPlanes`' type and sign bits.
-fn plane(normal: Vec3, dist: f32) -> CPlane {
-    let kind = (0..3).find(|&k| normal[k] == 1.0).unwrap_or(3) as u8;
-    let signbits = (0..3).filter(|&k| normal[k] < 0.0).map(|k| 1u8 << k).sum();
-    CPlane {
-        normal,
-        dist,
-        kind,
-        signbits,
-    }
-}
-
 fn case(line: &'static str) -> Case {
     let (ins, outs) = line.split_once(" -> ").unwrap();
     let mut t = Tokens(ins.split_whitespace());
@@ -83,7 +71,7 @@ fn case(line: &'static str) -> Case {
     let (start, mins, maxs) = (t.vec(), t.vec(), t.vec());
     let mask = t.int();
     let n = t.section("P");
-    let planes = (0..n).map(|_| plane(t.vec(), t.float())).collect();
+    let planes = (0..n).map(|_| CPlane::new(t.vec(), t.float())).collect();
     let n = t.section("N");
     let nodes = (0..n)
         .map(|_| CNode {
@@ -339,7 +327,7 @@ fn leaf_cases() -> Vec<LeafCase> {
             "leafs" => {
                 let (lo, hi) = (t.vec(), t.vec());
                 let n = t.section("P");
-                let planes = (0..n).map(|_| plane(t.vec(), t.float())).collect();
+                let planes = (0..n).map(|_| CPlane::new(t.vec(), t.float())).collect();
                 let n = t.section("N");
                 let nodes = (0..n)
                     .map(|_| CNode {
@@ -363,7 +351,7 @@ fn leaf_cases() -> Vec<LeafCase> {
                 // side: the list is the first 0x400 the walk reaches.
                 let (n, front): (i32, u8) = (t.int(), t.int());
                 let (lo, hi) = (t.vec(), t.vec());
-                let p = plane(t.vec(), t.float());
+                let p = CPlane::new(t.vec(), t.float());
                 let nodes = (0..n)
                     .map(|i| {
                         let next = if i + 1 < n { i + 1 } else { -1 - n };

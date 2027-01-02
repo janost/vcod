@@ -61,7 +61,7 @@ pub(super) fn compass_friend(
         }
         let link = links[n].get_or_insert_with(|| {
             let e = other.to_entity(p, n, c.last_processed_st);
-            crate::world::entity_link(vis, &e, time, p)
+            crate::world::entity_link(vis, &e, None, time, p)
         });
         let at = || *viewer.get_or_init(|| crate::world::Viewer::at(vis, eye));
         if crate::world::link_in_view(vis, at, link, p.is_v1(), fog) {
@@ -283,6 +283,9 @@ impl Server {
                 .script
                 .as_ref()
                 .map(|rt| crate::game::mover::door::links(&rt.host))
+                .unwrap_or_default(),
+            set_bounds: (self.game.module.script.as_ref())
+                .map(|rt| crate::game::builtins::uo::bounds_set(&rt.host))
                 .unwrap_or_default(),
         }
     }

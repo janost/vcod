@@ -37,7 +37,6 @@ use vcod_common::pk3::Pk3Fs;
 use crate::engine::gamelog::SHUTDOWN;
 use crate::engine::{conn, link};
 use crate::game::cod2::Cod2Level;
-use crate::game::cod2_wire::to_cod2_entity;
 use crate::game::vote::Sends;
 
 /// `sv_fps 20`.
@@ -725,14 +724,7 @@ impl Cod2Server {
         let level = self.game.level.as_mut().expect("a loaded level");
         // The load's writes ride the gamestate.
         level.rt.host.configstrings.take_writes();
-        // `SV_CreateBaseline`: every linked entity as it stands now.
-        self.game.baselines = level
-            .rt
-            .baseline_entities(PROTOCOL_118.as_cod1_shim())
-            .values()
-            .filter_map(to_cod2_entity)
-            .map(|e| (e.number, e))
-            .collect();
+        self.game.baselines = level.baselines();
         self.game.iwds = pure_lists(&fs, self.core.checksum_feed);
         level.rt.load_script_models();
         drop(p);

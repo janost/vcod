@@ -1,11 +1,9 @@
 //! The map load: BSP entity lump to object table, following `G_CallSpawn`
 //! and `G_ParseField` (docs/research/cod11-gsc-object-model.md section 7).
 
-use crate::configstrings::CsRange;
-use crate::game::builtins::{
-    self,
-    cvar::{atof, atoi},
-};
+use crate::configstrings::{CsRange, hint_string_alloc};
+use crate::game::builtins::cod4_trace::locational4;
+use crate::game::builtins::cvar::{atof, atoi};
 use crate::game::entity::ENTITYNUM_WORLD;
 use crate::game::fields::{FieldType, Route};
 use crate::game::host::GameHost;
@@ -369,10 +367,32 @@ fn register_trigger(
         _ => 0,
     };
     host.triggers.register(id, kind, shape, wait_ms);
-    if kind == TriggerKind::Use
-        && let Some(e) = host.ents.get_mut(id)
-    {
-        e.cursor_hint = host.profile.spawn.use_trigger_hint;
+    if kind == TriggerKind::Use {
+        use_trigger_keys(host, block, id);
+    }
+}
+
+/// `SP_trigger_use`'s `cursorhint` and `hintstring` (1.1d 0x5742c; object model doc 23.9.1). An
+/// unknown name keeps the default, a 33rd string is left out: retail faults on the one, drops the
+/// level on the other.
+fn use_trigger_keys(host: &mut GameHost, block: &[(String, String)], id: EntId) {
+    let hint = spawn_string(block, "cursorhint")
+        .and_then(|name| host.defs.proto.cursor_hints.number(name, true))
+        .unwrap_or(host.profile.spawn.use_trigger_hint);
+    if let Some(e) = host.ents.get_mut(id) {
+        e.cursor_hint = hint;
+    }
+    let Some(text) = spawn_string(block, "hintstring") else {
+        return;
+    };
+    let layout = host.allocators.layout();
+    match hint_string_alloc(&mut host.configstrings, layout, text) {
+        Some(slot) => {
+            if let Some(t) = host.triggers.get_mut(id) {
+                t.hint_string = slot;
+            }
+        }
+        None => log::warn!("hintstring {text:?}: all hint string slots are taken"),
     }
 }
 
@@ -513,13 +533,13 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
     if let Some(tr) = tr {
         let end: [f32; 3] = tr.endpos.into();
+        let angles = cx.intern_folded("angles");
+        // Read ahead of the origin write, whose link snaps them.
+        let radiant = host.get_field(cx, id, angles);
         let _ = host.set_field(cx, id, origin, Value::Vector(end));
-        if tr.fraction < 1.0 {
-            let angles = cx.intern_folded("angles");
-            if let Value::Vector(radiant) = host.get_field(cx, id, angles) {
-                let aligned = align_to_surface(radiant, tr.normal.into(), weapon);
-                let _ = host.set_field(cx, id, angles, Value::Vector(aligned));
-            }
+        if let (true, Value::Vector(radiant)) = (tr.fraction < 1.0, radiant) {
+            let aligned = align_to_surface(radiant, tr.normal.into(), weapon);
+            let _ = host.set_field(cx, id, angles, Value::Vector(aligned));
         }
     }
     crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM);
@@ -558,7 +578,7 @@ pub(crate) fn settle_turret_pitch(host: &mut GameHost, cx: &mut Cx, id: EntId) -
     };
     sweep_rest_pitch(origin, angles, aim, butt, |start, end| {
         if host.profile.game == Game::Cod4 {
-            let hit = builtins::cod4_trace::locational4(host, cx, start, end, id.0, mask);
+            let hit = locational4(host, cx, start, end, id.0, mask);
             return hit.map_or(1.0, |t| t.fraction);
         }
         (world.collision.point_trace(start, end, mask, true)).fraction
@@ -805,7 +825,8 @@ fn parse_field(host: &mut GameHost, cx: &mut Cx, id: EntId, key: &str, raw: &str
         return;
     };
     let atom = cx.intern_folded(&folded);
-    let _ = host.set_field(cx, id, atom, value);
+    // No link, as retail's: the spawn function makes the first, which snaps the angles.
+    let _ = host.write_field(cx, id, atom, value);
 }
 
 /// `G_ParseField` (0x61505) stores the index of a `model` key; the name is the storage here, so only
@@ -1483,11 +1504,27 @@ mod tests {
     #[test]
     fn the_entity_lump_registers_its_triggers() {
         let (mut vm, mut host) = crate::game::testing_world_fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n}\n\
+        // A `trigger_use`'s `cursorhint` and `hintstring`, and the hint and string slot they leave.
+        let long = "x".repeat(5000);
+        let fill: Vec<String> = (2..=32).map(|i| format!("text {i}")).collect();
+        let mut uses = vec![
+            ("hint_door", "Open", 4, 0),
+            ("HINT_INHERIT", "Open", -1, 0),
+            ("HINT_LMG", &long, 2, 1),
+        ];
+        uses.extend((fill.iter().zip(2..)).map(|(text, i)| {
+            let slot = if i < 32 { i } else { -1 };
+            ("HINT_ACTIVATE", text.as_str(), 2, slot)
+        }));
+        let keyed: String = (uses.iter())
+            .map(|(hint, text, ..)| {
+                format!(
+                    "{{\n\"classname\" \"trigger_use\"\n\"cursorhint\" \"{hint}\"\n\
+                     \"hintstring\" \"{text}\"\n}}\n"
+                )
+            })
+            .collect();
+        let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
                  {\n\"classname\" \"trigger_multiple\"\n\"model\" \"*1\"\n\"wait\" \"2\"\n}\n\
                  {\n\"classname\" \"script_model\"\n\"model\" \"xmodel/barrels\"\n}\n\
                  {\n\"classname\" \"trigger_hurt\"\n\"model\" \"*2\"\n}\n\
@@ -1495,14 +1532,21 @@ mod tests {
                  {\n\"classname\" \"trigger_use\"\n}\n\
                  {\n\"classname\" \"trigger_lookat\"\n}\n\
                  {\n\"classname\" \"trigger_damage\"\n}\n\
-                 {\n\"classname\" \"misc_mg42\"\n}\n",
-            )
+                 {\n\"classname\" \"misc_mg42\"\n}\n";
+        let lump = lump.to_owned() + &keyed;
+        vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &lump))
             .unwrap();
-        });
-        assert_eq!(host.triggers.len(), 6);
         use crate::game::trigger::TriggerKind::*;
         let kinds: Vec<_> = host.triggers.iter().map(|(_, t)| t.kind).collect();
-        assert_eq!(kinds, vec![Multiple, Hurt, Once, Use, LookAt, Damage]);
+        assert_eq!(kinds[..6], [Multiple, Hurt, Once, Use, LookAt, Damage]);
+        assert_eq!(kinds[6..], vec![Use; uses.len()]);
+        for ((id, t), (name, text, hint, slot)) in host.triggers.iter().skip(6).zip(uses) {
+            let own = host.ents.get(id).unwrap().cursor_hint;
+            assert_eq!((own, t.hint_string), (hint, slot), "{name} {text:.20}");
+        }
+        let first_slot = host.allocators.layout().hint_strings;
+        assert_eq!(host.configstrings[first_slot], "Open");
+        assert_eq!(host.configstrings[first_slot + 1], long[..1023]);
         let (_, first) = host.triggers.iter().next().unwrap();
         assert_eq!(first.wait_ms, 2000, "the wait key is seconds on the wire");
         assert_eq!(first.shape.mins, [-16.0, -16.0, 0.0], "submodel 1's box");

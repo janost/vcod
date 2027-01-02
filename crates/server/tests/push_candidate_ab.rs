@@ -165,7 +165,6 @@ fn run_once(
 /// origin with `fixture`'s.
 fn check(fs: fn() -> Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
     let Some(first_fs) = fs() else {
-        eprintln!("no install of this version under COD_DIR: skipping");
         return;
     };
     let retail_text = std::fs::read_to_string(fixture).unwrap();

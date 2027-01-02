@@ -28,8 +28,8 @@ const UNTIL_MS: i32 = 52_000;
 const RUN_MS: i32 = 87_350;
 
 /// The walk run's `srand` seed (`G_InitGame`, 0x80b56ee): the wall
-/// clock's milliseconds as the server's log file was created, found by
-/// `recover_game_seed` (cod4-combat.md 10.9).
+/// clock's milliseconds as the server's log file was created, found off its
+/// challenges (cod4-combat.md 10.9).
 pub(super) const WALK_SEED: u32 = 1_803_421_502;
 
 /// Each tolerated difference as a pattern over the [`diffs`] line's words
@@ -658,34 +658,5 @@ fn the_challenges_come_off_the_levels_rand() {
             r.map(|c| c >> 17),
             "{name}: {o:?} {r:?}"
         );
-    }
-}
-
-/// Walks `COD4_SEED_FROM..COD4_SEED_TO` (Unix ms, around the run's `games_mp.log`) for the `srand`
-/// seed (0x81d67ac) that gives `COD4_SEED_CAPTURES` (default `walk,spec`) their challenges.
-#[test]
-#[ignore = "tool: a seed search, COD4_SEED_FROM and COD4_SEED_TO"]
-fn recover_game_seed() {
-    let ms = |k: &str| -> u64 { std::env::var(k).expect(k).parse().unwrap() };
-    let (from, to) = (ms("COD4_SEED_FROM"), ms("COD4_SEED_TO"));
-    let names = std::env::var("COD4_SEED_CAPTURES").unwrap_or("walk,spec".into());
-    let challenges: Vec<u32> = names
-        .split(',')
-        .map(|n| challenge_of(&retail(n)).expect("a challenge") as u32)
-        .collect();
-    for t in from..to {
-        let mut g = vcod_common::rng::GlibcRand::new(t as u32);
-        let d: Vec<u32> = (0..65).map(|_| g.next_u31()).collect();
-        let found: Vec<(usize, u32)> = challenges
-            .iter()
-            .filter_map(|&c| {
-                (0..64)
-                    .map(|k| (k, (d[k] << 16) ^ d[k + 1] ^ c))
-                    .find(|&(_, svs)| svs < 1 << 18)
-            })
-            .collect();
-        if found.len() == challenges.len() {
-            println!("ms {t} seed {} (draw, svs.time) {found:?}", t as u32);
-        }
     }
 }

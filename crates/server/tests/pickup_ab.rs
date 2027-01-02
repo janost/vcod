@@ -37,10 +37,6 @@ const ORIGIN_EPS: f32 = 0.1;
 /// `PROBE teleport 0 1`'s spot, mp_carentan's first fg42.
 const FIRST_FG42: [f32; 2] = [468.0, -822.0];
 
-/// Rows of either diff that are known divergences, each a substring of the
-/// row it excuses and a ruling in the research doc's section 13.
-const GAPS: &[&str] = &[];
-
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
@@ -670,8 +666,7 @@ fn diff_snapshots(cap: &Capture, ours: &[Sample], rows: &mut Vec<String>) {
     }
 }
 
-fn finish(mut rows: Vec<String>) {
-    rows.retain(|r| !GAPS.iter().any(|g| r.contains(g)));
+fn finish(rows: Vec<String>) {
     assert!(rows.is_empty(), "{}", rows.join("\n"));
 }
 

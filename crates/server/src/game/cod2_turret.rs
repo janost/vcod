@@ -45,6 +45,9 @@ pub struct Gunner {
     /// `ps.viewlocked` (ps+0x590) and `ps.viewlocked_entNum` (ps+0x594).
     pub viewlocked: i32,
     pub viewlocked_ent: u32,
+    /// The level time his own frame let the gun go: the teleport copies him into his entity before
+    /// `eFlags` loses the gun's stance, and nothing copies him again in that frame.
+    pub let_go: Option<i32>,
     /// `ps.cursorHint`, `ps.cursorHintString` and `cursorHintEntIndex`
     /// (ps+0x598, 0x59c, 0x5a0), as the last end frame's hint pass left them.
     pub hint: i32,
@@ -60,6 +63,7 @@ impl Default for Gunner {
             use_time: 0,
             viewlocked: 0,
             viewlocked_ent: NONE,
+            let_go: None,
             hint: 0,
             hint_string: -1,
             hint_ent: None,
@@ -204,6 +208,7 @@ impl Cod2Level {
         p.gunner.busy = 1;
         rec.busy = 1;
         rec.owner = Some(slot);
+        rec.named = slot as i32;
         p.gunner.viewlocked = 1;
         p.gunner.viewlocked_ent = id.0;
         rec.fresh_mount = true;
@@ -272,6 +277,10 @@ impl Cod2Level {
             self.gun_loop_sound(id);
         } else {
             self.stop_using_turret(id);
+            let now = self.level_time();
+            if let Some(p) = self.players[slot].as_mut() {
+                p.gunner.let_go = Some(now);
+            }
             let at = self.rt.client_origin(slot);
             self.link_body(slot, at, true);
         }

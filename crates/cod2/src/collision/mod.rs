@@ -53,17 +53,7 @@ pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap,
     let planes = b
         .planes
         .iter()
-        .map(|p| {
-            let n = p.normal;
-            let kind = (0..3).find(|&k| n[k] == 1.0).unwrap_or(3) as u8;
-            let signbits = (0..3).fold(0u8, |s, k| s | (u8::from(n[k] < 0.0) << k));
-            CPlane {
-                normal: n,
-                dist: p.dist,
-                kind,
-                signbits,
-            }
-        })
+        .map(|p| CPlane::new(p.normal, p.dist))
         .collect();
     let materials: Vec<(u32, u32)> = b
         .materials

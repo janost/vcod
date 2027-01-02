@@ -697,10 +697,7 @@ impl Cod2Bots {
                 stand: self.zone_stand(mins, maxs),
             })
             .collect();
-        let bomb = o.bomb.map(|(origin, (lo, hi))| BombView {
-            origin,
-            aim: std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5),
-        });
+        let bomb = o.bomb.map(BombView::from);
         let team = |slot: usize| teams.get(slot).copied().unwrap_or(0);
         let bomb_dist = |v: &BotView| bomb.map_or(0.0, |b| super::dist_sq(v.origin, b.origin));
         let roster: Vec<(usize, i32, f32, bool)> = views
@@ -986,10 +983,7 @@ impl Cod2Bots {
                 stand: self.zone_stand(mins, maxs),
             })
             .collect();
-        let bomb = o.bomb.map(|(origin, (lo, hi))| super::BombView {
-            origin,
-            aim: std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5),
-        });
+        let bomb = o.bomb.map(super::BombView::from);
         let linked = (0..level.players.len()).filter_map(|s| {
             let p = level.players.get(s)?.as_ref()?;
             let dead = level.rt.host.clients.get(s).is_some_and(|c| c.vitals.dead);

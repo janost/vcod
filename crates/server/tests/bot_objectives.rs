@@ -71,7 +71,6 @@ fn wait_for(
 #[test]
 fn an_attacker_bot_plants_and_a_defender_bot_defuses() {
     let Some((mut sv, mut now)) = server(2) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // The match restarts once both teams have a player: the bomb can be planted
@@ -92,7 +91,6 @@ fn an_attacker_bot_plants_and_a_defender_bot_defuses() {
 #[test]
 fn an_attacker_bot_carries_a_retrieval_objective_home() {
     let Some((mut sv, mut now)) = server_on("mp_carentan", "re", 2) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // Seed 7 picks the documents up at tick 416 and delivers them 346
@@ -110,7 +108,6 @@ fn an_attacker_bot_carries_a_retrieval_objective_home() {
 #[test]
 fn a_dropped_retrieval_objective_is_picked_up_again() {
     let Some((mut sv, mut now)) = server_on("mp_carentan", "re", 4) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let pickups = |sv: &vcod_server::Server| -> Vec<String> {
@@ -155,7 +152,6 @@ fn a_dropped_retrieval_objective_is_picked_up_again() {
 #[test]
 fn an_attacker_bot_leaps_onto_depots_crate_for_the_documents() {
     let Some((mut sv, mut now)) = server_on("mp_depot", "re", 2) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // Seed 7 picks the documents up at tick 483 and delivers them 272
@@ -174,7 +170,6 @@ fn an_attacker_bot_leaps_onto_depots_crate_for_the_documents() {
 #[ignore = "builds mp_cassino's UO sd graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn uo_bots_plant_and_defuse_on_cassino() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -201,10 +196,7 @@ fn uo_server(
     cvars: &[(&str, &str)],
     seed: u64,
 ) -> Option<(vcod_server::Server, Instant)> {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
-        return None;
-    };
+    let fs = vcod_common::testing::uo_fs()?;
     let p = &vcod_common::net::protocol::PROTOCOL_V22;
     let cfg = vcod_server::ServerConfig {
         bots: 2,

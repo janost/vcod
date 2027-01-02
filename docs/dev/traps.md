@@ -527,10 +527,10 @@ otherwise.
 - No render soup collides. Model 0 clips through its brushes and lump 24
   (terrain partitions, patch facet grids). A patch's box is its subdivided
   grid grown by a unit, not its control points.
-- Static props and 0x2080 brushes, patches and terrain clip bullets, blasts, missiles
-  (clipmask 0x2802091 on all three) and items, never a moving player.
-  `shot_trace`, `missile_trace` and `item_trace` see props, `box_trace` does
-  not.
+- 0x2080 brushes, patches and terrain clip bullets, blasts, missiles (clipmask
+  0x2802091 on all three) and items, never a moving player. Static props clip the
+  first three alone: `shot_trace` and `missile_trace` see them, `item_trace` and
+  `box_trace` do not (cod11-items.md 14.11).
 - A submodel's brushes, and the patches and terrain lump 27 gives it (bytes
   32..40, its run in lump 23), clip only while its entity is linked. Script
   `delete`, `notSolid` and `_gameobjects` unlink them. A world no script runs

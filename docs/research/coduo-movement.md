@@ -705,7 +705,7 @@ the replay's `MoveWorld` the `spawnTriggerMount` box `probe_uofoot` linked
 for the capture (`probe_spot mound`, `moundcrouch`, `mount`), its contents
 `mount_contents(crouch, false)`. The `mount`, `-pronemove-deploy-uo` and
 `-pronemove-deploy-crouch-uo` captures then match every compared field,
-and `PRONEMOVE_GAPS` and `UOFOOT_GAPS` are empty (VERIFIED, replay,
+and `moves_ab` lists no miss for them (VERIFIED, replay,
 2026-11-26). The `mount` capture replayed without the box still misses the
 stance and eye fields at ct 21042 and 36542, the predictor's one-snapshot
 stand (VERIFIED, replay; `the_predictor_replays_uo_mounts_and_cook`

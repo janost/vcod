@@ -2603,9 +2603,12 @@ otherwise.
 - `SV_SpawnServer` (0x8093520): after `SV_InitGameProgs` three `SV_RunFrame`s,
   each 100 ms on, then `SV_CreateBaseline`, then `ClientConnect` again for
   clients carried over. INFERRED. vcod's `load` runs the three frames and
-  takes the baselines from the object table's linked entities
-  (`ScriptRuntime::baseline_entities`), triggers and `script_origin`s included
+  takes the baselines from the object table's linked entities and the live temp
+  entities (`Cod2Level::baselines`), triggers and `script_origin`s included
   as 1.1's pass does (INFERRED for CoD2). On `mp_toujane` `dm` that is 38.
+  VERIFIED live: a script's `playFx` at 0, 200 and 300 ms gave retail three
+  more, each `eType` 204 with the effect in `eventParm`. One at 350 ms gave
+  none.
 - `SV_DirectConnect` calls `ClientConnect`; vcod's `admit` calls
   `Cod2Level::connect_at` with the userinfo's name. `SV_UserMove` (0x8090e34)
   enters the world (`SV_ClientEnterWorld`, `ClientBegin`) on a primed client's
@@ -2738,12 +2741,27 @@ otherwise.
   (15.9). An item's `index` stays the weapon's configstring 7 index (12.1). A
   looped effect's id rides `scale`, which the builder's `_union.scale` reaches
   through `net/cod1/fields.rs`'s fallback (cod2-efx.md 6.6).
-- The cull is `crate::world::in_snapshot` under 1.5's rule (areas connected,
-  then the clusters of the link box against the eye's PVS row; broadcast
-  entities always), over `MapWorld::visibility` of the d3dbsp, from the
-  playerstate's origin plus `viewHeightCurrent`, and the viewer's own body
-  never goes in its own snapshot (INFERRED, Q3's rule;
-  `SV_AddEntitiesVisibleFromPoint` 0x8098b98 not read).
+- The cull is `crate::world::link_in_view`, over `MapWorld::visibility` of
+  the d3dbsp, from the playerstate's origin plus `viewHeightCurrent`.
+  Retail's `SV_AddEntitiesVisibleFromPoint` is 0x8098b98, its twin for an
+  archived frame 0x8098e32, and the compass's `SV_inSnapshot` 0x80918d0.
+  VERIFIED, the instructions of all three: an eye in a leaf without a cluster
+  is sent nothing; the viewer's own entity never goes out (0x8098c32); a
+  broadcast time or `svFlags & 0x18` sends the entity anywhere; else one of
+  the link's 16 clusters, or the scan up to the last one (+0x15c), has to be
+  in the eye's PVS row, and an entity without a cluster is not sent. 1.5's
+  area test is not there. Stock maps cannot tell: only `mp_rhine` has a second
+  area, a sealed room whose two clusters see each other alone.
+- The link's clusters take CoD2's own side test (`docs/protocol-1.1.md`, "The
+  clusters a link keeps"). An eye on a node's plane is in front of it
+  (`docs/research/bsp-ibsp59-format.md`, "A point on a node's plane"). VERIFIED
+  live: at (2616, 5096, 96) on `mp_matmata`, on such a plane, retail's
+  spectator is not sent seven entities that the back child's cluster sees.
+- Last comes the fog: `G_setfog` 0x80fe4bc keeps the square of the far
+  distance (0x864e15c) for a fog string of seven fields with a density of at
+  least 1, `setCullFog`'s, and the three functions drop an entity whose box
+  lies farther than that (0x80aa680, 1.5's rule). VERIFIED, the instructions.
+  No stock map's script sets such a fog.
 - The client state: `team` from `.sessionteam`, the name, `modelindex` and the
   six attachment pairs the script set (`ScriptRuntime::client_model_index`,
   `client_attachments`).

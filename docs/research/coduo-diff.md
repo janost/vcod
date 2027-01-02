@@ -143,7 +143,9 @@ What changed is inside the struct delta (`MSG_WriteDeltaStruct`,
   rounding it is the trap (`net::codec::ANGLE_BITS`). VERIFIED live: a
   ladder-capped view of 350 reaches the client as -1821, -10.003052
   (`mp_ship-dm-ladder-turn-uo.txt`, cod11-mantle.md, "The ladder yaw cap").
-  1.1 sends the same fields as floats (bits 0 in its tables, VERIFIED). It
+  The zero flag goes by the bits: the writer compares the word with 0 as an int
+  (0x8081998; CoD2 1.3's 0x806951b and 0x806a447 too, VERIFIED (the
+  instructions)), so -0.0 goes out as a sent 0. 1.1 sends the same fields as floats (bits 0 in its tables, VERIFIED). It
   applies to `apos.trBase[0..2]` in the main entity table, ten fields of the
   alternate table and `viewangles[0..2]` in the playerState.
 - **A table-select bit.** After the 10-bit entity number the writer puts one
@@ -3473,7 +3475,7 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   out. A spawned axis kar98k player matches retail's capture on all 114
   fields except the spawn point and the anim restart toggle;
   `viewmodelIndex` matches only with the vehicles spawned
-  (`playerstate_uo_ab`, VERIFIED, `fixtures/playerstate/mp_cassino-dm-uo.txt`).
+  (`playerstate_ab`, VERIFIED, `fixtures/playerstate/mp_cassino-dm-uo.txt`).
 - **Scripts.** UO's stock `dm`, `tdm` and `sd` compile and run. A string
   indexes by character (`probe_string_index`, 1.1d and UO, VERIFIED;
   `_gameobjects::main` needs it). UO's own builtins are in
@@ -3538,7 +3540,7 @@ gates.
 
 ### 20.3 Measured
 
-- `configstrings_uo_ab`: the whole table against `gamestate-uo.bin`, start
+- `configstrings_ab`: the whole table against `gamestate-uo.bin`, start
   time included. UO's level clock starts at the server's uptime (3's `t`
   and 14 read 1810050 there), and the gate loads ours on that clock
   (`Server::start_clock_at`), `sv_serverid` included.
@@ -3552,7 +3554,7 @@ gates.
   - The gate restarts ours once on a clock 300 ms earlier, the three 100 ms
     settle frames the spawn runs before the restart can start its level, and
     the table then matches whole (VERIFIED, gate).
-- `playerstate_uo_ab`: above.
+- `playerstate_ab`: above.
 - `playerstate_combat_ab`'s UO capture, `mp_cassino-dm-combat-uo-stall.txt`:
   retail's `--save-combat --capture-tag uo-stall --probe-team axis` capture
   (kar98k: single shot, sustained fire, reload, crouched and prone shots;
@@ -4061,7 +4063,7 @@ stock scripts. Addresses are `game.mp.uo.i386.so` file vaddrs (Ghidra's
 export sits 0x10000 higher) unless named. Two gates, both with `COD_DIR` at
 a UO install:
 
-- `configstrings_uo_ab`'s `the_configstring_tables_match_uo_s_gametypes`
+- `configstrings_ab`'s `the_configstring_tables_match_uo_s_gametypes`
   diffs the table after the load and 20 frames against
   `tests/fixtures/configstrings/<map>-<gametype>-uo.txt` (`--save-configstrings
   --capture-tag uo` beside `COD_VERSION=uo tools/run_server.sh <map> +set
@@ -4078,8 +4080,8 @@ a UO install:
   Each probe moves every spawn onto a fixed spot per team (each team's first
   spawn point), so what one probe sees of the other is not the spawn
   script's random pick. A UO run drops objective entity numbers and model
-  entity numbers, which the vehicles shift by about 40. `gametypes_ab::GAPS`
-  is empty.
+  entity numbers, which the vehicles shift by about 40. `gametypes_ab` leaves
+  no view out.
 
 ### 22.1 What each probe drives
 
@@ -4563,7 +4565,8 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
 
 #### 22.4.1 The trees a vehicle knocks over
 
-- `_treefall_gmi.gsc` (mp_berlin, mp_foy, mp_kursk, mp_ponyri) gives each
+- `_treefall_gmi.gsc` (mp_berlin, mp_cassino, mp_foy, mp_kursk, mp_peaks,
+  mp_ponyri, mp_streets) gives each
   `script_model` with spawnflag 1 `setBounds((-6, -6, 0), (6, 6, 128))` and
   `setContents(1)` a second into the level, waits for its `trigger`, lets it
   fall about a `script_origin` and sets contents 0 (VERIFIED, the script).
@@ -4579,6 +4582,11 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   recording), and 0 once it fell (VERIFIED, the same). UO's cgame clips an
   entity without `eFlags` 0x10 as that box in its prediction (0x300350d0;
   INFERRED (decompile)).
+- **Who is sent it.** The link takes its clusters off the box `setBounds` gave.
+  VERIFIED, retail UO against vcod with the model's point, a spectator at the
+  same spots of mp_cassino: entity 424, the lamp post at (-178, -485, 0), is in
+  26 more of retail's views, and eight other posts in the one from (136, 560,
+  0.125). vcod: `WorldFrame::set_bounds`.
 - **Who fells it.** VERIFIED, live, the same run: a Horch that meets a tree
   420 ahead stands at y 1839.61 with the tree at roll 39.2 after 2 s, 1729.64
   at 84.8 after 2.5 s and 1288.84 after 3.5 s, vcod's the same digits. A
@@ -4593,7 +4601,8 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
 
 ### 22.5 What the gate once missed
 
-`gametypes_ab::GAPS` is empty. The rows it held, and what closed each:
+`gametypes_ab` leaves no view out. The differences it once held, and what
+closed each:
 
 - **bas `hud`.** Retail's `map_restart` recompiles the scripts, about 850 ms
   of wall time, and catches the frames up before its first snapshot (level
@@ -4678,7 +4687,7 @@ names from `Cod1Wire::pure_dlls`.
   uo/pakuo00 main/pak9 main/pak8 main/pak5 main/pak4 main/pak0
   main/nsf_mp_j5outpost`, and mp_cassino's, on the same install, the same
   list without the last.
-- vcod-server builds the same lists and bound. `configstrings_uo_ab`
+- vcod-server builds the same lists and bound. `configstrings_ab`
   compares the referenced pair on every UO table, and the mp_cassino pure
   capture's serverinfo and systeminfo byte for byte, `sv_serverid` 32
   included: the capture was the recipe's second map load, and the gate loads

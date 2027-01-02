@@ -291,14 +291,15 @@ pub(crate) fn read_angle_field(r: &mut MsgReader, from_val: i32) -> i32 {
 }
 
 /// Truncates toward zero (coduo_lnxded 0x8080815, control word 0xc00). The f32 constant (0x80e292c)
-/// is a hair over 65536 / 360, so a decoded short comes back as itself.
+/// is a hair over 65536 / 360, so a decoded short comes back as itself. The zero flag goes by the
+/// bits (0x8081998): `-0.0` is a sent 0.
 pub(crate) fn write_angle_field(w: &mut MsgWriter, raw: i32) {
-    let f = f32::from_bits(raw as u32);
-    if f == 0.0 {
+    if raw == 0 {
         w.write_bits(0, 1);
         return;
     }
     w.write_bits(1, 1);
+    let f = f32::from_bits(raw as u32);
     let units = (f64::from(f) * f64::from(65536.0f32 / 360.0)) as i64;
     w.write_short(units as u16 as i16);
 }

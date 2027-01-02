@@ -451,12 +451,12 @@ script can read an unnamed one, so nothing else tells them apart.
   them the same way; the `G_SpawnString` walk (0x80f415e) `strcmp`s from 0 and
   returns the first.
 
-Trap: the order shows on the wire. On UO's mp_cassino `script_origin` "auto9"
-(entity 414, `"origin"` then `"angles" "0 2.50448e-006 0"`) the `origin`
-write's link snaps a yaw already set when `angles` comes first, and the
-baseline then leaves `apos.trBase[1]` out. In lump order the yaw stays
-unsnapped and goes out as a sent 0, as in the retail UO 1.51b gamestate
-(`fixtures/net/gamestate-uo.bin`, VERIFIED).
+The field pass links nothing, so the order of `origin` and `angles` does not
+show. VERIFIED, the retail UO 1.51b gamestate of mp_cassino
+(`fixtures/net/gamestate-uo.bin`): a yaw keyed `2.50448e-006` goes out as a sent
+0 from `script_origin` "auto9" (414, `origin` first) and from the satchel 211
+(`angles` first) alike. Trap: a link between the two keys snaps that yaw to 0,
+and an item's landing then aligns to the snapped one.
 
 vcod's lookups follow the two rules. A spawn function's own read goes through
 `bsp::spawn_string` (`strcmp`, first copy). VERIFIED, the calls and their key
@@ -3309,6 +3309,40 @@ The number sits in the entity state (`dmgFlags`; CoD4 sends no such field).
 -1 reaches the client's 8-bit `cursorHint` as 255. vcod's client draws every
 named hint each retail client draws; the first name draws no icon, on CoD4
 its text alone (cod11-hud-protocol.md "Cursor hint", cod4-hud.md 20).
+
+#### 23.9.1 The `cursorhint` and `hintstring` keys
+
+Read by the spawn function of `trigger_use`, on CoD2 and CoD4 of
+`trigger_use_touch` too, through `G_SpawnString`: the first copy of the key,
+with case. VERIFIED (the instructions):
+
+| | 1.1d | 1.5b | UO | CoD2 | CoD4 |
+|---|---|---|---|---|---|
+| spawn function | 0x5742c | 0x5a432 | 0x64f76 | 0x810fe50 | 0x8098902 |
+| hint with no `cursorhint` | 2 | 2 | 2 | 2 | 1 |
+| slots compared | 1 to 10 | 1 to 10 | 1 to 11 | 1 to 5 | 1 to 4 |
+| names in the table | 9 | 9 | 10 | 4 | 4 |
+| `hintstring` slots | 32 from 1212 | 32 from 1212 | 32 from 1365 | 32 from 1278 | 32 from 277 |
+
+- `HINT_INHERIT` is compared first and stores -1; the names are compared
+  without case.
+- An unknown name leaves the default on CoD4. Every other build's loop goes
+  one slot past its names, a null pointer, and its compare reads that address
+  without a test (1.1d 0x6b625, 1.5b 0x70c49, CoD2 `I_strnicmp`). INFERRED:
+  the server faults at the map's load.
+- The `hintstring` takes the slot that holds the same text, else the first
+  empty one, as `setHintString` does. The text goes in as it is, not through
+  `Scr_ConstructMessageString`. With all 32 taken the spawn function calls
+  `Com_Error(1, "Too many different hintstring values. ...")`.
+- Both values are at most 1023 characters: `Com_Parse`, which reads the
+  entity lump, drops the rest of a longer token (1.1d `cod_lnxded`
+  0x808170c). That holds for every key of the lump.
+
+No stock multiplayer map has either key. VERIFIED (the entity lumps of CoD1,
+UO and CoD2). Single-player ones do.
+
+vcod (`spawn::use_trigger_keys`) keeps the default for an unknown name on
+every build, and gives a 33rd text no slot where retail ends the level.
 
 ### 23.10 The rest of the tables
 

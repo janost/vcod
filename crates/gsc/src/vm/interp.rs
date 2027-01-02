@@ -1,5 +1,5 @@
 //! The instruction loop over `bytecode::Op` (docs/research/cod4-server-frame.md 9.7;
-//! `tests/bench.rs` measures it).
+//! `examples/gsc_bench.rs` measures it).
 //!
 //! `run_ops` runs the top frame over `Prepared::fast` (the fused runs) with its ip, stack depth and
 //! budget in locals; a call or return leaves it for `step_ops` to change the frame stack (`Exit`).

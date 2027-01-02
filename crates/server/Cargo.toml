@@ -50,6 +50,18 @@ required-features = ["testing"]
 name = "ship_stalls"
 required-features = ["testing"]
 
+[[example]]
+name = "cover_build"
+required-features = ["testing"]
+
+[[example]]
+name = "post_census"
+required-features = ["testing"]
+
+[[example]]
+name = "trace_cost"
+required-features = ["testing"]
+
 [[test]]
 name = "server"
 path = "tests/main.rs"
