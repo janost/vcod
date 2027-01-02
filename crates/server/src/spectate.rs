@@ -2570,9 +2570,9 @@ impl ClientSim {
                 self.ps.velocity[axis].to_bits() as i32,
             );
         }
-        // `G_PlayerVehiclePositionAndBlend` ends on the plain `BG_PlayerStateToEntityState` (UO
-        // 0x20a35): `pos.trType` 1 over the extrapolated write's fields (coduo-vehicles.md 11.4).
-        if self.seat.is_some() {
+        // A rider's and a gunner's placement end on the plain `BG_PlayerStateToEntityState` (UO
+        // 0x20a35): `pos.trType` 1 (coduo-vehicles.md 11.4, cod11-turrets.md 7.4).
+        if self.seat.is_some() || self.mounted_on.is_some() {
             set(EsField::PosTrType, trajectory::TR_INTERPOLATE);
         }
         // `ps.viewangles` whole, truncated to degrees (`BG_PlayerStateToEntityState`

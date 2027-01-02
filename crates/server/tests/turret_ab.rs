@@ -28,6 +28,7 @@ use vcod_common::net::msg::{
 };
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
+use vcod_common::net::trajectory;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim::angle_subtract;
 use vcod_server::Server;
@@ -892,8 +893,8 @@ fn the_release_links_the_gunner_where_it_put_him() {
     );
 }
 
-/// `turret_think_client`'s `sessionstate` test (turrets doc 8). Our corpse
-/// carries no mounted bits; whether retail's keeps 0xC000 is not measured (13).
+/// `turret_think_client`'s `sessionstate` test (turrets doc 8). The corpse was cloned before the
+/// release and keeps the mounted bits (13).
 #[test]
 fn a_death_releases_the_turret() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -903,13 +904,19 @@ fn a_death_releases_the_turret() {
     assert_eq!(rig.hold(2).viewlocked, 1);
     // Past the flood window the `u` taps and menu answers opened.
     rig.hold(20);
+    let p = &PROTOCOL_V1;
+    let gunner = &rig.target.snapshots().newest().unwrap().entities[&0];
+    assert_eq!(
+        gunner.field_i32(p, "pos.trType"),
+        trajectory::TR_INTERPOLATE,
+        "a gunner's entity (7.4)"
+    );
     let s = rig.command("kill");
     let s = if s.pm_type == 6 { s } else { rig.hold(2) };
     assert_eq!(s.pm_type, 6, "dead");
     assert_eq!(s.viewlocked, 0);
     assert_eq!(s.e_flags & 0xC000, 0);
     assert_eq!(s.turret_loop, 0);
-    let p = &PROTOCOL_V1;
     let corpses: Vec<i32> = rig
         .target
         .snapshots()
@@ -921,7 +928,7 @@ fn a_death_releases_the_turret() {
         .map(|(_, e)| e.field_i32(p, "eFlags"))
         .collect();
     assert!(!corpses.is_empty(), "the corpse is in the target's view");
-    assert!(corpses.iter().all(|f| f & 0xC000 == 0), "{corpses:?}");
+    assert!(corpses.iter().all(|f| f & 0xC000 == 0xC000), "{corpses:?}");
     rig.hold(50); // the death anim and the callback's 2 s wait
     // `waitRespawnButton` polls `useButtonPressed`, the frame's last cmd,
     // which a tap has already released.
@@ -1101,7 +1108,7 @@ fn a_gunner_killed_by_a_turret_round_lets_go_that_frame() {
         .find(|&(&n, e)| (64..72).contains(&n) && e.field_i32(p, "clientNum") == 1)
         .map(|(_, e)| e.clone())
         .expect("the target's corpse in the gunner's view");
-    assert_eq!(corpse.field_i32(p, "eFlags") & 0xC000, 0);
+    assert_eq!(corpse.field_i32(p, "eFlags") & 0xC000, 0xC000);
     let at = corpse.origin(p);
     assert!(
         dist_xy(at, [died_at[0], died_at[1]]) < 1.0,
