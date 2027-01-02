@@ -1117,7 +1117,14 @@ impl ScriptMenus {
                 Cmd::SetDvar(d, v) => self.set_dvar(d, v),
                 Cmd::Show(name) | Cmd::Hide(name) => {
                     let show = matches!(c, Cmd::Show(_));
-                    self.show_item(menu, name, show);
+                    if let Some(l) = self.own_layout(menu) {
+                        l.show(name, show);
+                    }
+                }
+                Cmd::SetItemColor { item, part, rgba } => {
+                    if let Some(l) = self.own_layout(menu) {
+                        l.set_color(item, part, *rgba);
+                    }
                 }
                 Cmd::UiScript(name, _) if name.eq_ignore_ascii_case("setRecommended") => {
                     self.set_recommended(gs, out, depth + 1);
@@ -1557,10 +1564,54 @@ mod tests {
         let def = m.defs["m"].layout.clone().unwrap();
         let open = m.open.as_ref().unwrap().layout.as_ref().unwrap();
         assert!(Arc::ptr_eq(&def, open));
-        m.show_item("m", "a", false);
+        m.own_layout("m").unwrap().show("a", false);
         let open = m.open.as_ref().unwrap().layout.as_ref().unwrap();
         assert_eq!(open.items[0].dynamic_flags, 0);
         assert_eq!(def.items[0].dynamic_flags, WINDOW_VISIBLE);
+    }
+
+    /// The stock `changemap`'s list, and the words a handler tells apart.
+    #[test]
+    fn the_pointer_colours_the_items_a_script_names() {
+        let item = |name: &str, enter: &str, exit: &str| LayoutItem {
+            name: name.into(),
+            group: "lists".into(),
+            rect: [0.0, 0.0, 10.0, 10.0],
+            dynamic_flags: WINDOW_VISIBLE,
+            mouse_enter: enter.into(),
+            mouse_exit: exit.into(),
+            ..LayoutItem::default()
+        };
+        let menu = ScriptMenu {
+            name: "m".into(),
+            layout: Some(Arc::new(Layout {
+                items: vec![
+                    item(
+                        "maplist",
+                        "setitemcolor maplist bordercolor 1 1 1 0.55; \
+                         setitemcolor fadebox backcolor 1 0 0 1; \
+                         setItemColor \"LISTS\" foreColor 0 1 0 1;",
+                        "setitemcolor maplist bordercolor 1 1 1 0.15",
+                    ),
+                    item("other", "", ""),
+                ],
+                ..Layout::default()
+            })),
+            ..ScriptMenu::default()
+        };
+        let gs = gamestate();
+        let mut m = ScriptMenus::front_end();
+        m.set_defs(HashMap::from([("m".into(), menu)]), HashMap::new());
+        m.open_by_name("m", &gs);
+        let mut over = |at: f32| {
+            m.mouse_move(MenuPointer::At([at, at]), (640.0, 480.0), &gs);
+            let items = &m.open.as_ref().unwrap().layout.as_ref().unwrap().items;
+            let of = |it: &LayoutItem| (it.border.color[3], it.fore_color, it.back_color);
+            [of(&items[0]), of(&items[1])]
+        };
+        let (green, none) = ([0.0, 1.0, 0.0, 1.0], [0.0; 4]);
+        assert_eq!(over(5.0), [(0.55, green, none), (0.0, green, none)]);
+        assert_eq!(over(50.0), [(0.15, green, none), (0.0, green, none)]);
     }
 
     #[test]

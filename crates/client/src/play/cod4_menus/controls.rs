@@ -306,17 +306,10 @@ impl ScriptMenus {
         }
     }
 
-    pub(super) fn show_item(&mut self, menu: &str, name: &str, show: bool) {
-        let Some(open) = self.open.as_mut() else {
-            return;
-        };
-        if !open.name.eq_ignore_ascii_case(menu) {
-            return;
-        }
-        let Some(layout) = open.layout.as_mut() else {
-            return;
-        };
-        Arc::make_mut(layout).show(name, show);
+    /// The open menu's own copy of its layout, while it is `menu`.
+    pub(super) fn own_layout(&mut self, menu: &str) -> Option<&mut vcod_cod4::scriptmenu::Layout> {
+        let open = (self.open.as_mut()).filter(|o| o.name.eq_ignore_ascii_case(menu))?;
+        open.layout.as_mut().map(Arc::make_mut)
     }
 
     fn item(&self, i: usize) -> Option<&LayoutItem> {
