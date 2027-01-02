@@ -200,8 +200,7 @@ the shot's start (`PM_Weapon_StartFiring`, inlined at 0x80640af).
   events).
 - `cod4_moves_ab`'s `autofire` and `doubletap` rows replay both captures
   armed: 306 rows each (913 and 911 cmds), every word exact, free and
-  resynced. `cod4_fire_rate_ab` replays their cmds free and fires
-  retail's rounds in each burst. VERIFIED (the gates).
+  resynced, the fire events and the clip among them. VERIFIED (the gate).
 
 ### 2.2 The reload's delayed action
 

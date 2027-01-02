@@ -246,6 +246,7 @@ pub fn link_script_entity(
                 };
                 host.link_shaped(cx, id, shape);
             }
+            host.list_brush4(cx, id, true);
         }
         "script_model" => {
             // `SP_script_model`'s `G_DObjUpdate` (0x61002) makes the object

@@ -36,6 +36,7 @@ pub static COD2_ENTITY_NUMBERS: super::wire::EntityNumbers = super::wire::Entity
     et_turret: c2ev::ET_TURRET,
     ef_teleport: vcod_cod2::net::flags::EF_TELEPORT_BIT,
     ef_nodraw: EF_NODRAW,
+    ef_nonsolid: vcod_cod2::net::flags::EF_NONSOLID_BMODEL,
     ef_firing: vcod_cod2::net::flags::EF_FIRING,
     item_eflags: 0,
     event: event_to_cod2,
