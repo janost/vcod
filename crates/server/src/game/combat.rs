@@ -1025,18 +1025,13 @@ impl Bullet<'_> {
             let drawn = rng.as_deref_mut()?.unit() < u.tracer_chance;
             drawn.then(|| {
                 Effect::Impact(TempEntity {
-                    event: vcod_common::net::event_ids::EV_BULLET_TRACER,
-                    parm: u.weapon,
-                    surf_type: 0,
-                    other: 0,
-                    attacker: 0,
-                    weapon: 0,
-                    origin: start.into(),
-                    client_num: 0,
-                    scale: 0,
-                    scope: Scope::Pvs,
-                    quake: None,
                     origin2: Some(to.into()),
+                    ..TempEntity::at(
+                        vcod_common::net::event_ids::EV_BULLET_TRACER,
+                        u.weapon,
+                        start,
+                        Scope::Pvs,
+                    )
                 })
             })
         };
@@ -1055,19 +1050,12 @@ impl Bullet<'_> {
             let dir = (end - start).normalize_or_zero();
             let reflected = dir - normal * (2.0 * dir.dot(normal));
             Effect::Impact(TempEntity {
-                event,
-                parm: dir_to_byte(normal.into()),
                 surf_type,
                 other: shooter as u32,
-                attacker: 0,
                 weapon: uo.map_or(0, |u| u.weapon),
-                origin: at.into(),
-                client_num: 0,
                 // 1.1d 0x68ae6, 1.5b 0x6e35e; UO's +0xdc.
                 scale: dir_to_byte(reflected.into()),
-                scope: Scope::Broadcast,
-                quake: None,
-                origin2: None,
+                ..TempEntity::at(event, dir_to_byte(normal.into()), at, Scope::Broadcast)
             })
         };
         let traced = trace_attack(
@@ -1216,18 +1204,11 @@ pub fn flesh_impacts(
     };
     let byte = dir_to_byte(dir);
     let base = TempEntity {
-        event: plain,
-        parm: byte,
         surf_type: SURF_FLESH,
         other: attacker,
-        attacker: 0,
         weapon,
-        client_num: 0,
         scale: byte,
-        origin: point,
-        scope: Scope::AllBut(victim),
-        quake: None,
-        origin2: None,
+        ..TempEntity::at(plain, byte, point, Scope::AllBut(victim))
     };
     let client = TempEntity {
         event: client,
@@ -1235,8 +1216,6 @@ pub fn flesh_impacts(
         scale: 0,
         client_num: victim as i32,
         scope: Scope::Only(victim),
-        quake: None,
-        origin2: None,
         ..base
     };
     [base, client]
@@ -1871,20 +1850,16 @@ pub fn melee_fire(
             return ShotResult {
                 effects: vec![
                     Effect::Impact(TempEntity {
-                        event: EV_MELEE_HIT,
+                        other: slot as u32,
+                        weapon,
                         // Retail's normal is the bone's own, which the melee capture reads as the
                         // swing reversed and tilted.
-                        parm: dir_to_byte((-forward).into()),
-                        surf_type: 0,
-                        other: slot as u32,
-                        attacker: 0,
-                        weapon,
-                        origin: point.into(),
-                        client_num: 0,
-                        scale: 0,
-                        scope: Scope::Broadcast,
-                        quake: None,
-                        origin2: None,
+                        ..TempEntity::at(
+                            EV_MELEE_HIT,
+                            dir_to_byte((-forward).into()),
+                            point,
+                            Scope::Broadcast,
+                        )
                     }),
                     Effect::Hit(Hit {
                         victim: slot,
@@ -1906,18 +1881,14 @@ pub fn melee_fire(
         // spawns no event (0x687a9, 0x687c2; UO 0x8a6ff).
         let miss = |normal: Vec3, other: u32, at: Vec3| {
             Effect::Impact(TempEntity {
-                event: EV_MELEE_MISS,
-                parm: dir_to_byte(normal.into()),
-                surf_type: 0,
                 other,
-                attacker: 0,
                 weapon,
-                origin: at.into(),
-                client_num: 0,
-                scale: 0,
-                scope: Scope::Broadcast,
-                quake: None,
-                origin2: None,
+                ..TempEntity::at(
+                    EV_MELEE_MISS,
+                    dir_to_byte(normal.into()),
+                    at,
+                    Scope::Broadcast,
+                )
             })
         };
         match traced {

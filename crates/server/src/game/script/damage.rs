@@ -231,20 +231,12 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| {
             host.add_temp_entity(
                 cx,
-                crate::game::temp_entity::TempEntity {
-                    event: EV_SOUND_ALIAS,
+                crate::game::temp_entity::TempEntity::at(
+                    EV_SOUND_ALIAS,
                     parm,
-                    surf_type: 0,
-                    other: 0,
-                    attacker: 0,
-                    weapon: 0,
-                    client_num: 0,
-                    scale: 0,
-                    origin: at,
-                    scope: crate::game::temp_entity::Scope::Pvs,
-                    quake: None,
-                    origin2: None,
-                },
+                    at,
+                    crate::game::temp_entity::Scope::Pvs,
+                ),
             )
         });
     }

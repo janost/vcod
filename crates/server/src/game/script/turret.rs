@@ -224,18 +224,13 @@ impl ScriptRuntime {
         let drawn = self.host.rand_unit() < chance;
         if self.host.tracer_pins.pop_front().unwrap_or(drawn) {
             self.push_temp_entity(crate::game::temp_entity::TempEntity {
-                event: vcod_common::net::event_ids::EV_BULLET_TRACER,
-                parm: weapon,
-                surf_type: 0,
-                other: 0,
-                attacker: 0,
-                weapon: 0,
-                client_num: 0,
-                scale: 0,
-                origin: muzzle,
-                scope: crate::game::temp_entity::Scope::Pvs,
-                quake: None,
                 origin2: Some(at),
+                ..crate::game::temp_entity::TempEntity::at(
+                    vcod_common::net::event_ids::EV_BULLET_TRACER,
+                    weapon,
+                    muzzle,
+                    crate::game::temp_entity::Scope::Pvs,
+                )
             });
         }
     }

@@ -601,18 +601,10 @@ mod tests {
         let mut rig = FollowRig::new();
         rig.press(msg::BUTTON_ATTACK);
         let te = |event, scope| TempEntity {
-            event,
-            parm: 0,
             surf_type: 7,
             other: 2,
             attacker: 2,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: FOLLOW_P1,
-            scope,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(event, 0, FOLLOW_P1, scope)
         };
         rig.sv.test_push_temp_entity(te(176, Scope::Only(1)));
         rig.sv.test_push_temp_entity(te(174, Scope::AllBut(1)));

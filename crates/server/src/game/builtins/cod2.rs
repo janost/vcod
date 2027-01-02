@@ -6,6 +6,7 @@ use super::args::{float, int, noop, string_or_localized, vector};
 use crate::game::commands::Recipient;
 use crate::game::host::{GameHost, HostExt, WeaponOp};
 use crate::game::slot::ClientSlot;
+use crate::game::temp_entity::{Scope, TempEntity};
 use glam::Vec3;
 use vcod_common::net::msg::EsField;
 use vcod_common::{clipmap, x87};
@@ -881,7 +882,6 @@ pub(crate) fn g_knockback(host: &GameHost) -> f32 {
 /// playerstate's half goes out as a `SimOp` for `Cod2Level`.
 fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     use crate::game::host::SimOp;
-    use crate::game::temp_entity::{Scope, TempEntity};
     let slot = client_receiver(host, recv)?.index();
     if args.len() < 9 {
         return Err(ErrorKind::BadType("finishPlayerDamage takes ten arguments"));
@@ -972,18 +972,11 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
             host.add_temp_entity(
                 cx,
                 TempEntity {
-                    event,
-                    parm: if scale != 0 { byte } else { 0 },
                     surf_type: 7,
                     other: attacker_ent.0,
-                    attacker: 0,
-                    weapon: 0,
                     client_num,
                     scale,
-                    origin: point,
-                    scope,
-                    quake: None,
-                    origin2: None,
+                    ..TempEntity::at(event, if scale != 0 { byte } else { 0 }, point, scope)
                 },
             );
         }
@@ -1232,20 +1225,16 @@ fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Re
     };
     host.add_temp_entity(
         cx,
-        crate::game::temp_entity::TempEntity {
-            // 1.1's number; the snapshot sends CoD2's 198.
-            event: vcod_common::net::event_ids::EV_OBITUARY,
-            parm,
-            surf_type: 0,
+        TempEntity {
             other: victim.0,
             attacker,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: [0.0; 3],
-            scope: crate::game::temp_entity::Scope::Broadcast,
-            quake: None,
-            origin2: None,
+            // 1.1's number; the snapshot sends CoD2's 198.
+            ..TempEntity::at(
+                vcod_common::net::event_ids::EV_OBITUARY,
+                parm,
+                [0.0; 3],
+                Scope::Broadcast,
+            )
         },
     );
     Ok(Value::Undefined)

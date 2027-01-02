@@ -498,18 +498,16 @@ impl Cod4Level {
         }
         let weapon = self.combat.defs.iter().position(|w| w.name == d.name);
         let event = crate::game::temp_entity::TempEntity {
-            event: super::combat::ev::BULLET_HIT,
-            parm: vcod_common::net::events::dir_to_byte(dir.to_array()),
             surf_type: surface_type(h.surface_flags) as i32,
             other: shooter,
-            attacker: 0,
             weapon: weapon.map_or(0, |w| w as i32),
-            client_num: 0,
             scale: flags,
-            origin: h.pos.to_array(),
-            scope: crate::game::temp_entity::Scope::Broadcast,
-            quake: None,
-            origin2: None,
+            ..crate::game::temp_entity::TempEntity::at(
+                super::combat::ev::BULLET_HIT,
+                vcod_common::net::events::dir_to_byte(dir.to_array()),
+                h.pos,
+                crate::game::temp_entity::Scope::Broadcast,
+            )
         };
         self.rt.with_host(|h, cx| h.add_temp_entity(cx, event));
     }
