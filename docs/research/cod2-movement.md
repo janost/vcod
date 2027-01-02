@@ -1327,8 +1327,8 @@ right), on the whole captures (in git at 3d5a0e8a4):
   retail's origin and holds the ladder exactly when retail did over the
   whole capture. VERIFIED.
 - The free run starts at the spawn's first snapshot and counts rows up to
-  its first divergence; the resynced run starts each row from retail's
-  last. VERIFIED (`crates/cod2/tests/moves_ab.rs`).
+  its first divergence, which fails the gate; the resynced run starts each
+  row from retail's last. VERIFIED (`crates/cod2/tests/moves_ab.rs`).
 
 ### 17.3 Rows the gate once missed
 

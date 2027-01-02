@@ -673,6 +673,7 @@ fn set_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, solid: bool) -> Ret {
             0
         };
         host.set_link_contents(id, contents);
+        host.list_brush4(cx, id, solid);
     }
     if model && host.profile.solid_writes_models {
         host.set_link_contents(id, if solid { 0x2080 } else { 0 });

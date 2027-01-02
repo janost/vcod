@@ -1,8 +1,8 @@
 //! `cod4_moves_ab`: retail 1.7's movement against `vcod_cod4::pmove`
 //! (docs/research/cod4-pmove.md 13): each capture's own cmds replayed from the snapshot of its last
-//! spawn. The free run never looks back at retail; the resynced run restarts every row from
-//! retail's snapshot, keeping only what the wire lacks, and a field it finds wrong must stand in
-//! [`GAPS`]. A capture's header or its section names the recipe.
+//! spawn. The free run never looks back at retail and must match every row; the resynced run
+//! restarts every row from retail's snapshot, keeping only what the wire lacks, and a field it
+//! finds wrong must stand in [`GAPS`]. A capture's header or its section names the recipe.
 //!
 //! Needs `COD4_DIR`, save the taped walk at the end (docs/dev/testing.md, "Trace tapes").
 //! `MOVES_REPORT=1` prints every wrong row, `MOVES_TRACE=<capture>:<free|resync>:<row>` one row's
@@ -41,20 +41,20 @@ const CAPTURES: &[(&str, &str, &str, Option<i32>, bool)] = &[
         Some(47550),
         true,
     ),
-    // An AK-47 held on the trigger, plain and under Double Tap, from the
-    // snapshot after the probe gsc armed it (cod4-combat.md 2.1).
+    // An AK-47 held on the trigger, plain and under Double Tap, from the snapshot after the probe
+    // gsc's `armed` line (30250 and 25100 in its log) settled (cod4-combat.md 2.1).
     (
         "autofire",
         "play-1.7-firerate.txt",
         "mp_crash",
-        Some(AUTOFIRE_FROM),
+        Some(30350),
         true,
     ),
     (
         "doubletap",
         "play-1.7-firerate-rof.txt",
         "mp_crash",
-        Some(DOUBLETAP_FROM),
+        Some(25200),
         true,
     ),
     // From the snapshot after the `setviewpos` landed.
@@ -94,11 +94,6 @@ const ANIMATED: &[&str] = &["mantle", "sprint", "sprintend"];
 /// `BG_LoadWeaponDef` parses: a `meleeDelay` of 0.13 s reads 130 ms there where the zone's struct
 /// holds 129 (cod4-fastfile.md 13).
 const FS_GAME: &[&str] = &["autofire", "doubletap", "sprint", "sprintend"];
-
-/// The fire rate captures' first rows: the snapshot after the probe gsc's
-/// `armed` line (25100 and 30250 in its log) settled.
-const DOUBLETAP_FROM: i32 = 25200;
-const AUTOFIRE_FROM: i32 = 30350;
 
 /// `CS_WEAPONS`: the level's weapon names, weapon 1 first.
 const CS_WEAPONS: u16 = 2258;
@@ -666,8 +661,8 @@ impl Replay<'_> {
     }
 }
 
-/// Prints `out`'s row of the table and its fields; returns the fields
-/// wrong outside [`GAPS`].
+/// Prints `out`'s row of the table and its fields; returns the free run's
+/// first wrong row and the fields wrong outside [`GAPS`].
 fn print_outcome(name: &str, out: &Outcome) -> Vec<String> {
     eprintln!(
         "{name:<8} {:>4}  {:>4}  {:>8}  {:>8}  {:>8.3} (row {})  {}",
@@ -680,6 +675,12 @@ fn print_outcome(name: &str, out: &Outcome) -> Vec<String> {
         out.free_first.as_deref().unwrap_or("-")
     );
     let mut unexplained = Vec::new();
+    if let Some(first) = &out.free_first {
+        unexplained.push(format!(
+            "{name} free run: {} of {} rows, then {first}",
+            out.free_matching, out.rows
+        ));
+    }
     for (f, (n, first)) in &out.resync_fields {
         let gap = GAPS.iter().find(|&&(c, g, _, _)| c == name && g == *f);
         eprintln!(
@@ -831,7 +832,7 @@ fn cod4_moves_ab() {
     }
     assert!(
         unexplained.is_empty(),
-        "fields wrong outside GAPS:\n{}",
+        "off retail outside GAPS:\n{}",
         unexplained.join("\n")
     );
 }
@@ -887,85 +888,6 @@ fn the_trigger_fires_nothing_through_a_mantle() {
     assert!(mantled > 20, "{mantled} mantling cmds");
     assert!(fired.is_empty(), "fired while mantling at {fired:?}");
     assert!(put_away, "the weapon stayed out through the mantle");
-}
-
-/// `EV_FIRE_WEAPON` and `EV_FIRE_WEAPON_LASTSHOT`.
-fn fire_event(e: u32) -> bool {
-    matches!(e, 26 | 27)
-}
-
-/// The rounds of each burst (shots more than half a second apart start a
-/// new one) at the times `shots` lists.
-fn bursts(shots: &[i32]) -> Vec<usize> {
-    let mut out: Vec<usize> = Vec::new();
-    for (k, &t) in shots.iter().enumerate() {
-        if k == 0 || t - shots[k - 1] > 500 {
-            out.push(0);
-        }
-        *out.last_mut().unwrap() += 1;
-    }
-    out
-}
-
-/// The clock drops what a step overshoots and Double Tap rounds each scaled step to the ms
-/// (cod4-combat.md 2.1): the 85 ms round takes six 16 ms cmds plain, four with the perk.
-#[test]
-fn cod4_fire_rate_ab() {
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    let (_, walked) = Map::load(&install, "english", "mp_crash").unwrap();
-    let world = ClipMap::from_assets(&walked.assets).unwrap();
-    let mut seen = Vec::new();
-    for (file, from) in [
-        ("play-1.7-firerate.txt", AUTOFIRE_FROM),
-        ("play-1.7-firerate-rof.txt", DOUBLETAP_FROM),
-    ] {
-        let cap = read(file);
-        let weapons = weapon_moves("mp_crash", &cap.weapons);
-        let defs = weapon_defs(&install, "mp_crash", &cap.weapons, true);
-        let r = Replay {
-            cap: &cap,
-            world: &world,
-            weapons: &weapons,
-            rules: Rules::default(),
-            defs: Some(&defs),
-            from: Some(from),
-            anims: None,
-        };
-        let start = r.start();
-        let mut retail = Vec::new();
-        for w in cap.snaps[start..].windows(2) {
-            let (a, b) = (&w[0].1, &w[1].1);
-            let (from, to) = (word(a, "eventSequence"), word(b, "eventSequence"));
-            for k in from.max(to.saturating_sub(4))..to {
-                if fire_event(word(b, &format!("events[{}]", k & 3))) {
-                    retail.push(w[1].0);
-                }
-            }
-        }
-        let mut ps = PlayerState::from_wire(&cap.snaps[start].1);
-        ps.delta_angles = r.fit_delta(start);
-        let mut old = r.old_cmd(ps.command_time);
-        let mut ours = Vec::new();
-        let begin = ps.command_time;
-        for c in cap.cmds.iter().filter(|c| c.server_time > begin) {
-            let seq = ps.event_sequence;
-            r.step(&mut ps, c, &mut old);
-            for k in seq.max(ps.event_sequence - 4)..ps.event_sequence {
-                if fire_event(ps.events[(k & 3) as usize]) {
-                    ours.push(c.server_time);
-                }
-            }
-        }
-        let (retail, ours) = (bursts(&retail), bursts(&ours));
-        eprintln!("{file}: rounds a burst, retail {retail:?}, ours {ours:?}");
-        assert_eq!(ours, retail, "{file}");
-        seen.push(retail);
-    }
-    let [plain, rof] = [&seen[0], &seen[1]];
-    assert_eq!(plain.len(), 2, "{plain:?}");
-    assert_eq!(rof.len(), 2, "{rof:?}");
 }
 
 static TAPE_DIR: vcod_common::manifest::ManifestPath =
@@ -1114,7 +1036,7 @@ fn cod4_taped_moves_replay_without_the_zones() {
     }
     assert!(
         unexplained.is_empty(),
-        "fields wrong outside GAPS:\n{}",
+        "off retail outside GAPS:\n{}",
         unexplained.join("\n")
     );
 }

@@ -1449,17 +1449,11 @@ impl Cod4Level {
                     && e.0[es_word!(ET_GENERAL, "index")] != 0
             });
         self.rt.with_host(|host, cx| {
-            let fields = ["origin", "angles"].map(|f| cx.intern_folded(f));
             solid
                 .filter_map(|e| {
                     let id = host.ents.handle(e.number())?;
-                    let [origin, angles] = fields.map(|f| host.vec_field_at(cx, id, f));
-                    Some(Brush4 {
-                        entity: e.number(),
-                        model: e.0[es_word!(ET_GENERAL, "index")] as usize,
-                        origin,
-                        angles,
-                    })
+                    let model = e.0[es_word!(ET_GENERAL, "index")] as usize;
+                    Some(host.brush4(cx, id, model))
                 })
                 .collect()
         })
