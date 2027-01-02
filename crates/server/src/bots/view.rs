@@ -195,15 +195,15 @@ pub struct BotView {
     /// wander heading keeps out of them; the graph already does.
     pub hazard_ahead: [bool; 8],
     /// Per octant as [`Self::hazard_ahead`], the depth of a drop deeper than a jump that way,
-    /// before a wall (`nav::drop_ahead`); all clear off the ground and on a tick the brain cannot
-    /// read it ([`Bot::reads_drops`]).
+    /// before a wall (`nav::drop_ahead`), from the floor under a hop too; all clear on a ladder, in a
+    /// fall and on a tick the brain cannot read it ([`Bot::reads_drops`]).
     pub drop_ahead: [Option<f32>; 8],
     /// Per octant, a drop that hurts within [`HAZARD_LOOK`], felt only with an enemy in view by a
     /// ladder's head that a walk leaves down onto a ledge (`NavGraph::by_ladder_ledge`): no key
     /// steps toward one, and a body moving at one brakes (`fight::keep_off_brink`).
     pub brink: [bool; 8],
     /// Per octant, a wall the standing body pins on at once (`nav::wall_ahead`), which the drop
-    /// probe reads as no drop; all clear off the ground and on a tick the brain cannot pick a
+    /// probe reads as no drop; clear where that one is, and on a tick the brain cannot pick a
     /// heading ([`Bot::reads_walls`]).
     pub wall_ahead: [bool; 8],
     /// Per octant, the same wall within [`WATCH_WALL`] of the standing
