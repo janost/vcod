@@ -551,3 +551,40 @@ fn a_script_team_score_sends_its_command_and_no_configstring_like_retail() {
         .collect();
     assert_eq!(ours, retail);
 }
+
+/// Retail's `main/vtest.cfg` and a second run's latched `sv_maxclients`, its `fs_game mods/x`
+/// (cod2-protocol.md 17.9).
+#[test]
+fn writeconfig_matches_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let retail = include_str!("../../../cod2/tests/fixtures/dvars/writeconfig.cfg");
+    const BARE: &str = "main() { level.callbackStartGameType = ::start; \
+        maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); } start() {}";
+    let mut sv = gametype_server("probe_bare", BARE, &fs, Instant::now());
+    sv.load(Some(Rc::new(fs))).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    sv.set_cvar("fs_homepath", &home.path().display().to_string());
+    sv.set_cvar("g_logSync", "1");
+    let wrote = |file: &str| std::fs::read_to_string(home.path().join(file)).unwrap();
+    assert_eq!(
+        exec(&mut sv, "writeconfig"),
+        "Usage: writeconfig <filename>\n"
+    );
+    assert_eq!(exec(&mut sv, "writeconfig vtest"), "Writing vtest.cfg.\n");
+    assert_eq!(wrote("main/vtest.cfg"), retail);
+    assert_eq!(
+        exec(&mut sv, "writeconfig ../../esc"),
+        "Writing ../../esc.cfg.\nCouldn't write ../../esc.cfg.\n"
+    );
+    exec(&mut sv, "sv_maxclients 12");
+    exec(&mut sv, "seta zz_empty \"\"");
+    sv.set_cvar("fs_game", "mods/x");
+    exec(&mut sv, "writeconfig sub/mod.txt");
+    let waiting = retail.replace("sv_maxclients \"20\"", "sv_maxclients \"12\"");
+    assert_eq!(
+        wrote("mods/x/sub/mod.txt"),
+        waiting + "seta zz_empty \"\"\n"
+    );
+}

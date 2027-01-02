@@ -553,7 +553,7 @@ fn blast_bodies(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::Hi
         .enumerate()
     {
         let Some(mut body) = body else { continue };
-        if host.clients[other].vitals.dead {
+        if !host.body_linked(other) {
             continue;
         }
         let Some(handle) = host.ents.handle(other as u32) else {
@@ -742,11 +742,7 @@ fn body_hit(
         .iter()
         .filter_map(|c| c.body.as_ref())
         // The relink a death makes lands at once, ahead of the mirror.
-        .filter(|b| {
-            host.area
-                .last_link(b.slot as u32)
-                .is_some_and(|l| l.contents & vcod_common::movetrace::CONTENTS_BODY as i32 != 0)
-        })
+        .filter(|b| host.body_linked(b.slot))
         .filter(|b| ignore.is_none_or(|i| i.0 as usize != b.slot))
         .cloned()
         .collect();

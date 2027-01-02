@@ -335,7 +335,7 @@ impl ScriptRuntime {
         let killed = (self.vm).func_ref(CALLBACK_SETUP, "CodeCallback_PlayerKilled");
         let host = &mut self.host;
         (self.vm).start_thread(host, killed, Some(Target::Entity(id)), args);
-        self.vm.with_cx(|cx| host.player_die_walk(cx, slot));
+        self.vm.with_cx(|cx| host.player_died(cx, slot));
         true
     }
 

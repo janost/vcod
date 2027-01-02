@@ -612,7 +612,11 @@ impl Particle {
     /// Moves it into another frame, a tag's or the world.
     fn map(&mut self, point: impl Fn(Vec3) -> Vec3, dir: impl Fn(Vec3) -> Vec3) {
         self.pos = point(self.pos);
-        self.lay = self.lay.map(&point, &dir);
+        // A CoD4 frame is drawn in the tag's space already, as a model's is: here it would
+        // turn twice.
+        if !matches!(self.lay, Lay::In(_)) {
+            self.lay = self.lay.map(&point, &dir);
+        }
         self.vel = dir(self.vel);
         self.accel = dir(self.accel);
         self.vel_clamp = dir(self.vel_clamp);
@@ -5353,6 +5357,59 @@ mod tests {
         s.step(0.01, 0.02, None);
         assert_eq!(s.counts().0, 1);
         assert!(s.tag_bolts().is_empty());
+
+        // An oriented sprite's normal, CoD1's and CoD2's and by CoD4's run bits (iw3mp.exe
+        // 0x4a5d30), at the play and once the tag has turned.
+        use efx::Cod4Frame::{Effect, World};
+        let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
+        let facing = |axis| TagPose {
+            origin: Vec3::ZERO,
+            axis,
+        };
+        let poses = [[x, y, z], [y, -x, z], [z, y, -x]].map(facing);
+        for (run, rides, delay) in [
+            (None, true, 0.0),
+            (None, false, 0.0),
+            (Some(Effect), true, 0.0),
+            (Some(Effect), true, 5.0),
+            (Some(Effect), false, 0.0),
+            (Some(Effect), false, 5.0),
+            (Some(World), false, 0.0),
+            (Some(World), false, 5.0),
+        ] {
+            let mut e = still_particle();
+            (e.kind, e.cod4_frame, e.cod4) = (Kind::OrientedParticle, run, run.is_some());
+            e.delay = R1::fixed(delay);
+            e.flags = (e.flags & !attr::RELATIVE) | if rides { attr::RELATIVE } else { 0 };
+            for (from, to) in [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (poses[a], poses[b])) {
+                let mut s = sys_with_files(&[("fx/tag.efx", vec![e.clone()])]);
+                let normal = |s: &FxSystem, now| {
+                    let quads = s.build_quads(Vec3::splat(99.0), Vec3::X, Vec3::Z, now);
+                    let n = quads.first().map(|q| {
+                        let [a, b, ..] = q.verts.map(Vec3::from);
+                        (b - a).cross(up_the_image(q)).normalize()
+                    });
+                    n.unwrap_or_default()
+                };
+                let play = Play::new("fx/tag.efx", On::Tag(tag, from));
+                s.play(&Pk3Fs::empty(), &play, 0.0);
+                let first = normal(&s, 0.0);
+                s.set_tag_bolts(&HashMap::from([(tag, to)]));
+                s.step(0.01, 0.01, None);
+                let (from, to) = (from.axis[0], to.axis[0]);
+                let played = if run == Some(World) { Vec3::X } else { from };
+                let want = [
+                    if delay > 0.0 { Vec3::ZERO } else { played },
+                    if rides { to } else { played },
+                ];
+                for (n, want) in [first, normal(&s, 0.01)].into_iter().zip(want) {
+                    assert!(
+                        n.distance(want) < 1e-4,
+                        "{run:?}, rides {rides}, delay {delay}, {from} to {to}: {n}, not {want}"
+                    );
+                }
+            }
+        }
     }
 
     /// 0x493f40.

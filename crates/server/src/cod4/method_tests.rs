@@ -557,6 +557,12 @@ const ROWS: &[Row<Two>] = rows! {
     cloneplayer: "self clonePlayer(1000);"
         => |t| t.level.rt.host.bodies.entities().count() as i32, By(1);
     suicide: "self suicide();" => fell, Is(1);
+    spawn: "self.sessionstate = \"playing\"; self spawn(self.origin, self.angles);"
+        => |t| stat(t, 4), By(1);
+    // His contents go as the killed callback returns.
+    suicide [button::CROUCH]: "a = self.origin + (-20, 0, 30); b = self.origin + (20, 0, 30); \
+         level.r = 10 * sightTracePassed(a, b, 1, undefined); self suicide(); \
+         level.r += sightTracePassed(a, b, 1, undefined);" => answer, Is(1);
     spawn: "self spawn(self.origin, self.angles);" => |t| stat(t, 4), By(1);
     // A spawn frees him, of what his last frame did too.
     freezecontrols: "self freezeControls(true); self pingPlayer(); \

@@ -1543,13 +1543,16 @@ impl Cod2Level {
         let forward = angle_vectors(Vec3::from_array(p.ps.view_angles))[0];
         let end = eye + forward * LOOK_RANGE;
         let weapon = p.ws.weapon;
+        // A gunner's def is the gun's, his own weapon only has to be there (0x8122077..0x81220da).
+        let gun = self.manned_gun(slot).and_then(|id| self.gun_keys(id));
+        let def = gun.map_or(weapon, |g| g.weapon);
         self.rt.host.clients[slot].life.lookat = None;
         let lookat = (self.rt).with_host(|h, cx| crate::game::trigger::lookat_on(h, cx, eye, end));
         let near = self.bodies_near(slot, eye, end);
         if near.is_empty() && lookat.is_none() {
             return;
         }
-        let w = (self.combat.weapons.get(usize::from(weapon))).and_then(Option::as_ref);
+        let w = (self.combat.weapons.get(usize::from(def))).and_then(Option::as_ref);
         let range = w.map_or(0.0, |w| w.enemy_crosshair_range);
         let priority = match w {
             Some(w) if weapon != 0 && w.rifle_bullet => &RIFLE_PRIORITY,
