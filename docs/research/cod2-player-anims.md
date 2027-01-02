@@ -248,6 +248,13 @@ builds from 9000 to 17150 matches vcod's word for word, the stand to run
 and run to stand fades included). vcod's channel clock runs this setter
 and step on CoD2 bodies (`Ramp::cod2`).
 
+A clip that starts again keeps its weight and goes back to time 0: a node has one
+info, which the setter takes as it is, and the restart flag, set for the torso
+alone, then zeroes its time and loops (`cod2_lnxded` 0x80d9d00 into 0x80c2aa2,
+0x80c20de and 0x80c27a4, 0x80bf01a; `CoD2MP_s.exe` 0x4f9c45..0x4f9c73 into
+0x48de40, 0x48d780 and 0x48dc20). VERIFIED (the instructions). 1.7 keeps the old
+pose beside the new one (cod4-player-anims.md 6.3).
+
 The rate (0x80da42a): the distance from the lerp frame's `pos` (+0x1c) to
 the entity's `pos.trBase` (0x80a40ea: the difference stored, its squares
 summed on the stack and stored, libm `sqrt` stored), divided on the stack

@@ -1308,15 +1308,13 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
     instructions). vcod poses a body it held unposed.
   - A corpse's `eType` 2 has no arm and ends in the error at 0x456abe. VERIFIED
     (the instructions).
-- The same trace over two captures played as demos, `play-1.7-kill-target` (an
-  M4's bursts, 20 frames a second) and `play-1.7-sway-target` (an AK-47 that
-  turns and strafes, 30): vcod's starts lie within 0.05 units of retail's, all but
-  one within 0.001, and along the same angles, past the known difference below.
-  VERIFIED (`another_players_rounds_leave_where_retails_do`).
-- A known difference: a round fired a frame after its shooter's clip started
-  again leaves vcod 1 to 3 units off. 1.7 fades the old clip out beside the new
-  one (0x5827d0, 0x582700), so on that frame the old pose still stands; vcod
-  drops it at once. VERIFIED (the trace, the instructions).
+- The same trace over three captures played as demos, `play-1.7-kill-target` (an
+  M4's bursts, 20 frames a second), `play-1.7-sway-target` (an AK-47 that turns
+  and strafes, 30) and `play-1.7-spec` (20): vcod's starts lie within 0.05 units of
+  retail's, all but one within 0.001, and along the same angles. VERIFIED
+  (`another_players_rounds_leave_where_retails_do`). The one is fired while the
+  torso's clip ends: 1.7 raises the legs' node over the whole blend (0x584b76,
+  0x584bc5), vcod over the share it has left. INFERRED.
 - vcod: `Cod4Session::aim_unpredicted` off `LastFrame`; `cod4_fx::LastFlash` and
   `Aim::body` for another's. Our own rounds on a mounted gun leave it as this
   frame turned it, where 1.7 reads the last frame's.
