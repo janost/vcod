@@ -190,7 +190,6 @@ fn run_ours() -> Option<Ours> {
 #[test]
 fn shellshock_fields_and_the_shocked_walk_match_retail() {
     let Some(ours) = run_ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let retail_calls = calls(std::fs::read_to_string(SERVER).unwrap().lines());

@@ -408,7 +408,6 @@ fn diff(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[test]
 fn a_moving_world_copy_pushes_like_retail() {
     let Some(Ours { log, lifts, .. }) = ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(
@@ -488,7 +487,6 @@ fn events<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
 #[test]
 fn a_turned_world_copy_clips_and_pushes_like_retail() {
     let Some(Ours { log, lifts, .. }) = run_ours(MAP, "probe_worldcopy2", PROBE2, SERVER2) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(
@@ -563,7 +561,6 @@ fn pitched_matches(
     lifts: std::ops::RangeInclusive<f32>,
 ) {
     let Some(ours) = ours else {
-        eprintln!("no install of this version under COD_DIR: skipping");
         return;
     };
     let log = &ours.borrow().log;
@@ -610,7 +607,6 @@ fn pitched_matches(
 #[test]
 fn a_turned_submodel_tests_its_neighbour_like_retail() {
     let Some(Ours { log, .. }) = run_ours("mp_harbor", "probe_turnedslab", PROBE_SLAB, SLAB) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(
@@ -666,7 +662,6 @@ fn tilt_rows<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<(String, [f32; 3],
 /// the print's ten-thousandth.
 fn tilt_matches(fixture: &str, ours: Option<Ours>) {
     let Some(Ours { log, .. }) = ours else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let text = std::fs::read_to_string(fixture).unwrap();
@@ -784,7 +779,6 @@ fn a_capsule_lands_on_a_tilted_submodel_like_retail_on_uo() {
 fn a_sine_mover_crushes_what_it_cannot_push_like_retail() {
     let Some(Ours { log, killed, .. }) = run_ours(MAP, "probe_sinecrush", PROBE_CRUSH, CRUSH)
     else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let lines = |it: &mut dyn Iterator<Item = &str>| -> Vec<String> {
@@ -810,7 +804,6 @@ fn a_sine_mover_crushes_what_it_cannot_push_like_retail() {
 #[test]
 fn a_spawned_brush_entity_goes_on_the_wire_like_retail() {
     let Some(Ours { log, new, .. }) = ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let text = std::fs::read_to_string(SERVER).unwrap();

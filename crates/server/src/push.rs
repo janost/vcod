@@ -797,10 +797,8 @@ mod tests {
                 include_str!("../tests/fixtures/movers/mp_carentan-dm-pushcand-uo.txt"),
             ),
         ];
-        let mut ran = 0;
         for (fs, fixture) in cases {
             let Some(fs) = fs else { continue };
-            ran += 1;
             let p = crate::server::install_protocol(&fs);
             let bsp_path = fs.resolve_map("mp_carentan").unwrap();
             let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
@@ -857,9 +855,6 @@ mod tests {
                 Some(Fit::At(at)) if at == alone - Vec3::Y * 8.0
             ));
             world.set_model_pose(5, Vec3::ZERO, Vec3::ZERO);
-        }
-        if ran == 0 {
-            eprintln!("no 1.5 or UO install under COD_DIR: skipping");
         }
     }
 }

@@ -21,7 +21,6 @@ fn pair() -> Option<Lobby> {
 #[test]
 fn an_out_of_view_teammate_is_packed_as_retail_packs_it() {
     let Some(mut l) = pair() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;

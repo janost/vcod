@@ -74,7 +74,6 @@ fn run_until_seated(
 #[ignore = "builds mp_cassino's UO graph, ~4 s; run with --ignored"]
 fn a_bot_beside_a_tank_boards_it() {
     let Some((mut sv, mut now)) = uo_server(1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -98,7 +97,6 @@ fn a_bot_beside_a_tank_boards_it() {
 #[ignore = "builds mp_cassino's UO graph, ~4 s; run with --ignored"]
 fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
     let Some((mut sv, mut now)) = uo_server(1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -147,7 +145,6 @@ fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
 #[ignore = "builds mp_cassino's UO graph and runs a bot 100 s of game time, ~5 s; run with --ignored"]
 fn a_bot_drives_a_tank_off_and_gets_out() {
     let Some((mut sv, mut now)) = uo_server(1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -160,7 +157,6 @@ fn a_bot_drives_a_tank_off_and_gets_out() {
 #[ignore = "builds mp_kharkov's UO graph and runs a bot 100 s of game time, ~13 s; run with --ignored"]
 fn a_bot_drives_a_jeep_off_and_gets_out() {
     let Some((mut sv, mut now)) = uo_server_on("mp_kharkov", 1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -230,7 +226,6 @@ fn gun_kills(sv: &vcod_server::Server) -> Vec<(String, String)> {
 #[ignore = "builds mp_cassino's UO graph and runs three bots 40 s of game time, ~7 s; run with --ignored"]
 fn tank_bots_lay_their_guns_on_an_enemy() {
     let Some((mut sv, mut now)) = uo_server(3, true) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -302,7 +297,6 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
     const OPEN: [f32; 3] = [5275.0, -1979.0, -7.75];
     const COVERED: [f32; 3] = [5635.0, -2075.0, -7.75];
     let Some((mut sv, mut now)) = uo_server(2, true) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -368,7 +362,6 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
 fn a_bot_fires_rockets_at_an_enemy_tank() {
     const BEHIND: f32 = 600.0;
     let Some((mut sv, mut now)) = uo_server(2, true) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -436,7 +429,6 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
 fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
     const BEHIND: f32 = 500.0;
     let Some((mut sv, mut now)) = uo_server(2, true) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);
@@ -490,7 +482,6 @@ fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
 #[ignore = "runs mp_cassino UO through a tank's wreck and respawn, 30 s of game time; run with --ignored"]
 fn a_wrecked_tanks_duplicate_is_no_wreck() {
     let Some((mut sv, mut now)) = uo_server(1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -514,7 +505,6 @@ fn a_bot_keeps_out_of_a_burning_hull() {
     // The second blast's 300 from the origin's 25 up, met by the box.
     const BLAST: f32 = 315.0;
     let Some((mut sv, mut now)) = uo_server(1, true) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -570,7 +560,6 @@ fn a_bot_keeps_out_of_a_burning_hull() {
 #[ignore = "builds mp_cassino's UO graph, ~5 s; run with --ignored"]
 fn a_restart_clears_a_burning_hull_s_wreck() {
     let Some((mut sv, mut now)) = uo_server(1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     run(&mut sv, &mut now, 100);
@@ -593,7 +582,6 @@ fn a_restart_clears_a_burning_hull_s_wreck() {
 #[ignore = "builds mp_berlin's UO graph and runs a bot 40 s of game time, ~15 s; run with --ignored"]
 fn a_bot_let_out_into_a_pocket_drives_out_of_it() {
     let Some((mut sv, mut now)) = uo_server_on("mp_berlin", 1, false) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     warm_up(&mut sv, &mut now);

@@ -107,7 +107,6 @@ fn ours(
 
 fn check(map: &str) {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping {map}");
         return;
     };
     let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");

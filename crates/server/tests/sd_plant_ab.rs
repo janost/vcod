@@ -583,7 +583,6 @@ fn plant(rig: &mut Rig, attacker: &SdFixture, with_abort: bool) -> Diff {
 #[test]
 fn the_plant_matches_retail_on_mp_carentan() {
     let Some(mut rig) = rig() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let attacker = common::parse_sd_fixture(&read(ATTACKER));
@@ -639,7 +638,6 @@ const CARRYOVER: usize = 2;
 #[test]
 fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
     let Some(mut rig) = rig() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let attacker = common::parse_sd_fixture(&read(ATTACKER));
@@ -760,7 +758,6 @@ const FLAK_STATION: [f32; 3] = [-112.0, 2446.0, -22.0];
 #[test]
 fn the_charge_blows_on_the_wire_and_its_flak_shields_the_blast() {
     let Some(mut rig) = rig() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let attacker = common::parse_sd_fixture(&read(ATTACKER));

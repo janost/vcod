@@ -93,7 +93,6 @@ fn probe_log(sv: &Server) -> Vec<String> {
 /// `probe_class` `class`: every `PROBE` line must be retail's.
 fn finish(fs: fn() -> Option<Pk3Fs>, map: &str, class: &str, fixture: &str) {
     let Some(fs) = fs() else {
-        eprintln!("COD_DIR unset or not the capture's install: skipping");
         return;
     };
     let text = std::fs::read_to_string(fixture).unwrap();
@@ -151,7 +150,6 @@ fn map_items_finish_spawning_like_retail() {
 /// console printed it.
 fn banner(fs: fn() -> Option<Pk3Fs>, fixture: &str) {
     let Some(fs) = fs() else {
-        eprintln!("COD_DIR unset or not the capture's install: skipping");
         return;
     };
     let text = std::fs::read_to_string(fixture).unwrap();
@@ -198,7 +196,6 @@ fn the_banner_counts_the_teams_like_retail() {
 /// of, must be retail's; the master's use drops the level.
 fn picks(fs: fn() -> Option<Pk3Fs>, fixture: &str) {
     let Some(fs) = fs() else {
-        eprintln!("COD_DIR unset or not the capture's install: skipping");
         return;
     };
     let text = std::fs::read_to_string(fixture).unwrap();

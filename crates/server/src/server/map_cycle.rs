@@ -538,7 +538,6 @@ mod tests {
     #[test]
     fn a_restart_reuses_the_compiled_scripts_and_a_map_load_does_not() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -585,7 +584,6 @@ mod tests {
     #[test]
     fn a_zero_scale_static_model_refuses_the_map() {
         let Some(mut fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let path = fs.resolve_map("mp_brecourt").expect("map in the paks");
@@ -624,7 +622,6 @@ mod tests {
     #[test]
     fn the_first_maps_baselines_match_retail() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let p = &PROTOCOL_V1;
@@ -661,7 +658,6 @@ mod tests {
     #[test]
     fn uo_cassinos_auto9_baseline_matches_retail() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
-            eprintln!("COD_DIR is not a UO install: skipping");
             return;
         };
         let p = &PROTOCOL_V22;
@@ -698,7 +694,6 @@ mod tests {
     #[test]
     fn the_engine_and_the_level_draw_one_glibc_stream() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR not at 1.1 install: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -730,7 +725,6 @@ mod tests {
     #[test]
     fn a_restart_reseeds_the_script_draws() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR not at 1.1 install: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -757,7 +751,6 @@ mod tests {
     #[test]
     fn a_gametype_change_escalates_a_restart_to_a_spawn() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -1213,7 +1206,6 @@ mod tests {
     #[test]
     fn a_new_g_password_drops_clients_at_the_next_restart_or_map() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -1252,7 +1244,6 @@ mod tests {
     #[test]
     fn a_primed_client_is_not_re_entered_by_a_restart() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -1296,7 +1287,6 @@ mod tests {
     #[test]
     fn a_restart_sends_the_slots_the_incoming_level_changed() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let huff = Huffman::new();
@@ -1409,7 +1399,6 @@ mod tests {
     #[test]
     fn a_set_override_of_sv_maxclients_is_not_a_gametype_change() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -1535,7 +1524,6 @@ mod tests {
     #[test]
     fn a_second_restart_in_one_frame_is_a_no_op() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();

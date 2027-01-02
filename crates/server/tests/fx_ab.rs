@@ -110,7 +110,6 @@ fn run_ours(probe: &str) -> Option<(Vec<String>, Vec<String>)> {
 /// `expect` is how many retail has there.
 fn compare(probe: &str, expect: usize) {
     let Some((ours, our_log)) = run_ours(probe) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let lines = |path: &str| -> Vec<String> {

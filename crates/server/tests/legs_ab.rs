@@ -529,7 +529,6 @@ fn turn(r: [f32; 3], o: [f32; 3]) -> f32 {
 #[test]
 fn a_walking_body_is_posed_like_retail() {
     let Some(run) = ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     check_walk(run, SERVER, CLIENT);
@@ -859,7 +858,6 @@ const LEAD_MS: i32 = 50;
 #[test]
 fn a_drawn_body_runs_the_end_frame_clips_a_snapshot_early() {
     let Some((compared, worst)) = drawn_feet(10) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(compared > 1500, "only {compared} drawn frames compared");
@@ -871,7 +869,6 @@ fn a_drawn_body_runs_the_end_frame_clips_a_snapshot_early() {
 #[test]
 fn a_drawn_body_off_the_arrivals_stays_within_a_frame_of_clip() {
     let Some((compared, worst)) = drawn_feet(7) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(compared > 2000, "only {compared} drawn frames compared");
@@ -951,7 +948,6 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_uo() {
 #[test]
 fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
     let Some(run) = ours_torso() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     check_torso_pose(run, TORSO_SERVER, TORSO_CLIENT, 500);
@@ -967,10 +963,7 @@ fn check_probe_both_take(take: &str) {
 /// [`check_probe_both_take`] with the take's `cvars` set on ours, returning
 /// ours' run and the server half's path; `None` without the paks.
 fn run_probe_both_take(take: &str, cvars: &[(&str, &str)]) -> Option<(Ours, String)> {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
-        return None;
-    };
+    let fs = vcod_common::testing::game_fs_11()?;
     let server = format!("tests/fixtures/movers/mp_carentan-dm-{take}.txt");
     let client = format!("tests/fixtures/movers/mp_carentan-dm-legs-client-{take}.txt");
     let idle_ms = retail_idle_ms(&walk(&std::fs::read_to_string(&client).unwrap()), SPAWN_MSG);

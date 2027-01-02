@@ -469,16 +469,11 @@ fn dist(p: Vec3, spot: Vec3) -> f32 {
 
 #[test]
 fn the_mover_bumps_where_retail_does() {
-    let mut ran = 0;
     for case in CASES {
         let Some((world, weapons)) = load(case) else {
             continue;
         };
         bumps_where_retail_does(case, &world, weapons.defs());
-        ran += 1;
-    }
-    if ran == 0 {
-        eprintln!("COD_DIR unset or has no main/: skipping");
     }
 }
 

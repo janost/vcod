@@ -187,7 +187,6 @@ fn load() -> Option<([CollisionWorld; 2], vcod_server::weapons::WeaponTable)> {
 #[test]
 fn a_climber_looking_away_is_capped_where_retail_caps_him() {
     let Some((worlds, weapons)) = load() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // A 1.1 capture replays on 1.1's paks only (a UO install's `main/` is

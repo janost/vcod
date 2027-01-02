@@ -202,7 +202,6 @@ fn run_ours_patched(
 #[test]
 fn linked_entities_follow_their_parents_like_retail() {
     let Some(run) = ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let retail_text = std::fs::read_to_string(SERVER).unwrap();
@@ -384,7 +383,6 @@ fn notifies<'a>(
 #[test]
 fn enable_link_to_turrets_tags_and_items_follow_retail() {
     let Some(run) = ours2() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let retail_text = std::fs::read_to_string(SERVER2).unwrap();
@@ -590,7 +588,6 @@ const SERVER4: &str = "tests/fixtures/movers/mp_carentan-dm-linkattach.txt";
 #[test]
 fn a_tag_on_an_attached_model_takes_a_link_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let sv = run_linkattach(fs, false);
