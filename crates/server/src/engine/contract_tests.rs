@@ -220,6 +220,7 @@ on_every_server! {
     private_slots_wait_for_their_password: private_slots;
     ping_limits_hold_off_the_lan: ping_limits;
     a_live_clients_slot_is_his_until_he_falls_silent: reconnects;
+    a_loaded_players_first_snapshot_goes_at_once: entry;
     a_silent_client_times_out: timeouts;
     a_zombie_off_the_lan_hears_once_a_second: zombies;
     a_challenge_argument_adds_no_keys: challenge_argument;
@@ -567,6 +568,22 @@ fn reconnects<P: Bare>() {
     assert_eq!(r.connect_on(neighbour, qport, &foreign, ""), IN, "silent");
     assert_eq!(r.names().len(), 1);
     assert_eq!(r.link(neighbour).netchan.challenge.to_string(), foreign);
+}
+
+/// `SV_ClientEnterWorld` ends the one second a loading client off the LAN is paced at (1.1
+/// 0x80877d8, CoD2 0x808f628; CoD4 0x8172888).
+fn entry<P: Bare>() {
+    let mut r = Rig::<P>::new(4, &[]);
+    let from = wan(2, 5000);
+    let player = P::join(&mut r.sv, from, r.now);
+    r.players.push((from, player));
+    let mut frames = 0;
+    while r.player(from).snapshot().is_none() {
+        r.play(FRAME_MS);
+        frames += u32::from(P::Game::seat(&r.sv, 0).is_some_and(|s| s.active));
+        assert!(r.sv.core.sv_time_ms < 20_000, "never in the world");
+    }
+    assert_eq!(frames, 1, "frames in the world without a snapshot");
 }
 
 /// `SV_CheckTimeouts`: the sixth frame past `sv_timeout` drops the client

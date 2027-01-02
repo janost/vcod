@@ -654,9 +654,12 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// `SV_ClientEnterWorld`.
+    /// `SV_ClientEnterWorld` (CoD2 0x808f628, CoD4 0x8172888): his first snapshot
+    /// is due now, not at a loading client's next keepalive.
     pub(crate) fn enter_world(&mut self, slot: usize) {
-        self.core.clients[slot].as_mut().unwrap().state = State::Active;
+        let c = self.core.clients[slot].as_mut().unwrap();
+        c.state = State::Active;
+        c.link.next_message_ms = self.core.sv_time_ms;
         log::info!("client {slot} entered the world");
         G::begin(self, slot);
     }
