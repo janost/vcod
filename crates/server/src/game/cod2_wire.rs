@@ -445,6 +445,11 @@ impl Cod2Level {
         .collect()
     }
 
+    /// The distance squared `G_setfog` (0x80fe4bc) keeps for the three culls.
+    pub(super) fn fog_cull(&self) -> Option<f32> {
+        crate::world::fog_cull(&self.rt.configstrings()[PROTOCOL_118.cs.fog])
+    }
+
     fn cull(
         &self,
         ents: &[Culled],
@@ -460,13 +465,14 @@ impl Cod2Level {
         // The eye's cluster and area, placed once for every entity.
         let viewer = std::cell::OnceCell::new();
         let at = || *viewer.get_or_init(|| crate::world::Viewer::at(vis, eye));
+        let fog = self.fog_cull();
         ents.iter()
             .filter(|c| c.n != client_num && !hidden.contains(&c.n))
             // 1.5's rule: an entity touching no cluster is not sent.
             .filter(|c| {
                 c.link
                     .as_ref()
-                    .is_none_or(|l| crate::world::link_in_view(vis, at, l, false, None))
+                    .is_none_or(|l| crate::world::link_in_view(vis, at, l, false, fog))
             })
             .map(|c| {
                 let mut e = c.e;
