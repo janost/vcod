@@ -560,7 +560,7 @@ fn kill_obituary_and_score_rank_a_suicide_last() {
     assert_eq!(obit, (0, 0, 0x80 | 12));
     // A playing client asked again: nothing, he is dead.
     f.level.kill(0);
-    let board = f.level.scoreboard();
+    let board = f.level.rt.scoreboard();
     let words: Vec<i32> = board
         .split_whitespace()
         .skip(1)

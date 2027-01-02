@@ -468,6 +468,7 @@ impl Drive {
         for (slot, (_, team)) in clients.iter().enumerate() {
             if let Some(team) = team {
                 self.level
+                    .rt
                     .menu_response(slot, &MenuRef::Name(team_menu.clone()), team);
             }
         }
@@ -479,6 +480,7 @@ impl Drive {
             let axis = team == "axis" || self.field(slot, "sessionteam") == "axis";
             let menu = sides[usize::from(axis)];
             self.level
+                .rt
                 .menu_response(slot, &MenuRef::Name(menu.clone()), rifle(menu));
         }
         self.frames(4);

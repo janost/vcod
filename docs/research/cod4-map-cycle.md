@@ -129,6 +129,13 @@ Its arms:
   (0x816c306), a `fast_restart`. VERIFIED (the code and every string).
   The walk and the strings are CoD2's (`cod2-map-cycle.md` 1.3); vcod
   runs `crate::engine::rotation`'s.
+- The intermission writes the team scores as configstrings: 0x80a4cd6 and
+  0x80a706d print `level.teamScores` (0x836f8c0, 0x836f8c4) with `%i` into
+  slots 4 and 5. The client stores them as axis's and allies' score
+  (`iw3mp.exe` 0x44afa0..0x44afc6, 0x79dbe8 and 0x79dbec), the words `G` and
+  `H` write. VERIFIED (the instructions; `d 4 0` and `d 5 0` live with the
+  commands that start the intermission). vcod writes neither; its `G` and `H` carry the
+  same scores.
 - The stock script's intermission ends in `exitLevel(false)`
   (`_globallogic.gsc` `endGame`, 30 s past the intermission's start at
   `scr_intermission_time` 30), which queues `map_rotate`. INFERRED (the
@@ -162,7 +169,9 @@ engine vote differs from CoD2's in three ways (code and strings at
 - The `map` and `typemap` kinds test the map only when the dvar at
   0x88a53f0 is 0. VERIFIED. That dvar is `useFastFile` (the fast file
   test), on in every 1.7 build, so any map name passes the call and a bad
-  one fails at the `map` command. INFERRED. vcod refuses a name no zone
+  one fails at the `map` command. INFERRED. That the call passes is
+  VERIFIED live: `callvote map mp_nosuch` started the vote and set slot 14
+  to `GAME_VOTE_MAP\x15mp_nosuch`. vcod refuses a name no zone
   file answers to, and one that is not `mp_...` or ends in `_load`, with
   CoD2's `e "\x15the server doesn't have that map"`
   (`Install::has_mp_map`): `map` on a zone without a map ends the level.

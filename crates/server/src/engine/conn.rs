@@ -1,8 +1,8 @@
 //! What CoD2's and CoD4's servers do alike between a datagram and the level,
 //! over their [`Conn`] slots (cod2-protocol.md 2, 3.4, 17; cod4-handshake.md 3,
-//! 15): packet acceptance, commands, message pacing and fragments, snapshot
-//! deltas, the connectionless requests up to `ClientConnect`, the console queue
-//! and voice. What differs is a [`ConnGame`] hook. CoD1's server keeps its own.
+//! 15): packet acceptance, commands, moves, drops and timeouts, message pacing
+//! and fragments, snapshot deltas, the connectionless requests up to
+//! `ClientConnect`, the console queue and voice. What differs is a [`ConnGame`] hook. CoD1's server keeps its own.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -10,25 +10,26 @@ use std::time::Instant;
 
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::configstring::{PIECE, configstring_commands};
-use vcod_common::net::netchan::ClientMessage;
+use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
 use vcod_common::net::protocol::{SnapshotHead, WireGame};
 
 use super::commands;
 use super::console::{Adr, ConsoleGame, Ping, Seat};
+use super::download::{DownloadWire, Www};
 use super::link;
-use super::slot::{Conn, PACKET_BACKUP, State};
+use super::slot::{Conn, Link, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
 use crate::cvars::Cvars;
+use crate::game::say::{SayMode, concat_args};
+use crate::game::vote::Sends;
 use crate::rcon::{Redirect, Verdict};
 
 /// A game whose slots are [`Conn`]s: what the shared routines ask of it.
-pub trait ConnGame:
-    ConsoleGame + GameModule<Client = Conn<<Self as ConnGame>::Frame, <Self as ConnGame>::Extra>>
-{
-    /// The frame a slot's ring files by message number.
-    type Frame;
+pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>> {
     /// The game's half of a slot.
     type Extra;
+    /// The most characters `cl->name` holds.
+    const NAME_MAX: usize;
 
     /// The one dvar table, the level's while one runs.
     fn dvars(&self) -> &Cvars;
@@ -52,12 +53,43 @@ pub trait ConnGame:
     fn takes_commands(_c: &Self::Client) -> bool {
         true
     }
-    /// Whether a download is in flight: such a client is not idle.
-    fn downloading(c: &Self::Client) -> bool;
     /// The longest piece of configstring `i` one command carries.
     fn configstring_piece(_i: usize) -> usize {
         PIECE
     }
+    /// The iwd sums `SV_VerifyIwds_f` accepts, keyed with the feed.
+    fn keyed_iwds(e: &Engine<Self>) -> &[i32];
+    /// What `SV_UserinfoChanged` takes out of a userinfo, and `sendVoice`; `lan` of an address.
+    fn rates(e: &Engine<Self>, userinfo: &str, lan: bool) -> (link::Rates, bool);
+    /// Whether the flood rule leaves the command alone. `args` are none for a blank one.
+    fn flood_exempt(text: &str, args: &[String]) -> bool;
+    /// `SV_ClientCommand`'s flood rule at `protect`, its dvar: whether the command may reach
+    /// the game.
+    fn flood_ok(c: &mut Conn<Self>, protect: i32, svs: i32, exempt: bool) -> bool;
+    /// `donedl` closes the transfer too (CoD4 0x816fd00).
+    const DONEDL_CLOSES: bool = false;
+    /// What a drop says: to everyone the reason and the slot's letter, to the client his `w`.
+    /// `was` is the state he was dropped from.
+    fn tell_dropped(e: &mut Engine<Self>, slot: usize, was: State, name: &str, reason: &str);
+    /// The ms without a packet that `SV_CheckTimeouts` gives a client past `CS_ZOMBIE`.
+    fn timeout_ms(e: &Engine<Self>, c: &Conn<Self>) -> i32;
+    /// A client that timed out stays a zombie (CoD4 0x8175830), not free at once.
+    const TIMED_OUT_ZOMBIE: bool = false;
+    fn server_id(e: &Engine<Self>) -> i32;
+    /// A bot's ping.
+    const BOT_PING: i32;
+    /// `ClientBegin`.
+    fn begin(e: &mut Engine<Self>, slot: usize);
+    type Cmd;
+    /// The level's `ClientThink` for one cmd; false when `g_inactivity` drops the client.
+    fn think(e: &mut Engine<Self>, slot: usize, cmd: &Self::Cmd) -> bool;
+    /// How far past `svs.time` `SV_ClientThink` still takes a cmd.
+    const CMD_AHEAD_MS: i32 = i32::MAX;
+    fn at_intermission(e: &Engine<Self>, slot: usize) -> bool;
+    /// `ClientCommand` past `say`, `score` and `mr`, `cmd` in lower case: what it sends.
+    fn level_command(e: &mut Engine<Self>, slot: usize, cmd: &str, args: &[String]) -> Sends;
+    /// The gamestate `slot` loads, its last server command `sequence`.
+    fn write_gamestate(e: &Engine<Self>, w: &mut MsgWriter, slot: usize, sequence: i32);
     /// After [`Engine::flush_game_commands`] took the level's.
     fn flushed(_e: &mut Engine<Self>) {}
     /// One `svc_serverCommand`.
@@ -123,9 +155,15 @@ pub trait ConnGame:
     fn free_level_slot(e: &mut Engine<Self>, slot: usize);
 }
 
+/// The game's snapshot frame.
+pub type FrameOf<G> = <<G as GameModule>::Wire as WireGame>::Frame;
+
 /// How long a live slot must have been silent before a connect with
 /// another challenge may take it ([`Engine::connect_slot`]).
 pub(crate) const RECONNECT_SILENCE_MS: i32 = 3000;
+
+/// `SV_CheckTimeouts` drops a client on its sixth stale frame.
+const TIMEOUT_FRAMES: u32 = 5;
 
 /// The `sv_maxRate` below which the log names the cap.
 const RATE_CAP_HINT: i32 = 25000;
@@ -141,7 +179,7 @@ pub struct Admit {
 }
 
 /// `c` as the console reads it, `hex` the GUID its challenge kept.
-pub fn seat<'a, G: ConnGame>(c: &'a G::Client, hex: &str) -> Seat<'a> {
+pub fn seat<'a, G: ConnGame>(c: &'a Conn<G>, hex: &str) -> Seat<'a> {
     let zombie = c.state == State::Zombie;
     Seat {
         name: if zombie { "" } else { &c.name },
@@ -186,7 +224,11 @@ pub enum Incoming {
 }
 
 /// The slot holding `from`'s address and `qport`.
-pub fn slot_of<F, X>(core: &EngineCore<Conn<F, X>>, from: SocketAddr, qport: u16) -> Option<usize> {
+pub fn slot_of<G: ConnGame>(
+    core: &EngineCore<Conn<G>>,
+    from: SocketAddr,
+    qport: u16,
+) -> Option<usize> {
     core.clients.iter().position(|c| {
         c.as_ref()
             .is_some_and(|c| c.link.addr.ip() == from.ip() && c.link.netchan.qport == qport)
@@ -194,8 +236,8 @@ pub fn slot_of<F, X>(core: &EngineCore<Conn<F, X>>, from: SocketAddr, qport: u16
 }
 
 /// The slot a netchan packet from `from` is for, by its qport.
-pub fn sender_slot<F, X>(
-    core: &EngineCore<Conn<F, X>>,
+pub fn sender_slot<G: ConnGame>(
+    core: &EngineCore<Conn<G>>,
     from: SocketAddr,
     pkt: &[u8],
 ) -> Option<usize> {
@@ -206,7 +248,11 @@ pub fn sender_slot<F, X>(
 /// `SV_PacketEvent`'s slot by address and qport, the acknowledges checked (cod2-protocol.md 2.2);
 /// one of a message never sent is dropped too (vcod's). Nothing is committed yet but retail's
 /// clamp: a forged message moves neither the sequence nor the address ([`commit`]).
-pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: &[u8]) -> Incoming {
+pub fn incoming<G: ConnGame>(
+    core: &mut EngineCore<Conn<G>>,
+    from: SocketAddr,
+    pkt: &[u8],
+) -> Incoming {
     if pkt.len() < 6 {
         return Incoming::Dropped;
     }
@@ -232,7 +278,13 @@ pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: 
 /// `Netchan_Process`'s commit: the sequence, the address (NAT may move its port; the qport is
 /// its identity), the acknowledge and, but for a zombie, `lastPacketTime`. A message not
 /// `read` to its end moves nothing past `Link::in_window`, though its answer goes out.
-pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, read: bool, svs: i32) {
+pub fn commit<G: ConnGame>(
+    c: &mut Conn<G>,
+    from: SocketAddr,
+    m: &ClientMessage,
+    read: bool,
+    svs: i32,
+) {
     if !read && !c.link.in_window(m) {
         return;
     }
@@ -249,7 +301,7 @@ pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, rea
 
 /// Whether the last message sent a slot is its gamestate: another `donedl` then
 /// is a flood, each one a whole gamestate built (vcod's limit).
-pub fn gamestate_last<F, X>(c: &Conn<F, X>) -> bool {
+fn gamestate_last<G: ConnGame>(c: &Conn<G>) -> bool {
     c.gamestate_message >= 0
         && i64::from(c.gamestate_message) == i64::from(c.link.netchan.outgoing_sequence) - 1
 }
@@ -291,13 +343,13 @@ pub const MAX_DELTA_AGE: i32 = PACKET_BACKUP as i32 - 3;
 /// `SV_WriteSnapshotToClient` (cod2_lnxded 0x80985c8): `to` deltaed from the frame last
 /// acknowledged while that is past the gamestate and young enough, else whole. Flags: the
 /// count bit, 1 while the rate holds messages back, 2 for a zombie never sent one active.
-pub fn write_snapshot<W: WireGame, X>(
-    wire: &W,
+pub fn write_snapshot<G: ConnGame>(
+    wire: &G::Wire,
     w: &mut MsgWriter,
-    c: &mut Conn<(i32, W::Frame), X>,
-    to: W::Frame,
+    c: &mut Conn<G>,
+    to: FrameOf<G>,
     server_flags: u8,
-    baselines: &W::Baselines,
+    baselines: &<G::Wire as WireGame>::Baselines,
 ) {
     let message = c.link.netchan.outgoing_sequence as i32;
     let from = (c.state == State::Active
@@ -326,7 +378,7 @@ pub fn write_snapshot<W: WireGame, X>(
 
 /// The unacknowledged server commands, each `svc_serverCommand`; every
 /// one of them now sent.
-pub fn write_pending_commands<G: ConnGame>(w: &mut MsgWriter, c: &mut G::Client) {
+pub fn write_pending_commands<G: ConnGame>(w: &mut MsgWriter, c: &mut Conn<G>) {
     c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
     let mask = c.link.netchan.reliable.len() - 1;
     // The ack may stand past the sequence (`reliable_ack_behind`).
@@ -426,12 +478,330 @@ impl<G: ConnGame> Engine<G> {
             return CommandSeq::Old;
         }
         if seq > c.link.last_client_command.wrapping_add(1) {
-            G::drop_client(self, slot, "EXE_LOSTRELIABLECOMMANDS");
+            self.drop_client(slot, "EXE_LOSTRELIABLECOMMANDS");
             return CommandSeq::Lost;
         }
         c.link.last_client_command = seq;
         c.link.netchan.last_client_command_string = text.to_string();
         CommandSeq::Next
+    }
+
+    /// One `clc_clientCommand`: the engine's own, matched case for case (CoD2's `ucmds` 0x817d9e0,
+    /// CoD4's 0x826d398), then the game's. False when the client was dropped. One from the last
+    /// level (`from_old`) runs only `disconnect` and `userinfo` (Q3's rule, not measured).
+    pub(crate) fn client_command(
+        &mut self,
+        slot: usize,
+        seq: i32,
+        text: String,
+        from_old: bool,
+    ) -> bool {
+        match self.take_client_command(slot, seq, &text) {
+            CommandSeq::Old => return true,
+            CommandSeq::Lost => return false,
+            CommandSeq::Next => {}
+        }
+        log::debug!("client {slot} command {seq} {text:?}");
+        let args = vcod_common::text::cmd_tokenize(G::wire(self).id().game, &text);
+        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
+        let (protect, svs) = (self.int("sv_floodProtect"), self.core.sv_time_ms);
+        let exempt = G::flood_exempt(&text, &args);
+        let c = self.core.clients[slot].as_mut().unwrap();
+        let game_ok = G::flood_ok(c, protect, svs, exempt) && !from_old;
+        let Some(cmd) = args.first() else {
+            return true;
+        };
+        let arg = args.get(1).map_or("", String::as_str);
+        match cmd.as_str() {
+            cmd if from_old && cmd != "disconnect" && cmd != "userinfo" => {}
+            "cp" => {
+                let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+                let (keyed, feed) = (G::keyed_iwds(self), self.core.checksum_feed);
+                let ok = vcod_common::pak_checksum::verify_iwd_cp(&argv, keyed, feed);
+                log::debug!("client {slot} cp {}", if ok { "ok" } else { "bad" });
+                self.core.clients[slot].as_mut().unwrap().pure = Some(ok);
+            }
+            "disconnect" => self.drop_client(slot, "EXE_DISCONNECTED"),
+            // `SV_UpdateUserinfo_f` (CoD2 0x8090a04, CoD4 0x8170536).
+            "userinfo" => {
+                c.set_userinfo(arg);
+                self.userinfo_changed(slot);
+            }
+            "vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl" => {
+                self.download_command(slot, &args)
+            }
+            m @ ("muteplayer" | "unmuteplayer") => c.voice.mute_command(arg, m == "muteplayer"),
+            cmd => {
+                // vcod's limits, a loading client's window included.
+                let loading = c.state != State::Active && protect != 0 && !exempt;
+                let limits = &mut c.link.game_commands;
+                let ok = game_ok
+                    && (c.bot
+                        || (!loading || limits.take_loading(svs, protect))
+                            && limits.take(svs, cmd.eq_ignore_ascii_case("score")));
+                if ok {
+                    self.game_command(slot, &args, &text);
+                } else {
+                    log::debug!("client text ignored for {slot}: {text}");
+                }
+            }
+        }
+        self.core.clients[slot]
+            .as_ref()
+            .is_some_and(|c| c.state != State::Zombie)
+    }
+
+    /// `ClientCommand` (CoD2 Mac 0x1a7684, cod2-protocol.md 3.4.1; cod4-netfields.md 8): at the
+    /// intermission only `say`, `say_team` and `score`.
+    fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
+        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
+        let (game, held) = (G::wire(self).id().game, G::at_intermission(self, slot));
+        let server_id = G::server_id(self);
+        let Some(rt) = G::script(self) else {
+            return;
+        };
+        rt.host.clients[slot].addr = addr;
+        let cmd = args[0].to_ascii_lowercase();
+        let mut sends: Sends = Vec::new();
+        match cmd.as_str() {
+            "say" | "say_team" => {
+                let mode = if cmd == "say" {
+                    SayMode::All
+                } else {
+                    SayMode::Team
+                };
+                let rest = text.trim_start().split_once(char::is_whitespace);
+                if let Some(line) = concat_args(game, rest.map_or("", |(_, r)| r)) {
+                    for (to, line) in rt.say(slot, None, mode, &line) {
+                        self.send_to(to, &line);
+                    }
+                }
+            }
+            // `Cmd_Score_f`: the scoreboard to the asker.
+            "score" => sends.push((Some(slot), rt.scoreboard())),
+            _ if held => {}
+            // `mr <serverId> <menu> <response>`, 1.1's shapes (CoD2 0x8100d16).
+            "mr" => {
+                if let Some((menu, response)) = crate::server::parse_menu_response(text, server_id)
+                {
+                    rt.menu_response(slot, &menu, &response);
+                }
+            }
+            _ => sends = G::level_command(self, slot, &cmd, args),
+        }
+        for (to, cmd) in sends {
+            match to {
+                Some(to) => self.send_server_command(to, &cmd),
+                None => self.send_to_all(&cmd),
+            }
+        }
+        self.flush_game_commands();
+    }
+
+    /// `SV_DropClient` (CoD2 0x808f02e, cod2-protocol.md 17.3; CoD4 0x817096e, cod4-handshake.md
+    /// 2): the slot turns `CS_ZOMBIE` and carries the client's reason.
+    pub(crate) fn drop_client(&mut self, slot: usize, reason: &str) {
+        let c = self.core.clients.get_mut(slot).and_then(Option::as_mut);
+        let Some(c) = c.filter(|c| c.state != State::Zombie) else {
+            return;
+        };
+        let was = std::mem::replace(&mut c.state, State::Zombie);
+        c.download.close();
+        let name = c.name.clone();
+        log::info!("{slot}:{name} {reason}");
+        // The first slot with the client's address; a bot has none.
+        if !c.bot {
+            self.core.challenges.release(c.link.addr);
+        }
+        G::free_level_slot(self, slot);
+        self.flush_game_commands();
+        G::tell_dropped(self, slot, was, &name, reason);
+    }
+
+    /// `SV_CheckTimeouts` (CoD2 0x809657e, cod2-protocol.md 17.3; CoD4 0x8175830,
+    /// cod4-server-frame.md 3): a zombie silent `sv_zombietime` is freed, anyone else dropped on
+    /// the sixth frame past his timeout.
+    pub(crate) fn check_timeouts(&mut self) {
+        let svs = self.core.sv_time_ms;
+        let free_before = svs - self.int("sv_zombietime") * 1000;
+        for slot in 0..self.core.clients.len() {
+            let Some(c) = self.core.clients[slot].as_ref() else {
+                continue;
+            };
+            if c.bot && c.state != State::Zombie {
+                continue;
+            }
+            let drop_before = svs - G::timeout_ms(self, c);
+            let c = self.core.clients[slot].as_mut().unwrap();
+            c.link.last_packet_ms = c.link.last_packet_ms.min(svs);
+            if c.state == State::Zombie {
+                if c.link.last_packet_ms < free_before {
+                    log::debug!("Going from CS_ZOMBIE to CS_FREE for client #{slot}");
+                    self.core.clients[slot] = None;
+                }
+            } else if c.link.last_packet_ms >= drop_before {
+                c.link.timeout_count = 0;
+            } else {
+                c.link.timeout_count += 1;
+                if c.link.timeout_count > TIMEOUT_FRAMES {
+                    self.drop_client(slot, "EXE_TIMEDOUT");
+                    if !G::TIMED_OUT_ZOMBIE {
+                        self.core.clients[slot] = None;
+                    }
+                }
+            }
+        }
+    }
+
+    /// `SV_ClientEnterWorld`.
+    pub(crate) fn enter_world(&mut self, slot: usize) {
+        self.core.clients[slot].as_mut().unwrap().state = State::Active;
+        log::info!("client {slot} entered the world");
+        G::begin(self, slot);
+    }
+
+    /// `SV_UserMove` (CoD2 0x8090e34, CoD4 0x8172560) past its cmds' read: the ping, a primed
+    /// client into the world with the `first` cmd as his last thought (cod2-protocol.md 4.4,
+    /// cod4-netfields.md 14.3.3), then the pure check. False when that dropped him.
+    pub(crate) fn take_move(&mut self, slot: usize, message_ack: i32, first: i32) -> bool {
+        let c = self.core.clients[slot].as_mut().unwrap();
+        if message_ack >= 0 {
+            // `svs.time` steps a frame at a time: a client that answers inside the
+            // frame reads 0 (cod2-protocol.md 3.4.1).
+            c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = self.core.sv_time_ms;
+        }
+        if c.state == State::Primed {
+            c.last_cmd_time = first;
+            self.enter_world(slot);
+        }
+        let refusal = match self.core.clients[slot].as_ref().unwrap().pure {
+            _ if !G::pure(self) => return true,
+            Some(true) => return true,
+            None => "EXE_CANNOTVALIDATEPURECLIENT",
+            Some(false) => "EXE_UNPURECLIENTDETECTED",
+        };
+        self.drop_client(slot, refusal);
+        false
+    }
+
+    /// A move's cmds, each by its `serverTime`: one past the packet's newest or at or before the
+    /// last thought is skipped, and only an active client's is thought (cod2-protocol.md 14.1).
+    pub(crate) fn run_cmds(&mut self, slot: usize, cmds: Vec<(i32, G::Cmd)>) {
+        let now = self.core.sv_time_ms;
+        let newest = cmds.last().map_or(0, |c| c.0);
+        for (time, cmd) in cmds {
+            let c = self.core.clients[slot].as_mut().unwrap();
+            if time > newest || time <= c.last_cmd_time || time.wrapping_sub(now) > G::CMD_AHEAD_MS
+            {
+                continue;
+            }
+            c.last_cmd_time = time;
+            if c.state == State::Active && !G::think(self, slot, &cmd) {
+                return self.drop_client(slot, crate::game::inactivity::DROPPED);
+            }
+        }
+        self.flush_game_commands();
+    }
+
+    /// `SV_CalcPings`: each client's ping into the level's roster, 999 for one not yet in the
+    /// world.
+    pub(crate) fn calc_pings(&mut self) {
+        for slot in 0..self.core.clients.len() {
+            let Some(c) = self.core.clients[slot].as_mut() else {
+                continue;
+            };
+            c.link.ping = if c.bot {
+                G::BOT_PING
+            } else if c.state == State::Active {
+                link::calc_ping(&c.link.ping_ring)
+            } else {
+                999
+            };
+            let ping = c.link.ping;
+            if let Some(rt) = G::script(self) {
+                rt.set_ping(slot, ping);
+            }
+        }
+    }
+
+    /// A client just let in from `from`, in `CS_CONNECTED`, its first message due now.
+    pub(crate) fn new_client(
+        &self,
+        from: SocketAddr,
+        qport: u16,
+        challenge: i32,
+        userinfo: &str,
+        extra: G::Extra,
+    ) -> Conn<G> {
+        let svs = self.core.sv_time_ms;
+        let lan = link::Lan::Cod2.is_lan(from.ip());
+        let (rates, voice) = G::rates(self, userinfo, lan);
+        let netchan = ServerNetchan::with_params(qport, challenge, NetchanParams::COD2);
+        let mut link = Link::new(from, netchan, userinfo.to_string());
+        link.next_message_ms = svs;
+        link.last_packet_ms = svs;
+        let voice = crate::voice::ClientVoice::new(voice);
+        Conn::connected(link, svs, rates, lan, voice, extra)
+    }
+
+    /// `SV_UserinfoChanged` (CoD2 0x80907cc, CoD4 0x8170320), then the game's
+    /// `ClientUserinfoChanged` (CoD2 0x80f8c5e, CoD4 0x80a8068).
+    fn userinfo_changed(&mut self, slot: usize) {
+        let c = self.core.clients[slot].as_ref().unwrap();
+        let (rates, voice) = G::rates(self, &c.link.userinfo, c.lan);
+        let c = self.core.clients[slot].as_mut().unwrap();
+        (c.rates, c.voice.send) = (rates, voice);
+        let (ip, name) = (c.link.addr.ip(), c.link.raw_name().to_string());
+        if let Some(rt) = G::script(self) {
+            rt.host.clients[slot].addr = Some(ip);
+            rt.userinfo_changed(slot, &name);
+        }
+    }
+
+    /// The engine's `vdr` and download commands (CoD2 0x817d9e0, cod2-protocol.md 17.5; CoD4
+    /// 0x826d398, cod4-handshake.md 11).
+    pub(crate) fn download_command(&mut self, slot: usize, args: &[String]) {
+        let arg = args.get(1).map_or("", String::as_str);
+        let atoi = crate::game::builtins::cvar::atoi;
+        let svs = self.core.sv_time_ms;
+        let Some(c) = self.core.clients[slot].as_mut() else {
+            return;
+        };
+        match args[0].as_str() {
+            // The pure verdict back to unknown (CoD2 0x80907ba).
+            "vdr" => c.pure = None,
+            "download" => c.download.begin(arg),
+            "nextdl" => {
+                if !c.download.next_dl(atoi(arg), svs) {
+                    self.drop_client(slot, "broken download");
+                }
+            }
+            "stopdl" => {
+                if c.download.active() {
+                    log::debug!(
+                        "clientDownload: {slot} : file {:?} aborted",
+                        c.download.name
+                    );
+                }
+                c.download.close();
+            }
+            "donedl" => {
+                if G::DONEDL_CLOSES {
+                    c.download.close();
+                }
+                // One gamestate a message turn, however many `donedl`s ask.
+                if !gamestate_last(c) {
+                    self.send_gamestate(slot);
+                }
+            }
+            "retransdl" => c.download.transfer.retransmit(atoi(arg)),
+            _ => match c.download.wwwdl(arg, &c.name) {
+                Www::None => {}
+                Www::Gamestate if gamestate_last(c) => {}
+                Www::Gamestate => self.send_gamestate(slot),
+                Www::Drop(why) => self.drop_client(slot, why),
+            },
+        }
     }
 
     /// `SV_AddServerCommand` for one game or engine command, its type read
@@ -454,7 +824,7 @@ impl<G: ConnGame> Engine<G> {
             text,
             !G::ignorable(text),
         ) {
-            G::drop_client(self, slot, "EXE_SERVERCOMMANDOVERFLOW");
+            self.drop_client(slot, "EXE_SERVERCOMMANDOVERFLOW");
         }
     }
 
@@ -546,7 +916,7 @@ impl<G: ConnGame> Engine<G> {
         };
         if !G::back_off(self, slot, sequence) {
             let c = self.core.clients[slot].as_mut().unwrap();
-            let idle = c.state != State::Active && !G::downloading(c);
+            let idle = c.state != State::Active && !c.download.active();
             match link::pace(
                 svs,
                 bytes,
@@ -583,17 +953,21 @@ impl<G: ConnGame> Engine<G> {
         c.link.unsent = pkts.into();
     }
 
-    /// `SV_SendClientGameState`'s tail: the message the gamestate's `ops`
-    /// go in marked, the client `CS_PRIMED` with no delta base and no pure
-    /// verdict, the message sent.
-    pub(crate) fn transmit_gamestate(&mut self, slot: usize, ops: Vec<u8>) {
+    /// `SV_SendClientGameState`: the unacknowledged commands and the gamestate, its message
+    /// marked, the client `CS_PRIMED` with no delta base and no pure verdict.
+    pub(crate) fn send_gamestate(&mut self, slot: usize) {
+        let mut w = MsgWriter::new();
+        let c = self.core.clients[slot].as_mut().unwrap();
+        write_pending_commands(&mut w, c);
+        let sequence = c.link.netchan.reliable_sequence as i32;
+        G::write_gamestate(self, &mut w, slot, sequence);
         let c = self.core.clients[slot].as_mut().unwrap();
         c.gamestate_message = c.link.netchan.outgoing_sequence as i32;
         c.state = State::Primed;
         c.delta_message = -1;
         c.pure = None;
         log::info!("client {slot} gamestate, message {}", c.gamestate_message);
-        self.transmit(slot, ops);
+        self.transmit(slot, w.into_ops());
     }
 
     /// Whether `slot` takes a turn in `SV_SendClientMessages`
@@ -622,7 +996,7 @@ impl<G: ConnGame> Engine<G> {
     /// challenge free.
     pub(crate) fn final_messages(&mut self, reason: &str) {
         for slot in 0..self.core.clients.len() {
-            G::drop_client(self, slot, reason);
+            self.drop_client(slot, reason);
         }
         for slot in 0..self.core.clients.len() {
             if self.core.clients[slot].as_ref().is_some_and(|c| !c.bot) {

@@ -7,6 +7,8 @@ use std::collections::VecDeque;
 use std::net::SocketAddr;
 use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
 
+use super::conn::{ConnGame, FrameOf};
+use super::download::Download;
 use super::link::Rates;
 
 /// `PACKET_BACKUP`, the same 32 on every game: the frame and ping rings.
@@ -178,17 +180,12 @@ pub enum State {
     Active,
 }
 
-/// A game's own half of a [`Conn`].
-pub trait ConnExtra {
-    /// The most characters `cl->name` holds.
-    const NAME_MAX: usize;
-}
-
 /// A CoD2 or CoD4 client slot: the connection both engines keep alike,
-/// `extra` the game's own half. `F` is the game's sent frame.
-pub struct Conn<F, X> {
-    /// Its userinfo changes through [`Conn::set_userinfo`] only.
-    pub link: Link<F>,
+/// `extra` the game's own half.
+pub struct Conn<G: ConnGame> {
+    /// Its userinfo changes through [`Conn::set_userinfo`] only. Its frames
+    /// are the message number each went in and the frame.
+    pub link: Link<(i32, FrameOf<G>)>,
     /// `cl->name`, the engine's copy: `status`, `kick`, `getstatus` and the
     /// drop line read it. The game holds its own (`game::netname`).
     pub name: String,
@@ -213,32 +210,34 @@ pub struct Conn<F, X> {
     /// (`SV_CMD_CAN_IGNORE`), the commands a client not ready loses
     /// ([`super::commands::add`]).
     pub reliable_kept: [bool; RELIABLE_COMMANDS],
+    /// The file in flight.
+    pub download: Download<G>,
     /// Voice chat: the frames queued for the client this frame, its mute
     /// list and `sendVoice`.
     pub voice: crate::voice::ClientVoice,
-    pub extra: X,
+    pub extra: G::Extra,
 }
 
-impl<F, X: ConnExtra> Conn<F, X> {
+impl<G: ConnGame> Conn<G> {
     /// The userinfo kept ([`super::conn::kept_userinfo`]) and the name off
     /// it.
     pub fn set_userinfo(&mut self, sent: &str) {
         self.link.userinfo = super::conn::kept_userinfo(sent);
-        self.name = self.link.raw_name().chars().take(X::NAME_MAX).collect();
+        self.name = self.link.raw_name().chars().take(G::NAME_MAX).collect();
     }
 
     /// A client `connectResponse` just went to at `svs_ms`: nothing sent
     /// or acknowledged, not pure yet.
     pub fn connected(
-        link: Link<F>,
+        link: Link<(i32, FrameOf<G>)>,
         svs_ms: i32,
         rates: Rates,
         lan: bool,
         voice: crate::voice::ClientVoice,
-        extra: X,
+        extra: G::Extra,
     ) -> Self {
         Conn {
-            name: link.raw_name().chars().take(X::NAME_MAX).collect(),
+            name: link.raw_name().chars().take(G::NAME_MAX).collect(),
             link,
             state: State::Connected,
             gamestate_message: -1,
@@ -250,6 +249,7 @@ impl<F, X: ConnExtra> Conn<F, X> {
             bot: false,
             last_connect_ms: svs_ms,
             reliable_kept: [true; RELIABLE_COMMANDS],
+            download: Download::default(),
             voice,
             extra,
         }
