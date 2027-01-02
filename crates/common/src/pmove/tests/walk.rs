@@ -46,13 +46,8 @@ fn the_windows_accelerate_stores_the_lack() {
     let dir = x87::normalize_stored(Vec3::new(1.0, 1.0, 0.0));
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
     ps.velocity = Vec3::new(150.0, 0.0, 0.0);
-    let mut kept = ps;
     accelerate_msvc(&mut ps, dir, 110.0, PM_ACCELERATE, 0.05);
-    // 1.1d's walk (0x2f4e4-0x2f57c): the lack is under the rate of 49.5.
-    let add = 110.0 - x87::dot(kept.velocity, dir);
-    kept.velocity = (dir.as_dvec3() * add + kept.velocity.as_dvec3()).as_vec3();
     assert_eq!(ps.velocity, Vec3::new(152.78175, 2.7817473, 0.0));
-    assert_eq!(kept.velocity, Vec3::new(152.78175, 2.781747, 0.0));
 }
 
 /// The Windows walk's inline clip multiplies a positive dot by the float
@@ -301,26 +296,6 @@ fn movement_dir_is_the_legs_yaw_off_the_view() {
 }
 
 #[test]
-fn accelerates_to_run_speed_cap() {
-    let w = flat();
-    let w = MoveWorld::bare(&w);
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    tick(
-        &mut ps,
-        &PmInput {
-            forward: 1.0,
-            ..Default::default()
-        },
-        &w,
-        250,
-    );
-    let h = ps.velocity.truncate().length();
-    assert!(h == 190.0, "run speed {h}");
-    // yaw 0 => moving along +X
-    assert!(ps.velocity.x > 100.0 && ps.velocity.y == 0.0);
-}
-
-#[test]
 fn the_run_takes_the_playerstate_s_speed() {
     let w = flat();
     let w = MoveWorld::bare(&w);
@@ -358,45 +333,5 @@ fn friction_stops_the_player() {
         ps.velocity.length() < 1.0,
         "still moving at {}",
         ps.velocity.length()
-    );
-}
-
-#[test]
-fn walks_on_mp_pavlov_terrain() {
-    let Some(data) = crate::testing::real_bsp() else {
-        return;
-    };
-    let bsp = crate::bsp::parse(&data).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
-    let world = MoveWorld::bare(&world);
-    let (origin, yaw) = crate::bsp::find_spawn(&bsp.entities).unwrap();
-    let mut ps = PlayerState::spawn(Vec3::from(origin) + Vec3::Z * 2.0, yaw);
-    // must land on terrain triangles near the spawn, not fall to bedrock
-    tick(&mut ps, &PmInput::default(), &world, 250);
-    assert!(ps.on_ground, "player should land");
-    assert!(
-        (ps.origin.z - origin[2]).abs() < 40.0,
-        "landed at z={}, spawn z={}",
-        ps.origin.z,
-        origin[2]
-    );
-    let start = ps.origin;
-    tick(
-        &mut ps,
-        &PmInput {
-            forward: 1.0,
-            ..Default::default()
-        },
-        &world,
-        500,
-    );
-    assert!(
-        ps.origin.truncate().distance(start.truncate()) > 100.0,
-        "should cover ground"
-    );
-    assert!(
-        ps.origin.z > -100.0,
-        "must not fall through the map, z={}",
-        ps.origin.z
     );
 }

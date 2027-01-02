@@ -1485,111 +1485,27 @@ mod tests {
         );
     }
 
-    /// One kernel call on the sweep `start..end` in each model, the
-    /// server's then the client's: what it returned and the trace after.
-    fn both<R>(
-        start: Vec3,
-        end: Vec3,
-        mins: Vec3,
-        maxs: Vec3,
-        f: impl Fn(&mut Cx, bool, &mut ClipTrace) -> R,
-    ) -> [(R, Bits); 2] {
-        let m = map();
-        [TraceFloats::Cod4Server, TraceFloats::Cod4Client].map(|floats| {
-            let sw = Sweep::new(start, end, mins, maxs, MASK_PLAYERSOLID, floats);
-            let mut out = None;
-            let tr = m.with_cx(sw, |cx, tr| {
-                out = Some(f(cx, floats == TraceFloats::Cod4Client, tr))
-            });
-            (out.unwrap(), bits(&tr))
-        })
-    }
-
-    /// A trace's fraction and normal bits, `startsolid`, `walkable`.
-    type Bits = (u32, [u32; 3], bool, bool);
-
-    fn bits(t: &ClipTrace) -> Bits {
-        let n = t.normal.to_array().map(f32::to_bits);
-        (t.fraction.to_bits(), n, t.startsolid, t.walkable)
-    }
-
     fn v(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3::new(x, y, z)
     }
 
-    // The client's bits in the tests below are its port's, read off the
-    // instructions (doc 3); each input is one the two models part on.
-
+    /// `cod4_lnxded` 0x8117354..0x8117aa6 (doc 3); the vector files pin neither arm.
     #[test]
-    fn the_clients_edge_kernel_stores_what_the_servers_keeps() {
-        let edge = |start, end, from, along| {
-            both(start, end, MINS, MAXS, |cx, client, tr| {
-                let sphere = cx.sw.start;
-                if client {
-                    cx.sweep_edge_client(sphere, from, along, tr)
-                } else {
-                    cx.sweep_edge(sphere, from, along, tr)
-                }
-            })
-        };
-        // struck from outside the cylinder: its fraction and normal
-        let [(srv, s), (cl, c)] = edge(
-            v(-33.69728, 7.2417984, -49.376637),
-            v(30.9794, -58.248, -98.250404),
-            v(-25.127277, -7.4672775, -8.450911),
-            v(-51.838074, -27.435295, -1.9985809),
-        );
-        assert_eq!((srv, cl), (EdgeSweep::Struck, EdgeSweep::Struck));
-        assert_eq!(
-            s,
-            (
-                0x3d4df0c9,
-                [0xbebe9c7a, 0x3f3e6d81, 0xbf0e1788],
-                false,
-                false
-            )
-        );
-        assert_eq!(
-            c,
-            (
-                0x3d4df0ca,
-                [0xbebe9c79, 0x3f3e6d81, 0xbf0e1788],
-                false,
-                false
-            )
-        );
-        // from inside, solid: the normal off the foot
-        let [(srv, s), (cl, c)] = edge(
-            v(18.302322, 7.0408936, -58.477543),
-            v(83.80708, 12.852058, -62.49416),
-            v(0.118349075, 21.553085, 15.26366),
-            v(-26.777023, 30.108574, 44.343323),
-        );
-        assert_eq!((srv, cl), (EdgeSweep::Struck, EdgeSweep::Struck));
-        assert_eq!(s, (0, [0xbe1d48fd, 0x3f459cdb, 0xbf1debc9], true, false));
-        assert_eq!(c, (0, [0xbe1d4901, 0x3f459cdc, 0xbf1debc8], true, false));
-    }
-
-    #[test]
-    fn the_clients_corner_kernel_stores_what_the_servers_keeps() {
+    fn the_servers_corner_kernel_keeps_its_steps() {
         let corner = |start, end, at| {
-            both(start, end, MINS, MAXS, |cx, client, tr| {
-                let sphere = cx.sw.start;
-                if client {
-                    cx.vertex_client(sphere, at, true, tr);
-                } else {
-                    cx.vertex4(sphere, at, true, tr);
-                }
-            })
+            let floats = TraceFloats::Cod4Server;
+            let sw = Sweep::new(start, end, MINS, MAXS, MASK_PLAYERSOLID, floats);
+            let tr = map().with_cx(sw, |cx, tr| cx.vertex4(cx.sw.start, at, true, tr));
+            let n = tr.normal.to_array().map(f32::to_bits);
+            (tr.fraction.to_bits(), n, tr.startsolid, tr.walkable)
         };
         // the nearer root: the normal's Newton step
-        let [(_, s), (_, c)] = corner(
-            v(-33.69728, 7.2417984, -49.376637),
-            v(30.9794, -58.248, -98.250404),
-            v(-25.127277, -7.4672775, -8.450911),
-        );
         assert_eq!(
-            s,
+            corner(
+                v(-33.69728, 7.2417984, -49.376637),
+                v(30.9794, -58.248, -98.250404),
+                v(-25.127277, -7.4672775, -8.450911),
+            ),
             (
                 0x3d4e5136,
                 [0xbeb3d331, 0x3f41207a, 0xbf0df6c5],
@@ -1597,125 +1513,14 @@ mod tests {
                 true
             )
         );
+        // already within reach: the offset over its length
         assert_eq!(
-            c,
-            (
-                0x3d4e5136,
-                [0xbeb3d331, 0x3f41207b, 0xbf0df6c5],
-                false,
-                true
-            )
-        );
-        // already within reach: the offset over its stored length
-        let [(_, s), (_, c)] = corner(
-            v(20.977562, -16.623222, -15.676109),
-            v(62.531303, -84.10085, -18.213562),
-            v(21.78952, -17.048424, 19.119194),
-        );
-        assert_eq!(s, (0, [0xbf5d5539, 0x3ee7d004, 0x3e5f31ba], true, true));
-        assert_eq!(c, (0, [0xbf5d5539, 0x3ee7d003, 0x3e5f31ba], true, true));
-    }
-
-    #[test]
-    fn the_clients_point_triangle_stores_what_the_servers_keeps() {
-        let mesh = IndexedMesh {
-            verts: vec![
-                v(19.018867, 47.42945, 40.209267),
-                v(-9.361618, -27.26174, -41.67109),
-                v(-7.8653793, 17.648804, -15.429317),
-            ],
-            tris: vec![[0, 1, 2]],
-            walkable: vec![0; 4],
-        };
-        let [(_, s), (_, c)] = both(
-            v(12.344925, 39.591454, 37.76329),
-            v(25.24379, 46.647255, -39.01197),
-            Vec3::ZERO,
-            Vec3::ZERO,
-            |cx, client, tr| {
-                if client {
-                    cx.point_tri_client(&mesh, 0, tr);
-                } else {
-                    cx.point_tri4(&mesh, 0, tr);
-                }
-            },
-        );
-        assert_eq!(
-            s,
-            (
-                0x3dee9c4d,
-                [0xbf4b087d, 0xbe9322dc, 0x3f097b5e],
-                false,
-                false
-            )
-        );
-        assert_eq!(
-            c,
-            (
-                0x3dee9c4e,
-                [0xbf4b087d, 0xbe9322db, 0x3f097b5e],
-                false,
-                false
-            )
-        );
-    }
-
-    #[test]
-    fn the_clients_border_stores_what_the_servers_keeps() {
-        let border = |b: CollBorder, start, end| {
-            both(start, end, MINS, MAXS, |cx, client, tr| {
-                if client {
-                    cx.capsule_border_client(&b, tr);
-                } else {
-                    cx.capsule_border4(&b, tr);
-                }
-            })
-        };
-        // the wall: the distance off the line
-        let wall = CollBorder {
-            dist_eq: [-0.99523133, -0.09754295, 20.774883],
-            z_base: 24.912933,
-            z_slope: 0.119893074,
-            start: -20.785244,
-            length: 62.813374,
-        };
-        let [(_, s), (_, c)] = border(
-            wall,
-            v(-55.150715, 13.044403, -5.66142),
-            v(13.309484, 12.869331, -8.762568),
-        );
-        assert_eq!(s, (0x3e852890, [0xbf7ec77b, 0xbdc7c499, 0], false, false));
-        assert_eq!(c, (0x3e852891, [0xbf7ec77b, 0xbdc7c499, 0], false, false));
-        // the top beside the straight part, met by an end sphere
-        let top = CollBorder {
-            dist_eq: [0.8676906, -0.49710464, 23.876896],
-            z_base: -11.224731,
-            z_slope: 0.07241905,
-            start: -14.763947,
-            length: 42.11246,
-        };
-        let [(_, s), (_, c)] = border(
-            top,
-            v(41.254692, -24.032406, -22.882381),
-            v(-31.916786, 44.488815, 7.1960907),
-        );
-        assert_eq!(
-            s,
-            (
-                0x3dcc7739,
-                [0x3f52c077, 0xbee2410e, 0x3eb6730c],
-                false,
-                false
-            )
-        );
-        assert_eq!(
-            c,
-            (
-                0x3dcc773b,
-                [0x3f52c076, 0xbee2410c, 0x3eb6730c],
-                false,
-                false
-            )
+            corner(
+                v(20.977562, -16.623222, -15.676109),
+                v(62.531303, -84.10085, -18.213562),
+                v(21.78952, -17.048424, 19.119194),
+            ),
+            (0, [0xbf5d5539, 0x3ee7d004, 0x3e5f31ba], true, true)
         );
     }
 

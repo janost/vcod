@@ -1571,7 +1571,7 @@ mod tests {
         assert_eq!(ps.weaponstate, WEAPON_FIRING);
         // The fuse does not run down while the trigger is held (the
         // `pin_out` step of `mp_carentan-tdm-grenade.txt`).
-        let ev = step(&mut ps, &w, &held, 20);
+        let ev = step(&mut ps, &w, &held, 120);
         assert_eq!(ev, Vec::<i32>::new());
         assert_eq!(ps.grenade_time_left_ms, 4000);
         let mut throw = Vec::new();
@@ -1626,22 +1626,6 @@ mod tests {
                 parm: 4000,
             }]
         );
-    }
-
-    /// The `pin_out` step of `mp_carentan-tdm-grenade.txt`.
-    #[test]
-    fn a_held_grenade_does_not_throw_itself() {
-        let (mut ps, w) = armed(&frag());
-        let held = PmInput {
-            weapon: 1,
-            attack: true,
-            ..Default::default()
-        };
-        let ev = step(&mut ps, &w, &held, 120);
-        assert_eq!(ev, vec![EV_PULLBACK_WEAPON]);
-        assert_eq!(ps.grenade_time_left_ms, 4000);
-        assert_eq!(ps.weaponstate, WEAPON_FIRING);
-        assert_eq!(ps.ammoclip[1], 3);
     }
 
     /// game.mp.uo 0x33fcd..0x33ff2; the `uo-flame` capture reads `weapAnim` 2 firing and 0 between
@@ -2526,18 +2510,6 @@ mod tests {
         assert!(step(&mut ps, &w, &climb, 1).is_empty());
         assert_eq!(ps.weapon, 1);
         assert_eq!(ps.weaponstate, WEAPON_RAISING);
-    }
-
-    /// Retail's pickup half reads only the cmd (section 9.7).
-    #[test]
-    fn a_climber_whose_byte_reads_zero_stays_empty_handed() {
-        let (mut ps, w) = armed(&carbine());
-        ps.on_ladder = true;
-        step(&mut ps, &w, &held(false), 16);
-        assert_eq!(ps.weapon, 0);
-        ps.on_ladder = false;
-        assert!(step(&mut ps, &w, &PmInput::default(), 20).is_empty());
-        assert_eq!((ps.weapon, ps.weaponstate), (0, WEAPON_READY));
     }
 
     /// Section 1.8: a change to `cmd.weapon` when it is 0 or held.

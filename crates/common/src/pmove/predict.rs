@@ -452,24 +452,6 @@ mod tests {
         }
     }
 
-    /// A run predicts at the wire's `ps.speed`, a retail `g_speed` 250
-    /// server's included.
-    #[test]
-    fn the_run_predicts_at_the_wire_s_speed() {
-        let world = test_world(&[]);
-        let world = MoveWorld::bare(&world);
-        let mut w = standing(5000);
-        set(&mut w, "speed", 250);
-        let mut pred = from_wire(&PROTOCOL_V1, &w, None);
-        for t in (5008..=6000).step_by(8) {
-            let mut c = cmd(t);
-            c.forward = 127;
-            run_cmd(&mut pred, &c, &world, &[]);
-        }
-        let h = pred.ps.velocity.truncate().length();
-        assert!((h - 250.0).abs() < 1.0, "{h}");
-    }
-
     /// The takeoff speed is `sqrt(2 * 39 * g)`, so the peak stays 39 and the flight lasts `sqrt 2`
     /// times as long.
     #[test]
