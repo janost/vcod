@@ -1034,13 +1034,13 @@ mod tests {
 
     #[test]
     fn the_gun_angles_compose_in_the_views_frame() {
-        let a = angles_to_axis([1.0, 0.0, 0.0]);
-        let b = angles_to_axis([0.0, 90.0, 0.0]);
-        let mut f = [0.0f32; 3];
-        for (j, fj) in f.iter_mut().enumerate() {
-            *fj = a[0][0] * b[0][j] + a[0][1] * b[1][j] + a[0][2] * b[2][j];
-        }
-        let [pitch, yaw] = forward_to_angles(f);
+        let mut def = WeaponDef {
+            aim_down_sight: true,
+            ..Default::default()
+        };
+        def.aim.ads_aim_pitch = 1.0;
+        let input = input(&def, [0.0, 90.0, 0.0], 1000);
+        let [pitch, yaw] = aim_angles(&still(1.0), &mut AimState::default(), &input);
         assert!((pitch - 1.0).abs() < 1e-3, "{pitch}");
         assert!((yaw - 90.0).abs() < 1e-3, "{yaw}");
     }
