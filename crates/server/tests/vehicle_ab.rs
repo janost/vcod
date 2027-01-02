@@ -1206,6 +1206,36 @@ fn a_driver_spawned_out_of_the_seat_reads_retail_s_origin() {
     );
 }
 
+/// The Flak 88 never moves: its gunner gets out at `tag_detach`, 24 units left of the seat
+/// (coduo-vehicles.md 11.2, "The Flak 88").
+#[test]
+fn the_flak_s_gunner_gets_out_beside_his_seat() {
+    let Some(mut b) = board("mp_foy", "Flak88_MP", &[]) else {
+        return;
+    };
+    let p = &PROTOCOL_V22;
+    for _ in 0..40 {
+        let c = holding(&b.cl, 0);
+        b.frame(c);
+    }
+    let c = holding(&b.cl, BUTTON_USE);
+    b.frame(c);
+    for _ in 0..3 {
+        if !seated(&b.cl) {
+            break;
+        }
+        let c = holding(&b.cl, 0);
+        b.frame(c);
+    }
+    assert!(!seated(&b.cl), "still at the gun");
+    let at = b.cl.snapshots().newest().unwrap().ps.origin(p);
+    let retail = [-5639.35, -5802.43, 220.45];
+    assert!(
+        (0..3).all(|i| (at[i] - retail[i]).abs() < 0.01),
+        "out at {at:?}, retail's at {retail:?}"
+    );
+}
+
 /// His turn links him with no seat offset, 20 above where his end frame puts `ps.origin`, until a
 /// `nextvehslot` asks for a slot (coduo-vehicles.md 13.7, "The tank driver's link offset").
 #[test]
