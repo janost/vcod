@@ -1129,6 +1129,12 @@ fn a_gunner_spawned_as_a_spectator_lets_go() {
     let s = rig.hold(3);
     assert_eq!(s.pm_type, 4, "spectating");
     assert_eq!((s.viewlocked, s.e_flags & 0xC000), (0, 0));
+    let ps = &rig.gunner.snapshots().newest().unwrap().ps;
+    assert_eq!(
+        (ps.health(), ps.max_health()),
+        (0, 100),
+        "a spectator who played keeps his maximum (combat doc 5.6)"
+    );
     assert!(
         dist_xy(s.origin, [mounted_from[0], mounted_from[1]]) > 64.0,
         "spectator at {:?}, mounted from {mounted_from:?}",
