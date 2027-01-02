@@ -1429,18 +1429,8 @@ impl ClientSim {
     ) -> Vec<crate::game::temp_entity::TempEntity> {
         use crate::game::temp_entity::{Scope, TempEntity};
         let temp = |event: i32, at: [f32; 3]| TempEntity {
-            event,
-            parm: 0,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
             client_num: client_num as i32,
-            scale: 0,
-            origin: at,
-            scope: Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(event, 0, at, Scope::Pvs)
         };
         let temps = if self.pm_type == PmType::Normal && !self.dead {
             vec![

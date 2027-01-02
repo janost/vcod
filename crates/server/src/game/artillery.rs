@@ -135,20 +135,12 @@ pub fn temp_entity(out: &Out, explosion_type: i32) -> crate::game::temp_entity::
         Out::Launch(at) => (EV_UO_PROJECTILE_LAUNCH, at),
         Out::Incoming(at) => (EV_UO_PROJECTILE_INCOMING, at),
     };
-    crate::game::temp_entity::TempEntity {
+    crate::game::temp_entity::TempEntity::at(
         event,
-        parm: explosion_type,
-        surf_type: 0,
-        other: 0,
-        attacker: 0,
-        weapon: 0,
-        client_num: 0,
-        scale: 0,
-        origin: at.to_array(),
-        scope: crate::game::temp_entity::Scope::Pvs,
-        quake: None,
-        origin2: None,
-    }
+        explosion_type,
+        *at,
+        crate::game::temp_entity::Scope::Pvs,
+    )
 }
 
 /// Where `fire_artillery` hangs the shell for an incoming at `at`: the

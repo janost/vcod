@@ -61,18 +61,8 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
     host.add_temp_entity(
         cx,
         TempEntity {
-            event,
-            parm: id & 0xff,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            client_num: 0,
             scale,
-            origin: *origin,
-            scope: Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(event, id & 0xff, *origin, Scope::Pvs)
         },
     );
     Ok(Value::Undefined)
@@ -106,22 +96,17 @@ pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
     host.add_temp_entity(
         cx,
         TempEntity {
-            event: vcod_common::net::event_ids::EV_EARTHQUAKE,
-            parm: 0,
-            surf_type: 0,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: *origin,
-            scope: Scope::Pvs,
             quake: Some(Quake {
                 scale,
                 duration_ms,
                 radius,
             }),
-            origin2: None,
+            ..TempEntity::at(
+                vcod_common::net::event_ids::EV_EARTHQUAKE,
+                0,
+                *origin,
+                Scope::Pvs,
+            )
         },
     );
     Ok(Value::Undefined)
@@ -154,18 +139,13 @@ pub fn grenade_explosion_effect(
     host.add_temp_entity(
         cx,
         TempEntity {
-            event: vcod_common::net::event_ids::EV_GRENADE_EXPLODE,
-            parm: vcod_common::net::events::dir_to_byte([0.0, 0.0, 1.0]),
             surf_type,
-            other: 0,
-            attacker: 0,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: at.to_array(),
-            scope: Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(
+                vcod_common::net::event_ids::EV_GRENADE_EXPLODE,
+                vcod_common::net::events::dir_to_byte([0.0, 0.0, 1.0]),
+                at,
+                Scope::Pvs,
+            )
         },
     );
     host.spawn_concussive(cx);

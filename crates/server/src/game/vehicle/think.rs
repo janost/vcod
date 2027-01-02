@@ -444,20 +444,12 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
         if let Some(at) = c.sound {
             host.add_temp_entity(
                 cx,
-                crate::game::temp_entity::TempEntity {
-                    event: crate::game::script::EV_SOUND_ALIAS,
-                    parm: info.sound_index[6],
-                    surf_type: 0,
-                    other: 0,
-                    attacker: 0,
-                    weapon: 0,
-                    client_num: 0,
-                    scale: 0,
-                    origin: at.to_array(),
-                    scope: crate::game::temp_entity::Scope::Broadcast,
-                    quake: None,
-                    origin2: None,
-                },
+                crate::game::temp_entity::TempEntity::at(
+                    crate::game::script::EV_SOUND_ALIAS,
+                    info.sound_index[6],
+                    at,
+                    crate::game::temp_entity::Scope::Broadcast,
+                ),
             );
         }
     }

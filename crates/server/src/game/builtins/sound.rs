@@ -97,26 +97,12 @@ pub(super) fn play_sound_temp(
     let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
     note_objective(host, cx, id, args);
     let origin = host.vec_field(cx, id, "origin");
-    let te = sound_temp(origin, event, parm, Scope::Broadcast);
-    host.add_temp_entity(cx, te);
+    host.add_temp_entity(cx, TempEntity::at(event, parm, origin, Scope::Broadcast));
     Ok(Value::Undefined)
 }
 
 pub(super) fn sound_temp(origin: glam::Vec3, event: i32, parm: i32, scope: Scope) -> TempEntity {
-    TempEntity {
-        event,
-        parm,
-        surf_type: 0,
-        other: 0,
-        attacker: 0,
-        weapon: 0,
-        client_num: 0,
-        scale: 0,
-        origin: origin.to_array(),
-        scope,
-        quake: None,
-        origin2: None,
-    }
+    TempEntity::at(event, parm, origin, scope)
 }
 
 /// The stock scripts' bomb plant and defuse sounds, folded, played on the player; CoD4 plays the

@@ -605,18 +605,16 @@ impl Missile {
         let mut d = self.traj.delta.normalize_or_zero();
         d.z = d.z.abs();
         crate::game::temp_entity::TempEntity {
-            event: vcod_common::net::event_ids::EV_BULLET_HIT_SMALL,
-            parm: dir_to_byte(normal.into()),
             surf_type: WATER_SURF_TYPE,
             other: self.id.0,
-            attacker: 0,
             weapon: if self.uo { self.weapon as i32 } else { 0 },
-            client_num: 0,
             scale: dir_to_byte(d.into()),
-            origin: at.into(),
-            scope: crate::game::temp_entity::Scope::Pvs,
-            quake: None,
-            origin2: None,
+            ..crate::game::temp_entity::TempEntity::at(
+                vcod_common::net::event_ids::EV_BULLET_HIT_SMALL,
+                dir_to_byte(normal.into()),
+                at,
+                crate::game::temp_entity::Scope::Pvs,
+            )
         }
     }
 
