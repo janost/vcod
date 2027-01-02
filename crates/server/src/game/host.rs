@@ -1510,6 +1510,40 @@ impl GameHost {
         }
     }
 
+    /// `solid()` and `notSolid()` on a CoD4 brush entity: the traces after the call in the same
+    /// frame meet it or pass it (cod4-collision.md 3.4.1.2).
+    pub fn list_brush4(&mut self, cx: &mut Cx, id: EntId, solid: bool) {
+        let model = self.ents.get(id).and_then(|e| e.brush_model);
+        let listed = match model.filter(|n| solid && *n != 0) {
+            Some(n) if self.as_cod4().is_some() => Some(self.brush4(cx, id, n as usize)),
+            _ => None,
+        };
+        if let Some(c4) = self.as_cod4_mut() {
+            let brushes = Rc::make_mut(&mut c4.brushes);
+            brushes.retain(|b| b.entity != id.0);
+            let at = brushes.partition_point(|b| b.entity < id.0);
+            brushes.splice(at..at, listed);
+        }
+    }
+
+    /// Brush entity `id` as it stands, with inline model `model`.
+    pub fn brush4(
+        &mut self,
+        cx: &mut Cx,
+        id: EntId,
+        model: usize,
+    ) -> crate::game::cod4::clip::Brush4 {
+        let [origin, angles] = ["origin", "angles"]
+            .map(|f| cx.intern_folded(f))
+            .map(|f| self.vec_field_at(cx, id, f));
+        crate::game::cod4::clip::Brush4 {
+            entity: id.0,
+            model,
+            origin,
+            angles,
+        }
+    }
+
     /// Takes `id`'s world copy, if it has one, out of the clip: the unlink
     /// of `G_FreeEntity` or `delete`.
     pub fn unlink_world_copy(&self, id: EntId) {
@@ -2590,6 +2624,9 @@ impl GameHost {
             c.missiles.retain(|m| m.id != id);
             c.items.retain(|i| i.id != id);
             c.placing.retain(|(_, i)| i.id != id);
+            if c.brushes.iter().any(|b| b.entity == id.0) {
+                Rc::make_mut(&mut c.brushes).retain(|b| b.entity != id.0);
+            }
             c.free_owner_refs(crate::game::combat::Attacker::Entity(id));
         }
         self.triggers.remove(id);

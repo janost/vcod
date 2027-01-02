@@ -429,7 +429,8 @@ mod tests {
     /// cod4-collision.md 3.4.1.2; the brush model's rows are cod11-movers.md 9.1's.
     #[test]
     fn bullet_trace_meets_a_script_model_and_a_written_brush_model_as_retail() {
-        const RETAIL: &str = "PROBE pass none 1 0.758677
+        const RETAIL: &str = "PROBE pass load 1 0.974687
+PROBE pass none 1 0.758677
 PROBE pass self 0 1
 PROBE pass other 1 0.758677
 PROBE pass owner_var 1 0.758677
@@ -447,6 +448,11 @@ PROBE pass move_origin_thread 1 0.705
 PROBE pass turn_angles_0 1 0.974687
 PROBE pass turn_side_0 1 0.705
 PROBE pass turn_angles_90 0 1
+PROBE pass notsolid 0 1
+PROBE pass notsolid_later 0 1
+PROBE pass solid 1 0.974687
+PROBE pass hide 1 0.974687
+PROBE pass delete 0 1
 PROBE pass done";
         let Some(level) = probe_level("mp_countdown", std::path::Path::new(&*PASS_PROBE)) else {
             return;
