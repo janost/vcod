@@ -172,8 +172,8 @@ pub struct ScriptRuntime {
     /// `None` in a test runtime that mounts no map.
     map: Option<Arc<LevelMap>>,
     scripts: Option<Rc<CompiledScripts>>,
-    /// How far the script clock runs behind `level.time`: CoD2's VM steps one 50 ms tick a frame
-    /// whatever its length (`Scr_IncTime` 0x80855e2; cod2-protocol.md 15.8). 0 on CoD1.
+    /// How far the script clock runs behind `level.time`: CoD2's and CoD4's VMs step one tick a
+    /// frame whatever its length (cod2-protocol.md 15.8, cod4-gsc.md 4.1). 0 on CoD1.
     pub(crate) script_lag_ms: i32,
     /// `developer` at the load, as `Scr_Init` took it: whether
     /// `scriptUsage` prints source lines or offsets.
