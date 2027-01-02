@@ -421,7 +421,8 @@ fn round_trigger(
     )>,
     ErrorKind,
 > {
-    if !host.profile.spawn.round_triggers {
+    let outside = classname == "trigger_disk";
+    if !host.profile.spawn.round_triggers || !outside && classname != "trigger_radius" {
         return Ok(None);
     }
     let key = |k: &str| -> Result<f32, ErrorKind> {
@@ -434,22 +435,20 @@ fn round_trigger(
                 ))
             })
     };
-    // rodata 0x815ebd0: a disk's radius grows by 64; 0xc7c35000 is -100000.
+    // rodata 0x815ebd0: a disk's box is its radius and 64; 0xc7c35000 is -100000.
     const DISK_GROW: f32 = 64.0;
     const DISK_HALF_HEIGHT: f32 = 100_000.0;
-    let (r, lo, hi) = match classname {
-        "trigger_radius" => {
-            let r = key("radius")?;
-            (r, 0.0, key("height")?)
-        }
-        "trigger_disk" => {
-            let r = key("radius")? + DISK_GROW;
-            (r, -DISK_HALF_HEIGHT, DISK_HALF_HEIGHT)
-        }
-        _ => return Ok(None),
+    let radius = key("radius")?;
+    let (r, lo, hi) = if outside {
+        (radius + DISK_GROW, -DISK_HALF_HEIGHT, DISK_HALF_HEIGHT)
+    } else {
+        (radius, 0.0, key("height")?)
     };
     let shape = crate::game::trigger::TriggerShape::boxed([-r, -r, lo], [r, r, hi]);
-    Ok(Some((shape, crate::game::trigger::Round { radius: r })))
+    Ok(Some((
+        shape,
+        crate::game::trigger::Round { radius, outside },
+    )))
 }
 
 /// `G_SpawnTurret`'s sound aliases off the `weaponinfo` weapon file, in its order: two on CoD1
