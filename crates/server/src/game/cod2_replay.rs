@@ -375,7 +375,15 @@ pub(crate) struct Drive {
 }
 
 impl Drive {
-    pub fn new(level: Cod2Level) -> Drive {
+    pub fn load(fs: Rc<Pk3Fs>, map: &str, gametype: &str, set: &[(&str, &str)]) -> Drive {
+        // Without `developer 1` in `set`, the server's default: a runtime error ends only its
+        // instruction (still listed in `aborts`), as retail's does.
+        let mut cvars = crate::cvars::Cvars::new();
+        for (k, v) in set {
+            cvars.set(k, v);
+        }
+        let level = Cod2Level::load(fs, map, gametype, cvars, 0)
+            .unwrap_or_else(|e| panic!("{map} {gametype}: {e:#}"));
         Drive {
             level,
             now: 0,
@@ -386,18 +394,6 @@ impl Drive {
             buttons: [0; 2],
             pick: [0; 2],
         }
-    }
-
-    pub fn load(fs: Rc<Pk3Fs>, map: &str, gametype: &str, set: &[(&str, &str)]) -> Drive {
-        // `developer 0`, the server's default: a runtime error ends only
-        // its instruction (still listed in `aborts`), as retail's does.
-        let mut cvars = crate::cvars::Cvars::new();
-        for (k, v) in set {
-            cvars.set(k, v);
-        }
-        let level = Cod2Level::load(fs, map, gametype, cvars, 0)
-            .unwrap_or_else(|e| panic!("{map} {gametype}: {e:#}"));
-        Drive::new(level)
     }
 
     pub fn frame(&mut self) {
