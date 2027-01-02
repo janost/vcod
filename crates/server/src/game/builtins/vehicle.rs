@@ -313,8 +313,9 @@ fn guns(host: &GameHost, recv: Recv) -> Result<crate::game::vehicle::Guns, Error
     Ok(host.vehicles.live[&id].guns)
 }
 
-/// `getDismountSpot()` (0x903c6): the dismount search from the vehicle's
-/// own origin; the origin when it finds nothing.
+/// `getDismountSpot()` (0x903c6): the dismount search from the vehicle's own origin; the origin when
+/// it finds nothing. On purpose it passes the vehicle, where retail passes client 0's alone
+/// (coduo-vehicles.md 11.2).
 fn get_dismount_spot(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let origin = host.vec_field(cx, id, "origin").to_array();
