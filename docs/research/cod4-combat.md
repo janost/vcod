@@ -1303,7 +1303,10 @@ handler 0x11 and a think 100 ms on (0x809088c..0x80908ac), `FinishSpawningItem`
 (0x8090df6): with `spawnflags` 1 it hangs where it is; else it is swept 4096
 down, again from 15 lower when that starts solid, and freed with a print when
 that does too; its ground is what it met, its angles the surface's with 90 more
-roll. VERIFIED (the instructions). Every stock map's are `oldschool_pickup`s with
+roll. VERIFIED (the instructions). The map pass asks for an item behind
+`weapon_` alone (0x80c85f5..0x80c8603); an `item_health*` block matches none of
+the table and stays a plain entity (0x80c8609..0x80c8859). VERIFIED (the
+instructions). Every stock map's are `oldschool_pickup`s with
 `spawnflags` 3 (VERIFIED, the entity strings), which `_oldschool.gsc` deletes
 outside old school mode; in it the script does the rest: the start ammo, the
 effect, the wait, another `spawn`.
@@ -2125,7 +2128,12 @@ inherits them. `client->buttons` (+0x3088) is then set from the session's
 last cmd (0x80a7e2a). `ClientConnect` (0x80a83d4) memsets the whole client
 (0x80a8453) and his `clientInfo_t` but its anim tree (0x4cc bytes,
 0x80a8473..0x80a849d); a spawn leaves the `clientInfo_t` alone. VERIFIED
-(the instructions). vcod: `Player4::respawned`,
+(the instructions). The session is +0x2f64, 0x110 bytes (0x80a7cce): the
+speed scale (+0x2ffc, 1 from the connect, 0x80a853c) and the client state's
+`perks` (+0x3064) live in it, so both outlast the life, while `ps.perks`
+(+0x5fc) goes. `setPerk` and `clearPerks` write both words (0x80ad509,
+0x80ad51f, 0x80ad464, 0x80ad474). VERIFIED (the instructions; a dead player's
+17408 and a spectator's 0.95 in a recording off retail's server). vcod: `Player4::respawned`,
 `Cod4ClientState::spawned`, `combat::Life4` and `combat::Body4State`.
 
 #### 10.2.4 Script models

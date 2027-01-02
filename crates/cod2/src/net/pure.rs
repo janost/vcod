@@ -6,37 +6,17 @@ use vcod_common::net::download::checksum_list;
 pub use vcod_common::pak_checksum::{iwd_cp_command as cp_command, verify_iwd_cp as verify_cp};
 use vcod_common::pk3::Pk3Fs;
 
-/// `sv_iwds`: the unkeyed checksums of the server's non-localized iwds,
-/// `None` when the server is not pure (the list is empty or absent).
-pub fn loaded_iwds(systeminfo: &str) -> Option<Vec<i32>> {
-    let sums = checksum_list(systeminfo, "sv_iwds");
-    (!sums.is_empty()).then_some(sums)
-}
-
 /// The `cp` to queue once the level's files are read (after `CL_InitCGame` on retail): the
 /// referenced non-localized iwds keyed with the gamestate's `checksum_feed`. Under a pure
 /// `systeminfo` only the iwds it lists count: the server refuses a sum it did not load (11.4).
 pub fn pure_command(fs: &Pk3Fs, checksum_feed: i32, systeminfo: &str) -> String {
-    let allowed = loaded_iwds(systeminfo);
+    let listed = checksum_list(systeminfo, "sv_iwds");
     let sums: Vec<i32> = fs
         .referenced_paks()
         .into_iter()
         .filter(|p| !p.localized)
-        .filter(|p| allowed.as_ref().is_none_or(|a| a.contains(&p.checksum)))
+        .filter(|p| listed.is_empty() || listed.contains(&p.checksum))
         .map(|p| p.pure_checksum(checksum_feed))
         .collect();
     cp_command(&sums, checksum_feed)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sv_iwds_reads_signed_sums() {
-        let si = "\\sv_iwds\\-12 34 \\sv_pure\\1";
-        assert_eq!(loaded_iwds(si), Some(vec![-12, 34]));
-        assert_eq!(loaded_iwds("\\sv_iwds\\\\sv_pure\\0"), None);
-        assert_eq!(loaded_iwds("\\sv_pure\\0"), None);
-    }
 }

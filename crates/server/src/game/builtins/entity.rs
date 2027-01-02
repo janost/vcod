@@ -561,8 +561,15 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
         let r = super::args::float(cx, Some(r), USAGE)?;
         let h = super::args::float(cx, Some(h), USAGE)?;
         let shape = TriggerShape::boxed([-r, -r, 0.0], [r, r, h]);
-        host.triggers
-            .register_round(id, shape, MULTIPLE_DEFAULT_WAIT_MS, Round { radius: r });
+        host.triggers.register_round(
+            id,
+            shape,
+            MULTIPLE_DEFAULT_WAIT_MS,
+            Round {
+                radius: r,
+                outside: false,
+            },
+        );
         crate::game::trigger::link(host, cx, id, flags);
     } else if let Some(kind) = (host.profile.trigger_kind)(&name) {
         let pairs = [("spawnflags".to_string(), flags.to_string())];
@@ -588,6 +595,11 @@ pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> 
     }
     let death = cx.intern_exact("death");
     cx.notify(Target::Entity(id), death, vec![Value::Entity(id)]);
+    for slot in 0..host.clients.len() {
+        if host.clients[slot].life.linked_to == Some(id) {
+            super::super::link::release_client(host, cx, slot);
+        }
+    }
     unlink_and_free(host, id);
     Ok(Value::Undefined)
 }
@@ -600,6 +612,9 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
     if let Some(e) = host.ents.get_mut(id).filter(|_| !client) {
         e.unlinked = true;
+        if let Some(i) = &mut e.item {
+            i.deleted = true;
+        }
         host.area.unlink(id.0);
     }
     host.unlink_world_copy(id);
@@ -914,8 +929,12 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     };
     let tag = tag.as_deref();
     match ClientSlot::of_entity(&host.ents, child) {
-        Some(slot) => super::super::link::link_client(host, cx, child, parent, tag, offset)
-            .map(|l| host.client_link_ops.push((slot.index(), LinkOp::Link(l)))),
+        Some(slot) => {
+            super::super::link::link_client(host, cx, child, parent, tag, offset).map(|l| {
+                host.clients[slot.index()].life.linked_to = Some(parent);
+                host.client_link_ops.push((slot.index(), LinkOp::Link(l)));
+            })
+        }
         None => super::super::link::link(host, cx, child, parent, tag, offset),
     }
     .map(|()| Value::Undefined)
@@ -925,9 +944,10 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
 /// `self unlink()` (0x5d594), `G_EntUnlink`: the entity stays where the link
 /// last put it. A no-op on an unlinked entity: `G_EntUnlink` does nothing
 /// without a link record.
-pub fn unlink(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+pub fn unlink(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if let Some(slot) = ClientSlot::of_entity(&host.ents, id) {
+        super::super::link::release_client(host, cx, slot.index());
         host.client_link_ops.push((slot.index(), LinkOp::Unlink));
     } else {
         super::super::link::unlink(host, id);
@@ -1681,6 +1701,39 @@ mod tests {
                 }
             });
         }
+    }
+
+    /// Retail CoD2 on a copied map (cod2-gsc-diff.md 5.2.0): a disk of 200 and a man 15 wide.
+    #[test]
+    fn a_disk_is_touched_from_outside_its_circle() {
+        use crate::game::profile::COD2;
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = GameHost::new(&COD2, vec![String::new(); 2048]);
+        vm.with_cx(|cx| {
+            let player = host.ents.spawn_client(cx, 0, None).unwrap();
+            // How far off, whether he touches it and whether the touch notifies.
+            for (off, touch, notifies) in [
+                (0, 0, false),
+                (214, 0, false),
+                (215, 1, true),
+                (290, 1, true),
+                (320, 1, false),
+            ] {
+                let lump = format!(
+                    "{{\n\"classname\" \"worldspawn\"\n}}\n\
+                     {{\n\"classname\" \"trigger_disk\"\n\"origin\" \"{off} 0 3000\"\n\
+                     \"radius\" \"200\"\n}}\n"
+                );
+                crate::game::spawn::spawn_entities_from_string(&mut host, cx, &lump).unwrap();
+                let (disk, _) = host.triggers.iter().next().unwrap();
+                let of = Some(Target::Entity(player));
+                let got = is_touching(&mut host, cx, of, &[Value::Entity(disk)]);
+                assert_eq!(got, Ok(Value::Int(touch)), "{off} off");
+                let fires = crate::game::trigger::touched(&mut host, cx, 0, [0.0; 3]);
+                assert_eq!(fires.contains(&disk), notifies, "{off} off, the notify");
+                host.free_entity(disk);
+            }
+        });
     }
 
     /// mp_hurtgen's minefield `*2` is an L of brushes.

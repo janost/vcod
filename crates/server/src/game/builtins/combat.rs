@@ -274,13 +274,6 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         Some(m) if defs.mod_flagged.contains(&m) => 0x80 | m,
         _ => defs.weapon_named(&weapon).map_or(0, |i| i as i32),
     };
-    let origin_atom = cx.intern_folded("origin");
-    let origin = match host.get_field(cx, victim, origin_atom) {
-        // UO's raises it at `vec3_origin` (0x6a819).
-        _ if host.profile.combat.obituary_at_origin => [0.0; 3],
-        Value::Vector(v) => v,
-        _ => [0.0; 3],
-    };
     host.add_temp_entity(
         cx,
         TempEntity {
@@ -290,7 +283,7 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
             other: victim.0,
             attacker,
             weapon: 0,
-            origin,
+            origin: [0.0; 3],
             client_num: 0,
             scale: 0,
             scope: Scope::Broadcast,
@@ -1849,7 +1842,7 @@ mod tests {
             assert_eq!(te.parm, 12, "m1carbine_mp is configstring 7's index 12");
             assert_eq!(te.other, 3);
             assert_eq!(te.attacker, 5);
-            assert_eq!(te.origin, [10.0, 20.0, 30.0]);
+            assert_eq!(te.origin, [0.0; 3], "not at the victim");
             assert_eq!(te.scope, Scope::Broadcast);
 
             let a = args("MOD_HEAD_SHOT", cx);

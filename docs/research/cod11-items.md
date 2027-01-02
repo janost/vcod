@@ -1047,7 +1047,7 @@ taken or freed ends or parks without an error.
 | the 32-slot ring (1.5b's and UO's `g_maxDroppedWeapons`, `coduo-diff.md` 12.1) | `item::DropRing` |
 | `G_RunItem`, `G_BounceItem` | `item::run_items`, `run_flight` |
 | script `spawn` of a `bg_itemlist` classname | `item::spawn_in_place`, which leaves it to fall as section 14 measures |
-| `FinishSpawningItem` | CoD1: `spawn::finish_spawning_item`, the item's think 200 ms after the load (14.9); CoD2 and CoD4: `spawn::drop_item_to_floor`, inline in `spawn_entities_from_string` |
+| `FinishSpawningItem` | `spawn::finish_spawning_item`, the item's think after the load (14.9; CoD2's, cod2-combat.md 6.3.2); CoD4's weapons: `cod4::item::finish_spawning` |
 
 A swap's drop is launched as `Drop_Weapon` launches one and then placed
 exactly where the replaced item lay (`DropAt::Swap`), never landing, so its

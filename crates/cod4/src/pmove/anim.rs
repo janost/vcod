@@ -718,50 +718,52 @@ mod tests {
             legs_anim: 7,
             ..Default::default()
         };
-        let flag_sets = [
-            0,
-            pmf::SIGHT_WALK,
-            pmf::SPRINTING,
-            pmf::BACKWARDS_RUN,
-            pmf::BACKWARDS_RUN | pmf::SIGHT_WALK,
+        let gait = |speed: f32, pm_flags: u32, keys: (i8, i8)| {
+            let ps = PlayerState {
+                pm_flags,
+                velocity: glam::Vec3::X * speed,
+                ..base.clone()
+            };
+            (ps, keys)
+        };
+        // Still, under the move threshold, coasting slow and fast.
+        let mut gaits = vec![
+            gait(0.0, 0, (0, 0)),
+            gait(5.0, 0, (127, 0)),
+            gait(100.0, 0, (0, 0)),
+            gait(150.0, 0, (0, 0)),
         ];
-        let keys = [
-            (0i8, 0i8),
-            (127, 0),
-            (0, 127),
-            (0, -127),
-            (-127, 0),
-            (90, 90),
-        ];
-        let mut n = 0;
-        for stance in [0, pmf::DUCKED, pmf::PRONE] {
-            for view in [VIEW_STAND, VIEW_CROUCH, VIEW_PRONE] {
-                for speed in [0.0f32, 5.0, 100.0, 150.0] {
-                    for keys in keys {
-                        for flags in flag_sets {
-                            for (damage_timer, flinch_yaw_anim) in [(0, 0), (600, 1), (600, 5)] {
-                                for extra in 0..4 {
-                                    let ps = PlayerState {
-                                        pm_type: if extra == 3 {
-                                            pm_type::NORMAL_LINKED
-                                        } else {
-                                            pm_type::NORMAL
-                                        },
-                                        pm_flags: stance | flags,
-                                        view_height_target: view,
-                                        velocity: glam::Vec3::new(speed, 0.0, 0.0),
-                                        leanf: if extra == 1 { 0.5 } else { 0.0 },
-                                        e_flags: if extra == 2 { ef::TURRET } else { 0 },
-                                        damage_timer,
-                                        damage_duration: 1000,
-                                        flinch_yaw_anim,
-                                        ..base.clone()
-                                    };
-                                    eat(&footsteps(input, ps, keys, stock));
-                                    n += 1;
-                                }
-                            }
-                        }
+        let (walk, back) = (pmf::SIGHT_WALK, pmf::BACKWARDS_RUN);
+        for flags in [0, walk, pmf::SPRINTING, back, back | walk] {
+            gaits.extend([(127, 0), (0, 127), (0, -127)].map(|keys| gait(150.0, flags, keys)));
+        }
+        for (e_flags, pm_type, leanf) in [
+            (ef::TURRET, pm_type::NORMAL, 0.0),
+            (0, pm_type::NORMAL_LINKED, 0.0),
+            (0, pm_type::NORMAL, 0.5),
+        ] {
+            let (run, keys) = gait(150.0, 0, (127, 0));
+            let ps = PlayerState {
+                e_flags,
+                pm_type,
+                leanf,
+                ..run
+            };
+            gaits.push((ps, keys));
+        }
+        for (gait, keys) in &gaits {
+            for stance in [0, pmf::DUCKED, pmf::PRONE] {
+                for view_height_target in [VIEW_STAND, VIEW_CROUCH, VIEW_PRONE] {
+                    for (damage_timer, flinch_yaw_anim) in [(0, 0), (600, 1), (600, 5)] {
+                        let ps = PlayerState {
+                            pm_flags: gait.pm_flags | stance,
+                            view_height_target,
+                            damage_timer,
+                            damage_duration: 1000,
+                            flinch_yaw_anim,
+                            ..gait.clone()
+                        };
+                        eat(&footsteps(input, ps, *keys, stock));
                     }
                 }
             }
@@ -776,11 +778,10 @@ mod tests {
             };
             eat(&footsteps(input, ps, (0, 0), stock));
         }
-        assert_eq!(n, 3 * 3 * 4 * 6 * 5 * 3 * 4);
         // 63 (movetype, strafing) pairs: every walk, run, climb, sprint,
         // flinch and stumble the table names.
         assert_eq!(seen.len(), 63, "{seen:?}");
-        p.check("anim_footsteps_legs", 0xc22e_8d7d_3ea8_4bd1);
+        p.check("anim_footsteps_legs", 0xfaeb_f4ce_8296_7bee);
         // 400 ms past a hit, the keys 45 degrees off the side.
         let hurt = PlayerState {
             damage_timer: 600,

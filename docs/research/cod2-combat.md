@@ -1173,6 +1173,13 @@ Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
     item (`G_SetOrigin`, the angles turned onto the face with the weapon's
     90 of roll, 0x810773a, the ground entity); otherwise, or in
     `CONTENTS_NODROP`, it frees it.
+- A flying item is linked on each frame (`SV_LinkEntity` 0x809c63a, called at
+  0x810812b), as on 1.1. But none deleted in the air comes back on the wire:
+  `Scr_Delete` (0x8111ea2) calls `G_FreeEntity` itself (0x8111f0a), which
+  unlinks the item (0x809c596, called at 0x811ee88) and clears its whole
+  record, touch and use included (`memset` of 0x230 bytes, 0x811ef1c). CoD1
+  frees it 100 ms later (cod11-gsc-object-model.md 14). VERIFIED (the
+  instructions).
 - vcod: `game::item::run_ahead`, the step CoD2 and CoD4 share. CoD2
   stores the lerp's end, the slide's `1 - dot` and the move before the
   times 20; 1.7 keeps them on the stack (cod4-combat.md 6.1).
@@ -1445,16 +1452,23 @@ VERIFIED live:
 | 40 under the floor | gone within a frame |
 | `item_health_small` not registered at the start | `game tried to register the item 'Small Health' after initialization finished` |
 
-A map's own `weapon_*` entity takes the same lookup (0x811aa7a) and drops to
-the floor 100 ms into the level (`FinishSpawningItem`, 0x8106a90). VERIFIED
-(the instructions). No stock map has one. VERIFIED (the entity strings).
+A map's own `weapon_*` or `item_health_*` entity takes the same lookup
+(0x811aa7a). While the level's entities spawn `G_SpawnItem` sets its angles and
+a think 100 ms on, and links nothing (0x81074ca..0x81074fe). The think is
+`FinishSpawningItem` (0x8106a90), CoD1's (`cod11-items.md` 14.9) but for the
+trace: with `spawnflags` 1 the item is linked where it stands, its ground the 0
+of `G_Spawn` (0x8106aad..0x8106ac6); else its box is swept 4096 down
+(0x815a42c) under its `clipmask` or 0x491 (0x810847a), again from 15 lower
+(0x815a430) when that starts solid, and it is printed and freed when that does
+too (0x8106ce4). VERIFIED (the instructions). No stock map has one. VERIFIED
+(the entity strings).
 `Touch_Item` (0x8105cac) frees any item that was taken, a placed one too, on
 the spot (`G_FreeEntity` at 0x8105feb). VERIFIED (the instructions).
 
 vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
-map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
-once. The health items' rows are registered, refused past the start and named
-in configstring 8; taking one is 6.3.3. Gates `game::cod2_movers_ab` (the gun's rows from its
+map's entity, `item::spawn_in_place` the rest for a script's and
+`spawn::finish_spawning_item` for a map's. The health items' rows are registered,
+refused past the start and named in configstring 8; taking one is 6.3.3. Gates `game::cod2_movers_ab` (the gun's rows from its
 fall to the end), `game::cod2_pickup_ab` (hung with flags 1, taken with the
 use key) and `game::cod2_gaps` (the names and the errors).
 
@@ -1920,7 +1934,9 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   `(int)vectoyaw(vDir) - (int)viewYaw` (the yaw wrapped into 0..360): two
   truncations and an int subtraction. The Mac build subtracts in float.
   VERIFIED, the lnxded decompile and the captures (181 where the float
-  subtraction gives 180).
+  subtraction gives 180). A suicide runs `player_die` alone and leaves the
+  flinch and the damage timer as they were. VERIFIED (a recording off retail's
+  server: 0 after one).
 - `Player_UpdateLookAtEntity` (Mac 0x1cd1d4) clears `pm_flags` 0x300000,
   then traces 15000 units (rodata 0x326400) along the view under mask
   0x22802801. A playing body met there sets 0x100000 for a teammate

@@ -124,7 +124,7 @@ impl Cod4Server {
         self.send_oob_all(State::Connected, "fastrestart");
         // `G_ShutdownGame` and `G_InitGame` both run, so the log reads the
         // pair as at a map change.
-        self.shutdown_game_log();
+        self.shutdown_game_log(super::gamelog::SHUTDOWN);
         let mut old = self.game.level.take().unwrap();
         let persist = old.rt.host.save_persist;
         let carry = crate::game::script::Carry {
@@ -141,7 +141,8 @@ impl Cod4Server {
             .collect();
         drop(old);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
-        self.game.server_id = crate::engine::conn::restart_server_id(self.game.server_id);
+        self.game.server_id =
+            crate::engine::conn::restart_server_id(self.game.server_id as u8).into();
         let (map, gametype) = (self.game.cfg.map.clone(), self.game.cfg.gametype.clone());
         let seed = self.game_seed();
         self.game.cvars = cvars;
@@ -149,8 +150,7 @@ impl Cod4Server {
         self.game
             .cvars
             .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
-        let info = self.game.cvars().serverinfo().to_string();
-        self.init_game_log(&info, self.core.sv_time_ms);
+        self.init_game_log();
         // A copy, so that a load that fails leaves the table.
         let cvars = self.game.cvars.clone();
         let mut level = crate::game::cod4::level::Cod4Level::load_with(
@@ -176,6 +176,7 @@ impl Cod4Server {
         let frames = crate::tick_profile::phase("console/restart frames");
         for _ in 0..SPAWN_FRAMES {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
+            level.rt.script_lag_ms += SPAWN_FRAME_MS - level.frame_ms();
             level.rt.host.test_clients.svs_time_ms = self.core.sv_time_ms;
             level.run_frame(self.core.sv_time_ms);
         }

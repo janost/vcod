@@ -843,7 +843,7 @@ fn serve<S: Game>(
                 heap_mb()
             );
             jemalloc_dump();
-            let gametype = S::Module::cvar(&sv, "g_gametype").to_string();
+            let gametype = sv.game.dvars().get("g_gametype").to_string();
             mark(map, &gametype, Some(log_at));
             if levels > gametypes.len() {
                 // Back to the first: the rotation ran round.

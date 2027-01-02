@@ -145,7 +145,7 @@ impl Server {
             self.systeminfo_v6().as_deref(),
             p,
         );
-        self.core.sent_configstrings = self.core.configstrings.clone();
+        self.sync_sent_configstrings();
     }
 
     pub fn protocol(&self) -> &'static Cod1Wire {
@@ -343,7 +343,7 @@ impl Server {
             vcod_common::rng::xorshift(&mut self.game.module.level_seed) | 1;
         // `SV_MapRestart`'s `G_ShutdownGame(1)`: the running level's log
         // closes ahead of the new one's `G_InitGame`.
-        self.close_game_log(if restart {
+        self.shutdown_game_log(if restart {
             crate::engine::gamelog::RESTART
         } else {
             crate::engine::gamelog::SHUTDOWN
@@ -389,7 +389,7 @@ impl Server {
         let mut info = rt.cvars().serverinfo();
         info.set("sv_pure", u8::from(self.game.paks.pure));
         let info = info.to_string();
-        self.game
+        self.core
             .game_log
             .init(rt.cvars(), &game, &info, self.core.sv_time_ms);
         self.game.module.script = Some(rt);

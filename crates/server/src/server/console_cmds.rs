@@ -521,7 +521,7 @@ impl Server {
         if let Some(rt) = self.game.module.script.as_ref() {
             self.game.shutdown_log = rt.script_log().to_vec();
         }
-        self.shutdown_game_log();
+        self.shutdown_game_log(crate::engine::gamelog::SHUTDOWN);
         let now = self.svs_time_ms();
         let beats = self.core.masters.shutdown(self.game.dedicated, now);
         self.core.outbox.extend(beats);
@@ -535,30 +535,6 @@ impl Server {
         self.game.module.pending_explosions.clear();
         self.game.module.weapon_changes.clear();
         self.game.killed = true;
-    }
-
-    /// The level's `G_LogPrintf` lines since the last call into the file.
-    pub(crate) fn drain_game_log(&mut self) {
-        if let Some(rt) = self.game.module.script.as_mut() {
-            let lines = std::mem::take(&mut rt.host.game_log);
-            self.game.game_log.write(lines);
-        }
-    }
-
-    /// `G_ShutdownGame`: the level's last lines, `ShutdownGame:` and the
-    /// separator at its last `level.time`, the file closed.
-    pub(super) fn shutdown_game_log(&mut self) {
-        self.close_game_log(crate::engine::gamelog::SHUTDOWN);
-    }
-
-    /// [`Self::shutdown_game_log`] with `word`: 1.1's `G_ShutdownGame(1)`
-    /// writes `RestartGame:` (VERIFIED live, cod11-map-cycle.md 9).
-    pub(super) fn close_game_log(&mut self, word: &str) {
-        let (lines, at) = match self.game.module.script.as_mut() {
-            Some(rt) => (std::mem::take(&mut rt.host.game_log), rt.host.level_time_ms),
-            None => (Vec::new(), self.core.sv_time_ms),
-        };
-        self.game.game_log.shutdown(lines, at, word);
     }
 
     /// `sv_cheats`, which only `SV_Map_f` writes: into systeminfo on the

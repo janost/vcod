@@ -715,7 +715,10 @@ fn cod4_damage_survives_the_time_limit_restarted() {
         return;
     }
     assert!(levels.len() >= 2, "no restart: {levels:?}");
-    assert_eq!(levels[1], crate::engine::conn::restart_server_id(levels[0]));
+    assert_eq!(
+        levels[1],
+        i32::from(crate::engine::conn::restart_server_id(levels[0] as u8))
+    );
 }
 
 /// `g_antilag` on every shot; `combat_ab` and `capture_ab` fire with no lag.

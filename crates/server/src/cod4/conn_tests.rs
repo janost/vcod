@@ -181,7 +181,7 @@ fn a_primed_clients_first_cmd_is_its_last_thought() {
     let c = sv.core.clients[0].as_mut().unwrap();
     c.state = State::Primed;
     assert!(c.link.reads_under(sv.game.server_id as u8, t0));
-    sv.game.server_id = crate::engine::conn::restart_server_id(sv.game.server_id);
+    sv.game.server_id = crate::engine::conn::restart_server_id(sv.game.server_id as u8).into();
     sv.handle_packet(p.addr, &p.packet(t0), now);
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!(c.state, State::Active, "under the id before a restart");

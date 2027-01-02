@@ -490,7 +490,7 @@ fn registered_bits(count: usize) -> String {
 
 /// A map's `weapon_<name>`: the spawn pass registers the weapon in lump order, ahead of the
 /// scripts' precaches (mp_crash's eight pickups open the capture's weapon list), and
-/// `FinishSpawningItem` places the item 100 ms on (0x809089e).
+/// `FinishSpawningItem` places the item.
 pub fn place_weapon(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -500,7 +500,7 @@ pub fn place_weapon(
 ) -> Result<(), ErrorKind> {
     if let Some(index) = weapon_index(host, name)?.filter(|&i| i > 0) {
         let it = spawn_item(host, cx, id, index, spawnflags & 1 != 0);
-        let at = host.level_time_ms + 100;
+        let at = host.level_time_ms + host.profile.items.finish_spawning_ms;
         host.cod4_mut().placing.push((at, it));
     }
     Ok(())

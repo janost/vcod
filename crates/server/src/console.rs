@@ -1,23 +1,8 @@
-//! What the server consoles print and count alike: `Info_Print`, CoD1's
-//! `sv_serverid`s and its `sv_mapRotation` walk (docs/research/cod11-map-cycle.md
-//! sections 3 to 5; docs/research/cod11-server-handshake.md, "rcon").
+//! What every server console prints, `Info_Print`, and CoD1's `sv_mapRotation`
+//! walk (docs/research/cod11-map-cycle.md section 5;
+//! docs/research/cod11-server-handshake.md, "rcon").
 
 use std::collections::VecDeque;
-
-/// `sv_serverid` after a map load: the high nibble climbs by one and skips
-/// zero on wrap, the low nibble (restarts) is kept (doc 3, step 16).
-pub fn next_map_id(id: u8) -> u8 {
-    let mut n = id.wrapping_add(0x10);
-    if n & 0xf0 == 0 {
-        n = n.wrapping_add(0x10);
-    }
-    n
-}
-
-/// `sv_serverid` after a restart: only the low nibble climbs (doc 4, step 5).
-pub fn next_restart_id(id: u8) -> u8 {
-    (id & 0xf0) | (id.wrapping_add(1) & 0x0f)
-}
 
 /// `Info_Print`: one line per pair, the key padded to 20 columns and not
 /// cut when longer.
@@ -92,19 +77,6 @@ pub type Console = VecDeque<String>;
 mod tests {
     use super::*;
     use crate::engine::rotation::Keywords::Base;
-
-    #[test]
-    fn a_map_id_bumps_the_high_nibble_and_skips_zero() {
-        assert_eq!(next_map_id(0x10), 0x20);
-        assert_eq!(next_map_id(0x13), 0x23); // restarts in the low nibble survive
-        assert_eq!(next_map_id(0xf0), 0x10); // 0xf0 + 0x10 wraps to 0x00, then +0x10
-    }
-
-    #[test]
-    fn a_restart_id_bumps_only_the_low_nibble() {
-        assert_eq!(next_restart_id(0x10), 0x11);
-        assert_eq!(next_restart_id(0x1f), 0x10);
-    }
 
     #[test]
     fn map_rotate_consumes_one_map_per_call_and_wraps() {

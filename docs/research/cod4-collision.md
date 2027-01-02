@@ -1881,6 +1881,10 @@ it blocks once it ends within its box grown by 1, short of it or not.
     top 0.5), with `hitCharacters` 0 as well; 1.5 short, 15.5 aside or 1.5
     over, clear. `bulletTrace` 0.999074, 0.449583 and 0.84833 where a
     client's reads them. `sightTracePassed` 1 on every row.
+- Past `BodyEnd` the script traces pass the clone as rounds do:
+  `bulletTrace` straight down over a corpse 5 s after the death, without
+  `hitCharacters`, gave the ground under it (`cod4_lnxded`, mp_crash, sab).
+  VERIFIED live.
 - Rounds and the knife meet a clone too: 3.4.1.8.
 
 #### 3.4.1.8 Rounds and the knife into a clone

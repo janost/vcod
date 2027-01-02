@@ -561,7 +561,8 @@ vcod works these through `frontend/listbox.rs` (`ListRule::Cod4`). Its own: the 
 - The dark colour is the colour's red, green and blue times `ui_borderLowLightScale` (registered at 0x5425e4; 0.35), its alpha kept. VERIFIED (the instructions; 1.7's console log and pictures: 89 beside 31).
 - The stock menus use 1, 5 and 6 only: 5 and 6 in the summary, unlock and challenge popups, 1 in the lists, the quick messages and the create-a-class popups, and as the frame of 34 popups' own windows. The team, class and options pages have none. VERIFIED (the walk).
 - VERIFIED beside 1.7: 12 front-end menus, and in a game the menus of a demo off `cod4_lnxded`, whose script opens them in turn (1.7 opens a script's menus in a demo).
-- The map lists brighten their border while the pointer is on them (`mouseEnter`'s `setitemcolor maplist bordercolor`, 0.15 to 0.55). vcod does not run `setitemcolor`.
+- The map lists brighten their border while the pointer is on them (`mouseEnter`'s `setitemcolor maplist bordercolor`, 0.15 to 0.55).
+- `Script_SetItemColor` (`iw3mp.exe` 0x54bfa0) reads an item, a part and four numbers, and does nothing when one is missing. It stores the colour in every item of the menu with that name or group (0x54bbe0, 0x54bcb0; no case): `backcolor` at +0x68, `forecolor` at +0x58 with `dynamicFlags` 0x10000, or `bordercolor` at +0x78. VERIFIED (the instructions). So `muteplayer`'s own `setitemcolor maplist` and the `fadebox` of `main_controls` and `main_options`, items those menus lack, change nothing.
 - vcod: `cod4_menu::frame`. It draws a menu's own border and not its fill, which has alpha 0 in every stock menu but `connect`.
 
 ## 13. The prematch

@@ -217,9 +217,6 @@ pub struct CombatRules {
     pub damage_notify_six_args: bool,
     /// `obituary()` writes nothing under `sv_obituary 0` (UO's).
     pub obituary_cvar: bool,
-    /// `obituary()` raises its event at `vec3_origin` (UO's 0x6a819), not
-    /// at the victim's origin.
-    pub obituary_at_origin: bool,
     /// `radiusDamage()` takes an attacker and an inflictor after its four
     /// arguments (UO's 0x6c229, coduo-vehicles.md 11.2).
     pub radius_damage_attacker_args: bool,
@@ -312,6 +309,9 @@ pub struct ItemRules {
     /// The evicted drop is freed in the launch, not by a think at the next
     /// millisecond (CoD2, cod2-combat.md 6.3).
     pub drop_ring_free_now: bool,
+    /// What `FinishSpawningItem` waits after the load's `G_SpawnItem` (1.1d 0x4e7dc, CoD2
+    /// 0x81074f2, CoD4 0x809089e).
+    pub finish_spawning_ms: i32,
 }
 
 /// [`SpawnRules::weapon_pickup`]'s spawn: the entity, the weapon and its `spawnflags`.
@@ -537,6 +537,7 @@ const fn cod1(
             drop_ring_by_number: v1,
             drop_ring_farthest: !v1,
             drop_ring_free_now: false,
+            finish_spawning_ms: 200,
         },
         votes: if v1 {
             VoteRules::COD1
@@ -584,7 +585,6 @@ const fn cod1(
             damage_trigger_uo_means: uo,
             damage_notify_six_args: uo,
             obituary_cvar: uo,
-            obituary_at_origin: uo,
             radius_damage_attacker_args: uo,
             stored_damage_dir: !v1,
             turret_heat: uo,
@@ -687,6 +687,7 @@ pub static COD2: HostProfile = HostProfile {
         drop_ring_by_number: false,
         drop_ring_farthest: true,
         drop_ring_free_now: true,
+        finish_spawning_ms: 100,
     },
     votes: VoteRules::COD2,
     print: PrintRules {
@@ -740,7 +741,6 @@ const COD2_COMBAT: CombatRules = CombatRules {
     damage_trigger_uo_means: false,
     damage_notify_six_args: false,
     obituary_cvar: false,
-    obituary_at_origin: false,
     radius_damage_attacker_args: false,
     stored_damage_dir: false,
     turret_heat: false,
@@ -806,6 +806,7 @@ pub static COD4: HostProfile = HostProfile {
         drop_ring_by_number: true,
         drop_ring_farthest: false,
         drop_ring_free_now: false,
+        finish_spawning_ms: 100,
     },
     votes: VoteRules::COD4,
     print: PrintRules {
