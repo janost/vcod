@@ -20,10 +20,6 @@ const PROBE: &str = "probe_prone";
 /// `probe_prone`'s street spot.
 const SPOT: [f32; 2] = [900.0, 1930.0];
 
-/// Snapshots whose timers may differ from retail's: tag, `commandTime`,
-/// field and why. Empty: every compared snapshot matches.
-const GAPS: &[(&str, i32, &str, &str)] = &[];
-
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     line.split_whitespace()
         .find_map(|w| w.strip_prefix(key)?.strip_prefix('='))
@@ -261,13 +257,13 @@ fn check_with(
                 s.anims[1] & 511,
                 ours_ct[3] & 511
             );
-            if r != o && !GAPS.iter().any(|g| (g.0, g.1, g.2) == (tag, s.ct, name)) {
+            if r != o {
                 bad.push(line);
             }
         }
         for (i, name) in ["legsAnim", "torsoAnim"].into_iter().enumerate() {
             let (r, o) = (s.anims[i] & 511, ours_ct[2 + i] & 511);
-            if anims && r != o && !GAPS.iter().any(|g| (g.0, g.1, g.2) == (tag, s.ct, name)) {
+            if anims && r != o {
                 bad.push(format!("{tag} ct {}: {name} retail {r} ours {o}", s.ct));
             }
         }

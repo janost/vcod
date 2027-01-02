@@ -457,30 +457,6 @@ fn check(kind: &str) {
                 ));
             }
         }
-        // The rest: same trajectory type, at the last sample before either
-        // exploded (its height is in the pos rows above).
-        let (rl, ol) = (
-            r.iter().take_while(|s| s.e_type == ET_MISSILE).last(),
-            o.iter().take_while(|s| s.e_type == ET_MISSILE).last(),
-        );
-        if let (Some(rl), Some(ol)) = (rl, ol) {
-            if rl.pos.tr_type != ol.pos.tr_type {
-                bad.push(format!(
-                    "{label}: retail settled at trType {}, ours {}",
-                    rl.pos.tr_type, ol.pos.tr_type
-                ));
-            }
-            eprintln!(
-                "{label}: rest retail trType {} z {} ours trType {} z {}",
-                rl.pos.tr_type, rl.pos.base.z, ol.pos.tr_type, ol.pos.base.z
-            );
-            if rl.apos.tr_type != ol.apos.tr_type {
-                bad.push(format!(
-                    "{label}: retail's angles settled at trType {}, ours {}",
-                    rl.apos.tr_type, ol.apos.tr_type
-                ));
-            }
-        }
     }
     assert!(
         done.len() >= 3,

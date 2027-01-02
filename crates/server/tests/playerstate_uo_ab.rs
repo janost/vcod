@@ -27,9 +27,6 @@ const SPAWN_SHAPE: &[&str] = &[
     "viewangles[2]",
 ];
 
-/// Fields vcod knowingly differs on, each with the reason.
-const GAPS: &[(&str, &str)] = &[];
-
 #[test]
 fn a_spawned_uo_player_matches_retail() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -81,7 +78,7 @@ fn a_spawned_uo_player_matches_retail() {
 
     let mut diffs = Vec::new();
     for (i, (name, r)) in retail.iter().enumerate() {
-        if SPAWN_SHAPE.contains(&name.as_str()) || GAPS.iter().any(|(g, _)| g == name) {
+        if SPAWN_SHAPE.contains(&name.as_str()) {
             continue;
         }
         // Bit 512 is the anim restart toggle, not a fact about the pose.
@@ -112,12 +109,4 @@ fn a_spawned_uo_player_matches_retail() {
         spawns.len()
     );
     assert_eq!((ours.health(), ours.max_health()), (100, 100));
-    for (name, why) in GAPS {
-        let i = PlayerState::field_index(p, name).unwrap();
-        let r = retail[i].1;
-        assert_ne!(
-            r, ours.fields[i],
-            "{name} now matches retail; drop it from GAPS ({why})"
-        );
-    }
 }

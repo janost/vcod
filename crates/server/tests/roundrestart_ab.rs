@@ -41,21 +41,6 @@ const ORDER_TOL_MS: i64 = 100;
 /// end-of-round wait.
 const TIMER_ROUND_FLOOR_MS: i32 = 60_000;
 
-/// Fields of the respawn this server gets wrong across a round restart, with
-/// why. An entry that starts matching fails.
-const RESTART_GAPS: &[(&str, &str)] = &[];
-
-/// The fields compared either side of the respawn. `RESTART_GAPS` may only
-/// name one of these, or it suppresses a comparison nothing makes.
-const RESPAWN_FIELDS: &[&str] = &[
-    "health before",
-    "health after",
-    "weapon before",
-    "weapon after",
-    "eFlags before",
-    "eFlags after",
-];
-
 /// The watched playerstate fields of one trace.
 #[derive(Clone, PartialEq, Debug)]
 struct Vitals {
@@ -107,22 +92,6 @@ fn vitals(k: &NetchanKind) -> Vitals {
             ammoclip: ammoclip.clone(),
         },
         _ => unreachable!("not a trace"),
-    }
-}
-
-/// Compares one field of the respawn against retail, unless [`RESTART_GAPS`]
-/// suppresses it, in which case the divergence itself is what is asserted,
-/// so a gap that starts matching fails and has to be deleted.
-fn compare(half: &str, what: &str, retail: i32, ours: i32) {
-    match RESTART_GAPS.iter().find(|(w, _)| *w == what) {
-        Some((_, why)) => assert_ne!(
-            retail, ours,
-            "{half}: {what} now matches retail; drop it from RESTART_GAPS ({why})"
-        ),
-        None => assert_eq!(
-            retail, ours,
-            "{half}: {what} is {retail} on retail and {ours} here"
-        ),
     }
 }
 
@@ -443,11 +412,10 @@ fn an_sd_round_restart_matches_retail() {
             ("eFlags before", rl.before.eflags, ol.before.eflags),
             ("eFlags after", rl.after.eflags, ol.after.eflags),
         ] {
-            assert!(
-                RESPAWN_FIELDS.contains(&what),
-                "{what:?} is compared but not named in RESPAWN_FIELDS"
+            assert_eq!(
+                retail_v, ours_v,
+                "{half}: {what} is {retail_v} on retail and {ours_v} here"
             );
-            compare(half, what, retail_v, ours_v);
         }
         // `setWeaponSlotClipAmmo("primary", 999)` reads back as the clip size
         // on retail.
@@ -470,13 +438,5 @@ fn an_sd_round_restart_matches_retail() {
                  the restart on retail and {ow} ms here"
             );
         }
-    }
-
-    // A gap naming a field nothing compares suppresses nothing.
-    for (what, why) in RESTART_GAPS {
-        assert!(
-            RESPAWN_FIELDS.contains(what),
-            "RESTART_GAPS names {what:?} ({why}), which no comparison reads"
-        );
     }
 }

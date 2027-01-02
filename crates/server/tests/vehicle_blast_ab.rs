@@ -34,9 +34,6 @@ struct Case {
     tag: &'static str,
     /// The weapon draws a spread (the bazooka; a thrown frag does not).
     spread: bool,
-    /// Shots whose aim is not compared (points, directions, the explode's
-    /// position), each with why; every other field still is.
-    gaps: &'static [(usize, &'static str)],
     /// How long ours runs alone before the shooter connects: retail's
     /// clock when its client joined, where the fixture carries that
     /// client's `CMDS` lines and ours replays their cmd times.
@@ -49,14 +46,11 @@ struct Case {
 /// The shooter slides down a slope until the press, and where he stops rides
 /// the split of his cmds: this capture has the client's `CMDS`, replayed on
 /// retail's clock (coduo-vehicles.md 13).
-const ROCKET_TANK_GAPS: &[(usize, &str)] = &[];
-
 const ROCKET_TANK: Case = Case {
     map: "mp_cassino",
     fixture: include_str!("fixtures/vehicles/mp_cassino-blast-tank-rocket-uo.txt"),
     tag: "uo-blasttank",
     spread: true,
-    gaps: ROCKET_TANK_GAPS,
     // The recipe's client started 18 s in and its first cmd ran at 20500.
     join_ms: 19450,
     seed: None,
@@ -66,7 +60,6 @@ const FRAG_TANK: Case = Case {
     fixture: include_str!("fixtures/vehicles/mp_cassino-blast-tank-frag-uo.txt"),
     tag: "uo-fragtank",
     spread: false,
-    gaps: &[],
     join_ms: common::PROBE_JOIN_MS,
     seed: None,
 };
@@ -76,7 +69,6 @@ const ROCKET_JEEP: Case = Case {
     fixture: include_str!("fixtures/vehicles/mp_peaks-blast-jeep-rocket-uo.txt"),
     tag: "uo-blastjeep",
     spread: true,
-    gaps: &[],
     join_ms: common::PROBE_JOIN_MS,
     // Retail's first round missed the hull, so no delta is pinned: the seed's
     // second round strikes where retail's did.
@@ -87,7 +79,6 @@ const FRAG_JEEP: Case = Case {
     fixture: include_str!("fixtures/vehicles/mp_peaks-blast-jeep-frag-uo.txt"),
     tag: "uo-fragjeep",
     spread: false,
-    gaps: &[],
     join_ms: common::PROBE_JOIN_MS,
     seed: None,
 };
@@ -277,16 +268,12 @@ fn check(c: &Case) {
         rn.len(),
         "the vehicle's notifies: retail {rn:?}, ours {on:?}"
     );
-    let gap = |k: usize| c.gaps.iter().any(|g| g.0 == k);
     for (o, r) in on.iter().zip(&rn) {
         assert_eq!(
             (o.0, o.1, &o.2, o.5, o.6),
             (r.0, r.1, &r.2, r.5, r.6),
             "shot and time, amount, means, attacker, health"
         );
-        if gap(r.0.0) {
-            continue;
-        }
         assert!(
             near(o.3, r.3, point_near),
             "point: retail {:?}, ours {:?}",
@@ -361,9 +348,6 @@ fn check(c: &Case) {
             ),
             "the explode"
         );
-        if gap(since_fire(&fires_r, *rt).0) {
-            continue;
-        }
         assert!(
             near(o.pos, r.pos, point_near),
             "explode at: retail {:?}, ours {:?}",
