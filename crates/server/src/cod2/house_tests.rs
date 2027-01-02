@@ -78,7 +78,7 @@ impl Harness {
                 .cvars_mut()
                 .add_flags(name, crate::cvars::flag::SCRIPT_SERVERINFO);
         }
-        sv.write_engine_configstrings();
+        sv.write_info_configstrings();
         Harness {
             sv,
             now,

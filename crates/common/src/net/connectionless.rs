@@ -84,6 +84,16 @@ impl Info {
         Self::default()
     }
 
+    /// `Dvar_InfoString`: the pairs in the case-folded order of their keys.
+    pub fn from_pairs_sorted(mut pairs: Vec<(&str, String)>) -> Self {
+        pairs.sort_by_key(|(k, _)| k.to_ascii_lowercase());
+        let mut info = Info::new();
+        for (k, v) in pairs {
+            info.set(k, v);
+        }
+        info
+    }
+
     /// The value loses its `\ ; "`, as in `Cvar_InfoString` (0x806fc30); an empty one leaves the
     /// key out. Retail stops with a `Com_Error` at a key that holds one. An empty key would end a
     /// reader's walk ([`info_pairs`]).

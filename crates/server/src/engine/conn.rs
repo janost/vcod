@@ -35,6 +35,13 @@ pub trait ConnGame:
     /// The one dvar table, the level's while one runs.
     fn dvars(e: &Engine<Self>) -> &Cvars;
     fn dvars_mut(e: &mut Engine<Self>) -> &mut Cvars;
+    /// Configstring 1, which is what the console's `systeminfo` prints but on CoD4.
+    fn configstring_1(e: &Engine<Self>) -> String {
+        Self::systeminfo(e)
+    }
+    /// The writes that put the mirrored dvars into their block of the table,
+    /// each into the slot the game's rule gives it.
+    fn mirror_writes(e: &Engine<Self>) -> Result<Vec<(usize, String)>, &'static str>;
     /// A write no flag holds, and what the engine keeps of it.
     fn set_dvar(e: &mut Engine<Self>, name: &str, value: &str);
     /// `type 0` of `SV_AddServerCommand`, read off a command's letter.

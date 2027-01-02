@@ -30,6 +30,7 @@ use vcod_cod4::net::wire::{Cod4Wire, EOF, Frame4, PROTOCOL_17};
 use vcod_cod4::ps_word;
 use vcod_cod4::walk::Keep;
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::connectionless::Info;
 use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
 use vcod_common::pk3::GameDir;
 use vcod_common::text::latin1_bytes;
@@ -379,6 +380,18 @@ impl conn::ConnGame for Cod4Game {
     }
     fn dvars_mut(e: &mut Cod4Server) -> &mut crate::cvars::Cvars {
         e.game.cvars_mut()
+    }
+    /// `\fs_game\\` last with `fs_game` empty (0x817417b; VERIFIED live on
+    /// all four captures).
+    fn configstring_1(e: &Cod4Server) -> String {
+        let mut s = e.systeminfo();
+        if e.game.cvars().get("fs_game").is_empty() {
+            s.push_str("\\fs_game\\\\");
+        }
+        s
+    }
+    fn mirror_writes(e: &Cod4Server) -> Result<Vec<(usize, String)>, &'static str> {
+        mirror::writes(e.game.cvars().mirrored(), &e.core.configstrings)
     }
     fn set_dvar(e: &mut Cod4Server, name: &str, value: &str) {
         e.set_cvar(name, value);
@@ -851,58 +864,12 @@ impl Cod4Server {
         self.int("sv_pure") != 0
     }
 
-    /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275), written at a
-    /// spawn, which clears their modified bits (0x8174fe4..0x8175033). The spawn emptied
-    /// every slot first (0x8174ba1..0x8174bce), so the block comes out sorted.
+    /// A spawn's engine configstrings. It emptied every slot first
+    /// (0x8174ba1..0x8174bce), so the mirror's block comes out sorted.
     fn write_engine_configstrings(&mut self) {
-        use crate::cvars::flag;
-        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
-        self.core.configstrings[1] = self.systeminfo();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
-        for i in PROTOCOL_17.cs.cvar_mirror() {
-            self.core.configstrings[i].clear();
-        }
-        match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
-            Ok(w) => {
-                for (i, v) in w {
-                    self.core.configstrings[i] = v;
-                }
-            }
-            Err(e) => log::warn!("cod4: {e}"),
-        }
-        self.game
-            .cvars_mut()
-            .take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
-    }
-
-    /// `SV_PreFrame`'s configstrings (0x8176f5d..0x8176fd4): 0 and 1 and the mirror again
-    /// when a write changed a dvar flagged 4 (or a script's 0x400), 8 or mirrored since the
-    /// last frame, only where it changed (cod4-handshake.md 2.1, 2.1.1).
-    fn refresh_info_configstrings(&mut self) {
-        use crate::cvars::flag;
-        if self
-            .game
-            .cvars_mut()
-            .take_modified_flags(flag::ANY_SERVERINFO)
-        {
-            let info = self.game.cvars().serverinfo().to_string();
-            self.set_configstring(0, info);
-        }
-        if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
-            let info = self.systeminfo();
-            self.set_configstring(1, info);
-        }
-        if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
-            match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
-                Ok(w) => {
-                    for (i, v) in w {
-                        self.set_configstring(i, v);
-                    }
-                }
-                Err(e) => log::warn!("cod4: {e}"),
-            }
-        }
+        self.write_info_configstrings();
     }
 
     /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to
@@ -940,76 +907,33 @@ impl Cod4Server {
         self.game.log.shutdown(lines, at, gamelog::SHUTDOWN);
     }
 
-    /// Configstring 1: [`Self::systeminfo_dvars`], and `\fs_game\\` last
-    /// with `fs_game` empty (0x817417b; VERIFIED live on all four
-    /// captures).
-    fn systeminfo(&self) -> String {
-        let mut s = self.systeminfo_dvars();
-        if self.game.cvars().get("fs_game").is_empty() {
-            s.push_str("\\fs_game\\\\");
-        }
-        s
-    }
-
     /// `Dvar_InfoString(8)`: the systeminfo dvars, the pure lists (none off
     /// pure), the fastfiles, `sv_serverid` and a set `fs_game`, the
     /// console's `systeminfo`.
-    fn systeminfo_dvars(&self) -> String {
-        let mut pairs: Vec<(String, String)> = oob::SYSTEMINFO
-            .iter()
-            .map(|n| (n.to_string(), self.game.cvars().get(n).to_string()))
+    fn systeminfo(&self) -> String {
+        let (live, iwds) = (self.game.cvars(), &self.game.iwds);
+        let sum = |s: &i32| format!("{s} ");
+        let mut pairs: Vec<(&str, String)> = (oob::SYSTEMINFO.iter())
+            .map(|n| (*n, live.get(n).to_string()))
             .collect();
         if self.pure() {
-            pairs.push((
-                "sv_iwds".into(),
-                self.game
-                    .iwds
-                    .sums
-                    .iter()
-                    .map(|s| format!("{s} "))
-                    .collect(),
-            ));
-            pairs.push(("sv_iwdNames".into(), self.game.iwds.names.join(" ")));
+            pairs.push(("sv_iwds", iwds.sums.iter().map(sum).collect()));
+            pairs.push(("sv_iwdNames", iwds.names.join(" ")));
         }
-        pairs.push((
-            "sv_referencedFFCheckSums".into(),
-            self.game
-                .fastfiles
-                .iter()
-                .map(|(_, s)| s.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ));
-        pairs.push((
-            "sv_referencedFFNames".into(),
-            self.game
-                .fastfiles
-                .iter()
-                .map(|(n, _)| n.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ));
-        let refs = &self.game.iwds.referenced;
-        pairs.push((
-            "sv_referencedIwdNames".into(),
-            refs.iter()
-                .map(|(n, _)| n.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ));
-        pairs.push((
-            "sv_referencedIwds".into(),
-            refs.iter().map(|(_, s)| format!("{s} ")).collect(),
-        ));
-        pairs.push(("sv_serverid".into(), self.game.server_id.to_string()));
-        pairs.push(("sv_pure".into(), u8::from(self.pure()).to_string()));
-        // A set `fs_game` sorts with the rest; an empty one trails
-        // (VERIFIED live, cod4-fastfile.md 13).
-        let fs_game = self.game.cvars().get("fs_game");
-        if !fs_game.is_empty() {
-            pairs.push(("fs_game".into(), fs_game.to_string()));
-        }
-        info_sorted(pairs.into_iter())
+        let files = self.game.fastfiles.iter();
+        let names: Vec<&str> = files.clone().map(|(n, _)| n.as_str()).collect();
+        let sums: Vec<&str> = files.map(|(_, s)| s.as_str()).collect();
+        pairs.push(("sv_referencedFFCheckSums", sums.join(" ")));
+        pairs.push(("sv_referencedFFNames", names.join(" ")));
+        let refs = iwds.referenced.iter();
+        let names: Vec<&str> = refs.clone().map(|(n, _)| n.as_str()).collect();
+        pairs.push(("sv_referencedIwdNames", names.join(" ")));
+        pairs.push(("sv_referencedIwds", refs.map(|(_, s)| sum(s)).collect()));
+        pairs.push(("sv_serverid", self.game.server_id.to_string()));
+        pairs.push(("sv_pure", u8::from(self.pure()).to_string()));
+        // Sorted with the rest (VERIFIED live, cod4-fastfile.md 13).
+        pairs.push(("fs_game", live.get("fs_game").to_string()));
+        Info::from_pairs_sorted(pairs).to_string()
     }
 
     /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only, every 180 s
@@ -1946,22 +1870,6 @@ fn pure_lists_in(main: &Path, feed: i32, out: &mut Iwds) -> anyhow::Result<()> {
         out.names.push(n.trim_end_matches(".iwd").to_string());
     }
     Ok(())
-}
-
-/// An info string in `Dvar`'s case-folded order; empty values left out.
-fn info_sorted(pairs: impl Iterator<Item = (String, String)>) -> String {
-    let mut pairs: Vec<(String, String)> = pairs.collect();
-    // By the folded key, compared without building it.
-    pairs.sort_by(|(a, _), (b, _)| {
-        a.bytes()
-            .map(|c| c.to_ascii_lowercase())
-            .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
-    });
-    let mut info = vcod_common::net::connectionless::Info::new();
-    for (k, v) in &pairs {
-        info.set(k, v);
-    }
-    info.to_string()
 }
 
 /// The commands [`flood_check`] never counts.

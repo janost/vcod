@@ -462,7 +462,7 @@ impl ConsoleGame for Cod4Game {
     }
     /// `SV_Systeminfo_f`'s `Dvar_InfoString(8)` (0x816c611).
     fn systeminfo(e: &Cod4Server) -> String {
-        e.systeminfo_dvars()
+        e.systeminfo()
     }
     fn say_to_all(e: &mut Cod4Server, text: &str) {
         e.send_to_all(&chat(text));
