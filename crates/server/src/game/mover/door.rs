@@ -4,7 +4,7 @@
 //! (docs/research/cod11-movers.md 26). Addresses are 1.1d's; 1.5b and UO
 //! behave the same, their offsets shifted (same section).
 
-use super::{Mover, Plan, bg_evaluate, stationary};
+use super::{Mover, Plan, bg_evaluate};
 use crate::game::host::GameHost;
 use glam::Vec3;
 use vcod_common::net::trajectory::{TR_LINEAR, TR_LINEAR_STOP, TR_STATIONARY, Trajectory};
@@ -277,8 +277,8 @@ pub fn spawn(
     };
     let mut d = Door::blank(class, spawnflags);
     let stored = host.movers.stored;
-    let mut pos = stationary(Vec3::ZERO);
-    let mut apos = stationary(Vec3::ZERO);
+    let mut pos = Trajectory::at_rest(Vec3::ZERO);
+    let mut apos = Trajectory::at_rest(Vec3::ZERO);
     match class {
         Class::Slide => {
             d.sounds = door_sounds(host);

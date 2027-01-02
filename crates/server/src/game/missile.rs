@@ -434,13 +434,7 @@ impl Missile {
     /// shell or flags, the trajectories at rest at the origin; each path
     /// sets the rest.
     fn blank() -> Missile {
-        let rest = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: Vec3::ZERO,
-            delta: Vec3::ZERO,
-        };
+        let rest = Trajectory::at_rest(Vec3::ZERO);
         Missile {
             id: EntId(0, 0),
             owner: None,
@@ -885,21 +879,9 @@ impl Missile {
         let speed = x87::dot(damped, damped).sqrt() as f32;
         if n.z > GROUND_NORMAL_Z && speed < REST_SPEED {
             // `G_SetOrigin` and `G_SetAngle`: trType 0, trTime 0, no delta.
-            self.traj = Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: self.origin,
-                delta: Vec3::ZERO,
-            };
+            self.traj = Trajectory::at_rest(self.origin);
             let base = self.land_angles(prev_ms, now_ms, tr, true, draws);
-            self.apos = Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base,
-                delta: Vec3::ZERO,
-            };
+            self.apos = Trajectory::at_rest(base);
             return false;
         }
         let mut nudge = n * BOUNCE_NUDGE;
@@ -1001,13 +983,7 @@ impl Missile {
         // f32: truncated next, and no capture pins its last bit.
         let org = self.traj.evaluate_f32(now_ms).trunc();
         self.origin = org;
-        self.traj = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: org,
-            delta: Vec3::ZERO,
-        };
+        self.traj = Trajectory::at_rest(org);
         // The surface is written even off nothing (13.2). `trap_Trace` on a zero box meets no
         // static models: a frag on a crate's mesh packs a zero normal.
         let (normal, wet) = self.floor_below(world, org);
@@ -1099,13 +1075,7 @@ impl Missile {
         let base = self.traj.base;
         let org = Vec3::from_array([0, 1, 2].map(|i| snap_towards(c.at[i], base[i])));
         self.origin = org;
-        self.traj = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: org,
-            delta: Vec3::ZERO,
-        };
+        self.traj = Trajectory::at_rest(org);
         self.surf_type = c.material;
         if let Some(world) = world
             && self.uo
@@ -1502,13 +1472,6 @@ impl Missiles {
         let id = spawn_classed(ents, cx, "rocket")?;
         let origin = at + Vec3::Z * SHELL_LIFT;
         set_script_origin(ents, id, origin);
-        let stationary = |base| Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base,
-            delta: Vec3::ZERO,
-        };
         self.live.push(Missile {
             id,
             owner,
@@ -1516,10 +1479,10 @@ impl Missiles {
             weapon,
             traj: Trajectory {
                 delta: Vec3::new(0.0, 0.0, -shell.speed),
-                ..stationary(origin)
+                ..Trajectory::at_rest(origin)
             },
             // `vectoangles` of straight down.
-            apos: stationary(Vec3::new(90.0, 0.0, 0.0)),
+            apos: Trajectory::at_rest(Vec3::new(90.0, 0.0, 0.0)),
             // `G_DropArtillery` arms `G_ExplodeMissile` 15 s past the drop.
             explode_at_ms: i32::MAX,
             origin,
@@ -1578,13 +1541,7 @@ impl Missiles {
                 base: start,
                 delta,
             },
-            apos: Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: vectoangles(delta),
-                delta: Vec3::ZERO,
-            },
+            apos: Trajectory::at_rest(vectoangles(delta)),
             explode_at_ms: now_ms + life_ms,
             origin: start,
             last_run_ms: now_ms,
@@ -1764,13 +1721,7 @@ impl Missiles {
             return false;
         };
         m.origin = origin;
-        m.traj = Trajectory {
-            tr_type: TR_STATIONARY,
-            tr_time: 0,
-            tr_duration: 0,
-            base: origin,
-            delta: Vec3::ZERO,
-        };
+        m.traj = Trajectory::at_rest(origin);
         true
     }
 
@@ -2296,13 +2247,7 @@ mod tests {
             let at = Vec3::new(0.0, 0.0, 200.0);
             armed(&mut ms, &mut host, &mut vm, at, Vec3::ZERO, 0);
             let m = ms.missiles_mut().next().unwrap();
-            m.traj = Trajectory {
-                tr_type: TR_STATIONARY,
-                tr_time: 0,
-                tr_duration: 0,
-                base: at,
-                delta: Vec3::ZERO,
-            };
+            m.traj = Trajectory::at_rest(at);
             m.ground = ground;
             m.step(
                 Some(&world),

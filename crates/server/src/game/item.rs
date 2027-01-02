@@ -10,7 +10,7 @@ use crate::game::pickup::{Dropped, Inventory};
 use glam::{DVec3, Vec3};
 use vcod_common::collision::{CONTENTS_NODROP, CollisionWorld};
 use vcod_common::net::protocol::ENTITYNUM_NONE;
-use vcod_common::net::trajectory::{TR_GRAVITY, TR_LINEAR, TR_STATIONARY, Trajectory};
+use vcod_common::net::trajectory::{TR_GRAVITY, TR_LINEAR, Trajectory};
 use vcod_common::patch::Arith;
 use vcod_common::pmove::weapon::NUM_AMMO;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
@@ -384,7 +384,7 @@ pub fn run_flight(
         let mut end = tr.endpos;
         end.z += lift(end);
         *origin = end;
-        *pos = stationary(end);
+        *pos = Trajectory::at_rest(end);
         return Ran::Landed {
             ground: world.entity_num(&tr),
             normal: tr.normal,
@@ -394,17 +394,6 @@ pub fn run_flight(
     pos.base = *origin;
     pos.tr_time = now_ms;
     Ran::Nudged
-}
-
-/// `G_SetOrigin`'s trajectory: stationary at `at`, time and delta cleared.
-fn stationary(at: Vec3) -> Trajectory {
-    Trajectory {
-        tr_type: TR_STATIONARY,
-        tr_time: 0,
-        tr_duration: 0,
-        base: at,
-        delta: Vec3::ZERO,
-    }
 }
 
 /// [`run_item`] over every item, for tests with no entity pass. It runs after the frame's script
@@ -1715,7 +1704,7 @@ mod tests {
         assert_eq!(ents[&swap.0].field_i32(p, "groundEntityNum"), 0);
         assert_eq!(
             Trajectory::read(&ents[&swap.0], p, Trajectory::POS).tr_type,
-            TR_STATIONARY
+            vcod_common::net::trajectory::TR_STATIONARY
         );
         vm.with_cx(|cx| host.run_entity_thinks(cx, 5000 + OWNER_LOCKOUT_MS));
         let ents = vm.with_cx(|cx| crate::game::wire::packet_entities(&mut host, cx, p));

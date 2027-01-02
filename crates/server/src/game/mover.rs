@@ -62,7 +62,7 @@ impl Plan {
     /// A script's write on the group: it rests at `at` and owes no notify.
     fn stand(&mut self, at: Vec3) {
         if self.started {
-            self.current = stationary(at);
+            self.current = Trajectory::at_rest(at);
             self.notify = None;
         }
     }
@@ -1043,14 +1043,14 @@ pub fn spawn_sine(
             base: Vec3::ZERO,
             delta: axis * height,
         };
-        (pos, stationary(angles))
+        (pos, Trajectory::at_rest(angles))
     } else {
         let period = pendulum_period;
         // `InitMover`'s own `trDuration`, its distance over its speed and
         // at least 1, which only the bobbing writes over.
         let pos = Trajectory {
             tr_duration: 1,
-            ..stationary(Vec3::ZERO)
+            ..Trajectory::at_rest(Vec3::ZERO)
         };
         let apos = Trajectory {
             tr_type: TR_SINE,
@@ -1141,7 +1141,7 @@ fn spawn_static(
     // `InitMover`'s `trDuration`: no distance over its speed, at least 1.
     let pos = Trajectory {
         tr_duration: 1,
-        ..stationary(Vec3::ZERO)
+        ..Trajectory::at_rest(Vec3::ZERO)
     };
     host.movers.rows.insert(
         id,
@@ -1152,7 +1152,7 @@ fn spawn_static(
                 ..Plan::default()
             },
             apos: Plan {
-                current: stationary(angles),
+                current: Trajectory::at_rest(angles),
                 stored: host.movers.stored,
                 ..Plan::default()
             },
@@ -1459,15 +1459,6 @@ impl Ramp {
             return Err("accel time plus decel time is greater than total time");
         }
         Ok(())
-    }
-}
-
-/// A group at rest at `at`, what a verb starts from.
-fn stationary(at: Vec3) -> Trajectory {
-    Trajectory {
-        tr_type: TR_STATIONARY,
-        base: at,
-        ..Trajectory::default()
     }
 }
 

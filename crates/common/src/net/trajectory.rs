@@ -79,6 +79,15 @@ impl Trajectory {
         EsField::AposTrDelta2,
     ];
 
+    /// `G_SetOrigin`'s and `G_SetAngle`'s: stationary at `at`, time and delta cleared.
+    pub fn at_rest(at: Vec3) -> Trajectory {
+        Trajectory {
+            tr_type: TR_STATIONARY,
+            base: at,
+            ..Trajectory::default()
+        }
+    }
+
     /// `words` is [`Trajectory::POS`] or [`Trajectory::APOS`].
     pub fn read(ent: &EntityState, p: &Cod1Wire, words: [EsField; 9]) -> Trajectory {
         let at = |k: usize| ent.get(p, words[k]);
