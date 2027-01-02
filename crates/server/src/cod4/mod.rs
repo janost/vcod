@@ -31,7 +31,7 @@ use vcod_cod4::ps_word;
 use vcod_cod4::walk::Keep;
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::connectionless::Info;
-use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
+use vcod_common::net::netchan::NetchanParams;
 use vcod_common::pk3::GameDir;
 use vcod_common::text::{latin1, latin1_bytes};
 
@@ -246,19 +246,7 @@ impl crate::engine::GameModule for Cod4Game {
         e.step_bots();
     }
     fn calc_pings(e: &mut Cod4Server) {
-        for (slot, c) in e.core.clients.iter_mut().enumerate() {
-            let Some(c) = c else { continue };
-            c.link.ping = if c.bot {
-                0
-            } else if c.state == State::Active {
-                link::calc_ping(&c.link.ping_ring)
-            } else {
-                999
-            };
-            if let Some(level) = e.game.level.as_mut() {
-                level.rt.set_ping(slot, c.link.ping);
-            }
-        }
+        e.calc_pings();
     }
     fn frame_step_ms(e: &mut Cod4Server) -> i32 {
         e.frame_ms()
@@ -500,6 +488,7 @@ impl conn::ConnGame for Cod4Game {
     fn server_id(e: &Cod4Server) -> i32 {
         e.game.server_id
     }
+    const BOT_PING: i32 = 0;
     /// The configstrings by the default rule.
     fn write_gamestate(e: &Cod4Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
         let gs = Gamestate::from_table(
@@ -1301,38 +1290,21 @@ impl Cod4Server {
         guid: String,
         userinfo: &str,
     ) {
-        let svs = self.core.sv_time_ms;
-        let mut link = crate::engine::slot::Link::new(
-            from,
-            ServerNetchan::with_params(qport, challenge, NetchanParams::COD2),
-            userinfo.to_string(),
-        );
-        link.next_message_ms = svs;
-        link.last_packet_ms = svs;
+        let extra = Cod4Client {
+            command_time: self.core.sv_time_ms,
+            predicted: ([0.0; 3], 0),
+            stats: Stats(Box::new([0; vcod_cod4::net::stats::STATS_BYTES])),
+            stat_packets: 0,
+            guid,
+            stall_exp: 0,
+            flood_count: 0,
+        };
+        let c = self.new_client(from, qport, challenge, userinfo, extra);
         if let Some(level) = self.game.level.as_mut() {
-            level.connect(slot, link.raw_name(), self.game.spot);
-            level.set_guid(slot, &guid);
+            level.connect(slot, c.link.raw_name(), self.game.spot);
+            level.set_guid(slot, &c.extra.guid);
         }
-        // `Sys_IsLANAddress` with the subnet table (0x81d59c8); only the
-        // challenge takes the subnet-blind test (cod4-handshake.md 15).
-        let lan = link::Lan::Cod2.is_lan(from.ip());
-        let (rates, voice) = <Cod4Game as conn::ConnGame>::rates(self, userinfo, lan);
-        self.core.clients[slot] = Some(Client::connected(
-            link,
-            svs,
-            rates,
-            lan,
-            crate::voice::ClientVoice::new(voice),
-            Cod4Client {
-                command_time: svs,
-                predicted: ([0.0; 3], 0),
-                stats: Stats(Box::new([0; vcod_cod4::net::stats::STATS_BYTES])),
-                stat_packets: 0,
-                guid,
-                stall_exp: 0,
-                flood_count: 0,
-            },
-        ));
+        self.core.clients[slot] = Some(c);
     }
 
     /// A client's stats block as the server holds it.

@@ -31,11 +31,11 @@ use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::com_hash_key_bytes;
 use vcod_common::net::connectionless::Info;
 use vcod_common::net::msg::EntityState;
-use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
+use vcod_common::net::netchan::ClientMessage;
 use vcod_common::pk3::Pk3Fs;
 
 use crate::engine::gamelog::SHUTDOWN;
-use crate::engine::{Lan, conn, link};
+use crate::engine::{conn, link};
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_wire::to_cod2_entity;
 use crate::game::vote::Sends;
@@ -461,6 +461,9 @@ impl conn::ConnGame for Cod2Game {
     fn server_id(e: &Cod2Server) -> i32 {
         e.game.server_id
     }
+    /// `SV_CalcPings` (0x80963c8) has no bot arm: a bot acks no frame, so it reads 999
+    /// (`!count`). VERIFIED.
+    const BOT_PING: i32 = 999;
     fn write_gamestate(e: &Cod2Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
         let strings = e.core.configstrings.iter().enumerate();
         let gs = Gamestate2 {
@@ -1048,30 +1051,6 @@ impl Cod2Server {
         }
     }
 
-    /// `SV_CalcPings`: each client's ping into the level's roster, 999 for
-    /// one not yet in the world.
-    fn calc_pings(&mut self) {
-        for c in self.core.clients.iter_mut().flatten() {
-            // `SV_CalcPings` (0x80963c8) has no bot arm: a bot acks no
-            // frame, so it reads 999 (`!count`). VERIFIED.
-            c.link.ping = if c.bot {
-                999
-            } else if c.state == State::Active {
-                link::calc_ping(&c.link.ping_ring)
-            } else {
-                999
-            };
-        }
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        for (slot, c) in self.core.clients.iter().enumerate() {
-            if let Some(c) = c {
-                level.rt.set_ping(slot, c.link.ping);
-            }
-        }
-    }
-
     /// A new message for `slot`, the roster and the world built on the
     /// first client that needs them.
     fn send_client_snapshot(&mut self, slot: usize, shared: &mut Cod2Snapshots) {
@@ -1218,7 +1197,7 @@ impl Cod2Server {
     /// reconnect's old client freed already).
     fn admit(&mut self, slot: usize, from: SocketAddr, qport: u16, challenge: i32, userinfo: &str) {
         let (origin, angles) = self.game.spot;
-        let c = self.new_client(slot, from, qport, challenge, userinfo);
+        let c = self.new_spectator(slot, from, qport, challenge, userinfo);
         if let Some(level) = self.game.level.as_mut() {
             level.connect_at(slot, c.link.raw_name(), origin, angles);
         }
@@ -1226,7 +1205,7 @@ impl Cod2Server {
     }
 
     /// A client connected in `slot`: a spectator at the intermission spot.
-    fn new_client(
+    fn new_spectator(
         &self,
         slot: usize,
         from: SocketAddr,
@@ -1244,24 +1223,8 @@ impl Cod2Server {
         ps.pm_flags = SPECTATOR_PM_FLAGS;
         ps.e_flags = SPECTATOR_EFLAGS;
         ps.client_num = slot as u32;
-        let svs = self.core.sv_time_ms;
-        let lan = Lan::Cod2.is_lan(from.ip());
-        let (rates, voice) = <Cod2Game as conn::ConnGame>::rates(self, userinfo, lan);
-        let mut link = crate::engine::slot::Link::new(
-            from,
-            ServerNetchan::with_params(qport, challenge, NetchanParams::COD2),
-            userinfo.to_string(),
-        );
-        link.next_message_ms = svs;
-        link.last_packet_ms = svs;
-        Client::connected(
-            link,
-            svs,
-            rates,
-            lan,
-            crate::voice::ClientVoice::new(voice),
-            Cod2Client { ps, test: false },
-        )
+        let extra = Cod2Client { ps, test: false };
+        self.new_client(from, qport, challenge, userinfo, extra)
     }
 
     /// `SV_AddTestClient` (lnxded 0x80913da): each slot `addTestClient`
@@ -1277,7 +1240,7 @@ impl Cod2Server {
                 vcod_cod2::net::ops::PROTOCOL
             );
             let addr = SocketAddr::from(([0, 0, 0, 0], port));
-            let mut c = self.new_client(slot, addr, 0, 0, &userinfo);
+            let mut c = self.new_spectator(slot, addr, 0, 0, &userinfo);
             c.bot = true;
             c.state = State::Active;
             c.extra.test = true;

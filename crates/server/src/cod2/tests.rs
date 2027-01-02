@@ -1489,7 +1489,7 @@ fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
     let ents = &sv.game.level.as_ref().unwrap().rt.host.ents;
     assert_eq!(ents.get(id).unwrap().broadcast_time, 0);
     let from = SocketAddr::from(([192, 0, 2, 1], 1));
-    sv.core.clients[0] = Some(sv.new_client(0, from, 0, 0, "\\name\\a"));
+    sv.core.clients[0] = Some(sv.new_spectator(0, from, 0, 0, "\\name\\a"));
     assert_ne!(archived(&mut sv), 0);
 }
 

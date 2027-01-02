@@ -10,14 +10,14 @@ use std::time::Instant;
 
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::configstring::{PIECE, configstring_commands};
-use vcod_common::net::netchan::ClientMessage;
+use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
 use vcod_common::net::protocol::{SnapshotHead, WireGame};
 
 use super::commands;
 use super::console::{Adr, ConsoleGame, Ping, Seat};
 use super::download::{DownloadWire, Www};
 use super::link;
-use super::slot::{Conn, PACKET_BACKUP, State};
+use super::slot::{Conn, Link, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
 use crate::cvars::Cvars;
 use crate::game::say::{SayMode, concat_args};
@@ -76,6 +76,8 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     /// A client that timed out stays a zombie (CoD4 0x8175830), not free at once.
     const TIMED_OUT_ZOMBIE: bool = false;
     fn server_id(e: &Engine<Self>) -> i32;
+    /// A bot's ping.
+    const BOT_PING: i32;
     /// `ClientBegin`.
     fn begin(e: &mut Engine<Self>, slot: usize);
     type Cmd;
@@ -699,6 +701,47 @@ impl<G: ConnGame> Engine<G> {
             }
         }
         self.flush_game_commands();
+    }
+
+    /// `SV_CalcPings`: each client's ping into the level's roster, 999 for one not yet in the
+    /// world.
+    pub(crate) fn calc_pings(&mut self) {
+        for slot in 0..self.core.clients.len() {
+            let Some(c) = self.core.clients[slot].as_mut() else {
+                continue;
+            };
+            c.link.ping = if c.bot {
+                G::BOT_PING
+            } else if c.state == State::Active {
+                link::calc_ping(&c.link.ping_ring)
+            } else {
+                999
+            };
+            let ping = c.link.ping;
+            if let Some(rt) = G::script(self) {
+                rt.set_ping(slot, ping);
+            }
+        }
+    }
+
+    /// A client just let in from `from`, in `CS_CONNECTED`, its first message due now.
+    pub(crate) fn new_client(
+        &self,
+        from: SocketAddr,
+        qport: u16,
+        challenge: i32,
+        userinfo: &str,
+        extra: G::Extra,
+    ) -> Conn<G> {
+        let svs = self.core.sv_time_ms;
+        let lan = link::Lan::Cod2.is_lan(from.ip());
+        let (rates, voice) = G::rates(self, userinfo, lan);
+        let netchan = ServerNetchan::with_params(qport, challenge, NetchanParams::COD2);
+        let mut link = Link::new(from, netchan, userinfo.to_string());
+        link.next_message_ms = svs;
+        link.last_packet_ms = svs;
+        let voice = crate::voice::ClientVoice::new(voice);
+        Conn::connected(link, svs, rates, lan, voice, extra)
     }
 
     /// `SV_UserinfoChanged` (CoD2 0x80907cc, CoD4 0x8170320), then the game's
