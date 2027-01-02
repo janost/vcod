@@ -1153,15 +1153,19 @@ fn deal_posts_in(
         kept.bomb_line = None;
     }
     for want in wants {
-        let (slot, team, a) = (want.slot, want.team, want.anchor);
-        let key = a.key();
-        let survey = kept.survey(graph, g, clear, &a);
-        #[cfg(any(test, feature = "testing"))]
-        kept.surveyed.insert(slot, survey.clone());
+        let (slot, team) = (want.slot, want.team);
         let Some(i) = views.iter().position(|(s, _)| *s == slot) else {
             continue;
         };
         let v = &mut views[i].1;
+        let a = match want.posted {
+            true => kept.guarded(graph, g, want.anchor, v.origin),
+            false => want.anchor,
+        };
+        let key = a.key();
+        let survey = kept.survey(graph, g, clear, &a);
+        #[cfg(any(test, feature = "testing"))]
+        kept.surveyed.insert(slot, survey.clone());
         if super::dist_sq(v.origin, a.centre()) < OBJ_NEAR * OBJ_NEAR {
             if (now / crate::server::FRAME_MS + slot as i32) % SHELTER_EVERY == 0 {
                 match survey.exposure(clear, Vec3::from(v.origin), v.eye_height) {

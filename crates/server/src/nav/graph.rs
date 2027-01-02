@@ -286,6 +286,19 @@ impl NavGraph {
         self.index_components();
     }
 
+    /// A node of the largest strongly connected component.
+    pub(super) fn main_floor(&self) -> Option<u32> {
+        (self.members.iter().max_by_key(|m| m.len())).and_then(|m| m.first().copied())
+    }
+
+    /// Node `n`, or for one in a room that no way leads into from the largest component, the
+    /// nearest node outside that one does.
+    pub(crate) fn entered(&self, n: u32) -> u32 {
+        (self.main_floor())
+            .and_then(|main| self.nearest_reached(main, n))
+            .unwrap_or(n)
+    }
+
     /// The node `from` reaches that lies nearest `to`, `to` itself when it
     /// is reached; `None` when that is `from` and `from` is not `to`.
     pub(super) fn nearest_reached(&self, from: u32, to: u32) -> Option<u32> {

@@ -462,7 +462,8 @@ Behaviour differs by game, never by map.
   is well nearer, while the rest go after the carrier. A dropped objective
   the use key cannot reach is waited for where it goes back.
 - In `bas` the defenders keep their side's bases, the one under fire
-  first, while the rest attack. At a breached enemy base one attacker
+  first, while the rest attack. Nothing leads into a base that stands, so
+  they guard it from outside. At a breached enemy base one attacker
   plants, and up to two more hold the room round the charge. While a
   charge that can still be defused ticks on their own base, the defenders
   and any bot near it who can get there in time go back: the nearest
