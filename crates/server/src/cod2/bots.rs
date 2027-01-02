@@ -264,8 +264,6 @@ impl BotWorld for Cod2Server {
     const GIVES_UP_GOALS: bool = false;
     /// 0: not measured here.
     const JUMP_COST: f32 = 0.0;
-    /// Off: the script's movers move in the bots' world.
-    const STILL_WORLD: bool = false;
     /// Off: not measured here. The wire too carries a key's sign alone
     /// (`move_code`), but a bot's cmd never crosses it.
     const WHOLE_KEYS: bool = cod2::RULES.whole_keys;
