@@ -512,8 +512,9 @@ impl Server {
                 let now = self.core.sv_time_ms;
                 match fdc_inflictor(args, self.core.clients.len()) {
                     Some(n) => {
-                        if let Some(c) = self.core.clients[slot].as_mut() {
-                            c.flame = Some((n, now));
+                        let c = self.core.clients[slot].as_mut();
+                        if let Some(sim) = c.and_then(|c| c.sim.as_mut()) {
+                            sim.flame = Some((n, now));
                         }
                     }
                     None => log::debug!("client {slot}: bad fdc {args:?}"),

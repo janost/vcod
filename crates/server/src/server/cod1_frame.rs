@@ -701,7 +701,9 @@ impl Cod1Module {
                 let mut burns = Vec::new();
                 for (slot, c) in clients.iter().enumerate() {
                     let Some(c) = c.as_ref() else { continue };
-                    let Some((from, at)) = c.flame else { continue };
+                    let Some((from, at)) = c.sim.as_ref().and_then(|s| s.flame) else {
+                        continue;
+                    };
                     let from = from as usize;
                     if c.last_cmd.wbuttons & vcod_common::net::msg::WBUTTON_IN_FLAME_V22 == 0
                         || sv_time_ms - FLAME_REPORT_MS >= at

@@ -4026,6 +4026,9 @@ ours handed the struck player the blast point 4 units off the face.
   So `fdc 1000` reads as 100, `fdc x` as 0, and `n == maxclients` passes
   (INFERRED, off the compare). `server::fdc_inflictor` reads it the same
   way; vcod checks `n` against `MAX_GENTITIES`, not the live count.
+- A spawn ends the report: it is `gclient+0x4720` and `+0x4724` (0x4eeb6,
+  0x4eed1), inside `ClientSpawn`'s memset of 0x4734 bytes (0x45062) and outside
+  the 0x114 bytes at `+0x4504` it puts back. VERIFIED (the instructions).
 - `G_CheckFlameDamage` (0x3f4d4) runs in `ClientEndFrame` (0x42f59) after
   the cursor hints: with `wbuttons` bit 1 in the client's last cmd and the
   report inside 3000 ms, the reporter takes the flamethrower's `damage` (2),

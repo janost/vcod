@@ -124,10 +124,6 @@ pub struct Client {
     /// The [`PacketCommand`]s this client sent, each with the packet it
     /// came in, in arrival order. Filled through [`Self::queue_command`].
     pub commands_at: VecDeque<(u64, PacketCommand)>,
-    /// UO's `fdc <entnum>` (`Cmd_FlameDamageClient_f`, game.mp.uo 0x4ee2c):
-    /// whose flame the client says it stands in and the `level.time` it
-    /// said so.
-    pub flame: Option<(u32, i32)>,
     /// The last usercmd successfully decoded from this message stream; the
     /// delta base for the next clc_move (`cl->lastUsercmd`). Omitted fields
     /// decode against it, so it commits only after a whole message parses.
@@ -174,7 +170,6 @@ impl Client {
             last_usercmd_st: 0,
             pending: Vec::new(),
             commands_at: VecDeque::new(),
-            flame: None,
             last_cmd: NULL_USERCMD,
             sim: None,
             bot: None,
