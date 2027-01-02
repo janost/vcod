@@ -2397,22 +2397,6 @@ mod tests {
         assert!(turns_to_noise(0, late));
     }
 
-    /// pmove offers the climb only to a view on the wall.
-    #[test]
-    fn a_recall_look_keeps_off_a_mantle_edge() {
-        let mut v = view();
-        v.waypoint = Some([0.0, 100.0, 64.0]);
-        v.speed = vcod_common::pmove::SPEED_RUN;
-        let think = |v: &BotView| {
-            let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
-            bot.think(v)
-        };
-        assert_ne!(think(&v).right, 0, "the plain run turns to the spot");
-        v.mantle = true;
-        assert_eq!(think(&v).right, 0, "a mantle edge keeps the view");
-    }
-
     /// Under [`RECALL_PACE`] turned keys leave a body against a wall sliding along it at a few
     /// units a tick.
     #[test]
@@ -3482,6 +3466,176 @@ mod tests {
         (bot, v)
     }
 
+    /// A name and what it makes of a walker's view.
+    type Edge = (&'static str, fn(&mut BotView));
+
+    /// Where the walk's own view and keys have to stand.
+    const EDGES: [Edge; 14] = [
+        ("jump", |v| v.jump = true),
+        ("leap", |v| (v.jump, v.leap) = (true, true)),
+        ("run off", |v| v.run_off = true),
+        ("stop", |v| v.stop = true),
+        ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
+        ("mantle", |v| v.mantle = true),
+        ("push off", |v| v.push_off = Some(270.0)),
+        ("unpin", |v| v.unpin = Some(45.0)),
+        ("narrow", |v| v.narrow = true),
+        ("sprint leg", |v| {
+            (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
+        }),
+        ("sprinting", |v| {
+            (v.breath, v.sprint_room) = (Some(Breath::Fatigue(0.2)), 2.0 * SPRINT_ROOM);
+            v.sprinting = true;
+        }),
+        // Backed toward a foot 300 under.
+        ("creep", |v| {
+            v.waypoint = v.waypoint.map(|w| [w[0], w[1], v.origin[2] - 300.0])
+        }),
+        ("slow", |v| v.speed = RECALL_PACE - 1.0),
+        ("seat", |v| {
+            v.seat = Some(SeatView {
+                origin: v.origin,
+                ..seat(3)
+            })
+        }),
+    ];
+
+    /// A walker with a look's cue and the same one without.
+    type Cued = fn() -> [(Bot, BotView); 2];
+
+    /// Both of `w`, the second without `cue`.
+    fn with_and_without(
+        w: fn() -> (Bot, BotView),
+        cue: fn(&mut Bot, &mut BotView),
+    ) -> [(Bot, BotView); 2] {
+        let mut without = w();
+        cue(&mut without.0, &mut without.1);
+        [w(), without]
+    }
+
+    /// Every look of a walker, and the quiet crouch.
+    const LOOKS: [(&str, Cued); 9] = [
+        ("step", || {
+            with_and_without(|| walker_hears(30.0, 1), |_, v| v.step = None)
+        }),
+        ("side", || {
+            with_and_without(|| side_walker(1), |_, v| v.side_deg = 0.0)
+        }),
+        ("escort", || {
+            with_and_without(|| escort_walker(1), |_, v| v.follow = None)
+        }),
+        ("pre-aim", || {
+            with_and_without(|| preaim_walker(1, PREAIM_SPOT), |_, v| v.preaim.clear())
+        }),
+        ("recall", || {
+            let walker = || {
+                let (mut bot, mut v) = walker_hears(0.0, 1);
+                v.step = None;
+                bot.recall = Some(recall([600.0, -600.0, 64.0], true));
+                (bot, v)
+            };
+            with_and_without(walker, |b, _| b.recall = None)
+        }),
+        ("glance", || {
+            [true, false].map(|shot| {
+                let (mut bot, mut v) = walker_hears(0.0, 1);
+                v.step = None;
+                v.noise = Some([0.0, 1000.0, 124.0]);
+                bot.think(&v);
+                v.noise = shot.then_some([300.0, -800.0, 124.0]);
+                bot.think(&v);
+                v.noise = None;
+                (bot, v)
+            })
+        }),
+        ("careful", || {
+            let walker = || {
+                let mut v = sd_view(ObjRole::Defend);
+                v.origin = [-500.0, 0.0, 64.0];
+                v.view = [0.0, 90.0, 0.0];
+                v.waypoint = Some([-500.0, 2000.0, 64.0]);
+                v.speed = vcod_common::pmove::SPEED_RUN;
+                v.guard_post = Some(GuardPost {
+                    careful: Some([0.0, 0.0, 64.0]),
+                    ..guard_post([100.0, 60.0, 64.0])
+                });
+                (Bot::new("axis", false, 1), v)
+            };
+            with_and_without(walker, |_, v| v.guard_post.as_mut().unwrap().careful = None)
+        }),
+        ("contact", || {
+            let walker = || {
+                let (bot, mut v) = walker_to_post();
+                v.contact = Some(seen_contact(right_of_path(&v, 30.0), 1000));
+                (bot, v)
+            };
+            with_and_without(walker, |_, v| v.contact = None)
+        }),
+        ("quiet crouch", || {
+            with_and_without(quiet_walker, |b, _| b.quiet = false)
+        }),
+    ];
+
+    /// The edges a look stands on all the same.
+    const KEPT: [(&str, &[&str]); 4] = [
+        // Ended on a jump or a run off, it landed no body better and snapped the view more; left
+        // out on a stop, CoD1's bots stalled twice as often.
+        ("recall", &["jump", "leap", "run off", "stop"]),
+        ("glance", &["stop"]),
+        // As the recall look; from the narrow on it eases the keys alone.
+        (
+            "careful",
+            &[
+                "jump",
+                "leap",
+                "run off",
+                "stop",
+                "narrow",
+                "sprint leg",
+                "sprinting",
+                "creep",
+                "slow",
+            ],
+        ),
+        // It turns no key.
+        ("quiet crouch", &["narrow", "creep", "slow"]),
+    ];
+
+    /// The cmds of `bot` over 20 ticks toward its waypoint, the view on each cmd and the probes of
+    /// `bots::driver` made: the left side opens under [`BotView::side_deg`].
+    fn walked(bot: &mut Bot, v: &mut BotView) -> Vec<UserCmd> {
+        (1..=20u32)
+            .map(|t| {
+                let opens = v.side_deg != 0.0;
+                v.sides = t
+                    .is_multiple_of(eyes::SIDE_EVERY)
+                    .then(|| left_opens(if opens { t } else { 0 }));
+                v.preaim_clear = bot.reads_preaim(v, PREAIM_SLOT).map(|s| (s, true));
+                let cmd = bot.think(v);
+                v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+                v.origin[1] += 9.5;
+                cmd
+            })
+            .collect()
+    }
+
+    /// The cue changes no cmd there, and does on open ground.
+    #[test]
+    fn every_look_keeps_off_the_walks_own_edges() {
+        for (look, cued) in LOOKS {
+            let [with, without] = cued().map(|(mut b, mut v)| walked(&mut b, &mut v));
+            assert_ne!(with, without, "{look} on open ground");
+            let kept = KEPT.iter().find(|k| k.0 == look).map_or(&[][..], |k| k.1);
+            for (edge, set) in EDGES {
+                let [with, without] = cued().map(|(mut b, mut v)| {
+                    set(&mut v);
+                    walked(&mut b, &mut v)
+                });
+                assert_eq!(with != without, kept.contains(&edge), "{look}, {edge}");
+            }
+        }
+    }
+
     /// The yaw a cmd's view takes and the way its keys move the body.
     fn look_and_way(cmd: &UserCmd) -> (f32, f32) {
         let look = cmd.angles[1] as f32 / ANGLE2SHORT;
@@ -3676,58 +3830,6 @@ mod tests {
         assert!(offs.iter().any(|o| (o + 135.0).abs() < 0.01), "{offs:?}");
     }
 
-    /// A jump edge, a run off, a leap's foot, the rungs, a mantle edge, a push off, an unpin and a
-    /// UO sprint leg.
-    #[test]
-    fn no_step_look_on_the_walks_own_views() {
-        type Case = (&'static str, fn(&mut BotView));
-        let cases: [Case; 9] = [
-            ("jump", |v| v.jump = true),
-            ("leap", |v| (v.jump, v.leap) = (true, true)),
-            ("run off", |v| v.run_off = true),
-            ("stop", |v| {
-                (v.stop, v.waypoint) = (true, Some([0.0, 40.0, 64.0]))
-            }),
-            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
-            ("mantle", |v| v.mantle = true),
-            ("push off", |v| v.push_off = Some(270.0)),
-            ("unpin", |v| v.unpin = Some(45.0)),
-            ("sprint leg", |v| {
-                (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
-            }),
-        ];
-        for (case, set) in cases {
-            let (mut heard, mut v) = walker_hears(30.0, 1);
-            set(&mut v);
-            let mut deaf = Bot::new("allies", true, 1);
-            (deaf.steps, deaf.skill) = (true, Skill::level(1));
-            let mut quiet = v.clone();
-            quiet.step = None;
-            for tick in 0..5 {
-                assert_eq!(heard.think(&v), deaf.think(&quiet), "{case} tick {tick}");
-            }
-        }
-        let (mut bot, mut v) = walker_hears(30.0, 1);
-        v.sprinting = true;
-        v.breath = Some(Breath::Fatigue(1.0));
-        assert_eq!(bot.think(&v).right, 0, "sprinting");
-    }
-
-    #[test]
-    fn no_step_look_on_narrow_footing() {
-        let (mut wide, mut v) = walker_hears(30.0, 1);
-        assert_ne!(wide.think(&v).right, 0, "wide footing: the look");
-        let (mut heard, _) = walker_hears(30.0, 1);
-        v.narrow = true;
-        let mut deaf = Bot::new("allies", true, 1);
-        (deaf.steps, deaf.skill) = (true, Skill::level(1));
-        let mut quiet = v.clone();
-        quiet.step = None;
-        for tick in 0..5 {
-            assert_eq!(heard.think(&v), deaf.think(&quiet), "tick {tick}");
-        }
-    }
-
     /// A heard step, a seen spot to the side, a guard's careful walk in. The look tests set
     /// `narrow` themselves.
     #[test]
@@ -3797,21 +3899,6 @@ mod tests {
         bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         v.sprint_room = SPRINT_ROOM;
         assert!(bot.reads_footing(&v), "a seen spot on a sprint leg");
-    }
-
-    #[test]
-    fn no_recall_look_on_narrow_footing() {
-        let mut v = view();
-        v.waypoint = Some([0.0, 100.0, 64.0]);
-        v.speed = vcod_common::pmove::SPEED_RUN;
-        let think = |v: &BotView| {
-            let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
-            bot.think(v)
-        };
-        assert_ne!(think(&v).right, 0, "wide footing: turned to the spot");
-        v.narrow = true;
-        assert_eq!(think(&v).right, 0, "narrow footing keeps the view");
     }
 
     /// Walks `bot` north at 9.5 units a tick, `set` run before each think (1-based tick), until a
@@ -4651,56 +4738,9 @@ mod tests {
         assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
     }
 
-    /// Each case's walker thinks as one whose sides never open: the same
-    /// draws, no watch.
-    fn no_watch_when(case: &str, set: fn(&mut Bot, &mut BotView)) {
-        let (mut seen, mut v) = side_walker(1);
-        let (mut blind, _) = side_walker(1);
-        set(&mut seen, &mut v);
-        set(&mut blind, &mut v.clone());
-        let mut w = v.clone();
-        for t in 1..=20u32 {
-            v.sides = t.is_multiple_of(eyes::SIDE_EVERY).then(|| left_opens(t));
-            w.sides = t.is_multiple_of(eyes::SIDE_EVERY).then_some([100.0, 100.0]);
-            assert_eq!(seen.think(&v), blind.think(&w), "{case} tick {t}");
-        }
-    }
-
+    /// Nor with the eyes off.
     #[test]
-    fn no_side_watch_on_a_jump_edge_a_run_off_a_leap_or_a_creep() {
-        no_watch_when("jump", |_, v| v.jump = true);
-        no_watch_when("leap", |_, v| (v.jump, v.leap) = (true, true));
-        no_watch_when("run off", |_, v| v.run_off = true);
-        no_watch_when("leap foot", |_, v| {
-            (v.stop, v.waypoint) = (true, Some([0.0, 40.0, 64.0]))
-        });
-        // Backed toward a foot 300 under, 20 ahead: the creep.
-        no_watch_when("creep", |_, v| v.waypoint = Some([0.0, 20.0, -236.0]));
-        no_watch_when("slow", |_, v| v.speed = RECALL_PACE - 1.0);
-    }
-
-    #[test]
-    fn no_side_watch_on_narrow_footing() {
-        no_watch_when("narrow", |_, v| v.narrow = true);
-    }
-
-    #[test]
-    fn no_side_watch_on_a_ladder_mantle_seat_or_sprint_leg() {
-        no_watch_when("ladder", |_, v| (v.on_ladder, v.on_ground) = (true, false));
-        no_watch_when("mantle", |_, v| v.mantle = true);
-        no_watch_when("seat", |_, v| {
-            v.seat = Some(SeatView {
-                origin: v.origin,
-                ..seat(3)
-            })
-        });
-        no_watch_when("sprint leg", |_, v| {
-            (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
-        });
-        no_watch_when("sprinting", |_, v| {
-            (v.sprinting, v.breath) = (true, Some(Breath::Fatigue(0.2)))
-        });
-        // The probe itself waits out an enemy, a recall look and a seat.
+    fn a_seated_bot_probes_no_sides() {
         let (mut bot, mut v) = side_walker(1);
         bot.think(&v);
         let probes = |bot: &Bot, v: &BotView| (0..20).filter(|s| bot.reads_sides(v, *s)).count();
@@ -4954,35 +4994,6 @@ mod tests {
     }
 
     #[test]
-    fn no_escort_watch_on_a_jump_edge_ladder_mantle_or_narrow_footing() {
-        type Case = (&'static str, fn(&mut BotView));
-        let cases: [Case; 7] = [
-            ("jump", |v| v.jump = true),
-            ("leap", |v| (v.jump, v.leap) = (true, true)),
-            ("run off", |v| v.run_off = true),
-            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
-            ("mantle", |v| v.mantle = true),
-            ("narrow", |v| v.narrow = true),
-            ("sprint leg", |v| {
-                (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
-            }),
-        ];
-        let (mut bot, v) = escort_walker(1);
-        assert_ne!(bot.think(&v).right, 0, "the watch on open ground");
-        for (case, set) in cases {
-            let (mut escort, mut v) = escort_walker(1);
-            set(&mut v);
-            let mut plain = Bot::new("allies", true, 1);
-            plain.skill = Skill::level(1);
-            let mut quiet = v.clone();
-            quiet.follow = None;
-            for tick in 0..5 {
-                assert_eq!(escort.think(&v), plain.think(&quiet), "{case} tick {tick}");
-            }
-        }
-    }
-
-    #[test]
     fn a_holding_escort_turns_to_its_watch_at_the_walk_rate() {
         let (mut bot, mut v) = escort_walker(1);
         v.waypoint = None;
@@ -5188,38 +5199,6 @@ mod tests {
         // No look started, so none is held and the spot stays unchecked.
         assert_eq!(bot.preaim, None, "never turned to");
         assert!(bot.preaim_checked.is_empty());
-    }
-
-    #[test]
-    fn no_preaim_on_a_jump_edge_ladder_mantle_narrow_footing_or_sprint_leg() {
-        type Case = (&'static str, fn(&mut BotView));
-        let cases: [Case; 7] = [
-            ("jump", |v| v.jump = true),
-            ("leap", |v| (v.jump, v.leap) = (true, true)),
-            ("run off", |v| v.run_off = true),
-            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
-            ("mantle", |v| v.mantle = true),
-            ("narrow", |v| v.narrow = true),
-            ("sprint leg", |v| {
-                (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
-            }),
-        ];
-        let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
-        let offs = offsets(&preaim_walk(&mut bot, &mut v, 8, |_| true));
-        assert!(offs.iter().any(|o| *o > 0.0), "the look on open ground");
-        for (case, set) in cases {
-            let (mut pusher, mut v) = preaim_walker(1, PREAIM_SPOT);
-            set(&mut v);
-            let mut plain = Bot::new("allies", true, 1);
-            plain.skill = Skill::level(1);
-            for tick in 0..8 {
-                v.preaim_clear = pusher.reads_preaim(&v, PREAIM_SLOT).map(|s| (s, true));
-                let mut quiet = v.clone();
-                (quiet.preaim, quiet.preaim_clear) = (Vec::new(), None);
-                assert_eq!(pusher.think(&v), plain.think(&quiet), "{case} tick {tick}");
-            }
-            assert_eq!(pusher.preaim, None, "{case}: never turned to");
-        }
     }
 
     /// The shut one comes round again after [`PREAIM_SHUT_TICKS`].
@@ -5436,34 +5415,6 @@ mod tests {
             for tick in 0..10 {
                 assert!(crouched(&bot.think(&v)), "seen {seen} tick {tick}");
                 assert!(bot.recall.is_some(), "seen {seen} tick {tick}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_quiet_walker_stands_for_a_jump_edge_and_a_mantle() {
-        type Case = (&'static str, fn(&mut BotView));
-        let cases: [Case; 8] = [
-            ("jump", |v| v.jump = true),
-            ("leap", |v| (v.jump, v.leap) = (true, true)),
-            ("a jump's foot", |v| (v.stop, v.stop_on) = (true, true)),
-            ("mantle", |v| v.mantle = true),
-            ("run off", |v| v.run_off = true),
-            ("ladder", |v| (v.on_ladder, v.on_ground) = (true, false)),
-            ("push off", |v| v.push_off = Some(0.0)),
-            ("sprint leg", |v| {
-                (v.breath, v.sprint_room) = (Some(Breath::Fatigue(1.0)), 2.0 * SPRINT_ROOM)
-            }),
-        ];
-        for (case, set) in cases {
-            let (mut quiet, mut v) = quiet_walker();
-            set(&mut v);
-            let mut plain = Bot::new("allies", true, 1);
-            plain.since_fight = 1000;
-            for tick in 0..4 {
-                let cmd = quiet.think(&v);
-                assert!(!crouched(&cmd), "{case} tick {tick}");
-                assert_eq!(cmd, plain.think(&v), "{case} tick {tick}");
             }
         }
     }
