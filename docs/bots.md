@@ -272,8 +272,9 @@ Each tick a bot does the first of these that applies:
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost.
 - Its view turns rather than jumps: onto a target, back to its path at
-  the walking turn rate once a fight or a look ends, and to each new
-  heading where it stands or wanders. Up and down it comes level at two
+  the walking turn rate once a fight or a look ends, to its path in the
+  air and on the way onto a stop, and to each new heading where it stands
+  or wanders. Up and down it comes level at two
   thirds of that rate. Running after a lost enemy it looks for him
   at his eye height for 2 to 4 s, and a guard's watch skips a wall
   within 128 units.

@@ -239,7 +239,7 @@ function: read its doc comment. Here is what binds code elsewhere.
   holds; a pre-aim near a site while the held spot's look runs; the glance at
   another fight; the remembered or held spot; a heard step; an escort's
   watch; any other pre-aim; the side watch; a careful walk in; the contact.
-- A look turns a walker's view only where `walk_turn` would turn it that tick:
+- A look turns a walker's view only on the walk's plain run (`plain_run`):
   not on a jump, leap, ladder or mantle edge, a run off, a sprint leg or in a
   seat, nor on narrow footing (`BotView::narrow`). Turned keys there break the
   edge the walk proved. The look at a lost enemy and the careful walk in stay on
