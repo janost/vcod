@@ -75,6 +75,8 @@ pub(super) struct Capture {
     pub(super) cvars: Vec<(String, String)>,
     pub(super) probes: Vec<String>,
     pub(super) side: Side,
+    /// Server commands, with their packet's snapshot's time.
+    pub(super) commands: Vec<(i32, String)>,
     /// The server's `srand()` and `rand()` calls in order, when traced:
     /// (`srand`, `level.time`, the call site, the seed or the value).
     pub(super) rand: Vec<(bool, i32, u32, u32)>,
@@ -86,6 +88,7 @@ pub(super) fn parse(text: &str) -> Capture {
         cvars: Vec::new(),
         probes: Vec::new(),
         side: Side::default(),
+        commands: Vec::new(),
         rand: Vec::new(),
     };
     let mut ps = PlayerState2::default();
@@ -94,6 +97,11 @@ pub(super) fn parse(text: &str) -> Capture {
     for line in text.lines() {
         if let Some(p) = line.split_once("PROBE ").filter(|_| line.starts_with('#')) {
             cap.probes.push(p.1.to_string());
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("# cmd ") {
+            let (t, text) = rest.split_once(' ').unwrap();
+            cap.commands.push((t.parse().unwrap(), text.to_string()));
             continue;
         }
         let mut w = line.split_whitespace();
