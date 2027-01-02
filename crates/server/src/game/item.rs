@@ -1133,6 +1133,7 @@ pub fn activate_ent(
     let hi = std::array::from_fn(|i| muzzle[i] + ACTIVATE_BOX[i]);
     let walk = host.area.entities_in_box(lo, hi, CONTENTS_ACTIVATE);
     let mut scored: Vec<(Activate, f32, [f32; 3])> = Vec::new();
+    let mut aimed = None;
     for n in walk {
         if n as usize == slot {
             continue;
@@ -1140,7 +1141,7 @@ pub fn activate_ent(
         let (Some(id), Some(link)) = (host.ents.handle(n), host.area.last_link(n)) else {
             continue;
         };
-        let centre: [f32; 3] = std::array::from_fn(|i| (link.absmin[i] + link.absmax[i]) * 0.5);
+        let mut centre: [f32; 3] = std::array::from_fn(|i| (link.absmin[i] + link.absmax[i]) * 0.5);
         let hit = if let Some(item) = host.ents.get(id).and_then(|e| e.item) {
             let grabbable = !item.taken
                 && item_kind(&host.defs, item.index as usize).is_some_and(|kind| {
@@ -1173,6 +1174,16 @@ pub fn activate_ent(
             Activate::Trigger(id)
         } else if crate::game::mover::door::binary_state(host, id).is_some() {
             Activate::Door(id)
+        } else if host.vehicles.live.contains_key(&id) {
+            use crate::game::vehicle::seat;
+            // UO 0x56e85: the view must stop on it, and there it is scored.
+            let (met, at) =
+                *aimed.get_or_insert_with(|| seat::aimed_at(host, cx, slot, muzzle, forward));
+            if met != n || !seat::usable(host, cx, id, slot) {
+                continue;
+            }
+            centre = at;
+            Activate::Vehicle(id)
         } else {
             continue;
         };
@@ -1180,12 +1191,12 @@ pub fn activate_ent(
             scored.push((hit, s, centre));
         }
     }
-    // A vehicle is scored on its hit along the view, the dot there 1
-    // (`G_GetActivateEnt` 0x56e85), and needs no further trace.
-    let vehicle = crate::game::vehicle::seat::aimed_vehicle(host, cx, slot, eye, view);
     msort(&mut scored, |a, b| (a.1 - b.1) as i32 <= 0);
     let world = host.world.clone();
-    let picked = scored.into_iter().find_map(|(hit, score, c)| {
+    scored.into_iter().find_map(|(hit, _, c)| {
+        if matches!(hit, Activate::Vehicle(_)) {
+            return Some(hit);
+        }
         let blocked = world.as_ref().is_some_and(|w| {
             let tr = w.collision.point_trace(
                 muzzle.into(),
@@ -1195,14 +1206,8 @@ pub fn activate_ent(
             );
             tr.fraction < 1.0 && w.collision.entity_num(&tr) == ENTITYNUM_WORLD
         });
-        (!blocked).then_some((hit, score))
-    });
-    match (picked, vehicle) {
-        (Some((hit, s)), Some((v, d))) => Some(if d < s { Activate::Vehicle(v) } else { hit }),
-        (Some((hit, _)), None) => Some(hit),
-        (None, Some((v, _))) => Some(Activate::Vehicle(v)),
-        (None, None) => None,
-    }
+        (!blocked).then_some(hit)
+    })
 }
 
 /// glibc's `qsort` on a short list: a merge sort that takes from the left run while `le(left,

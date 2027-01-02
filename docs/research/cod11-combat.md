@@ -8144,6 +8144,15 @@ and slot 1 is wholly below it, so 0 is walked first whatever the
 `setOrigin` order; line 2's two straddle it and were set down 3 then 2, so 2
 comes first until `player_die` puts 3 at the head.
 
+VERIFIED (the instructions): a UO vehicle has `svFlags` 4 and a DObj
+(game.mp.uo 0x7c935). INFERRED (decompile), `coduo_lnxded` 0x8099dee: so the
+tree files it under its xmodel's bounds about its origin, while its `absmin`
+and `absmax` hold its turned collmap's cube. VERIFIED, live, 362 blasts along
+a scripted drive of a Horch and a Sherman on mp_foy, one each 100 ms: with
+that box vcod walks the rider and his vehicle in retail's order but for 10
+single samples where the two runs straddle a switch; filed under the cube 134
+came out the other way round.
+
 #### 14.7.1 The frame's links before the walk
 
 VERIFIED, `game.mp.i386.so`, the

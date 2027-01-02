@@ -1433,7 +1433,7 @@ impl GameHost {
             return;
         }
         let link = match shape.kind {
-            LinkKind::Brush | LinkKind::ScriptBrush | LinkKind::Vehicle => {
+            LinkKind::Brush | LinkKind::ScriptBrush => {
                 let brush = match &self.ext {
                     HostExt::Cod4(_) => crate::area::Link::brush_cod4,
                     HostExt::Cod2(_) => crate::area::Link::brush_cod2,
@@ -1441,9 +1441,15 @@ impl GameHost {
                 };
                 brush(origin, angles, shape.mins, shape.maxs, shape.contents)
             }
-            LinkKind::ScriptModel => {
-                let boxed =
-                    crate::area::Link::boxed(origin, shape.mins, shape.maxs, shape.contents);
+            // `svFlags` 4 and a DObj: the world box is its own, the filing the model's.
+            LinkKind::ScriptModel | LinkKind::Vehicle => {
+                let (mins, maxs, contents) = (shape.mins, shape.maxs, shape.contents);
+                let link = match shape.kind {
+                    LinkKind::Vehicle => {
+                        crate::area::Link::brush(origin, angles, mins, maxs, contents)
+                    }
+                    _ => crate::area::Link::boxed(origin, mins, maxs, contents),
+                };
                 let model = cx.intern_folded("model");
                 let name = match self.get_field(cx, id, model) {
                     Value::String(s) => cx.resolve(s).to_string(),
@@ -1451,14 +1457,14 @@ impl GameHost {
                 };
                 if self.as_cod4().is_some() {
                     let r = crate::game::cod4::dobj_radius(self, cx, id, &name);
-                    boxed.filed_about(origin, r)
+                    link.filed_about(origin, r)
                 } else {
                     match self.model_bounds_of(&name) {
-                        Some((lo, hi)) => boxed.filed_under(
+                        Some((lo, hi)) => link.filed_under(
                             [origin[0] + lo[0], origin[1] + lo[1]],
                             [origin[0] + hi[0], origin[1] + hi[1]],
                         ),
-                        None => boxed,
+                        None => link,
                     }
                 }
             }

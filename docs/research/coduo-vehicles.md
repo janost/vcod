@@ -47,6 +47,15 @@ MP script uses.
   (`eType` 12) must be the first hit of a 128-unit view trace (mask
   0x2810011), within 128 units and view dot ≥ 0.76; the lowest
   `(1 - (dot - 0.76) / 0.24) * 256 + distance` wins (VERIFIED (the instructions)).
+  The trace is a point's from the muzzle and its end is what the score
+  measures, so a vehicle the muzzle stands in scores nothing (a distance of
+  0 has no direction). `G_IsVehicleUsable` runs later, on the sorted list: a
+  refused vehicle gives way to the next candidate (INFERRED (decompile)).
+  VERIFIED, live (retail 1.51b and vcod, mp_foy, a scripted player round a
+  Panzer IV and a Willys, each 45 degrees of the hull and each 30 units from
+  80 to 260, looking 10 degrees down): the hint shows at the same 112 spots
+  of 112 off the collmap's brushes. The file's `mins` and `maxs`, turned with
+  the hull, got 8 of them wrong, both ways.
 - **Cursor hint.** `G_CheckForCursorHints` (0x575bb) sets
   `serverCursorHint` 2 (`hintActivate`) and `serverCursorHintString` to the
   file's `useHintString`, and does nothing for a seated player (VERIFIED (the instructions)). The strings are `GMI_VEHICLE_*_HINT` ("Press [{+activate}]
@@ -930,6 +939,16 @@ world (INFERRED (decompile)). `Scr_Vehicle_Die` (0x8dccb):
   before the rider's end frame see the lift: the `origin` field and a
   `radiusDamage` measure do, a `doDamage`'s direction does not (VERIFIED
   capture below).
+- A rider already dead is probed all the same: `G_DamageClient` tests no
+  death (VERIFIED (the instructions)). His health of 0 reads 10 in the
+  callback and 5 after it, so a script's `isAlive` holds, and he gets out
+  where he sits. VERIFIED, live (retail 1.51b under gdb, mp_foy, a Willys
+  driven onto a mine, `G_Damage` and `player_die` logged): the mine's
+  `radiusDamage` takes 200 off the driver, a tenth of 2000, and 1799 off the
+  jeep's 2900; the script's `doDamage(10000)` then kills the jeep, whose
+  probe starts tdm's shell shock of 1000 ms on the dead driver; his origin
+  stays at the seat. So it is the jeep's death after his, whatever the order
+  of the blast's walk.
 - `G_DamageClient` (0x4fd4b) decides the probe like any hit. A tank's
   driver is shielded from every attacker but his own tank (13, the
   invulnerability), so the stuck kill and a tank that is its own attacker

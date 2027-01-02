@@ -1507,6 +1507,40 @@ mod tests {
         assert_eq!(host.vehicles.seat_of(3), None);
     }
 
+    /// `SV_LinkEntity` (UO 0x8099dee) for `svFlags` 4 and a DObj: the order of a blast's walk
+    /// hangs on it (combat doc 14.7).
+    #[test]
+    fn a_vehicle_is_filed_under_its_models_bounds_not_its_hulls() {
+        let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
+        let bounds = Some(([-40.0, -30.0, 0.0], [40.0, 30.0, 50.0]));
+        host.xmodel_bounds.insert("xmodel/jeep".into(), bounds);
+        host.vehicles.infos.list.push(Default::default());
+        host.model_bounds = vec![
+            ([0.0; 3], [0.0; 3]),
+            ([-60.0, -80.0, 0.0], [60.0, 80.0, 0.0]),
+        ];
+        vcod_gsc::Vm::new().with_cx(|cx| {
+            let id = host.ents.spawn(cx).unwrap();
+            let model = Value::String(cx.intern_exact("xmodel/jeep"));
+            set_field(&mut host, cx, id, "model", model);
+            set_field(
+                &mut host,
+                cx,
+                id,
+                "origin",
+                Value::Vector([500.0, 0.0, 0.0]),
+            );
+            set_field(&mut host, cx, id, "angles", Value::Vector([0.0, 45.0, 0.0]));
+            let mut v = Vehicle::for_test(0);
+            (v.collmap, v.contents) = (Some(1), CONTENTS_COLLMAP);
+            host.vehicles.live.insert(id, v);
+            link(&mut host, cx, id);
+            assert_eq!(host.area.filed(id.0), Some(([460.0, -30.0], [540.0, 30.0])));
+            let world = host.area.last_link(id.0).unwrap();
+            assert_eq!((world.absmin[0], world.absmax[1]), (399.0, 101.0));
+        });
+    }
+
     #[test]
     fn a_freed_record_drops_its_hull() {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);

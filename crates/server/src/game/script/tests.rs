@@ -1643,6 +1643,16 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     }
 }
 
+fn body(slot: usize, x: f32, y: f32) -> crate::game::combat::HitBody {
+    crate::game::combat::HitBody {
+        slot,
+        origin: glam::Vec3::new(x, y, 0.0),
+        mins: crate::game::trigger::PLAYER_MINS.into(),
+        maxs: crate::game::trigger::PLAYER_MAXS.into(),
+        pose: Default::default(),
+    }
+}
+
 /// The second pass's mask 0x22802001 carries BODY (object model doc 23.1).
 #[test]
 fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
@@ -1663,13 +1673,6 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
     let player = rt.spawn_client_for_test(0, [0.0, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
     rt.host.clients[0].pm_type = 0;
-    let body = |slot: usize, x: f32, y: f32| crate::game::combat::HitBody {
-        slot,
-        origin: glam::Vec3::new(x, y, 0.0),
-        mins: crate::game::trigger::PLAYER_MINS.into(),
-        maxs: crate::game::trigger::PLAYER_MAXS.into(),
-        pose: Default::default(),
-    };
     rt.host.clients[0].body = Some(body(0, 0.0, 0.0));
     rt.host.clients[1].body = Some(body(1, 150.0, 0.0));
     rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [0.0, 0.0], false);
@@ -2009,10 +2012,11 @@ fn cmd(rt: &mut ScriptRuntime, slot: usize, buttons: u8, eye: [f32; 3], view: [f
     rt.item_pass(slot, buttons, eye, view, 0.0);
 }
 
-/// `VEH_LinkPlayer` 0x89a9b: over 80 units/s.
+/// The view's trace stops on the hull's own brushes (`G_GetActivateEnt` 0x56e85), and the fall is
+/// at most 80 units/s (`VEH_LinkPlayer` 0x89a9b).
 #[test]
-fn the_use_key_boards_no_vehicle_in_a_fast_fall() {
-    use crate::game::vehicle::{CONTENTS_USABLE, Vehicle, info};
+fn the_use_key_boards_the_vehicle_the_view_stops_on() {
+    use crate::game::vehicle::{CONTENTS_COLLMAP, Vehicle, info, link, pose_collmap};
     let mut rt = ScriptRuntime::for_test_as(
         &crate::game::profile::COD1_UO,
         CALLBACK_SETUP,
@@ -2021,11 +2025,12 @@ fn the_use_key_boards_no_vehicle_in_a_fast_fall() {
     rt.spawn_client_for_test(0, [0.0; 3]);
     rt.set_client_health_for_test(0, 100);
     let tank = rt.spawn_map_entity_for_test([100.0, 0.0, 0.0]);
-    let host = &mut rt.host;
-    rt.vm.with_cx(|cx| {
-        let health = cx.intern_folded("health");
-        vcod_gsc::Host::set_field(host, cx, tank, health, Value::Int(100)).unwrap();
-    });
+    // The file's box is 100 high, the hull's brush 40.
+    let hull = ([-50.0, -50.0, 0.0], [50.0, 50.0, 40.0]);
+    rt.host.world = Some(Rc::new(crate::world::World::bare(
+        vcod_common::collision::submodel_test_world("", &[hull]),
+    )));
+    rt.host.model_bounds = vec![Default::default(), hull];
     let info = info::VehicleInfo {
         kind: info::KIND_TANK,
         mins: [-50.0, -50.0, 0.0],
@@ -2034,17 +2039,29 @@ fn the_use_key_boards_no_vehicle_in_a_fast_fall() {
     };
     let mut v = Vehicle::for_test(0);
     v.pose.origin = [100.0, 0.0, 0.0];
-    v.contents = CONTENTS_USABLE;
+    (v.collmap, v.contents) = (Some(1), CONTENTS_COLLMAP);
     rt.host.vehicles.infos.list.push(Rc::new(info));
     rt.host.vehicles.slots[0] = Some(tank);
     rt.host.vehicles.live.insert(tank, v);
+    rt.with_host(|host, cx| {
+        let health = cx.intern_folded("health");
+        vcod_gsc::Host::set_field(host, cx, tank, health, Value::Int(100)).unwrap();
+        link(host, cx, tank);
+        pose_collmap(host, tank);
+    });
     rt.host.level_time_ms = 5000;
     rt.host.clients[0].on_ground = false;
     let use_key = vcod_common::net::msg::BUTTON_USE;
-    for (fall, seat) in [(-200.0, None), (-50.0, Some((tank, 1)))] {
-        rt.item_pass(0, 0, EYE, [0.0; 3], fall);
-        rt.item_pass(0, use_key, EYE, [0.0; 3], fall);
-        assert_eq!(rt.host.vehicles.seat_of(0), seat, "fall {fall}");
+    for (what, pitch, man, fall, seat) in [
+        ("over the hull", 0.0, None, 0.0, None),
+        ("a man before it", 30.0, Some(body(1, 30.0, 0.0)), 0.0, None),
+        ("a fast fall", 30.0, None, -200.0, None),
+        ("at the hull", 30.0, None, -50.0, Some((tank, 1))),
+    ] {
+        rt.host.clients[1].body = man;
+        rt.item_pass(0, 0, EYE, [pitch, 0.0, 0.0], fall);
+        rt.item_pass(0, use_key, EYE, [pitch, 0.0, 0.0], fall);
+        assert_eq!(rt.host.vehicles.seat_of(0), seat, "{what}");
     }
 }
 
