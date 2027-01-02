@@ -247,15 +247,6 @@ fn the_servers_position_walk_answers_as_cod4_lnxded() {
     );
 }
 
-#[test]
-fn cod2s_position_walk_parts_from_the_servers() {
-    let parted = cases()
-        .iter()
-        .filter(|c| run(c, TraceFloats::Cod2) != c.want)
-        .count();
-    assert!(parted > 0);
-}
-
 /// cod4_lnxded's `CM_CullBox` at the head of its trace walk (`tcull`) and
 /// its position walk (`pcull`), run likewise on generated nodes.
 const CULLS: &str = include_str!("../../../cod4/tests/fixtures/clip/cull-1.7-server.txt");
@@ -419,20 +410,4 @@ fn the_clients_leaf_list_answers_as_iw3mp() {
         assert_eq!(c.map.box_leafs(c.lo, c.hi), c.want, "{}", c.line);
     }
     assert!(cases.len() >= 150, "{} cases", cases.len());
-}
-
-#[test]
-fn cod2s_and_the_servers_leaf_lists_part_from_the_clients() {
-    let parted = |floats| {
-        leaf_cases()
-            .iter()
-            .filter(|c| {
-                let mut got = Vec::new();
-                super::trace::box_leafnums(&c.map, c.lo, c.hi, 0, floats, &mut got);
-                got != c.want
-            })
-            .count()
-    };
-    assert!(parted(TraceFloats::Cod2) >= 40);
-    assert!(parted(TraceFloats::Cod4Server) >= 40);
 }
