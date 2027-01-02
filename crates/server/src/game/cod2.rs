@@ -1946,6 +1946,7 @@ fn angle_to_short(deg: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::cod2_replay::load_probe;
 
     /// cod2-protocol.md 16: retail's client logs each one that reaches another client.
     #[test]
@@ -2075,27 +2076,15 @@ mod tests {
             "/../cod2/tests/fixtures/turret/probe_turret.gsc"
         ))
         .unwrap();
-        let mut cvars = crate::cvars::Cvars::new();
-        for (k, v) in [
+        let sets = [
             ("probe_x", "-299"),
             ("probe_y", "1080"),
             ("probe_z", "43"),
             ("probe_yaw", "90"),
             ("probe_gun", "mg42_bipod_prone_mp"),
             ("probe_back", "56"),
-        ] {
-            cvars.set(k, v);
-        }
-        let script = ("maps/mp/gametypes/probe_turret".to_string(), gsc);
-        let mut level = Cod2Level::load_with_script(
-            Rc::new(fs),
-            "mp_toujane",
-            "probe_turret",
-            script,
-            cvars,
-            0,
-        )
-        .unwrap();
+        ];
+        let mut level = load_probe(Rc::new(fs), "mp_toujane", "probe_turret", gsc, &sets, 0);
         level.connect(0, "walker");
         let mut now = 0;
         let mut frame = |level: &mut Cod2Level, walk: bool| {
@@ -2154,19 +2143,13 @@ mod tests {
             "/../cod2/tests/fixtures/moves/probe_moves.gsc"
         ))
         .unwrap();
-        let mut cvars = crate::cvars::Cvars::new();
-        for (k, v) in [
+        let sets = [
             ("probe_x", "-299"),
             ("probe_y", "997"),
             ("probe_z", "43"),
             ("probe_yaw", "90"),
-        ] {
-            cvars.set(k, v);
-        }
-        let script = ("maps/mp/gametypes/probe_moves".to_string(), gsc);
-        let mut level =
-            Cod2Level::load_with_script(Rc::new(fs), "mp_toujane", "probe_moves", script, cvars, 0)
-                .unwrap();
+        ];
+        let mut level = load_probe(Rc::new(fs), "mp_toujane", "probe_moves", gsc, &sets, 0);
         level.connect(0, "runner");
         let mut now = 0;
         let mut frame = |level: &mut Cod2Level, times: &dyn Fn(i32) -> Vec<i32>, walk: bool| {
@@ -2234,16 +2217,8 @@ mod tests {
             "/../cod2/tests/fixtures/moves/probe_moves.gsc"
         ))
         .unwrap();
-        let script = ("maps/mp/gametypes/probe_moves".to_string(), gsc);
-        let mut level = Cod2Level::load_with_script(
-            Rc::new(fs),
-            "mp_toujane",
-            "probe_moves",
-            script,
-            crate::cvars::Cvars::new(),
-            0,
-        )
-        .unwrap();
+        let sets: &[(&str, &str)] = &[];
+        let mut level = load_probe(Rc::new(fs), "mp_toujane", "probe_moves", gsc, sets, 0);
         level.connect(0, "thrower");
         level.connect(1, "bystander");
         let at = Vec3::new(0.0, 1000.0, 100.0);
