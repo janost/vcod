@@ -126,7 +126,7 @@ impl Server {
         self.send_before_load();
         // Step 5: the game module is unloaded, its object table with it, and
         // step 8's `memset(&sv, 0, ...)` takes everything the level queued.
-        self.shutdown_game_log();
+        self.shutdown_game_log(crate::engine::gamelog::SHUTDOWN);
         if self.game.module.script.is_some() {
             out.print("==== ShutdownGame ====\n");
         }

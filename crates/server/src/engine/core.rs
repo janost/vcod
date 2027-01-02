@@ -63,6 +63,8 @@ pub struct EngineCore<C> {
     pub resolver: crate::master::Resolver,
     /// `rconPassword`'s attempts limiter.
     pub rcon: crate::rcon::Rcon,
+    /// `games_mp.log` while a level runs with `g_log` set.
+    pub game_log: super::gamelog::LevelLog,
     /// The game clock, `level.time` and every snapshot's `serverTime`. CoD1
     /// 1.1 and CoD2 step it one frame a tick; 1.5 advances it by
     /// `timescale` and keeps `svs.time` apart (`Server::svs_time_ms`).
@@ -170,6 +172,7 @@ impl<C> EngineCore<C> {
             masters,
             resolver: crate::master::resolve,
             rcon: Default::default(),
+            game_log: Default::default(),
             sv_time_ms: 0,
             run: Default::default(),
             quit: false,

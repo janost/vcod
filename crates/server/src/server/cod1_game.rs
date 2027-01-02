@@ -113,8 +113,6 @@ pub struct Cod1Game {
     /// The script log of the level a shutdown took down, for
     /// [`Self::script_log`].
     pub(super) shutdown_log: Vec<String>,
-    /// `games_mp.log` while a level runs with `g_log` set.
-    pub(super) game_log: crate::engine::gamelog::LevelLog,
     /// `sv_cheats`: set by `devmap`, cleared by `map`, carried in
     /// systeminfo.
     pub(super) cheats: bool,

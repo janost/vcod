@@ -124,7 +124,7 @@ impl Cod4Server {
         self.send_oob_all(State::Connected, "fastrestart");
         // `G_ShutdownGame` and `G_InitGame` both run, so the log reads the
         // pair as at a map change.
-        self.shutdown_game_log();
+        self.shutdown_game_log(super::gamelog::SHUTDOWN);
         let mut old = self.game.level.take().unwrap();
         let persist = old.rt.host.save_persist;
         let carry = crate::game::script::Carry {
@@ -149,8 +149,7 @@ impl Cod4Server {
         self.game
             .cvars
             .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
-        let info = self.game.cvars().serverinfo().to_string();
-        self.init_game_log(&info, self.core.sv_time_ms);
+        self.init_game_log();
         // A copy, so that a load that fails leaves the table.
         let cvars = self.game.cvars.clone();
         let mut level = crate::game::cod4::level::Cod4Level::load_with(

@@ -35,6 +35,7 @@ use vcod_common::net::msg::EntityState;
 use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
 use vcod_common::pk3::Pk3Fs;
 
+use crate::engine::gamelog::SHUTDOWN;
 use crate::engine::{Lan, conn, link};
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_wire::to_cod2_entity;
@@ -133,8 +134,6 @@ pub struct Cod2Game {
     /// test client added after a map change is `bot1` (VERIFIED live, tdm
     /// past its score limit).
     bot_port: u32,
-    /// `games_mp.log` while a level runs with `g_log` set.
-    game_log: crate::engine::gamelog::LevelLog,
     /// `SV_Shutdown` ran: no level, no packet read, no frame run until a
     /// console `map`.
     killed: bool,
@@ -312,7 +311,7 @@ impl crate::engine::GameModule for Cod2Game {
             return;
         }
         e.final_messages(reason);
-        e.shutdown_game_log();
+        e.shutdown_game_log(SHUTDOWN);
         e.heartbeat(true);
         e.game.retire_level();
         e.game.killed = true;
@@ -526,7 +525,6 @@ impl Cod2Server {
                 bot_port: 0,
                 bots: None,
                 killed: false,
-                game_log: Default::default(),
                 game_seed: None,
                 past_maxclients: Vec::new(),
             },
@@ -648,30 +646,6 @@ impl Cod2Server {
             self.game.iwds.referenced.len()
         );
         Ok(())
-    }
-
-    /// The level's `G_LogPrintf` lines since the last call into the file.
-    fn drain_game_log(&mut self) {
-        if let Some(level) = self.game.level.as_mut() {
-            let lines = std::mem::take(&mut level.rt.host.game_log);
-            self.game.game_log.write(lines);
-        }
-    }
-
-    /// `G_ShutdownGame`: the level's last lines, `ShutdownGame:` and the
-    /// separator at its last `level.time`, the file closed.
-    fn shutdown_game_log(&mut self) {
-        let (lines, at) = match self.game.level.as_mut() {
-            Some(l) => (
-                std::mem::take(&mut l.rt.host.game_log),
-                l.rt.host.level_time_ms,
-            ),
-            // A load that failed opened it.
-            None => (Vec::new(), self.core.sv_time_ms),
-        };
-        self.game
-            .game_log
-            .shutdown(lines, at, crate::engine::gamelog::SHUTDOWN);
     }
 
     fn pure(&self) -> bool {

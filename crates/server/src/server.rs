@@ -472,7 +472,6 @@ impl Server {
             rcon_password: String::new(),
             killed: false,
             shutdown_log: Vec::new(),
-            game_log: Default::default(),
             cheats: false,
             tick_moved: None,
             frame_moved: Vec::new(),

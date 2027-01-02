@@ -149,9 +149,6 @@ pub struct Cod4Game {
     script_overrides: Option<std::path::PathBuf>,
     /// vcod's bots (`bots.rs`), once one is added.
     bots: Option<crate::bots::cod4::Cod4Bots>,
-    /// `level.logFile`: `games_mp.log` while a level runs with `g_log` set
-    /// (`gamelog`).
-    log: gamelog::LevelLog,
     /// `killserver` ran: no level, no packet answered (VERIFIED live:
     /// retail answers neither rcon nor `getinfo` after it).
     killed: bool,
@@ -336,7 +333,7 @@ impl crate::engine::GameModule for Cod4Game {
             }
         }
         e.final_messages(reason);
-        e.shutdown_game_log();
+        e.shutdown_game_log(gamelog::SHUTDOWN);
         e.heartbeat(true);
         e.core.run.temp_bans = Default::default();
         if let Some(mut old) = e.game.level.take() {
@@ -594,7 +591,6 @@ impl Cod4Server {
                 game_seed: None,
                 script_overrides: None,
                 bots: None,
-                log: Default::default(),
                 killed: false,
                 hold: vcod_common::rng::HoldRand(seed as u32),
                 #[cfg(any(test, feature = "testing"))]
@@ -658,7 +654,7 @@ impl Cod4Server {
     ) -> anyhow::Result<()> {
         use anyhow::Context;
         self.game.killed = false;
-        self.shutdown_game_log();
+        self.shutdown_game_log(gamelog::SHUTDOWN);
         // The last level hands the one cvar table back.
         if let Some(mut old) = self.game.level.take() {
             self.game.cvars = std::mem::take(&mut old.rt.host.cvars);
@@ -747,8 +743,7 @@ impl Cod4Server {
             FALLBACK.to_string()
         };
         let now = self.core.sv_time_ms;
-        let info = self.game.cvars().serverinfo().to_string();
-        self.init_game_log(&info, now);
+        self.init_game_log();
         // A level owns the one cvar table while it runs; a failed load
         // hands it back.
         let cvars = self.game.cvars.clone();
@@ -863,39 +858,11 @@ impl Cod4Server {
         self.core.configstrings[2] = "cod".into();
     }
 
-    /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to
-    /// disk.`, else the file takes the separator and `InitGame: <serverinfo>` at `now`, the
-    /// new `level.time`. With no home path nothing is written.
-    fn init_game_log(&mut self, info: &str, now: i32) {
-        let cv = match &self.game.level {
-            Some(l) => &l.rt.host.cvars,
-            None => &self.game.cvars,
-        };
-        self.game.log.init(cv, cv.get("fs_game"), info, now);
-    }
-
-    /// The level's `G_LogPrintf` lines since the last call into the file;
-    /// without one they are dropped, as retail's `G_LogPrintf` returns.
-    fn drain_game_log(&mut self) {
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        let lines = std::mem::take(&mut level.rt.host.game_log);
-        let _p = crate::tick_profile::phase("game log");
-        self.game.log.write(lines);
-    }
-
-    /// `G_ShutdownGame` (0x80b5ce8): `ShutdownGame:` and the separator at
-    /// the level's last `level.time`, then the file closed (VERIFIED live).
-    fn shutdown_game_log(&mut self) {
-        let (lines, at) = match self.game.level.as_mut() {
-            Some(l) => (
-                std::mem::take(&mut l.rt.host.game_log),
-                l.rt.host.level_time_ms,
-            ),
-            None => (Vec::new(), self.core.sv_time_ms),
-        };
-        self.game.log.shutdown(lines, at, gamelog::SHUTDOWN);
+    /// `G_InitGame`'s log (0x80b5782..0x80b5ac7), at the new `level.time`.
+    fn init_game_log(&mut self) {
+        let cv = self.game.cvars();
+        let (info, now) = (cv.serverinfo().to_string(), self.core.sv_time_ms);
+        (self.core.game_log).init(cv, cv.get("fs_game"), &info, now);
     }
 
     /// `Dvar_InfoString(8)`: the systeminfo dvars, the pure lists (none off
