@@ -748,8 +748,16 @@ mod tests {
                     level.begin(0);
                     level.begin(1);
                 }
-                1 => level.menu_response(0, &MenuRef::Name("team_britishgerman".into()), "allies"),
-                5 => level.menu_response(0, &MenuRef::Name("weapon_british".into()), "enfield_mp"),
+                1 => {
+                    level
+                        .rt
+                        .menu_response(0, &MenuRef::Name("team_britishgerman".into()), "allies")
+                }
+                5 => {
+                    level
+                        .rt
+                        .menu_response(0, &MenuRef::Name("weapon_british".into()), "enfield_mp")
+                }
                 _ => {}
             }
         }
@@ -998,7 +1006,9 @@ mod tests {
         let (height, [pm, target, offhand, hands]) = sent(&level);
         assert_eq!((height, pm, target), (60.0, 0, 60), "alive");
         assert!(offhand != 0 && hands != 0, "alive: {offhand} {hands}");
-        level.menu_response(0, &MenuRef::Name("team_britishgerman".into()), "spectator");
+        level
+            .rt
+            .menu_response(0, &MenuRef::Name("team_britishgerman".into()), "spectator");
         level.run_frame(now + 50);
         assert_eq!(sent(&level), (0.0, [4, 0, 0, 0]), "a spectator");
         level.rt.set_client_state_for_test(0, "intermission");

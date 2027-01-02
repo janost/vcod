@@ -20,6 +20,8 @@ use super::link;
 use super::slot::{Conn, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
 use crate::cvars::Cvars;
+use crate::game::say::{SayMode, concat_args};
+use crate::game::vote::Sends;
 use crate::rcon::{Redirect, Verdict};
 
 /// A game whose slots are [`Conn`]s: what the shared routines ask of it.
@@ -73,6 +75,7 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     fn timeout_ms(e: &Engine<Self>, c: &Conn<Self>) -> i32;
     /// A client that timed out stays a zombie (CoD4 0x8175830), not free at once.
     const TIMED_OUT_ZOMBIE: bool = false;
+    fn server_id(e: &Engine<Self>) -> i32;
     /// `ClientBegin`.
     fn begin(e: &mut Engine<Self>, slot: usize);
     type Cmd;
@@ -80,8 +83,9 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     fn think(e: &mut Engine<Self>, slot: usize, cmd: &Self::Cmd) -> bool;
     /// How far past `svs.time` `SV_ClientThink` still takes a cmd.
     const CMD_AHEAD_MS: i32 = i32::MAX;
-    /// `ClientCommand`: a command the engine has no handler for.
-    fn game_command(e: &mut Engine<Self>, slot: usize, args: &[String], text: &str);
+    fn at_intermission(e: &Engine<Self>, slot: usize) -> bool;
+    /// `ClientCommand` past `say`, `score` and `mr`, `cmd` in lower case: what it sends.
+    fn level_command(e: &mut Engine<Self>, slot: usize, cmd: &str, args: &[String]) -> Sends;
     /// The gamestate `slot` loads, its last server command `sequence`.
     fn write_gamestate(e: &Engine<Self>, w: &mut MsgWriter, slot: usize, sequence: i32);
     /// After [`Engine::flush_game_commands`] took the level's.
@@ -534,7 +538,7 @@ impl<G: ConnGame> Engine<G> {
                         || (!loading || limits.take_loading(svs, protect))
                             && limits.take(svs, cmd.eq_ignore_ascii_case("score")));
                 if ok {
-                    G::game_command(self, slot, &args, &text);
+                    self.game_command(slot, &args, &text);
                 } else {
                     log::debug!("client text ignored for {slot}: {text}");
                 }
@@ -543,6 +547,53 @@ impl<G: ConnGame> Engine<G> {
         self.core.clients[slot]
             .as_ref()
             .is_some_and(|c| c.state != State::Zombie)
+    }
+
+    /// `ClientCommand` (CoD2 Mac 0x1a7684, cod2-protocol.md 3.4.1; cod4-netfields.md 8): at the
+    /// intermission only `say`, `say_team` and `score`.
+    fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
+        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
+        let (game, held) = (G::wire(self).id().game, G::at_intermission(self, slot));
+        let server_id = G::server_id(self);
+        let Some(rt) = G::script(self) else {
+            return;
+        };
+        rt.host.clients[slot].addr = addr;
+        let cmd = args[0].to_ascii_lowercase();
+        let mut sends: Sends = Vec::new();
+        match cmd.as_str() {
+            "say" | "say_team" => {
+                let mode = if cmd == "say" {
+                    SayMode::All
+                } else {
+                    SayMode::Team
+                };
+                let rest = text.trim_start().split_once(char::is_whitespace);
+                if let Some(line) = concat_args(game, rest.map_or("", |(_, r)| r)) {
+                    for (to, line) in rt.say(slot, None, mode, &line) {
+                        self.send_to(to, &line);
+                    }
+                }
+            }
+            // `Cmd_Score_f`: the scoreboard to the asker.
+            "score" => sends.push((Some(slot), rt.scoreboard())),
+            _ if held => {}
+            // `mr <serverId> <menu> <response>`, 1.1's shapes (CoD2 0x8100d16).
+            "mr" => {
+                if let Some((menu, response)) = crate::server::parse_menu_response(text, server_id)
+                {
+                    rt.menu_response(slot, &menu, &response);
+                }
+            }
+            _ => sends = G::level_command(self, slot, &cmd, args),
+        }
+        for (to, cmd) in sends {
+            match to {
+                Some(to) => self.send_server_command(to, &cmd),
+                None => self.send_to_all(&cmd),
+            }
+        }
+        self.flush_game_commands();
     }
 
     /// `SV_DropClient` (CoD2 0x808f02e, cod2-protocol.md 17.3; CoD4 0x817096e, cod4-handshake.md

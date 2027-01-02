@@ -56,7 +56,7 @@ fn cod2_dm_plays_two_clients_on_mp_toujane() {
     frame(&mut level, &mut now, false);
     for slot in 0..2 {
         let team = MenuRef::Name("team_britishgerman".into());
-        level.menu_response(slot, &team, "autoassign");
+        level.rt.menu_response(slot, &team, "autoassign");
     }
     for _ in 0..4 {
         frame(&mut level, &mut now, false);
@@ -75,7 +75,9 @@ fn cod2_dm_plays_two_clients_on_mp_toujane() {
         } else {
             weapons[0]
         };
-        level.menu_response(slot, &MenuRef::Name(menu.into()), weapon);
+        level
+            .rt
+            .menu_response(slot, &MenuRef::Name(menu.into()), weapon);
     }
     for _ in 0..4 {
         frame(&mut level, &mut now, false);

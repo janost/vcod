@@ -36,6 +36,7 @@ use vcod_common::pk3::GameDir;
 use vcod_common::text::{latin1, latin1_bytes};
 
 use crate::engine::{conn, link};
+use crate::game::vote::Sends;
 
 /// The frame at `sv_fps` 20, the dvar's default; a server steps
 /// [`Cod4Server::frame_ms`].
@@ -460,8 +461,44 @@ impl conn::ConnGame for Cod4Game {
     }
     /// `jg` at 0x816deea.
     const CMD_AHEAD_MS: i32 = 20_000;
-    fn game_command(e: &mut Cod4Server, slot: usize, args: &[String], text: &str) {
-        e.game_command(slot, args, text);
+    fn at_intermission(e: &Cod4Server, slot: usize) -> bool {
+        (e.game.level.as_ref()).is_some_and(|l| l.at_intermission(slot))
+    }
+    fn level_command(e: &mut Cod4Server, slot: usize, cmd: &str, args: &[String]) -> Sends {
+        let level = e.game.level.as_mut().expect("a level");
+        match cmd {
+            "callvote" | "vote" => return level.vote_command(slot, args),
+            "kill" => {
+                return (level
+                    .kill_command(slot)
+                    .into_iter()
+                    .map(|r| (Some(slot), r)))
+                .collect();
+            }
+            "follownext" => level.follow_next(slot, 1),
+            "followprev" => level.follow_next(slot, -1),
+            "setviewpos" if level.rt.host.cvars.on("sv_cheats") => {
+                let n = |i: usize| {
+                    args.get(i)
+                        .map_or(0.0, |a| crate::game::builtins::cvar::atof(a))
+                };
+                if (4..=6).contains(&args.len()) {
+                    let mut angles = [0.0; 3];
+                    if args.len() >= 5 {
+                        angles[1] = n(4);
+                    }
+                    if args.len() == 6 {
+                        angles[0] = n(5);
+                    }
+                    level.set_view_pos(slot, [n(1), n(2), n(3)], angles);
+                }
+            }
+            _ => log::debug!("cod4: client {slot}: game command {cmd:?} not handled"),
+        }
+        Vec::new()
+    }
+    fn server_id(e: &Cod4Server) -> i32 {
+        e.game.server_id
     }
     /// The configstrings by the default rule.
     fn write_gamestate(e: &Cod4Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
@@ -1103,85 +1140,6 @@ impl Cod4Server {
                 ClOp::Eof => return,
             }
         }
-    }
-
-    /// `ClientCommand` for what the engine leaves to the game: `mr <serverId>
-    /// <menu> <response>` (cod4-netfields.md 8), `say`, `say_team`, `score`,
-    /// `kill`, the votes, the follow and `setviewpos`.
-    fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
-        let server_id = self.game.server_id;
-        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        level.rt.host.clients[slot].addr = addr;
-        let cmd = args[0].to_ascii_lowercase();
-        match cmd.as_str() {
-            // `ClientCommand`: at the intermission only `say`,
-            // `say_team` and `score`.
-            c if !matches!(c, "say" | "say_team" | "score") && level.at_intermission(slot) => {}
-            "mr" => {
-                if let Some((menu, response)) = crate::server::parse_menu_response(text, server_id)
-                {
-                    level.menu_response(slot, &menu, &response);
-                }
-            }
-            "say" | "say_team" => {
-                let mode = if cmd == "say" {
-                    crate::game::say::SayMode::All
-                } else {
-                    crate::game::say::SayMode::Team
-                };
-                let rest = text
-                    .trim_start()
-                    .split_once(char::is_whitespace)
-                    .map_or("", |(_, r)| r);
-                if let Some(line) =
-                    crate::game::say::concat_args(vcod_common::game::Game::Cod4, rest)
-                {
-                    for (to, line) in level.rt.say(slot, None, mode, &line) {
-                        self.send_to(to, &line);
-                    }
-                }
-            }
-            "score" => {
-                let text = level.rt.scoreboard();
-                self.send_server_command(slot, &text);
-            }
-            "callvote" | "vote" => {
-                for (to, line) in level.vote_command(slot, args) {
-                    match to {
-                        Some(to) => self.send_server_command(to, &line),
-                        None => self.send_to_all(&line),
-                    }
-                }
-            }
-            "kill" => {
-                if let Some(reply) = level.kill_command(slot) {
-                    self.send_server_command(slot, &reply);
-                }
-            }
-            "follownext" => level.follow_next(slot, 1),
-            "followprev" => level.follow_next(slot, -1),
-            "setviewpos" if level.rt.host.cvars.on("sv_cheats") => {
-                let n = |i: usize| {
-                    args.get(i)
-                        .map_or(0.0, |a| crate::game::builtins::cvar::atof(a))
-                };
-                if (4..=6).contains(&args.len()) {
-                    let mut angles = [0.0; 3];
-                    if args.len() >= 5 {
-                        angles[1] = n(4);
-                    }
-                    if args.len() == 6 {
-                        angles[0] = n(5);
-                    }
-                    level.set_view_pos(slot, [n(1), n(2), n(3)], angles);
-                }
-            }
-            _ => log::debug!("cod4: client {slot}: game command {cmd:?} not handled"),
-        }
-        self.flush_game_commands();
     }
 
     /// `G_RunFrame` on the frame clock, then the commands and

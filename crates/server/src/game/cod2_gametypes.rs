@@ -123,6 +123,7 @@ impl Drive {
             .expect("a team menu");
         for (slot, t) in ["allies", "axis"].into_iter().enumerate() {
             self.level
+                .rt
                 .menu_response(slot, &MenuRef::Name(team.clone()), t);
         }
         self.frames(4);
@@ -131,6 +132,7 @@ impl Drive {
         for slot in 0..2 {
             let menu = weapon_menus.get(slot).copied().cloned().unwrap_or_default();
             self.level
+                .rt
                 .menu_response(slot, &MenuRef::Name(menu.clone()), rifle(&menu));
         }
         self.frames(4);

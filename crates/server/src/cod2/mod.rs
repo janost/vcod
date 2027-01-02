@@ -9,7 +9,6 @@ mod house;
 mod oob;
 mod voice;
 
-use crate::game::commands::Recipient;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -39,6 +38,7 @@ use crate::engine::gamelog::SHUTDOWN;
 use crate::engine::{Lan, conn, link};
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_wire::to_cod2_entity;
+use crate::game::vote::Sends;
 
 /// `sv_fps 20`.
 pub const FRAME_MS: i32 = 50;
@@ -438,8 +438,28 @@ impl conn::ConnGame for Cod2Game {
         level.client_think(slot, cmd);
         true
     }
-    fn game_command(e: &mut Cod2Server, slot: usize, args: &[String], text: &str) {
-        e.game_command(slot, args, text);
+    fn at_intermission(e: &Cod2Server, slot: usize) -> bool {
+        (e.game.level.as_ref()).is_some_and(|l| l.at_intermission(slot))
+    }
+    /// The votes are the engine's under `g_oldVoting` 1, the script's under 0 (`game::vote`).
+    fn level_command(e: &mut Cod2Server, slot: usize, cmd: &str, args: &[String]) -> Sends {
+        let svs = e.core.sv_time_ms;
+        let level = e.game.level.as_mut().expect("a level");
+        match cmd {
+            "kill" => level.kill(slot),
+            "callvote" | "vote" => return level.rt.vote_command(slot, args, svs),
+            _ => {
+                let out = level.client_command(slot, args);
+                for line in out.prints {
+                    log::info!("{line}");
+                }
+                return out.sends;
+            }
+        }
+        Vec::new()
+    }
+    fn server_id(e: &Cod2Server) -> i32 {
+        e.game.server_id
     }
     fn write_gamestate(e: &Cod2Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
         let strings = e.core.configstrings.iter().enumerate();
@@ -940,76 +960,6 @@ impl Cod2Server {
             Some(source) => source.usercmd(),
             None => default_usercmd(&spectator_wire(&c.extra.ps, slot)),
         }
-    }
-
-    /// `ClientCommand` (Mac 0x1a7684) in retail's compare order: at the
-    /// intermission only `say`, `say_team` and `score` (cod2-protocol.md
-    /// 3.4.1).
-    fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
-        let svs = self.core.sv_time_ms;
-        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        level.rt.host.clients[slot].addr = addr;
-        let cmd = args[0].to_ascii_lowercase();
-        let mut sends: crate::game::vote::Sends = Vec::new();
-        match cmd.as_str() {
-            "say" | "say_team" => {
-                let mode = if cmd == "say" {
-                    crate::game::say::SayMode::All
-                } else {
-                    crate::game::say::SayMode::Team
-                };
-                let rest = text
-                    .trim_start()
-                    .split_once(char::is_whitespace)
-                    .map_or("", |(_, r)| r);
-                if let Some(line) =
-                    crate::game::say::concat_args(vcod_common::game::Game::Cod2, rest)
-                {
-                    for (to, line) in level.rt.say(slot, None, mode, &line) {
-                        let to = match to {
-                            Recipient::All => None,
-                            Recipient::One(s) => Some(s.index()),
-                        };
-                        sends.push((to, line));
-                    }
-                }
-            }
-            // `Cmd_Score_f` (Mac 0x1a5186): the scoreboard to the asker.
-            "score" => sends.push((Some(slot), level.scoreboard())),
-            _ if level.at_intermission(slot) => {}
-            // `mr <serverId> <menu> <response>`, 1.1's shapes (the handler
-            // at 0x8100d16).
-            "mr" => {
-                if let Some((menu, response)) =
-                    crate::server::parse_menu_response(text, self.game.server_id)
-                {
-                    level.menu_response(slot, &menu, &response);
-                }
-            }
-            // `Cmd_Kill_f` (in `ClientCommand`, Mac 0x1a7684): a playing
-            // client's `player_die` with `MOD_SUICIDE`.
-            "kill" => level.kill(slot),
-            // `Cmd_CallVote_f` and `Cmd_Vote_f`: the engine's vote under
-            // `g_oldVoting` 1, the script's under 0 (`game::vote`).
-            "callvote" | "vote" => sends = level.rt.vote_command(slot, args, svs),
-            _ => {
-                let out = level.client_command(slot, args);
-                for line in out.prints {
-                    log::info!("{line}");
-                }
-                sends = out.sends;
-            }
-        }
-        for (to, cmd) in sends {
-            match to {
-                Some(to) => self.send_server_command(to, &cmd),
-                None => self.send_to_all(&cmd),
-            }
-        }
-        self.flush_game_commands();
     }
 
     /// `SV_UserMove`: the keyed cmds read, then [`Self::take_move`] and
