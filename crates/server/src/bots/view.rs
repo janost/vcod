@@ -241,6 +241,9 @@ pub struct BotView {
     /// `linkTo` holds the body (a plant or defuse in progress); it cannot
     /// move, so it is not stuck.
     pub linked: bool,
+    /// CoD4's script holds the body (`freezeControls`), as before and after a match: no key goes
+    /// through, and retail's client turns no view.
+    pub frozen: bool,
     /// The graph knows no way out from here: a dead end (`nav::NavGraph::dead_end`), a pit
     /// (`nav::NavGraph::pit`), hemmed in by parked vehicles (`nav::Follower::penned`), or no walk
     /// or jump out to a node (`nav::Follower::boxed_in`).

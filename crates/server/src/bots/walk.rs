@@ -2961,6 +2961,16 @@ mod tests {
         let mut v = view();
         v.waypoint = Some([0.0, 100.0, 64.0]);
         let toward = bot.think(&v).angles[1];
+        v.frozen = true;
+        v.view[1] = 30.0;
+        for _ in 0..25 {
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.right), (0, 0), "frozen");
+            assert_eq!(cmd.angles[1], deg_short(30.0), "frozen");
+        }
+        assert_eq!(bot.goal(&v), Goal::Hold, "frozen");
+        v.frozen = false;
+        v.view[1] = 90.0;
         // Pinned: the origin never moves, and the stall reads within two
         // ten-tick windows.
         let turned = (0..25).any(|_| bot.think(&v).angles[1] != toward);
