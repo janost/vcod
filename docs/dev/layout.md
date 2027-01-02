@@ -29,10 +29,11 @@ header. This page holds what no one header says.
 
 `cod2` and `cod4` do not depend on each other, so what both need is in
 `vcod-common`: `clipmap/`, `dobjanim`, `pmshared`, `pmladder`, `mantle`,
-`x87`, `net/voice.rs`. In the server: `engine/conn.rs`, `engine/bots.rs`,
-`bots/body.rs`, `bots/bridge.rs`, `bots/game_bots.rs`, `bots/gun.rs`,
-`voice.rs`, `game/use_list.rs`, `game/mantle_block.rs`, `game/corpse.rs`. CoD4's
-pmove was seeded from CoD2's; what differs stays forked.
+`x87`, `net/voice.rs`. In the server: `engine/conn.rs`, `engine/info.rs`,
+`engine/bots.rs`, `bots/body.rs`, `bots/bridge.rs`, `bots/game_bots.rs`,
+`bots/gun.rs`, `voice.rs`, `game/use_list.rs`, `game/mantle_block.rs`,
+`game/corpse.rs`. CoD4's pmove was seeded from CoD2's; what differs stays
+forked.
 
 A CoD4 install is found through `COD4_DIR` by tests and tools, through
 `COD_DIR` or `--game-dir` by the binaries.

@@ -72,7 +72,7 @@ impl<G: BotGame> Engine<G> {
             log::warn!("{}: no free slot for a bot", G::TAG);
             return None;
         };
-        let name = if crate::game::builtins::cvar::atoi(G::cvar(self, cvar::NAMES)) == 0 {
+        let name = if crate::game::builtins::cvar::atoi(self.game.dvars().get(cvar::NAMES)) == 0 {
             format!("bot{}", slot + 1)
         } else {
             // CoD1's pool and draw (`botmgmt::draw_name`), off the level's rand.
@@ -127,12 +127,12 @@ impl<G: BotGame> Engine<G> {
     }
 
     fn shoot_cvar(&self) -> bool {
-        crate::game::builtins::cvar::atoi(G::cvar(self, cvar::SHOOT)) != 0
+        crate::game::builtins::cvar::atoi(self.game.dvars().get(cvar::SHOOT)) != 0
     }
 
     /// `vc_bot_skill`, or the level last applied when it is no number.
     fn skill_cvar(&self) -> f32 {
-        crate::bots::parse_level(G::cvar(self, cvar::SKILL)).unwrap_or_else(|| {
+        crate::bots::parse_level(self.game.dvars().get(cvar::SKILL)).unwrap_or_else(|| {
             let applied = self.game.bots().map(|b| b.skill);
             applied.unwrap_or(f32::from(crate::bots::DEFAULT_LEVEL))
         })
@@ -195,7 +195,7 @@ where
     }
 
     fn bot_settings(&self) -> Settings {
-        let on = |name: &str| crate::game::builtins::cvar::atoi(G::cvar(self, name)) != 0;
+        let on = |name: &str| crate::game::builtins::cvar::atoi(self.game.dvars().get(name)) != 0;
         Settings {
             min_players: self.int(cvar::MIN_PLAYERS).max(0) as usize,
             autobalance: on(cvar::AUTOBALANCE),
