@@ -83,7 +83,7 @@ pub(super) fn follow_end_frame(
                 .is_some_and(|&team| follow::can_spectate(mask, team))
     };
     let mut age = session.archive_ms;
-    let reader = clients[slot].as_ref().is_some_and(|c| !c.is_bot);
+    let reader = clients[slot].as_ref().is_some_and(|c| !c.is_bot());
     let mut forced = session.spectator_client;
     let mut target = sim_mut(clients, slot).follow.target;
     let mut source = Source::None;
@@ -321,7 +321,7 @@ mod tests {
                 format!("\\name\\p{slot}"),
                 self.now,
             );
-            c.is_bot = true;
+            c.bot = Some(1);
             let mut sim = ClientSim::spectator(origin, yaw, [0; 3]);
             sim.become_player(origin, yaw, [0; 3]);
             c.sim = Some(sim);
@@ -908,7 +908,7 @@ mod tests {
         );
         assert_eq!(full.world.roster.len(), 3);
         // Slot 0 as a bot for two seconds.
-        rig.sv.core.clients[0].as_mut().unwrap().is_bot = true;
+        rig.sv.core.clients[0].as_mut().unwrap().bot = Some(1);
         for _ in 0..40 {
             rig.now += Duration::from_millis(50);
             rig.sv.tick(rig.now);
@@ -920,7 +920,7 @@ mod tests {
         let mut age = 1500;
         rig.sv.game.archive.lookup(&mut age, false);
         assert_eq!(age, 1500);
-        rig.sv.core.clients[0].as_mut().unwrap().is_bot = false;
+        rig.sv.core.clients[0].as_mut().unwrap().bot = None;
         for _ in 0..10 {
             rig.step(0);
         }
@@ -1017,7 +1017,7 @@ mod tests {
     fn a_replay_and_a_live_view_in_one_round_cull_by_their_own_frame() {
         let rt = crate::game::script::ScriptRuntime::for_test("main() {}");
         let mut rig = halves(rt);
-        rig.sv.core.clients[1].as_mut().unwrap().is_bot = false;
+        rig.sv.core.clients[1].as_mut().unwrap().bot = None;
         rig.script().host.archive_on = true;
         rig.sim_mut(0).ps.origin = glam::Vec3::new(-20.0, 0.0, 64.0);
         rig.sv.test_set_client_origin(1, [-200.0, 0.0, 0.0]);
@@ -1249,7 +1249,7 @@ mod tests {
             ),
         );
         let mut rig = FollowRig::with_protocol(rt, &PROTOCOL_V22, &PROTOCOL_V22);
-        rig.sv.core.clients[1].as_mut().unwrap().is_bot = false;
+        rig.sv.core.clients[1].as_mut().unwrap().bot = None;
         rig
     }
 

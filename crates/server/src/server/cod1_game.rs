@@ -432,7 +432,7 @@ impl crate::engine::GameModule for Cod1Game {
         e.game.module.script.is_some()
     }
     fn is_bot(client: &Self::Client) -> bool {
-        client.is_bot
+        client.is_bot()
     }
     fn map_exists(e: &Server, name: &str) -> bool {
         e.map_exists(name)

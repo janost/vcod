@@ -336,7 +336,7 @@ fn roster_slot(c: &Client) -> crate::game::scoreboard::RosterSlot {
         active: c.state == ClientState::Active,
         following: c.sim.as_ref().and_then(|s| s.follow.target),
         ping: c.link.ping,
-        bot: c.is_bot,
+        bot: c.is_bot(),
     }
 }
 
