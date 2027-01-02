@@ -914,13 +914,24 @@ one-shot 0x40 elements (9.1.1.4).
   play and still looped when the demo ended, 9 s after his death. VERIFIED
   (retail's memory). 128 effects of `common_mp` ride no tag.
   vcod: `cod4_fx::rides_a_tag`. It does not test bit 2.
+- **Once the tag is gone** only the loops end. 0x4a4ff0 calls 0x4a19a0 (the loop
+  bit, here and in the effects it owns) and clears the bolt (0x4a5097..0x4a509f),
+  and +0x44 keeps the tag's last pose. So what is out lives to its end there.
+  VERIFIED (the instructions, and a film of a jet that a script deletes: its two
+  `fire/jet_afterburner` burn out over 8 pictures of 50 ms, in vcod the same).
+  CoD1's elements end with the tag (`efx-grammar.md` R10). vcod:
+  `Particle::track_tag`.
+- **A delayed element** has its place from the spawn on: `FX_SpawnElem` takes it
+  into the element's frame (0x4a276b, 0x4a2220) before the delay is over. So one
+  under run bits 0 or 0x40 does not go along with the tag while it waits, as
+  CoD1's does (CoDMP.exe 0x493f40). VERIFIED (the instructions). vcod:
+  `SpawnCx::held_on`.
 - A flash or eject rides its tag while it plays: `cod4_fx` keys it in
   the fx system's `TagBolt` by the entity and a slot (`cod4_fx::slot`,
   the view's on the drawn client), `Cod4Effects::set_tags` hands the
   frame's tag poses on each frame, and the elements that move with the
-  effect (flags 0xc0 at 0x80 or above, section 2) follow the pose; a
-  looping element on a tag that stops posing ends. That retail bolts
-  the effect to the tag is INFERRED (the flash step's
+  effect (flags 0xc0 at 0x80 or above, section 2) follow the pose. That
+  retail bolts the effect to the tag is INFERRED (the flash step's
   `FX_PlayBoltedEffect`). In `muzzleflashes/m16_flash_wv_a` the omni
   light (18 units forward, flags 0x1000042) stays where it spawned and
   the short sprites (flags 0x82) ride the effect. VERIFIED
