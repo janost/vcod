@@ -597,9 +597,10 @@ trace walk and at 0x4f2193) stores each axial bound `half + half_sweep`
 
 `mesh4`'s `point_tri_client`, `sweep_edge_client`, `vertex_client`,
 `capsule_border_client` and `border_sphere_client`, and `Cx::cull_box`
-under `TraceFloats::Cod4Client`, take this model; `mesh4`'s tests pin an
-input per arm where the two models part. VERIFIED (the tests, ours). The
-edges take (cod4-gsc.md 3.6.9) tells the edge kernel apart: the sweep
+under `TraceFloats::Cod4Client`, take this model; `mesh4::vectors` runs
+the five kernels on cases from `iw3mp.exe`'s instructions, and `mesh4`'s
+tests pin the cull box's bounds. VERIFIED (the tests, ours). The edges
+take (cod4-gsc.md 3.6.9) tells the edge kernel apart: the sweep
 that catches each of its two shards on a terrain ridge ends on 0x4eff70,
 and with the server's edge kernel (`sweep_edge`) in the client's trace
 both part from retail's, by an ulp of the fraction and the normal's low
