@@ -764,6 +764,7 @@ impl Cod4Server {
         // `SV_SpawnServer`'s frames ahead of the baselines.
         for _ in 0..SPAWN_FRAMES {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
+            level.rt.script_lag_ms += SPAWN_FRAME_MS - level.frame_ms();
             level.run_frame(self.core.sv_time_ms);
         }
         self.core.restarted();

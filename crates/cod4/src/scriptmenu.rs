@@ -185,6 +185,12 @@ pub enum Cmd {
     /// `WINDOW_VISIBLE` set or cleared.
     Show(String),
     Hide(String),
+    /// `setItemColor item part r g b a` (`Script_SetItemColor`, `iw3mp.exe` 0x54bfa0).
+    SetItemColor {
+        item: String,
+        part: String,
+        rgba: [f32; 4],
+    },
     /// A `uiScript` other than [`Cmd::OnDvar`]'s: its name, and for
     /// `update` the dvar it names.
     UiScript(String, Vec<String>),
@@ -294,6 +300,11 @@ impl Cmd {
                 "setfocus" => Cmd::SetFocus(arg(&mut i)),
                 "show" => Cmd::Show(arg(&mut i)),
                 "hide" => Cmd::Hide(arg(&mut i)),
+                "setitemcolor" if i + 6 <= t.len() => Cmd::SetItemColor {
+                    item: arg(&mut i),
+                    part: arg(&mut i),
+                    rgba: [(); 4].map(|()| crate::menuexp::atof(&arg(&mut i)) as f32),
+                },
                 "setdvar" => {
                     let d = arg(&mut i);
                     Cmd::SetDvar(d, arg(&mut i))
@@ -436,7 +447,7 @@ fn stat_command(word: &str, a: &[String]) -> Option<Cmd> {
 
 /// The rest of `commandList` (iw3mp.exe 0x6b4940, 42 rows), lowercased, with what each handler
 /// reads (`tools/re/cod4_menu_commands.py`, cod4-front-end.md 2). vcod skips them, but for the
-/// three stat commands ([`stat_command`]).
+/// three stat commands ([`stat_command`]) and a `setItemColor` with all its words.
 const COMMANDS: [(&str, Args); 22] = [
     ("fadein", Args::Words(1)),
     ("fadeout", Args::Words(1)),
@@ -523,16 +534,34 @@ impl LayoutItem {
 impl Layout {
     /// The scripts' `show` and `hide` (`Menu_ShowItemByName`): every item `name` names or groups.
     pub fn show(&mut self, name: &str, on: bool) {
-        for it in self
-            .items
-            .iter_mut()
-            .filter(|it| it.name.eq_ignore_ascii_case(name) || it.group.eq_ignore_ascii_case(name))
-        {
+        for it in self.named(name) {
             it.dynamic_flags = match on {
                 true => it.dynamic_flags | WINDOW_VISIBLE,
                 false => it.dynamic_flags & !WINDOW_VISIBLE,
             };
         }
+    }
+
+    /// The scripts' `setItemColor`: `backcolor`, `forecolor` or `bordercolor`, any case, of every
+    /// item `name` names or groups.
+    pub fn set_color(&mut self, name: &str, part: &str, rgba: [f32; 4]) {
+        for it in self.named(name) {
+            match part.to_ascii_lowercase().as_str() {
+                "backcolor" => it.back_color = rgba,
+                "forecolor" => {
+                    it.fore_color = rgba;
+                    it.dynamic_flags |= WINDOW_FORECOLORSET;
+                }
+                "bordercolor" => it.border.color = rgba,
+                _ => {}
+            }
+        }
+    }
+
+    fn named(&mut self, name: &str) -> impl Iterator<Item = &mut LayoutItem> {
+        (self.items.iter_mut()).filter(move |it| {
+            it.name.eq_ignore_ascii_case(name) || it.group.eq_ignore_ascii_case(name)
+        })
     }
 
     /// The first item named `name`.

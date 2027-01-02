@@ -189,9 +189,8 @@ fn a_melee_charge_throws_the_body_along_its_yaw_until_friction_stops_it() {
     assert!((dy - 96.0).abs() < 1.0, "{dy}");
 }
 
-/// The weapon state machine driven on its own, one line a cmd: state, `weaponTime`, `weaponDelay`,
-/// shot count, anim, `weapFlags`, clip, reserve, the prone override, the kick clock and the events.
-/// The cases are those no capture fires, so the values are the model's own.
+/// The weapon state machine driven on its own ([`drive`]). The cases are those no capture fires, so
+/// the values are the model's own.
 mod weapon_pins {
     use super::*;
     use crate::pmove::weapon::{self, WeaponDef};
@@ -231,84 +230,158 @@ mod weapon_pins {
         ps
     }
 
-    /// Runs `steps` of (msec, buttons, count) on `ps` and prints a line a
-    /// cmd.
-    fn trace(defs: &[WeaponDef], ps: &mut PlayerState, steps: &[(i32, u32, usize)]) -> String {
-        let steps: Vec<_> = steps.iter().map(|&(m, b, n)| (m, b, None, n)).collect();
-        trace_cmds(defs, ps, &steps, false)
+    /// (msec, cmd, count); the cmd's clock is filled in and a weapon
+    /// byte of 0 echoes `ps.weapon`.
+    type Step = (i32, Cmd, usize);
+
+    #[derive(Default)]
+    struct Arm {
+        rules: Rules,
+        almost_ground_plane: bool,
     }
 
-    /// `None` echoes `ps.weapon`; `wide` adds the held weapon, the `weapons`, `weaponold` and
-    /// `weaponrechamber` words and slot 2's clip and reserve.
-    fn trace_cmds(
-        defs: &[WeaponDef],
-        ps: &mut PlayerState,
-        steps: &[(i32, u32, Option<u8>, usize)],
-        wide: bool,
-    ) -> String {
+    fn keys(buttons: u32) -> Cmd {
+        Cmd {
+            buttons,
+            ..Default::default()
+        }
+    }
+
+    /// `buttons` with weapon `n` asked for.
+    fn gun(buttons: u32, n: u8) -> Cmd {
+        Cmd {
+            weapon: n,
+            ..keys(buttons)
+        }
+    }
+
+    /// Runs `steps` in `PmoveSingle`'s order. A line, the ms since the start in front, for each cmd
+    /// that changes the [`hand`] or raises an event and for each step's last.
+    fn drive(arm: &Arm, defs: &[WeaponDef], ps: &mut PlayerState, steps: &[Step]) -> String {
         let defs = defs.to_vec();
+        let start = ps.clone();
         let mut out = String::new();
+        let mut last = String::new();
         let mut old = Cmd {
             server_time: ps.command_time,
             weapon: ps.weapon as u8,
             ..Default::default()
         };
-        for &(msec, buttons, weapon, n) in steps {
-            for _ in 0..n {
+        for &(msec, tmpl, n) in steps {
+            for left in (0..n).rev() {
                 let cmd = Cmd {
                     server_time: old.server_time + msec,
-                    buttons,
-                    weapon: weapon.unwrap_or(ps.weapon as u8),
-                    ..Default::default()
+                    weapon: if tmpl.weapon == 0 {
+                        ps.weapon as u8
+                    } else {
+                        tmpl.weapon
+                    },
+                    ..tmpl
                 };
                 let seq = ps.event_sequence;
-                let mut pm = Pmove::new(ps, cmd, old, &FLOOR, Rules::default());
+                let mut pm = Pmove::new(ps, cmd, old, &FLOOR, arm.rules);
                 pm.defs = Some(&defs);
                 let pml = Pml {
                     msec,
                     frametime: msec as f32 * 0.001,
+                    almost_ground_plane: arm.almost_ground_plane,
                     ..Pml::default()
                 };
+                weapon::adjust_aim_spread(&mut pm, &pml);
+                weapon::update_ads_flag(&mut pm, &pml);
                 weapon::pm_weapon(&mut pm, &pml);
                 let evs: Vec<String> = (seq..ps.event_sequence)
                     .map(|k| {
-                        format!(
-                            "{}:{}",
-                            ps.events[(k & 3) as usize],
-                            ps.event_parms[(k & 3) as usize]
-                        )
+                        let i = (k & 3) as usize;
+                        format!("{}:{}", ps.events[i], ps.event_parms[i])
                     })
                     .collect();
-                if wide {
-                    out += &format!(
-                        "w{} m{:x} o{:x} b{:x} C{} R{} ",
-                        ps.weapon,
-                        ps.weapons[0],
-                        ps.weaponold[0],
-                        ps.weaponrechamber[0],
-                        ps.ammoclip[2],
-                        ps.ammo[2]
-                    );
+                let now = hand(ps, &start);
+                if left == 0 || now != last || !evs.is_empty() {
+                    let time = cmd.server_time - start.command_time;
+                    out += &format!("+{time}{now}{}", clocks(ps));
+                    if !evs.is_empty() {
+                        out += &format!(" [{}]", evs.join(" "));
+                    }
+                    out.push('\n');
                 }
-                out += &format!(
-                    "s{} t{} d{} n{} a{:x} f{:x} c{} r{} p{} k{} g{} [{}]\n",
-                    ps.weapon_state,
-                    ps.weapon_time,
-                    ps.weapon_delay,
-                    ps.weapon_shot_count,
-                    ps.weap_anim,
-                    ps.weap_flags,
-                    ps.ammoclip[SLOT],
-                    ps.ammo[SLOT],
-                    u8::from(ps.pm_flags & pmf::PRONE_STILL != 0),
-                    ps.weapon_restrict_kick_time,
-                    ps.grenade_time_left,
-                    evs.join(" ")
-                );
+                last = now;
                 old = cmd;
             }
         }
         out
+    }
+
+    /// ` <name><value>` for each value off its rest.
+    fn off_rest(fields: &[(&str, String, String)]) -> String {
+        let moved = fields.iter().filter(|(_, v, rest)| v != rest);
+        moved.map(|(name, v, _)| format!(" {name}{v}")).collect()
+    }
+
+    /// State, anim, `weapFlags`, both slots' clip and reserve, the offhand, the sight flag, the
+    /// prone override, the charge's distance and yaw; off what `start` holds the weapon and the
+    /// `weapons`, `weaponold` and `weaponrechamber` words.
+    fn hand(ps: &PlayerState, start: &PlayerState) -> String {
+        let dec = |name, v: i32| (name, v.to_string(), "0".to_string());
+        let flag = |name, bit: u32| dec(name, i32::from(ps.pm_flags & bit != 0));
+        let hex = |name, v: u32, rest: u32| (name, format!("{v:x}"), format!("{rest:x}"));
+        format!(
+            " s{}{}",
+            ps.weapon_state,
+            off_rest(&[
+                hex("a", ps.weap_anim, 0),
+                hex("f", ps.weap_flags, 0),
+                dec("c", ps.ammoclip[SLOT]),
+                dec("r", ps.ammo[SLOT]),
+                dec("C", ps.ammoclip[2]),
+                dec("R", ps.ammo[2]),
+                dec("o", ps.off_hand_index as i32),
+                flag("v", pmf::SIGHT),
+                flag("p", pmf::PRONE_STILL),
+                flag("m", pmf::MELEE_CHARGE),
+                dec("md", ps.melee_charge_dist),
+                ("my", ps.melee_charge_yaw.to_string(), "0".into()),
+                hex("w", ps.weapon, start.weapon),
+                hex("W", ps.weapons[0], start.weapons[0]),
+                hex("O", ps.weaponold[0], start.weaponold[0]),
+                hex("B", ps.weaponrechamber[0], start.weaponrechamber[0]),
+            ])
+        )
+    }
+
+    /// `weaponTime`, `weaponDelay`, the shot count, the kick clock, the fuse, `fWeaponPosFrac`,
+    /// `adsDelayTime`, `aimSpreadScale`, the breath's scale and timer.
+    fn clocks(ps: &PlayerState) -> String {
+        let dec = |name, v: i32| (name, v.to_string(), "0".to_string());
+        let float = |name, v: f32, rest: f32| (name, v.to_string(), rest.to_string());
+        off_rest(&[
+            dec("t", ps.weapon_time),
+            dec("d", ps.weapon_delay),
+            dec("n", ps.weapon_shot_count),
+            dec("k", ps.weapon_restrict_kick_time),
+            dec("g", ps.grenade_time_left),
+            float("q", ps.weapon_pos_frac, 0.0),
+            dec("y", ps.ads_delay_time),
+            float("sp", ps.aim_spread_scale, 0.0),
+            float("b", ps.hold_breath_scale, 1.0),
+            dec("h", ps.hold_breath_timer),
+        ])
+    }
+
+    fn run(defs: &[WeaponDef], ps: &mut PlayerState, steps: &[Step]) -> String {
+        drive(&Arm::default(), defs, ps, steps)
+    }
+
+    #[track_caller]
+    fn same(got: &str, want: &str) {
+        let (mut ours, mut pinned) = (got.lines(), want.lines());
+        for n in 1.. {
+            let (a, b) = (ours.next(), pinned.next());
+            assert!(a == b, "line {n}: {a:?}, pinned {b:?}, in\n{got}");
+            if a.is_none() {
+                return;
+            }
+        }
     }
 
     fn defs_with(d: WeaponDef) -> Vec<WeaponDef> {
@@ -327,49 +400,64 @@ mod weapon_pins {
             ..def(1)
         };
         let mut ps = armed(5, 10);
-        let got = trace(
+        let got = run(
             &defs_with(d),
             &mut ps,
-            &[(50, A, 4), (50, 0, 12), (50, A, 3)],
+            &[(50, keys(A), 4), (50, keys(0), 12), (50, keys(A), 3)],
         );
-        assert_eq!(got, BOLT, "{got}");
+        same(&got, BOLT);
     }
 
     #[test]
     fn a_burst_cools_down_and_waits_for_a_fresh_pull() {
         let mut ps = armed(5, 10);
-        let got = trace(
+        let got = run(
             &defs_with(def(3)),
             &mut ps,
-            &[(30, A, 14), (30, 0, 3), (30, A, 10)],
+            &[(30, keys(A), 14), (30, keys(0), 3), (30, keys(A), 10)],
         );
-        assert_eq!(got, BURST, "{got}");
+        same(&got, BURST);
     }
 
     #[test]
     fn the_perks_step_the_fire_and_reload_clocks_faster() {
         let mut ps = armed(2, 3);
         ps.perks = 0x4 | 0x8;
-        let got = trace(&defs_with(def(0)), &mut ps, &[(16, A, 30)]);
-        assert_eq!(got, PERKS, "{got}");
+        let mut got = run(&defs_with(def(0)), &mut ps, &[(16, keys(A), 30)]);
+        // A shot's clocks by the multiplier; 0 steps by the larger one (0x806394f).
+        for multiplier in [0.75, 0.5, 0.0] {
+            let mut arm = Arm::default();
+            arm.rules.perk_weap_rate_multiplier = multiplier;
+            let mut ps = armed(2, 10);
+            ps.perks = 0x8;
+            ps.weapon_state = weapon::state::FIRE;
+            (ps.weapon_time, ps.weapon_delay) = (300, 700);
+            got += "--\n";
+            got += &drive(&arm, &defs_with(def(0)), &mut ps, &[(50, keys(0), 1)]);
+        }
+        same(&got, PERKS);
     }
 
     #[test]
     fn an_empty_gun_clicks_and_waits_half_a_second() {
         let mut ps = armed(1, 0);
-        let got = trace(&defs_with(def(0)), &mut ps, &[(50, A, 14)]);
-        assert_eq!(got, EMPTY, "{got}");
+        let got = run(&defs_with(def(0)), &mut ps, &[(50, keys(A), 14)]);
+        same(&got, EMPTY);
     }
 
     #[test]
     fn a_prone_shot_overrides_the_prone_move_until_the_gun_idles() {
         let mut ps = armed(5, 10);
         ps.pm_flags |= pmf::PRONE;
-        let mut got = trace(&defs_with(def(1)), &mut ps, &[(50, A, 3)]);
+        let mut got = run(
+            &defs_with(def(1)),
+            &mut ps,
+            &[(50, keys(A), 2), (50, keys(A), 1)],
+        );
         ps.weapon_state = weapon::state::SPRINT_OUT;
         ps.weapon_time = 30;
-        got += &trace(&defs_with(def(1)), &mut ps, &[(50, 0, 2)]);
-        assert_eq!(got, PRONE, "{got}");
+        got += &run(&defs_with(def(1)), &mut ps, &[(50, keys(0), 2)]);
+        same(&got, PRONE);
     }
 
     #[test]
@@ -381,8 +469,8 @@ mod weapon_pins {
         };
         let mut ps = armed(5, 10);
         ps.weapon_pos_frac = 0.5;
-        let got = trace(&defs_with(d), &mut ps, &[(50, A, 6)]);
-        assert_eq!(got, SIGHTED, "{got}");
+        let got = run(&defs_with(d), &mut ps, &[(50, keys(A), 6)]);
+        same(&got, SIGHTED);
     }
 
     #[test]
@@ -396,8 +484,12 @@ mod weapon_pins {
             ..def(1)
         };
         let mut ps = armed(3, 0);
-        let got = trace(&defs_with(d), &mut ps, &[(50, A, 6), (50, 0, 10)]);
-        assert_eq!(got, GRENADE, "{got}");
+        let got = run(
+            &defs_with(d),
+            &mut ps,
+            &[(50, keys(A), 6), (50, keys(0), 10)],
+        );
+        same(&got, GRENADE);
     }
 
     #[test]
@@ -408,16 +500,13 @@ mod weapon_pins {
         };
         let mut ps = armed(5, 10);
         ps.ground_entity_num = ENTITYNUM_NONE;
-        let mut got = trace(&defs_with(d.clone()), &mut ps, &[(50, A, 2)]);
+        let mut got = run(&defs_with(d.clone()), &mut ps, &[(50, keys(A), 2)]);
         ps.ground_entity_num = ENTITYNUM_WORLD;
-        got += &trace(&defs_with(d), &mut ps, &[(50, A, 2)]);
-        assert_eq!(got, FREEZE, "{got}");
+        got += &run(&defs_with(d), &mut ps, &[(50, keys(A), 2)]);
+        same(&got, FREEZE);
     }
 
     const R: u32 = weapon::RELOAD_BUTTON;
-
-    /// (msec, buttons, count), as [`trace`] takes them.
-    type Step = (i32, u32, usize);
 
     /// A shotgun-style def: a start, a round a reload, an end.
     fn segmented() -> WeaponDef {
@@ -469,7 +558,11 @@ mod weapon_pins {
         let mut got = String::new();
         for (clip, reserve) in [(1, 2), (1, 10), (0, 10)] {
             let mut ps = armed(clip, reserve);
-            got += &trace(&defs_with(segmented()), &mut ps, &[(50, R, 1), (50, 0, 22)]);
+            got += &run(
+                &defs_with(segmented()),
+                &mut ps,
+                &[(50, keys(R), 1), (50, keys(0), 22)],
+            );
             got += "--\n";
         }
         let d = WeaponDef {
@@ -478,8 +571,12 @@ mod weapon_pins {
             ..segmented()
         };
         let mut ps = armed(2, 10);
-        got += &trace(&defs_with(d), &mut ps, &[(50, R, 1), (50, 0, 16)]);
-        assert_eq!(got, SEGMENTED, "{got}");
+        got += &run(
+            &defs_with(d),
+            &mut ps,
+            &[(50, keys(R), 1), (50, keys(0), 16)],
+        );
+        same(&got, SEGMENTED);
     }
 
     #[test]
@@ -488,67 +585,89 @@ mod weapon_pins {
         let runs: [(i32, &[Step]); 4] = [
             (
                 1,
-                &[(50, R, 1), (50, A, 1), (50, 0, 1), (50, A, 1), (50, 0, 6)],
+                &[
+                    (50, keys(R), 1),
+                    (50, keys(A), 1),
+                    (50, keys(0), 1),
+                    (50, keys(A), 1),
+                    (50, keys(0), 6),
+                ],
             ),
-            (1, &[(50, R, 1), (50, 0, 6), (50, A, 1), (50, 0, 8)]),
-            (1, &[(50, R, 1), (50, 0, 4), (50, A, 12)]),
-            (0, &[(50, 0, 1), (50, 0, 2), (50, A, 1), (50, 0, 10)]),
+            (
+                1,
+                &[
+                    (50, keys(R), 1),
+                    (50, keys(0), 6),
+                    (50, keys(A), 1),
+                    (50, keys(0), 8),
+                ],
+            ),
+            (1, &[(50, keys(R), 1), (50, keys(0), 4), (50, keys(A), 12)]),
+            (
+                0,
+                &[
+                    (50, keys(0), 1),
+                    (50, keys(0), 2),
+                    (50, keys(A), 1),
+                    (50, keys(0), 10),
+                ],
+            ),
         ];
         for (clip, steps) in runs {
             let mut ps = armed(clip, 10);
-            got += &trace(&defs_with(segmented()), &mut ps, steps);
+            got += &run(&defs_with(segmented()), &mut ps, steps);
             got += "--\n";
         }
-        // 40 ms cmds put the start's clock on exactly 0.4, which does not
-        // interrupt; an empty start that adds nothing goes on interrupted.
+        // Presses at exactly 0.4 of the start, which does not interrupt, and at
+        // 0.5; an empty start that adds nothing goes on interrupted.
         let mut ps = armed(1, 10);
         let steps = [
-            (40, R, 1),
-            (40, 0, 1),
-            (40, A, 1),
-            (40, 0, 1),
-            (40, A, 1),
-            (40, 0, 5),
+            (40, keys(R), 1),
+            (40, keys(0), 1),
+            (40, keys(A), 1),
+            (10, keys(0), 1),
+            (10, keys(A), 1),
+            (40, keys(0), 7),
         ];
-        got += &trace(&defs_with(segmented()), &mut ps, &steps);
+        got += &run(&defs_with(segmented()), &mut ps, &steps);
         got += "--\n";
         let d = WeaponDef {
             reload_start_add: 0,
             ..segmented()
         };
         let mut ps = armed(0, 10);
-        got += &trace(
+        got += &run(
             &defs_with(d),
             &mut ps,
-            &[(50, 0, 3), (50, A, 1), (50, 0, 10)],
+            &[(50, keys(0), 3), (50, keys(A), 1), (50, keys(0), 10)],
         );
-        assert_eq!(got, INTERRUPT, "{got}");
+        same(&got, INTERRUPT);
     }
 
     #[test]
     fn an_empty_clip_reloads_on_its_own_outside_a_shot_and_the_sprint() {
         let mut got = String::new();
         let mut ps = armed(0, 10);
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 3)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 3)]);
         got += "--\n";
         let mut ps = armed(0, 10);
         ps.pm_flags |= pmf::SPRINTING;
         ps.weapon_state = weapon::state::SPRINT_HOLD;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 2)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 2)]);
         got += "--\n";
         let mut ps = armed(0, 10);
         ps.weapon_state = weapon::state::FIRE;
         ps.weapon_time = 20;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 2)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 2)]);
         got += "--\n";
         // The script's reload flag on a full clip, then on a part-empty one.
         let mut ps = armed(5, 10);
         ps.weap_flags |= weapon::wf::RELOAD;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 1)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 1)]);
         ps.ammoclip[SLOT] = 3;
         ps.weap_flags |= weapon::wf::RELOAD;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 2)]);
-        assert_eq!(got, AUTO, "{got}");
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 2)]);
+        same(&got, AUTO);
     }
 
     #[test]
@@ -561,13 +680,21 @@ mod weapon_pins {
                 ..def(0)
             };
             let mut ps = armed(clip, 10);
-            got += &trace(&defs_with(d), &mut ps, &[(50, R, 1), (50, 0, 1)]);
+            got += &run(
+                &defs_with(d),
+                &mut ps,
+                &[(50, keys(R), 1), (50, keys(0), 1)],
+            );
             got += "--\n";
         }
         // A reserve shorter than the room tops up what it has.
         let mut ps = armed(1, 2);
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, R, 1), (50, 0, 8)]);
-        assert_eq!(got, PARTIAL, "{got}");
+        got += &run(
+            &defs_with(def(0)),
+            &mut ps,
+            &[(50, keys(R), 1), (50, keys(0), 8)],
+        );
+        same(&got, PARTIAL);
     }
 
     #[test]
@@ -582,10 +709,10 @@ mod weapon_pins {
         };
         let mut got = String::new();
         let mut ps = armed(3, 10);
-        got += &trace(
+        got += &run(
             &defs_with(d.clone()),
             &mut ps,
-            &[(50, A, 3), (50, R, 1), (50, 0, 14)],
+            &[(50, keys(A), 3), (50, keys(R), 1), (50, keys(0), 14)],
         );
         got += "--\n";
         let seg = WeaponDef {
@@ -595,10 +722,10 @@ mod weapon_pins {
             ..segmented()
         };
         let mut ps = armed(3, 10);
-        got += &trace(
+        got += &run(
             &defs_with(seg.clone()),
             &mut ps,
-            &[(50, A, 3), (50, R, 1), (50, 0, 14)],
+            &[(50, keys(A), 3), (50, keys(R), 1), (50, keys(0), 14)],
         );
         got += "--\n";
         let quick_bolt = WeaponDef {
@@ -606,30 +733,12 @@ mod weapon_pins {
             ..seg
         };
         let mut ps = armed(3, 10);
-        got += &trace(
+        got += &run(
             &defs_with(quick_bolt),
             &mut ps,
-            &[(50, A, 3), (50, R, 1), (50, 0, 14)],
+            &[(50, keys(A), 3), (50, keys(R), 1), (50, keys(0), 14)],
         );
-        assert_eq!(got, BOLTRELOAD, "{got}");
-    }
-
-    /// A multiplier of 0 steps by the larger clock (0x806394f).
-    #[test]
-    fn the_perk_multipliers_are_rules() {
-        let mut ps = armed(2, 10);
-        ps.weapon_state = weapon::state::FIRE;
-        ps.perks = 0x8;
-        ps.weapon_time = 300;
-        ps.weapon_delay = 700;
-        let mut rules = Rules::default();
-        assert_eq!(weapon::clock_step(&ps, &rules, 50), 67);
-        rules.perk_weap_rate_multiplier = 0.5;
-        assert_eq!(weapon::clock_step(&ps, &rules, 50), 100);
-        rules.perk_weap_rate_multiplier = 0.0;
-        assert_eq!(weapon::clock_step(&ps, &rules, 50), 700);
-        ps.perks = 0;
-        assert_eq!(weapon::clock_step(&ps, &rules, 50), 50);
+        same(&got, BOLTRELOAD);
     }
 
     /// `PM_Weapon_ReloadDelayedAction` (0x806258b..0x8062714): the brass ends the step.
@@ -658,25 +767,25 @@ mod weapon_pins {
         let mut got = String::new();
         let mut ps = two_armed(2, 10, 3);
         let steps = [
-            (50, R, Some(1), 1),
-            (50, 0, Some(1), 2),
-            (50, 0, Some(2), 10),
-            (50, 0, Some(1), 6),
-            (50, 0, Some(2), 2),
-            (50, 0, Some(1), 4),
+            (50, gun(R, 1), 1),
+            (50, gun(0, 1), 2),
+            (50, gun(0, 2), 10),
+            (50, gun(0, 1), 6),
+            (50, gun(0, 2), 2),
+            (50, gun(0, 1), 4),
         ];
-        got += &trace_cmds(&defs, &mut ps, &steps, true);
+        got += &run(&defs, &mut ps, &steps);
         got += "--\n";
         // Empty, then an unowned and an out-of-range byte.
         let mut ps = two_armed(0, 0, 0);
         let steps = [
-            (50, 0, Some(2), 8),
-            (50, 0, Some(3), 2),
-            (50, 0, Some(9), 2),
-            (50, 0, Some(1), 8),
+            (50, gun(0, 2), 8),
+            (50, gun(0, 3), 2),
+            (50, gun(0, 9), 2),
+            (50, gun(0, 1), 8),
         ];
-        got += &trace_cmds(&defs, &mut ps, &steps, true);
-        assert_eq!(got, SWITCH, "{got}");
+        got += &run(&defs, &mut ps, &steps);
+        same(&got, SWITCH);
     }
 
     #[test]
@@ -688,8 +797,8 @@ mod weapon_pins {
         };
         let defs = vec![WeaponDef::default(), alt, second()];
         let mut ps = two_armed(2, 10, 3);
-        let steps = [(50, 0, Some(2), 3), (50, 0, Some(1), 6)];
-        got += &trace_cmds(&defs, &mut ps, &steps, true);
+        let steps = [(50, gun(0, 2), 3), (50, gun(0, 1), 6)];
+        got += &run(&defs, &mut ps, &steps);
         got += "--\n";
         let pistol = WeaponDef {
             weap_class: weapon::WEAPCLASS_PISTOL,
@@ -697,7 +806,7 @@ mod weapon_pins {
         };
         let defs = vec![WeaponDef::default(), def(1), pistol];
         let mut ps = two_armed(2, 10, 3);
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(2), 6)], true);
+        got += &run(&defs, &mut ps, &[(50, gun(0, 2), 6)]);
         got += "--\n";
         // Sprinting, an alt switch is a plain one with no anim.
         let defs = vec![
@@ -711,8 +820,8 @@ mod weapon_pins {
         let mut ps = two_armed(2, 10, 3);
         ps.pm_flags |= pmf::SPRINTING;
         ps.weapon_state = weapon::state::SPRINT_HOLD;
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(2), 7)], true);
-        assert_eq!(got, ALT, "{got}");
+        got += &run(&defs, &mut ps, &[(50, gun(0, 2), 7)]);
+        same(&got, ALT);
     }
 
     #[test]
@@ -723,8 +832,8 @@ mod weapon_pins {
         };
         let defs = vec![WeaponDef::default(), only, second()];
         let mut ps = two_armed(0, 0, 3);
-        let got = trace_cmds(&defs, &mut ps, &[(50, 0, Some(2), 8)], true);
-        assert_eq!(got, CLIPONLY, "{got}");
+        let got = run(&defs, &mut ps, &[(50, gun(0, 2), 8)]);
+        same(&got, CLIPONLY);
     }
 
     #[test]
@@ -732,34 +841,34 @@ mod weapon_pins {
         let mut got = String::new();
         let mut ps = armed(5, 10);
         ps.pm_flags |= pmf::SPRINTING;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 4)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 4)]);
         ps.pm_flags &= !pmf::SPRINTING;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 4)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 4)]);
         got += "--\n";
         // Mid-raise the sprint waits; a reload holds it off too.
         let mut ps = armed(2, 10);
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, R, 1)]);
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(R), 1)]);
         ps.pm_flags |= pmf::SPRINTING;
-        got += &trace(&defs_with(def(0)), &mut ps, &[(50, 0, 10)]);
-        assert_eq!(got, SPRINT, "{got}");
+        got += &run(&defs_with(def(0)), &mut ps, &[(50, keys(0), 10)]);
+        same(&got, SPRINT);
     }
 
     #[test]
     fn the_night_vision_press_flips_its_flag_and_leaves_the_gun_alone() {
         const NV: u32 = button::NIGHT_VISION;
         let mut ps = armed(5, 10);
-        let got = trace(
+        let got = run(
             &defs_with(def(3)),
             &mut ps,
             &[
-                (30, NV, 2),
-                (30, A, 1),
-                (30, A | NV, 1),
-                (30, A, 5),
-                (30, NV, 1),
+                (30, keys(NV), 2),
+                (30, keys(A), 1),
+                (30, keys(A | NV), 1),
+                (30, keys(A), 5),
+                (30, keys(NV), 1),
             ],
         );
-        assert_eq!(got, NIGHT_VISION, "{got}");
+        same(&got, NIGHT_VISION);
     }
 
     #[test]
@@ -768,689 +877,345 @@ mod weapon_pins {
         let mut got = String::new();
         let mut ps = two_armed(2, 10, 3);
         ps.pm_flags |= pmf::LADDER;
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(1), 4)], true);
+        got += &run(&defs, &mut ps, &[(50, gun(0, 1), 4)]);
         ps.pm_flags &= !pmf::LADDER;
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(1), 4)], true);
+        got += &run(&defs, &mut ps, &[(50, gun(0, 1), 4)]);
         got += "--\n";
         let mut ps = two_armed(2, 10, 3);
         ps.weap_flags |= weapon::wf::DISABLED;
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(1), 4)], true);
+        got += &run(&defs, &mut ps, &[(50, gun(0, 1), 4)]);
         ps.weap_flags &= !weapon::wf::DISABLED;
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(2), 8)], true);
+        got += &run(&defs, &mut ps, &[(50, gun(0, 2), 8)]);
         got += "--\n";
         // A weapon taken from the hand goes away on its own.
         let mut ps = two_armed(2, 10, 3);
         ps.weapons[0] &= !(1 << 1);
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(1), 4)], true);
+        got += &run(&defs, &mut ps, &[(50, gun(0, 1), 4)]);
         got += "--\n";
         // Frozen, the cmd's change waits.
         let mut ps = two_armed(2, 10, 3);
         ps.pm_flags |= pmf::FROZEN;
-        got += &trace_cmds(&defs, &mut ps, &[(50, 0, Some(2), 2)], true);
-        assert_eq!(got, LADDER, "{got}");
+        got += &run(&defs, &mut ps, &[(50, gun(0, 2), 2)]);
+        same(&got, LADDER);
     }
 
     const BOLT: &str = concat!(
-        "s5 t80 d0 n1 a202 f0 c4 r10 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a202 f0 c4 r10 p0 k110 g0 []\n",
-        "s6 t400 d150 n1 a204 f0 c4 r10 p0 k60 g0 [28:0]\n",
-        "s6 t350 d100 n1 a204 f0 c4 r10 p0 k10 g0 []\n",
-        "s6 t300 d50 n1 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s6 t250 d0 n1 a204 f0 c4 r10 p0 k0 g0 [29:0]\n",
-        "s6 t200 d0 n1 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s6 t150 d0 n1 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s6 t100 d0 n1 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s6 t50 d0 n1 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a204 f0 c4 r10 p0 k0 g0 []\n",
-        "s5 t80 d0 n1 a2 f0 c3 r10 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a2 f0 c3 r10 p0 k110 g0 []\n",
-        "s6 t400 d150 n1 a4 f0 c3 r10 p0 k60 g0 [28:0]\n",
+        "+50 s5 a202 c4 r10 B2 t80 n1 k160 sp63.75 [26:0]\n",
+        "+150 s6 a204 c4 r10 B2 t400 d150 n1 k60 [28:0]\n",
+        "+200 s6 a204 c4 r10 B2 t350 d100 n1 k10\n",
+        "+300 s6 a204 c4 r10 t250 n1 [29:0]\n",
+        "+550 s0 a204 c4 r10\n",
+        "+800 s0 a204 c4 r10\n",
+        "+850 s5 a2 c3 r10 B2 t80 n1 k160 sp63.75 [26:0]\n",
+        "+950 s6 a4 c3 r10 B2 t400 d150 n1 k60 [28:0]\n",
     );
     const BURST: &str = concat!(
-        "s5 t80 d0 n1 a202 f0 c4 r10 p0 k160 g0 [26:0]\n",
-        "s5 t50 d0 n1 a202 f0 c4 r10 p0 k130 g0 []\n",
-        "s5 t20 d0 n1 a202 f0 c4 r10 p0 k100 g0 []\n",
-        "s5 t80 d0 n2 a2 f0 c3 r10 p0 k70 g0 [26:0]\n",
-        "s5 t50 d0 n2 a2 f0 c3 r10 p0 k40 g0 []\n",
-        "s5 t20 d0 n2 a2 f0 c3 r10 p0 k10 g0 []\n",
-        "s5 t80 d0 n3 a202 f0 c2 r10 p0 k0 g0 [26:0]\n",
-        "s5 t50 d0 n3 a202 f0 c2 r10 p0 k0 g0 []\n",
-        "s5 t20 d0 n3 a202 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t200 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t170 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t140 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t110 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t80 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t50 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t20 d0 n3 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "s5 t80 d0 n1 a202 f0 c1 r10 p0 k160 g0 [26:0]\n",
-        "s5 t50 d0 n1 a202 f0 c1 r10 p0 k130 g0 []\n",
-        "s5 t20 d0 n1 a202 f0 c1 r10 p0 k100 g0 []\n",
-        "s5 t80 d0 n2 a3 f0 c0 r10 p0 k70 g0 [27:0]\n",
-        "s5 t50 d0 n2 a3 f0 c0 r10 p0 k40 g0 []\n",
-        "s5 t20 d0 n2 a3 f0 c0 r10 p0 k10 g0 []\n",
-        "s7 t400 d200 n0 a20e f0 c0 r10 p0 k0 g0 [14:0 19:0 16:0]\n",
-        "s7 t370 d170 n0 a20e f0 c0 r10 p0 k0 g0 []\n",
-        "s7 t340 d140 n0 a20e f0 c0 r10 p0 k0 g0 []\n",
-        "s7 t310 d110 n0 a20e f0 c0 r10 p0 k0 g0 []\n",
+        "+30 s5 a202 c4 r10 t80 n1 k160 sp63.75 [26:0]\n",
+        "+120 s5 a2 c3 r10 t80 n2 k70 sp63.75 [26:0]\n",
+        "+210 s5 a202 c2 r10 t80 n3 sp63.75 [26:0]\n",
+        "+300 s0 c2 r10 t200 n3\n",
+        "+420 s0 c2 r10 t80 n3\n",
+        "+510 s0 c2 r10\n",
+        "+540 s5 a202 c1 r10 t80 n1 k160 sp63.75 [26:0]\n",
+        "+630 s5 a3 r10 t80 n2 k70 sp63.75 [27:0]\n",
+        "+720 s7 a20e r10 t400 d200 [14:0 19:0 16:0]\n",
+        "+810 s7 a20e r10 t310 d110\n",
     );
     const PERKS: &str = concat!(
-        "s5 t80 d0 n0 a202 f0 c1 r3 p0 k160 g0 [26:0]\n",
-        "s5 t59 d0 n0 a202 f0 c1 r3 p0 k144 g0 []\n",
-        "s5 t38 d0 n0 a202 f0 c1 r3 p0 k128 g0 []\n",
-        "s5 t17 d0 n0 a202 f0 c1 r3 p0 k112 g0 []\n",
-        "s5 t80 d0 n0 a3 f0 c0 r3 p0 k96 g0 [27:0]\n",
-        "s5 t59 d0 n0 a3 f0 c0 r3 p0 k80 g0 []\n",
-        "s5 t38 d0 n0 a3 f0 c0 r3 p0 k64 g0 []\n",
-        "s5 t17 d0 n0 a3 f0 c0 r3 p0 k48 g0 []\n",
-        "s7 t400 d200 n0 a20e f0 c0 r3 p0 k32 g0 [14:0 19:0 16:0]\n",
-        "s7 t368 d168 n0 a20e f0 c0 r3 p0 k16 g0 []\n",
-        "s7 t336 d136 n0 a20e f0 c0 r3 p0 k0 g0 []\n",
-        "s7 t304 d104 n0 a20e f0 c0 r3 p0 k0 g0 []\n",
-        "s7 t272 d72 n0 a20e f0 c0 r3 p0 k0 g0 []\n",
-        "s7 t240 d40 n0 a20e f0 c0 r3 p0 k0 g0 []\n",
-        "s7 t208 d8 n0 a20e f0 c0 r3 p0 k0 g0 []\n",
-        "s7 t176 d0 n0 a20e f0 c3 r0 p0 k0 g0 [20:0]\n",
-        "s7 t144 d0 n0 a20e f0 c3 r0 p0 k0 g0 []\n",
-        "s7 t112 d0 n0 a20e f0 c3 r0 p0 k0 g0 []\n",
-        "s7 t80 d0 n0 a20e f0 c3 r0 p0 k0 g0 []\n",
-        "s7 t48 d0 n0 a20e f0 c3 r0 p0 k0 g0 []\n",
-        "s7 t16 d0 n0 a20e f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s5 t80 d0 n0 a202 f0 c2 r0 p0 k160 g0 [26:0]\n",
-        "s5 t59 d0 n0 a202 f0 c2 r0 p0 k144 g0 []\n",
-        "s5 t38 d0 n0 a202 f0 c2 r0 p0 k128 g0 []\n",
-        "s5 t17 d0 n0 a202 f0 c2 r0 p0 k112 g0 []\n",
-        "s5 t80 d0 n0 a2 f0 c1 r0 p0 k96 g0 [26:0]\n",
-        "s5 t59 d0 n0 a2 f0 c1 r0 p0 k80 g0 []\n",
-        "s5 t38 d0 n0 a2 f0 c1 r0 p0 k64 g0 []\n",
-        "s5 t17 d0 n0 a2 f0 c1 r0 p0 k48 g0 []\n",
+        "+16 s5 a202 c1 r3 t80 k160 sp63.75 [26:0]\n",
+        "+80 s5 a3 r3 t80 k96 sp63.75 [27:0]\n",
+        "+144 s7 a20e r3 t400 d200 k32 [14:0 19:0 16:0]\n",
+        "+256 s7 a20e c3 t176 [20:0]\n",
+        "+352 s0 c3\n",
+        "+368 s5 a202 c2 t80 k160 sp63.75 [26:0]\n",
+        "+432 s5 a2 c1 t80 k96 sp63.75 [26:0]\n",
+        "+480 s5 a2 c1 t17 k48\n",
+        "--\n",
+        "+50 s5 c2 r10 t233 d633\n",
+        "--\n",
+        "+50 s5 c2 r10 t200 d600\n",
+        "--\n",
+        "+50 s5 a202 c1 r10 t80 sp63.75 [26:0]\n",
     );
     const EMPTY: &str = concat!(
-        "s5 t80 d0 n0 a203 f0 c0 r0 p0 k160 g0 [27:0 11:0]\n",
-        "s5 t30 d0 n0 a203 f0 c0 r0 p0 k110 g0 []\n",
-        "s5 t500 d0 n0 a0 f0 c0 r0 p0 k60 g0 [11:0]\n",
-        "s5 t450 d0 n0 a0 f0 c0 r0 p0 k10 g0 []\n",
-        "s5 t400 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t350 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t300 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t250 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t200 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t150 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t100 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t50 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
-        "s5 t500 d0 n0 a0 f0 c0 r0 p0 k0 g0 [11:0]\n",
-        "s5 t450 d0 n0 a0 f0 c0 r0 p0 k0 g0 []\n",
+        "+50 s5 a203 t80 k160 sp63.75 [27:0 11:0]\n",
+        "+150 s5 t500 k60 [11:0]\n",
+        "+650 s5 t500 [11:0]\n",
+        "+700 s5 t450\n",
     );
     const PRONE: &str = concat!(
-        "s5 t80 d0 n1 a202 f0 c4 r10 p1 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a202 f0 c4 r10 p1 k110 g0 []\n",
-        "s0 t1 d0 n1 a0 f0 c4 r10 p1 k60 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r10 p0 k10 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r10 p0 k0 g0 []\n",
+        "+50 s5 a202 c4 r10 p1 t80 n1 k160 sp63.75 [26:0]\n",
+        "+100 s5 a202 c4 r10 p1 t30 n1 k110\n",
+        "+150 s0 c4 r10 p1 t1 n1 k60\n",
+        "+50 s0 a200 c4 r10 k10\n",
+        "+100 s0 a200 c4 r10\n",
     );
-    const SIGHTED: &str = concat!(
-        "s5 t80 d200 n0 a0 f0 c5 r10 p0 k200 g0 []\n",
-        "s5 t30 d150 n0 a0 f0 c5 r10 p0 k150 g0 []\n",
-        "s5 t0 d100 n0 a0 f0 c5 r10 p0 k100 g0 []\n",
-        "s5 t0 d50 n0 a0 f0 c5 r10 p0 k50 g0 []\n",
-        "s5 t80 d200 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
-        "s5 t30 d150 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
-    );
+    const SIGHTED: &str = concat!("+50 s5 c5 r10 t80 d200 k200\n", "+300 s5 c5 r10 t30 d150\n",);
     const GRENADE: &str = concat!(
-        "s5 t0 d150 n1 a21a f0 c3 r0 p0 k0 g3000 [25:1]\n",
-        "s5 t0 d100 n1 a21a f0 c3 r0 p0 k0 g3000 []\n",
-        "s5 t0 d50 n1 a21a f0 c3 r0 p0 k0 g3000 []\n",
-        "s5 t300 d0 n2 a2 f0 c2 r0 p0 k0 g3000 [26:0]\n",
-        "s5 t250 d0 n2 a2 f0 c2 r0 p0 k0 g3000 []\n",
-        "s5 t200 d0 n2 a2 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
-        "s0 t0 d0 n2 a1 f0 c2 r0 p0 k0 g3000 []\n",
+        "+50 s5 a21a c3 d150 n1 g3000 [25:1]\n",
+        "+200 s5 a2 c2 t300 n2 g3000 sp63.75 [26:0]\n",
+        "+300 s5 a2 c2 t200 n2 g3000\n",
+        "+350 s0 a1 c2 n2 g3000\n",
+        "+800 s0 a1 c2 n2 g3000\n",
     );
     const FREEZE: &str = concat!(
-        "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
-        "s5 t80 d0 n0 a202 f0 c4 r10 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n0 a202 f0 c4 r10 p0 k110 g0 []\n",
+        "+50 s0 c5 r10\n",
+        "+100 s0 c5 r10\n",
+        "+50 s5 a202 c4 r10 t80 k160 sp63.75 [26:0]\n",
+        "+100 s5 a202 c4 r10 t30 k110\n",
     );
     const BOLTRELOAD: &str = concat!(
-        "s5 t80 d0 n1 a202 f0 c2 r10 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a202 f0 c2 r10 p0 k110 g0 []\n",
-        "s6 t400 d150 n1 a204 f0 c2 r10 p0 k60 g0 [28:0]\n",
-        "s7 t600 d150 n0 ad f0 c2 r10 p0 k10 g0 [14:0 19:0 15:0]\n",
-        "s7 t550 d100 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t500 d50 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t450 d250 n0 ad f0 c2 r10 p0 k0 g0 [29:0]\n",
-        "s7 t400 d200 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t350 d150 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t300 d100 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t250 d50 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t200 d0 n0 ad f0 c5 r7 p0 k0 g0 [20:0]\n",
-        "s7 t150 d0 n0 ad f0 c5 r7 p0 k0 g0 []\n",
-        "s7 t100 d0 n0 ad f0 c5 r7 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c5 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c5 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c5 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c5 r7 p0 k0 g0 []\n",
+        "+50 s5 a202 c2 r10 B2 t80 n1 k160 sp63.75 [26:0]\n",
+        "+150 s6 a204 c2 r10 B2 t400 d150 n1 k60 [28:0]\n",
+        "+200 s7 ad c2 r10 B2 t600 d150 k10 [14:0 19:0 15:0]\n",
+        "+350 s7 ad c2 r10 t450 d250 [29:0]\n",
+        "+600 s7 ad c5 r7 t200 [20:0]\n",
+        "+800 s0 a200 c5 r7\n",
+        "+900 s0 a200 c5 r7\n",
         "--\n",
-        "s5 t80 d0 n1 a202 f0 c2 r10 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a202 f0 c2 r10 p0 k110 g0 []\n",
-        "s6 t400 d150 n1 a204 f0 c2 r10 p0 k60 g0 [28:0]\n",
-        "s9 t200 d100 n0 af f0 c2 r10 p0 k10 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 af f0 c2 r10 p0 k0 g0 []\n",
-        "s9 t100 d99 n0 af f0 c2 r10 p0 k0 g0 [29:0]\n",
-        "s9 t50 d49 n0 af f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 a20d f0 c3 r9 p0 k0 g0 [20:0 15:0]\n",
-        "s7 t100 d50 n0 a20d f0 c3 r9 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 a20d f0 c4 r8 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a10 f0 c4 r8 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a10 f0 c4 r8 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a10 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
+        "+50 s5 a202 c2 r10 B2 t80 n1 k160 sp63.75 [26:0]\n",
+        "+150 s6 a204 c2 r10 B2 t400 d150 n1 k60 [28:0]\n",
+        "+200 s9 af c2 r10 B2 t200 d100 k10 [14:0 19:0 17:0]\n",
+        "+300 s9 af c2 r10 t100 d99 [29:0]\n",
+        "+400 s7 a20d c3 r9 t150 d100 [20:0 15:0]\n",
+        "+500 s7 a20d c4 r8 t50 [20:0]\n",
+        "+550 s11 a10 c4 r8 t120 [18:0]\n",
+        "+700 s0 a200 c4 r8\n",
+        "+900 s0 a200 c4 r8\n",
         "--\n",
-        "s5 t80 d0 n1 a202 f0 c2 r10 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a202 f0 c2 r10 p0 k110 g0 []\n",
-        "s6 t400 d300 n1 a204 f0 c2 r10 p0 k60 g0 [28:0]\n",
-        "s9 t200 d100 n0 af f0 c2 r10 p0 k10 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 af f0 c2 r10 p0 k0 g0 []\n",
-        "s9 t100 d99 n0 af f0 c2 r10 p0 k0 g0 [29:0]\n",
-        "s9 t50 d49 n0 af f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 a20d f0 c3 r9 p0 k0 g0 [20:0 15:0]\n",
-        "s7 t100 d50 n0 a20d f0 c3 r9 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 a20d f0 c4 r8 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a10 f0 c4 r8 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a10 f0 c4 r8 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a10 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
+        "+50 s5 a202 c2 r10 B2 t80 n1 k160 sp63.75 [26:0]\n",
+        "+150 s6 a204 c2 r10 B2 t400 d300 n1 k60 [28:0]\n",
+        "+200 s9 af c2 r10 B2 t200 d100 k10 [14:0 19:0 17:0]\n",
+        "+300 s9 af c2 r10 t100 d99 [29:0]\n",
+        "+400 s7 a20d c3 r9 t150 d100 [20:0 15:0]\n",
+        "+500 s7 a20d c4 r8 t50 [20:0]\n",
+        "+550 s11 a10 c4 r8 t120 [18:0]\n",
+        "+700 s0 a200 c4 r8\n",
+        "+900 s0 a200 c4 r8\n",
     );
     const PARTIAL: &str = concat!(
-        "s0 t0 d0 n0 a0 f0 c3 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r10 p0 k0 g0 []\n",
+        "+50 s0 c3 r10\n",
+        "+100 s0 c3 r10\n",
         "--\n",
-        "s7 t300 d200 n0 a20d f0 c2 r10 p0 k0 g0 [14:0 19:0 15:0]\n",
-        "s7 t250 d150 n0 a20d f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s7 a20d c2 r10 t300 d200 [14:0 19:0 15:0]\n",
+        "+100 s7 a20d c2 r10 t250 d150\n",
         "--\n",
-        "s0 t0 d0 n0 a0 f0 c1 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c1 r10 p0 k0 g0 []\n",
+        "+50 s0 c1 r10\n",
+        "+100 s0 c1 r10\n",
         "--\n",
-        "s7 t400 d200 n0 a20e f0 c0 r10 p0 k0 g0 [14:0 19:0 16:0]\n",
-        "s7 t350 d150 n0 a20e f0 c0 r10 p0 k0 g0 []\n",
+        "+50 s7 a20e r10 t400 d200 [14:0 19:0 16:0]\n",
+        "+100 s7 a20e r10 t350 d150\n",
         "--\n",
-        "s0 t0 d0 n0 a0 f0 c1 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c1 r10 p0 k0 g0 []\n",
+        "+50 s0 c1 r10\n",
+        "+100 s0 c1 r10\n",
         "--\n",
-        "s7 t300 d200 n0 a20d f0 c1 r2 p0 k0 g0 [14:0 19:0 15:0]\n",
-        "s7 t250 d150 n0 a20d f0 c1 r2 p0 k0 g0 []\n",
-        "s7 t200 d100 n0 a20d f0 c1 r2 p0 k0 g0 []\n",
-        "s7 t150 d50 n0 a20d f0 c1 r2 p0 k0 g0 []\n",
-        "s7 t100 d0 n0 a20d f0 c3 r0 p0 k0 g0 [20:0]\n",
-        "s7 t50 d0 n0 a20d f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
+        "+50 s7 a20d c1 r2 t300 d200 [14:0 19:0 15:0]\n",
+        "+250 s7 a20d c3 t100 [20:0]\n",
+        "+350 s0 c3\n",
+        "+450 s0 c3\n",
     );
     const SEGMENTED: &str = concat!(
-        "s9 t200 d100 n0 a20f f0 c1 r2 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c1 r2 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c2 r1 p0 k0 g0 [20:0]\n",
-        "s9 t50 d0 n0 a20f f0 c2 r1 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 ad f0 c2 r1 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 ad f0 c2 r1 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c3 r0 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a210 f0 c3 r0 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a210 f0 c3 r0 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a210 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r0 p0 k0 g0 []\n",
+        "+50 s9 a20f c1 r2 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f c2 r1 t100 [20:0]\n",
+        "+250 s7 ad c2 r1 t150 d100 [15:0]\n",
+        "+350 s7 ad c3 t50 [20:0]\n",
+        "+400 s11 a210 c3 t120 [18:0]\n",
+        "+550 s0 c3\n",
+        "+1150 s0 c3\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c1 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c1 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c2 r9 p0 k0 g0 [20:0]\n",
-        "s9 t50 d0 n0 a20f f0 c2 r9 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 ad f0 c2 r9 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 ad f0 c2 r9 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c3 r8 p0 k0 g0 [20:0]\n",
-        "s7 t150 d100 n0 a20d f0 c3 r8 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 a20d f0 c3 r8 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 a20d f0 c4 r7 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a10 f0 c4 r7 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a10 f0 c4 r7 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a10 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r7 p0 k0 g0 []\n",
+        "+50 s9 a20f c1 r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f c2 r9 t100 [20:0]\n",
+        "+250 s7 ad c2 r9 t150 d100 [15:0]\n",
+        "+350 s7 ad c3 r8 t50 [20:0]\n",
+        "+400 s7 a20d c3 r8 t150 d100 [15:0]\n",
+        "+500 s7 a20d c4 r7 t50 [20:0]\n",
+        "+550 s11 a10 c4 r7 t120 [18:0]\n",
+        "+700 s0 a200 c4 r7\n",
+        "+1150 s0 a200 c4 r7\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c0 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c0 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c1 r9 p0 k0 g0 [20:0]\n",
-        "s9 t50 d0 n0 a20f f0 c1 r9 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 ad f0 c1 r9 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 ad f0 c1 r9 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c2 r8 p0 k0 g0 [20:0]\n",
-        "s7 t150 d100 n0 a20d f0 c2 r8 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 a20d f0 c2 r8 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 a20d f0 c3 r7 p0 k0 g0 [20:0]\n",
-        "s7 t150 d100 n0 ad f0 c3 r7 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 ad f0 c3 r7 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c4 r6 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a210 f0 c4 r6 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a210 f0 c4 r6 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a210 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c4 r6 p0 k0 g0 []\n",
+        "+50 s9 a20f r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f c1 r9 t100 [20:0]\n",
+        "+250 s7 ad c1 r9 t150 d100 [15:0]\n",
+        "+350 s7 ad c2 r8 t50 [20:0]\n",
+        "+400 s7 a20d c2 r8 t150 d100 [15:0]\n",
+        "+500 s7 a20d c3 r7 t50 [20:0]\n",
+        "+550 s7 ad c3 r7 t150 d100 [15:0]\n",
+        "+650 s7 ad c4 r6 t50 [20:0]\n",
+        "+700 s11 a210 c4 r6 t120 [18:0]\n",
+        "+850 s0 c4 r6\n",
+        "+1150 s0 c4 r6\n",
         "--\n",
-        "s9 t200 d0 n0 a20f f0 c2 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d0 n0 a20f f0 c2 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c2 r10 p0 k0 g0 []\n",
-        "s9 t50 d0 n0 a20f f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 ad f0 c2 r10 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 ad f0 c2 r10 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c3 r9 p0 k0 g0 [20:0]\n",
-        "s7 t150 d100 n0 a20d f0 c3 r9 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 a20d f0 c3 r9 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 a20d f0 c4 r8 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a10 f0 c4 r8 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a10 f0 c4 r8 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a10 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c4 r8 p0 k0 g0 []\n",
+        "+50 s9 a20f c2 r10 t200 [14:0 19:0 17:0]\n",
+        "+250 s7 ad c2 r10 t150 d100 [15:0]\n",
+        "+350 s7 ad c3 r9 t50 [20:0]\n",
+        "+400 s7 a20d c3 r9 t150 d100 [15:0]\n",
+        "+500 s7 a20d c4 r8 t50 [20:0]\n",
+        "+550 s11 a10 c4 r8 t120 [18:0]\n",
+        "+700 s0 a200 c4 r8\n",
+        "+850 s0 a200 c4 r8\n",
     );
     const SWITCH: &str = concat!(
-        "w1 m6 o2 b0 C3 R7 s7 t300 d200 n0 a20d f0 c2 r10 p0 k0 g0 [14:0 19:0 15:0]\n",
-        "w1 m6 o2 b0 C3 R7 s7 t250 d150 n0 a20d f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o2 b0 C3 R7 s7 t200 d100 n0 a20d f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o2 b0 C3 R7 s3 t100 d0 n0 aa f0 c2 r10 p0 k0 g0 [2:7 23:0]\n",
-        "w1 m6 o2 b0 C3 R7 s3 t50 d0 n0 aa f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t300 d0 n0 a20c f0 c2 r10 p0 k0 g0 [22:0]\n",
-        "w2 m6 o6 b0 C3 R7 s1 t250 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t200 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t150 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t100 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t50 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s3 t110 d0 n0 a20a f0 c2 r10 p0 k0 g0 [23:0]\n",
-        "w2 m6 o6 b0 C3 R7 s3 t60 d0 n0 a20a f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s3 t10 d0 n0 a20a f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s1 t100 d0 n0 ab f0 c2 r10 p0 k0 g0 [21:0]\n",
-        "w1 m6 o6 b0 C3 R7 s1 t50 d0 n0 ab f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s3 t100 d0 n0 aa f0 c2 r10 p0 k0 g0 [23:0]\n",
-        "w1 m6 o6 b0 C3 R7 s3 t50 d0 n0 aa f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s0 t0 d0 n0 a1 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s0 t0 d0 n0 a1 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s0 t0 d0 n0 a1 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s0 t0 d0 n0 a1 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s7 a20d c2 r10 C3 R7 t300 d200 [14:0 19:0 15:0]\n",
+        "+150 s7 a20d c2 r10 C3 R7 t200 d100\n",
+        "+200 s3 aa c2 r10 C3 R7 t100 [2:7 23:0]\n",
+        "+300 s1 a20c c2 r10 C3 R7 w2 O6 t300 sp255 [22:0]\n",
+        "+600 s0 c2 r10 C3 R7 w2 O6\n",
+        "+650 s0 c2 r10 C3 R7 w2 O6\n",
+        "+700 s3 a20a c2 r10 C3 R7 w2 O6 t110 [23:0]\n",
+        "+850 s1 ab c2 r10 C3 R7 O6 t100 sp255 [21:0]\n",
+        "+950 s0 a200 c2 r10 C3 R7 O6\n",
+        "+1000 s3 aa c2 r10 C3 R7 O6 t100 [23:0]\n",
+        "+1050 s3 aa c2 r10 C3 R7 O6 t50\n",
+        "+1100 s0 a1 c2 r10 C3 R7 O6\n",
+        "+1250 s0 a1 c2 r10 C3 R7 O6\n",
         "--\n",
-        "w2 m6 o6 b0 C0 R7 s1 t130 d0 n0 a16 f0 c0 r0 p0 k0 g0 [23:0 22:0]\n",
-        "w2 m6 o6 b0 C0 R7 s1 t80 d0 n0 a16 f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C0 R7 s1 t30 d0 n0 a16 f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C0 R7 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C0 R7 s7 t400 d200 n0 ae f0 c0 r0 p0 k0 g0 [14:0 19:0 16:0]\n",
-        "w2 m6 o6 b0 C0 R7 s7 t350 d150 n0 ae f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C0 R7 s7 t300 d100 n0 ae f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C0 R7 s7 t250 d50 n0 ae f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C5 R2 s7 t200 d0 n0 ae f0 c0 r0 p0 k0 g0 [20:0]\n",
-        "w2 m6 o6 b0 C5 R2 s7 t150 d0 n0 ae f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C5 R2 s7 t100 d0 n0 ae f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C5 R2 s7 t50 d0 n0 ae f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C5 R2 s3 t110 d0 n0 a20a f0 c0 r0 p0 k0 g0 [2:7 23:0]\n",
-        "w2 m6 o6 b0 C5 R2 s3 t60 d0 n0 a20a f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C5 R2 s3 t10 d0 n0 a20a f0 c0 r0 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C5 R2 s1 t0 d0 n0 a16 f0 c0 r0 p0 k0 g0 [21:0]\n",
-        "w1 m6 o6 b0 C5 R2 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C5 R2 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C5 R2 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C5 R2 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
+        "+50 s1 a16 R7 w2 O6 t130 sp255 [23:0 22:0]\n",
+        "+200 s0 a200 R7 w2 O6\n",
+        "+250 s7 ae R7 w2 O6 t400 d200 [14:0 19:0 16:0]\n",
+        "+400 s7 ae R7 w2 O6 t250 d50\n",
+        "+450 s7 ae C5 R2 w2 O6 t200 [20:0]\n",
+        "+500 s7 ae C5 R2 w2 O6 t150\n",
+        "+600 s7 ae C5 R2 w2 O6 t50\n",
+        "+650 s3 a20a C5 R2 w2 O6 t110 [2:7 23:0]\n",
+        "+800 s1 a16 C5 R2 O6 sp255 [21:0]\n",
+        "+850 s0 a200 C5 R2 O6\n",
+        "+1000 s0 a200 C5 R2 O6\n",
     );
     const ALT: &str = concat!(
-        "w2 m6 o6 b0 C3 R7 s2 t45 d0 n0 a12 f0 c2 r10 p0 k0 g0 [24:0]\n",
-        "w2 m6 o6 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s3 t110 d0 n0 aa f0 c2 r10 p0 k0 g0 [23:0]\n",
-        "w2 m6 o6 b0 C3 R7 s3 t60 d0 n0 aa f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s3 t10 d0 n0 aa f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s1 t100 d0 n0 a20b f0 c2 r10 p0 k0 g0 [21:0]\n",
-        "w1 m6 o6 b0 C3 R7 s1 t50 d0 n0 a20b f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o6 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s2 a12 c2 r10 C3 R7 w2 O6 t45 sp128 [24:0]\n",
+        "+100 s0 a200 c2 r10 C3 R7 w2 O6\n",
+        "+150 s0 a200 c2 r10 C3 R7 w2 O6\n",
+        "+200 s3 aa c2 r10 C3 R7 w2 O6 t110 [23:0]\n",
+        "+350 s1 a20b c2 r10 C3 R7 O6 t100 sp255 [21:0]\n",
+        "+450 s0 c2 r10 C3 R7 O6\n",
         "--\n",
-        "w2 m6 o6 b0 C3 R7 s1 t300 d0 n0 ac f0 c2 r10 p0 k0 g0 [23:0 22:0]\n",
-        "w2 m6 o6 b0 C3 R7 s1 t250 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t200 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t150 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t100 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t50 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s1 ac c2 r10 C3 R7 w2 O6 t300 sp255 [23:0 22:0]\n",
+        "+300 s1 ac c2 r10 C3 R7 w2 O6 t50\n",
         "--\n",
-        "w1 m6 o2 b0 C3 R7 s3 t100 d0 n0 a0 f0 c2 r10 p0 k0 g0 [23:0]\n",
-        "w1 m6 o2 b0 C3 R7 s3 t50 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t300 d0 n0 a20c f0 c2 r10 p0 k0 g0 [22:0]\n",
-        "w2 m6 o6 b0 C3 R7 s1 t250 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t200 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t150 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o6 b0 C3 R7 s1 t100 d0 n0 a20c f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s3 c2 r10 C3 R7 t100 [23:0]\n",
+        "+150 s1 a20c c2 r10 C3 R7 w2 O6 t300 sp255 [22:0]\n",
+        "+350 s1 a20c c2 r10 C3 R7 w2 O6 t100\n",
     );
     const CLIPONLY: &str = concat!(
-        "w2 m4 o6 b0 C3 R7 s1 t300 d0 n0 ac f0 c0 r0 p0 k0 g0 [23:0 22:0]\n",
-        "w2 m4 o6 b0 C3 R7 s1 t250 d0 n0 ac f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m4 o6 b0 C3 R7 s1 t200 d0 n0 ac f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m4 o6 b0 C3 R7 s1 t150 d0 n0 ac f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m4 o6 b0 C3 R7 s1 t100 d0 n0 ac f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m4 o6 b0 C3 R7 s1 t50 d0 n0 ac f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m4 o6 b0 C3 R7 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
-        "w2 m4 o6 b0 C3 R7 s0 t0 d0 n0 a200 f0 c0 r0 p0 k0 g0 []\n",
+        "+50 s1 ac C3 R7 w2 W4 O6 t300 sp255 [23:0 22:0]\n",
+        "+350 s0 a200 C3 R7 w2 W4 O6\n",
+        "+400 s0 a200 C3 R7 w2 W4 O6\n",
     );
     const AUTO: &str = concat!(
-        "s7 t400 d200 n0 a20e f0 c0 r10 p0 k0 g0 [14:0 19:0 16:0]\n",
-        "s7 t350 d150 n0 a20e f0 c0 r10 p0 k0 g0 []\n",
-        "s7 t300 d100 n0 a20e f0 c0 r10 p0 k0 g0 []\n",
+        "+50 s7 a20e r10 t400 d200 [14:0 19:0 16:0]\n",
+        "+150 s7 a20e r10 t300 d100\n",
         "--\n",
-        "s23 t0 d0 n0 a0 f0 c0 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a0 f0 c0 r10 p0 k0 g0 []\n",
+        "+50 s23 r10\n",
+        "+100 s23 r10\n",
         "--\n",
-        "s0 t0 d0 n0 a0 f0 c0 r10 p0 k0 g0 []\n",
-        "s7 t400 d200 n0 a20e f0 c0 r10 p0 k0 g0 [14:0 19:0 16:0]\n",
+        "+50 s0 r10\n",
+        "+100 s7 a20e r10 t400 d200 [14:0 19:0 16:0]\n",
         "--\n",
-        "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
-        "s7 t300 d200 n0 a20d f0 c3 r10 p0 k0 g0 [14:0 19:0 15:0]\n",
-        "s7 t250 d150 n0 a20d f0 c3 r10 p0 k0 g0 []\n",
+        "+50 s0 c5 r10\n",
+        "+50 s7 a20d c3 r10 t300 d200 [14:0 19:0 15:0]\n",
+        "+100 s7 a20d c3 r10 t250 d150\n",
     );
     const LADDER: &str = concat!(
-        "w0 m6 o3 b0 C3 R7 s1 t0 d0 n0 a16 f0 c2 r10 p0 k0 g0 [23:0 22:0]\n",
-        "w0 m6 o3 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w0 m6 o3 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w0 m6 o3 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o3 b0 C3 R7 s1 t100 d0 n0 ab f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o3 b0 C3 R7 s1 t50 d0 n0 ab f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o3 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o3 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s1 a16 c2 r10 C3 R7 w0 O3 sp255 [23:0 22:0]\n",
+        "+100 s0 a200 c2 r10 C3 R7 w0 O3\n",
+        "+200 s0 a200 c2 r10 C3 R7 w0 O3\n",
+        "+50 s1 ab c2 r10 C3 R7 w1 t100 sp255\n",
+        "+150 s0 a200 c2 r10 C3 R7 w1\n",
+        "+200 s0 a200 c2 r10 C3 R7 w1\n",
         "--\n",
-        "w1 m6 o2 b0 C3 R7 s3 t100 d0 n0 a20a f80 c2 r10 p0 k0 g0 [23:0]\n",
-        "w1 m6 o2 b0 C3 R7 s3 t50 d0 n0 a20a f80 c2 r10 p0 k0 g0 []\n",
-        "w0 m6 o3 b0 C3 R7 s1 t0 d0 n0 a16 f80 c2 r10 p0 k0 g0 [22:0]\n",
-        "w0 m6 o3 b0 C3 R7 s0 t0 d0 n0 a200 f80 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s1 t300 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s1 t250 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s1 t200 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s1 t150 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s1 t100 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s1 t50 d0 n0 ac f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
-        "w2 m6 o7 b0 C3 R7 s0 t0 d0 n0 a200 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s3 a20a f80 c2 r10 C3 R7 t100 [23:0]\n",
+        "+150 s1 a16 f80 c2 r10 C3 R7 w0 O3 sp255 [22:0]\n",
+        "+200 s0 a200 f80 c2 r10 C3 R7 w0 O3\n",
+        "+50 s1 ac c2 r10 C3 R7 w2 O7 t300 sp255\n",
+        "+350 s0 a200 c2 r10 C3 R7 w2 O7\n",
+        "+400 s0 a200 c2 r10 C3 R7 w2 O7\n",
         "--\n",
-        "w0 m4 o3 b0 C3 R7 s1 t0 d0 n0 a216 f0 c2 r10 p0 k0 g0 [22:0]\n",
-        "w0 m4 o3 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "w0 m4 o3 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "w0 m4 o3 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s1 a216 c2 r10 C3 R7 w0 O3 sp255 [22:0]\n",
+        "+100 s0 c2 r10 C3 R7 w0 O3\n",
+        "+200 s0 c2 r10 C3 R7 w0 O3\n",
         "--\n",
-        "w1 m6 o2 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
-        "w1 m6 o2 b0 C3 R7 s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s0 c2 r10 C3 R7\n",
+        "+100 s0 c2 r10 C3 R7\n",
     );
     const NIGHT_VISION: &str = concat!(
-        "s0 t0 d0 n0 a0 f40 c5 r10 p0 k0 g0 [64:0]\n",
-        "s0 t0 d0 n0 a0 f40 c5 r10 p0 k0 g0 []\n",
-        "s5 t80 d0 n1 a202 f40 c4 r10 p0 k160 g0 [26:0]\n",
-        "s5 t50 d0 n1 a202 f40 c4 r10 p0 k130 g0 []\n",
-        "s5 t20 d0 n1 a202 f40 c4 r10 p0 k100 g0 []\n",
-        "s5 t80 d0 n2 a2 f40 c3 r10 p0 k70 g0 [26:0]\n",
-        "s5 t50 d0 n2 a2 f40 c3 r10 p0 k40 g0 []\n",
-        "s5 t20 d0 n2 a2 f40 c3 r10 p0 k10 g0 []\n",
-        "s5 t80 d0 n3 a202 f40 c2 r10 p0 k0 g0 [26:0]\n",
-        "s5 t50 d0 n3 a202 f0 c2 r10 p0 k0 g0 [65:0]\n",
+        "+30 s0 f40 c5 r10 [64:0]\n",
+        "+60 s0 f40 c5 r10\n",
+        "+90 s5 a202 f40 c4 r10 t80 n1 k160 sp63.75 [26:0]\n",
+        "+120 s5 a202 f40 c4 r10 t50 n1 k130\n",
+        "+180 s5 a2 f40 c3 r10 t80 n2 k70 sp63.75 [26:0]\n",
+        "+270 s5 a202 f40 c2 r10 t80 n3 sp63.75 [26:0]\n",
+        "+300 s5 a202 c2 r10 t50 n3 [65:0]\n",
     );
     const SPRINT: &str = concat!(
-        "s22 t100 d0 n0 a217 f0 c5 r10 p0 k0 g0 []\n",
-        "s22 t50 d0 n0 a217 f0 c5 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a18 f0 c5 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a18 f0 c5 r10 p0 k0 g0 []\n",
-        "s24 t100 d0 n0 a219 f0 c5 r10 p0 k0 g0 []\n",
-        "s24 t50 d0 n0 a219 f0 c5 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 []\n",
+        "+50 s22 a217 c5 r10 t100\n",
+        "+150 s23 a18 c5 r10\n",
+        "+200 s23 a18 c5 r10\n",
+        "+50 s24 a219 c5 r10 t100\n",
+        "+150 s0 c5 r10\n",
+        "+200 s0 c5 r10\n",
         "--\n",
-        "s7 t300 d200 n0 a20d f0 c2 r10 p0 k0 g0 [14:0 19:0 15:0]\n",
-        "s22 t100 d0 n0 a17 f0 c2 r10 p0 k0 g0 []\n",
-        "s22 t50 d0 n0 a17 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
-        "s23 t0 d0 n0 a218 f0 c2 r10 p0 k0 g0 []\n",
+        "+50 s7 a20d c2 r10 t300 d200 [14:0 19:0 15:0]\n",
+        "+50 s22 a17 c2 r10 t100\n",
+        "+150 s23 a218 c2 r10\n",
+        "+500 s23 a218 c2 r10\n",
     );
     const INTERRUPT: &str = concat!(
-        "s9 t200 d100 n0 a20f f0 c1 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c1 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c2 r9 p0 k0 g0 [20:0]\n",
-        "s10 t50 d0 n0 a20f f0 c2 r9 p0 k0 g0 []\n",
-        "s11 t120 d0 n0 a10 f0 c2 r9 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a10 f0 c2 r9 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a10 f0 c2 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c2 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c2 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c2 r9 p0 k0 g0 []\n",
+        "+50 s9 a20f c1 r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+100 s9 a20f c1 r10 t150 d50\n",
+        "+150 s9 a20f c2 r9 t100 [20:0]\n",
+        "+200 s10 a20f c2 r9 t50\n",
+        "+250 s11 a10 c2 r9 t120 [18:0]\n",
+        "+400 s0 a200 c2 r9\n",
+        "+500 s0 a200 c2 r9\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c1 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c1 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c2 r9 p0 k0 g0 [20:0]\n",
-        "s9 t50 d0 n0 a20f f0 c2 r9 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 ad f0 c2 r9 p0 k0 g0 [15:0]\n",
-        "s7 t100 d50 n0 ad f0 c2 r9 p0 k0 g0 []\n",
-        "s7 t50 d0 n0 ad f0 c3 r8 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a210 f0 c3 r8 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a210 f0 c3 r8 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a210 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
+        "+50 s9 a20f c1 r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f c2 r9 t100 [20:0]\n",
+        "+250 s7 ad c2 r9 t150 d100 [15:0]\n",
+        "+350 s7 ad c3 r8 t50 [20:0]\n",
+        "+400 s11 a210 c3 r8 t120 [18:0]\n",
+        "+550 s0 c3 r8\n",
+        "+800 s0 c3 r8\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c1 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c1 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c2 r9 p0 k0 g0 [20:0]\n",
-        "s9 t50 d0 n0 a20f f0 c2 r9 p0 k0 g0 []\n",
-        "s7 t150 d100 n0 ad f0 c2 r9 p0 k0 g0 [15:0]\n",
-        "s8 t100 d50 n0 ad f0 c2 r9 p0 k0 g0 []\n",
-        "s8 t50 d0 n0 ad f0 c3 r8 p0 k0 g0 [20:0]\n",
-        "s11 t120 d0 n0 a210 f0 c3 r8 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a210 f0 c3 r8 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a210 f0 c3 r8 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c3 r8 p0 k0 g0 []\n",
-        "s5 t80 d0 n1 a202 f0 c2 r8 p0 k160 g0 [26:0]\n",
-        "s5 t30 d0 n1 a202 f0 c2 r8 p0 k110 g0 []\n",
-        "s0 t1 d0 n1 a0 f0 c2 r8 p0 k60 g0 []\n",
-        "s0 t1 d0 n1 a0 f0 c2 r8 p0 k10 g0 []\n",
-        "s0 t1 d0 n1 a0 f0 c2 r8 p0 k0 g0 []\n",
-        "s0 t1 d0 n1 a0 f0 c2 r8 p0 k0 g0 []\n",
+        "+50 s9 a20f c1 r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f c2 r9 t100 [20:0]\n",
+        "+250 s7 ad c2 r9 t150 d100 [15:0]\n",
+        "+300 s8 ad c2 r9 t100 d50\n",
+        "+350 s8 ad c3 r8 t50 [20:0]\n",
+        "+400 s11 a210 c3 r8 t120 [18:0]\n",
+        "+550 s0 c3 r8\n",
+        "+600 s5 a202 c2 r8 t80 n1 k160 sp63.75 [26:0]\n",
+        "+700 s0 c2 r8 t1 n1 k60\n",
+        "+850 s0 c2 r8 t1 n1\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c0 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c0 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c1 r9 p0 k0 g0 [20:0]\n",
-        "s10 t50 d0 n0 a20f f0 c1 r9 p0 k0 g0 []\n",
-        "s11 t120 d0 n0 a10 f0 c1 r9 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a10 f0 c1 r9 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a10 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c1 r9 p0 k0 g0 []\n",
+        "+50 s9 a20f r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f c1 r9 t100 [20:0]\n",
+        "+200 s10 a20f c1 r9 t50\n",
+        "+250 s11 a10 c1 r9 t120 [18:0]\n",
+        "+400 s0 a200 c1 r9\n",
+        "+700 s0 a200 c1 r9\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c1 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t160 d60 n0 a20f f0 c1 r10 p0 k0 g0 []\n",
-        "s9 t120 d20 n0 a20f f0 c1 r10 p0 k0 g0 []\n",
-        "s9 t80 d0 n0 a20f f0 c2 r9 p0 k0 g0 [20:0]\n",
-        "s10 t40 d0 n0 a20f f0 c2 r9 p0 k0 g0 []\n",
-        "s11 t120 d0 n0 a10 f0 c2 r9 p0 k0 g0 [18:0]\n",
-        "s11 t80 d0 n0 a10 f0 c2 r9 p0 k0 g0 []\n",
-        "s11 t40 d0 n0 a10 f0 c2 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c2 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a200 f0 c2 r9 p0 k0 g0 []\n",
+        "+40 s9 a20f c1 r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+80 s9 a20f c1 r10 t160 d60\n",
+        "+120 s9 a20f c1 r10 t120 d20\n",
+        "+130 s9 a20f c1 r10 t110 d10\n",
+        "+140 s10 a20f c2 r9 t100 [20:0]\n",
+        "+260 s11 a10 c2 r9 t120 [18:0]\n",
+        "+380 s0 a200 c2 r9\n",
+        "+420 s0 a200 c2 r9\n",
         "--\n",
-        "s9 t200 d100 n0 a20f f0 c0 r10 p0 k0 g0 [14:0 19:0 17:0]\n",
-        "s9 t150 d50 n0 a20f f0 c0 r10 p0 k0 g0 []\n",
-        "s9 t100 d0 n0 a20f f0 c0 r10 p0 k0 g0 []\n",
-        "s10 t50 d0 n0 a20f f0 c0 r10 p0 k0 g0 []\n",
-        "s8 t250 d100 n0 ae f0 c0 r10 p0 k0 g0 [16:0]\n",
-        "s8 t200 d50 n0 ae f0 c0 r10 p0 k0 g0 []\n",
-        "s8 t150 d0 n0 ae f0 c1 r9 p0 k0 g0 [20:0]\n",
-        "s8 t100 d0 n0 ae f0 c1 r9 p0 k0 g0 []\n",
-        "s8 t50 d0 n0 ae f0 c1 r9 p0 k0 g0 []\n",
-        "s11 t120 d0 n0 a210 f0 c1 r9 p0 k0 g0 [18:0]\n",
-        "s11 t70 d0 n0 a210 f0 c1 r9 p0 k0 g0 []\n",
-        "s11 t20 d0 n0 a210 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c1 r9 p0 k0 g0 []\n",
-        "s0 t0 d0 n0 a0 f0 c1 r9 p0 k0 g0 []\n",
+        "+50 s9 a20f r10 t200 d100 [14:0 19:0 17:0]\n",
+        "+150 s9 a20f r10 t100\n",
+        "+200 s10 a20f r10 t50\n",
+        "+250 s8 ae r10 t250 d100 [16:0]\n",
+        "+350 s8 ae c1 r9 t150 [20:0]\n",
+        "+500 s11 a210 c1 r9 t120 [18:0]\n",
+        "+650 s0 c1 r9\n",
+        "+700 s0 c1 r9\n",
     );
 
-    /// One line a cmd as [`trace`] prints it, then the offhand, slot 2's clip, the sight flag and
-    /// the prone override, `fWeaponPosFrac`, `adsDelayTime`, `aimSpreadScale`, the breath's scale
-    /// and timer and the charge's flag, distance and yaw. Each cmd runs in `PmoveSingle`'s order.
+    /// The sight, the spread, the breath, the offhand and the melee.
     mod hands {
         use super::*;
-
-        /// (msec, cmd, count); the cmd's clock is filled in and a weapon
-        /// byte of 0 echoes `ps.weapon`.
-        type Step = (i32, Cmd, usize);
-
-        #[derive(Default)]
-        struct Arm {
-            rules: Rules,
-            almost_ground_plane: bool,
-        }
-
-        fn keys(buttons: u32) -> Cmd {
-            Cmd {
-                buttons,
-                ..Default::default()
-            }
-        }
-
-        fn drive(arm: &Arm, defs: &[WeaponDef], ps: &mut PlayerState, steps: &[Step]) -> String {
-            let defs = defs.to_vec();
-            let mut out = String::new();
-            let mut old = Cmd {
-                server_time: ps.command_time,
-                weapon: ps.weapon as u8,
-                ..Default::default()
-            };
-            for &(msec, tmpl, n) in steps {
-                for _ in 0..n {
-                    let cmd = Cmd {
-                        server_time: old.server_time + msec,
-                        weapon: if tmpl.weapon == 0 {
-                            ps.weapon as u8
-                        } else {
-                            tmpl.weapon
-                        },
-                        ..tmpl
-                    };
-                    let seq = ps.event_sequence;
-                    let mut pm = Pmove::new(ps, cmd, old, &FLOOR, arm.rules);
-                    pm.defs = Some(&defs);
-                    let pml = Pml {
-                        msec,
-                        frametime: msec as f32 * 0.001,
-                        almost_ground_plane: arm.almost_ground_plane,
-                        ..Pml::default()
-                    };
-                    weapon::adjust_aim_spread(&mut pm, &pml);
-                    weapon::update_ads_flag(&mut pm, &pml);
-                    weapon::pm_weapon(&mut pm, &pml);
-                    let evs: Vec<String> = (seq..ps.event_sequence)
-                        .map(|k| {
-                            let i = (k & 3) as usize;
-                            format!("{}:{}", ps.events[i], ps.event_parms[i])
-                        })
-                        .collect();
-                    out += &format!(
-                        "s{} t{} d{} n{} a{:x} f{:x} c{} r{} p{} k{} g{} o{} C{} v{}{} q{} y{} sp{} b{}/{} m{}/{}/{} [{}]\n",
-                        ps.weapon_state,
-                        ps.weapon_time,
-                        ps.weapon_delay,
-                        ps.weapon_shot_count,
-                        ps.weap_anim,
-                        ps.weap_flags,
-                        ps.ammoclip[SLOT],
-                        ps.ammo[SLOT],
-                        u8::from(ps.pm_flags & pmf::PRONE_STILL != 0),
-                        ps.weapon_restrict_kick_time,
-                        ps.grenade_time_left,
-                        ps.off_hand_index,
-                        ps.ammoclip[2],
-                        u8::from(ps.pm_flags & pmf::SIGHT != 0),
-                        u8::from(ps.pm_flags & pmf::PRONE_STILL != 0),
-                        ps.weapon_pos_frac,
-                        ps.ads_delay_time,
-                        ps.aim_spread_scale,
-                        ps.hold_breath_scale,
-                        ps.hold_breath_timer,
-                        u8::from(ps.pm_flags & pmf::MELEE_CHARGE != 0),
-                        ps.melee_charge_dist,
-                        ps.melee_charge_yaw,
-                        evs.join(" ")
-                    );
-                    old = cmd;
-                }
-            }
-            out
-        }
-
-        fn run(defs: &[WeaponDef], ps: &mut PlayerState, steps: &[Step]) -> String {
-            drive(&Arm::default(), defs, ps, steps)
-        }
 
         /// A rifle in slot 1 that sights and swings, a cooking frag in
         /// slot 2, a smoke in 3 and a flash in 4, each its own ammo slot.
@@ -1546,7 +1311,7 @@ mod weapon_pins {
             // Not cooked, the fuse waits for the release.
             let d = kit(rifle(), offhand(2, weapon::OFFHAND_CLASS_FRAG));
             got += &run(&d, &mut kitted(), &[(50, keys(F), 10), (50, keys(0), 8)]);
-            assert_eq!(got, COOK, "{got}");
+            same(&got, COOK);
         }
 
         #[test]
@@ -1566,7 +1331,7 @@ mod weapon_pins {
             ps.throw_back_grenade_time_left = 300;
             ps.ammoclip[2] = 0;
             got += &run(&d, &mut ps, &[(50, keys(F), 14), (50, keys(0), 4)]);
-            assert_eq!(got, SUICIDE, "{got}");
+            same(&got, SUICIDE);
         }
 
         #[test]
@@ -1580,7 +1345,7 @@ mod weapon_pins {
             let mut ps = kitted();
             ps.offhand_secondary = 1;
             got += &run(&stock(), &mut ps, &[(50, keys(S), 1), (50, keys(0), 12)]);
-            assert_eq!(got, SMOKE, "{got}");
+            same(&got, SMOKE);
         }
 
         #[test]
@@ -1623,7 +1388,7 @@ mod weapon_pins {
             ps.weapon_state = weapon::state::GRENADE_HELD;
             ps.off_hand_index = 3;
             got += &run(&stock(), &mut ps, &[(50, keys(F), 1)]);
-            assert_eq!(got, BARRED, "{got}");
+            same(&got, BARRED);
         }
 
         #[test]
@@ -1636,7 +1401,7 @@ mod weapon_pins {
                 got += &run(&stock(), &mut ps, &[(50, keys(F), 1), (50, keys(0), 9)]);
                 got += "--\n";
             }
-            assert_eq!(got, EMPTYHANDS, "{got}");
+            same(&got, EMPTYHANDS);
         }
 
         #[test]
@@ -1690,7 +1455,7 @@ mod weapon_pins {
                 &mut kitted(),
                 &[(50, keys(0x8_0000 | F), 3)],
             );
-            assert_eq!(got, CANCEL, "{got}");
+            same(&got, CANCEL);
         }
 
         /// 1.7's recording of `c4_mp`: state 21 on a delay of 230 ms and 830 in all, `EV_DETONATE`
@@ -1715,13 +1480,17 @@ mod weapon_pins {
                     ..Cmd::default()
                 };
                 let log = run(&det, &mut ps, &[(50, keys(A), 1), (50, then, 20)]);
-                let pressed = log.lines().filter(|l| l.starts_with("s21 ")).count();
-                let raised = log.lines().position(|l| l.contains("[63:0]"));
-                (pressed, raised, log.matches("63:0").count())
+                let at = |found: &dyn Fn(&str) -> bool| {
+                    let line = log.lines().find(|l| found(l))?;
+                    line.split(' ').next()?.parse::<i32>().ok()
+                };
+                let gone = at(&|l| !l.contains(" s21 "));
+                let raised = at(&|l| l.contains("[63:0]"));
+                (gone, raised, log.matches("63:0").count())
             };
-            assert_eq!(after(1, weapon::state::READY), (17, Some(5), 1));
+            assert_eq!(after(1, weapon::state::READY), (Some(900), Some(300), 1));
             // Another gun takes the hand on the cmd the delay runs out on, ahead of the event.
-            assert_eq!(after(2, weapon::state::READY), (5, None, 0));
+            assert_eq!(after(2, weapon::state::READY), (Some(300), None, 0));
             assert_eq!(after(1, weapon::state::SPRINT_HOLD).2, 1, "off a sprint");
             assert_eq!(after(1, weapon::state::FIRE).2, 0, "in its throw");
         }
@@ -1748,7 +1517,7 @@ mod weapon_pins {
             let mut ps = kitted();
             ps.pm_flags |= pmf::PRONE;
             got += &run(&stock(), &mut ps, &[(50, keys(M), 1), (50, keys(0), 2)]);
-            assert_eq!(got, MELEE, "{got}");
+            same(&got, MELEE);
         }
 
         #[test]
@@ -1778,7 +1547,7 @@ mod weapon_pins {
             ps.melee_charge_dist = 40;
             ps.melee_charge_yaw = 10.0;
             got += &run(&stock(), &mut ps, &[(50, keys(M), 1)]);
-            assert_eq!(got, CHARGE, "{got}");
+            same(&got, CHARGE);
         }
 
         #[test]
@@ -1838,7 +1607,7 @@ mod weapon_pins {
             ps.weapon_state = weapon::state::RAISE;
             ps.weapon_time = 200;
             got += &run(&stock(), &mut ps, &[(50, keys(0), 1), (50, keys(M), 1)]);
-            assert_eq!(got, NOMELEE, "{got}");
+            same(&got, NOMELEE);
         }
 
         #[test]
@@ -1848,7 +1617,7 @@ mod weapon_pins {
                 &mut kitted(),
                 &[(50, keys(ADS), 5), (50, keys(0), 3)],
             );
-            assert_eq!(got, SIGHT, "{got}");
+            same(&got, SIGHT);
             let arm = Arm {
                 rules: Rules {
                     ads_exit_delay: 120,
@@ -1951,7 +1720,7 @@ mod weapon_pins {
                     (50, keys(ADS | button::SPRINT), 1),
                 ],
             );
-            assert_eq!(got, SPRINTSIGHT, "{got}");
+            same(&got, SPRINTSIGHT);
         }
 
         #[test]
@@ -1996,7 +1765,7 @@ mod weapon_pins {
                 &mut ps,
                 &[(50, moving(ADS), 1), (50, moving(ADS), 2)],
             );
-            assert_eq!(got, PRONESIGHT, "{got}");
+            same(&got, PRONESIGHT);
         }
 
         #[test]
@@ -2067,7 +1836,7 @@ mod weapon_pins {
                 );
                 got += "--\n";
             }
-            assert_eq!(got, LOWERED, "{got}");
+            same(&got, LOWERED);
         }
 
         #[test]
@@ -2117,7 +1886,7 @@ mod weapon_pins {
             ps.weapon_pos_frac = 0.5;
             ps.ads_delay_time = 9;
             got += &run(&stock(), &mut ps, &[(50, keys(ADS), 1)]);
-            assert_eq!(got, BARREDSIGHT, "{got}");
+            same(&got, BARREDSIGHT);
         }
 
         #[test]
@@ -2194,7 +1963,7 @@ mod weapon_pins {
             ps.weapon = 0;
             ps.aim_spread_scale = 200.0;
             got += &run(&stock(), &mut ps, &[(50, keys(0), 1)]);
-            assert_eq!(got, SPREAD, "{got}");
+            same(&got, SPREAD);
         }
 
         #[test]
@@ -2273,7 +2042,7 @@ mod weapon_pins {
             ps.hold_breath_scale = 3.0;
             ps.hold_breath_timer = 200;
             got += &drive(&none, &kit(scoped, frag()), &mut ps, &[(50, hold, 2)]);
-            assert_eq!(got, BREATH, "{got}");
+            same(&got, BREATH);
             for (fire_delay, timer) in [(0.0, 150), (0.1, 250), (30.0, 400)] {
                 let arm = Arm {
                     rules: Rules {
@@ -2397,467 +2166,312 @@ mod weapon_pins {
         }
 
         const COOK: &str = concat!(
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g950 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g900 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g850 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g800 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g750 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g700 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g650 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g600 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g550 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t20 d0 n0 a14 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g500 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o2 t60 [34:2 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o2 t150 [32:2]\n",
+            "+300 s18 a1a f2 c5 r10 C2 o2 g1000\n",
+            "+600 s18 a1a f2 c5 r10 C2 o2 d1 g700\n",
+            "+650 s17 a202 f2 c5 r10 C2 o2 t120 d50 g650\n",
+            "+700 s19 a202 f2 c5 r10 C1 o2 t70 g600 [33:2]\n",
+            "+800 s20 a14 c5 r10 C1 o2 t70 g500\n",
+            "+900 s0 a200 c5 r10 C1 o2 g500\n",
+            "+1100 s0 a200 c5 r10 C1 o2 g500\n",
             "--\n",
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t20 d0 n0 a14 f0 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o2 t60 [34:2 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o2 t150 [32:2]\n",
+            "+300 s18 a1a f2 c5 r10 C2 o2 g1000\n",
+            "+500 s18 a1a f2 c5 r10 C2 o2 d1 g1000\n",
+            "+550 s17 a202 f2 c5 r10 C2 o2 t120 d50 g1000\n",
+            "+600 s19 a202 f2 c5 r10 C1 o2 t70 g1000 [33:2]\n",
+            "+700 s20 a14 c5 r10 C1 o2 t70 g1000\n",
+            "+800 s0 a200 c5 r10 C1 o2 g1000\n",
+            "+900 s0 a200 c5 r10 C1 o2 g1000\n",
         );
         const SUICIDE: &str = concat!(
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g300 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g250 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g200 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g150 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g100 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g50 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g-1 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 [62:2]\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g-1 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g-1 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g-1 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o2 t60 [34:2 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o2 t150 [32:2]\n",
+            "+300 s18 a1a f2 c5 r10 C2 o2 g300\n",
+            "+600 s18 a1a f2 c5 r10 C1 o2 d1 g-1 [62:2]\n",
+            "+700 s18 a1a f2 c5 r10 C1 o2 d1 g-1\n",
+            "+750 s17 a202 f2 c5 r10 C1 o2 t120 d50 g-1\n",
+            "+800 s19 a202 f2 c5 r10 o2 t70 g-1 [33:2]\n",
+            "+900 s20 a14 c5 r10 o2 t70 g-1\n",
             "--\n",
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g300 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g250 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g200 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g150 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g100 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g50 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [62:2]\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d1 n0 a1a f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2 13:0]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g-1 o2 C0 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 o2 t60 [34:2 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 o2 t150 [32:2]\n",
+            "+300 s18 a1a f2 c5 r10 o2 g300\n",
+            "+600 s18 a1a f2 c5 r10 o2 d1 g-1 [62:2]\n",
+            "+700 s18 a1a f2 c5 r10 o2 d1 g-1\n",
+            "+750 s17 a202 f2 c5 r10 o2 t120 d50 g-1\n",
+            "+800 s19 a202 f2 c5 r10 o2 t70 g-1 [33:2 13:0]\n",
+            "+900 s20 a14 c5 r10 o2 t70 g-1\n",
         );
         const SMOKE: &str = concat!(
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:3 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:3]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [33:3]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t20 d0 n0 a14 f0 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o3 t60 [34:3 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o3 t150 [32:3]\n",
+            "+300 s18 a1a f2 c5 r10 C2 o3 g1000\n",
+            "+350 s17 a202 f2 c5 r10 C2 o3 t120 d50 g1000\n",
+            "+400 s19 a202 f2 c5 r10 C2 o3 t70 g1000 [33:3]\n",
+            "+500 s20 a14 c5 r10 C2 o3 t70 g1000\n",
+            "+600 s0 a200 c5 r10 C2 o3 g1000\n",
+            "+650 s0 a200 c5 r10 C2 o3 g1000\n",
             "--\n",
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:4 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:4]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [33:4]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t20 d0 n0 a14 f0 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g1000 o4 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o4 t60 [34:4 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o4 t150 [32:4]\n",
+            "+300 s18 a1a f2 c5 r10 C2 o4 g1000\n",
+            "+350 s17 a202 f2 c5 r10 C2 o4 t120 d50 g1000\n",
+            "+400 s19 a202 f2 c5 r10 C2 o4 t70 g1000 [33:4]\n",
+            "+500 s20 a14 c5 r10 C2 o4 t70 g1000\n",
+            "+600 s0 a200 c5 r10 C2 o4 g1000\n",
+            "+650 s0 a200 c5 r10 C2 o4 g1000\n",
         );
         const BARRED: &str = concat!(
-            "s23 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s23 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s23 c5 r10 C2\n",
+            "+100 s23 c5 r10 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [13:0 67:0]\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C0 v00 q0 y0 sp0 b1/0 m0/0/0 [13:0 67:0]\n",
+            "+50 s0 c5 r10 [13:0 67:0]\n",
+            "+100 s0 c5 r10 [13:0 67:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [13:0]\n",
+            "+50 s0 c5 r10 C2 [13:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [13:0 68:0]\n",
+            "+50 s0 c5 r10 C2 [13:0 68:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 o3\n",
+            "+100 s0 c5 r10 C2 o3\n",
             "--\n",
-            "s3 t100 d0 n0 a20a f80 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [23:0]\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g0 o3 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s3 a20a f80 c5 r10 C2 t100 [23:0]\n",
+            "+50 s17 a202 f2 c5 r10 C2 o3 t120 d50\n",
         );
         const EMPTYHANDS: &str = concat!(
-            "s16 t150 d0 n0 a21a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 32:2]\n",
-            "s16 t100 d0 n0 a21a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a21a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a21a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a2 f2 c5 r10 p0 k0 g950 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a2 f2 c5 r10 p0 k0 g900 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2]\n",
-            "s19 t20 d0 n0 a2 f2 c5 r10 p0 k0 g850 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t0 d1 n0 a2 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s16 a21a f2 c5 r10 C2 o2 t150 [34:2 32:2]\n",
+            "+200 s18 a21a f2 c5 r10 C2 o2 g1000\n",
+            "+250 s17 a2 f2 c5 r10 C2 o2 t120 d50 g950\n",
+            "+300 s19 a2 f2 c5 r10 C1 o2 t70 g900 [33:2]\n",
+            "+400 s20 a2 c5 r10 C1 o2 d1 g800\n",
+            "+450 s0 a200 c5 r10 C1 o2 g800\n",
+            "+500 s0 a200 c5 r10 C1 o2 g800\n",
             "--\n",
-            "s15 t100 d0 n0 a0 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t50 d0 n0 a0 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a21a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s16 t100 d0 n0 a21a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a21a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a21a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a2 f2 c5 r10 p0 k0 g950 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a2 f2 c5 r10 p0 k0 g900 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2]\n",
-            "s19 t20 d0 n0 a2 f2 c5 r10 p0 k0 g850 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t0 d1 n0 a2 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 c5 r10 C2 o2 t100 [34:2 14:0]\n",
+            "+150 s16 a21a f2 c5 r10 C2 o2 t150 [32:2]\n",
+            "+300 s18 a21a f2 c5 r10 C2 o2 g1000\n",
+            "+350 s17 a2 f2 c5 r10 C2 o2 t120 d50 g950\n",
+            "+400 s19 a2 f2 c5 r10 C1 o2 t70 g900 [33:2]\n",
+            "+500 s20 a2 c5 r10 C1 o2 d1 g800\n",
             "--\n",
         );
         const CANCEL: &str = concat!(
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s20 t70 d0 n0 a214 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t20 d0 n0 a214 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o2 t60 [34:2 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o2 t150 [32:2]\n",
+            "+200 s20 a214 c5 r10 C2 o2 t70\n",
+            "+300 s0 c5 r10 C2 o2\n",
             "--\n",
-            "s15 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [34:2 14:0]\n",
-            "s15 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t150 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 [32:2]\n",
-            "s16 t100 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s16 t50 d0 n0 a1a f2 c5 r10 p0 k0 g0 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s18 t0 d0 n0 a1a f2 c5 r10 p0 k0 g1000 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s17 t120 d50 n0 a202 f2 c5 r10 p0 k0 g950 o2 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s19 t70 d0 n0 a202 f2 c5 r10 p0 k0 g900 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 [33:2]\n",
-            "s19 t20 d0 n0 a202 f2 c5 r10 p0 k0 g850 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t70 d0 n0 a14 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s20 t20 d0 n0 a14 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g800 o2 C1 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s15 a213 c5 r10 C2 o2 t60 [34:2 14:0]\n",
+            "+150 s16 a1a f2 c5 r10 C2 o2 t150 [32:2]\n",
+            "+300 s18 a1a f2 c5 r10 C2 o2 g1000\n",
+            "+350 s17 a202 f2 c5 r10 C2 o2 t120 d50 g950\n",
+            "+400 s19 a202 f2 c5 r10 C1 o2 t70 g900 [33:2]\n",
+            "+500 s20 a14 c5 r10 C1 o2 t70 g800\n",
+            "+600 s0 a200 c5 r10 C1 o2 g800\n",
             "--\n",
-            "s5 t300 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp63.75 b1/0 m0/0/0 [25:1 26:0]\n",
-            "s5 t250 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n1 a1 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n1 a1 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s5 a2 c4 r10 C2 t300 n1 sp63.75 [25:1 26:0]\n",
+            "+100 s5 a2 c4 r10 C2 t250 n1\n",
+            "+150 s0 a1 c4 r10 C2 n1\n",
+            "+200 s0 a1 c4 r10 C2 n1\n",
             "--\n",
-            "s5 t300 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp63.75 b1/0 m0/0/0 [25:1 26:0]\n",
-            "s5 t250 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s5 t200 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s5 a2 c4 r10 C2 t300 n1 sp63.75 [25:1 26:0]\n",
+            "+150 s5 a2 c4 r10 C2 t200 n1\n",
             "--\n",
-            "s5 t300 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp63.75 b1/0 m0/0/0 [25:1 26:0]\n",
-            "s5 t250 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s5 t200 d0 n1 a2 f0 c4 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s5 a2 c4 r10 C2 t300 n1 sp63.75 [25:1 26:0]\n",
+            "+150 s5 a2 c4 r10 C2 t200 n1\n",
         );
         const MELEE: &str = concat!(
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
-            "s12 t250 d50 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t200 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [31:0]\n",
-            "s13 t150 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t100 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t50 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp229.5 b1/0 m0/0/0 []\n",
+            "+50 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
+            "+150 s13 a208 c5 r10 C2 t200 sp255 [31:0]\n",
+            "+350 s0 c5 r10 C2 sp255\n",
+            "+400 s0 c5 r10 C2 sp229.5\n",
             "--\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
-            "s12 t250 d50 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t200 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [31:0]\n",
-            "s13 t150 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t100 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t50 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s14 t70 d0 n0 a14 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s14 t20 d0 n0 a14 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp229.5 b1/0 m0/0/0 []\n",
+            "+50 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
+            "+150 s13 a208 c5 r10 C2 t200 sp255 [31:0]\n",
+            "+350 s14 a14 c5 r10 C2 t70 sp255\n",
+            "+450 s0 a200 c5 r10 C2 sp255\n",
+            "+500 s0 a200 c5 r10 C2 sp229.5\n",
             "--\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p1 k0 g0 o0 C2 v01 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
-            "s12 t250 d50 n0 a208 f0 c5 r10 p1 k0 g0 o0 C2 v01 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t200 d0 n0 a208 f0 c5 r10 p1 k0 g0 o0 C2 v01 q0 y0 sp255 b1/0 m0/0/0 [31:0]\n",
+            "+50 s12 a208 c5 r10 C2 p1 t300 d100 sp255 [30:0]\n",
+            "+150 s13 a208 c5 r10 C2 p1 t200 sp255 [31:0]\n",
         );
         const CHARGE: &str = concat!(
-            "s12 t500 d150 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 [30:0]\n",
-            "s12 t450 d100 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s12 t400 d50 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s13 t350 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 [31:0]\n",
-            "s13 t300 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s13 t250 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s13 t200 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s13 t150 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s13 t100 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s13 t50 d0 n0 a209 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s14 t70 d0 n0 a14 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s14 t20 d0 n0 a14 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp229.5 b1/0 m1/90/90 []\n",
+            "+50 s12 a209 c5 r10 C2 m1 md90 my90 t500 d150 sp255 [30:0]\n",
+            "+200 s13 a209 c5 r10 C2 m1 md90 my90 t350 sp255 [31:0]\n",
+            "+550 s14 a14 c5 r10 C2 m1 md90 my90 t70 sp255\n",
+            "+650 s0 a200 c5 r10 C2 m1 md90 my90 sp255\n",
+            "+700 s0 a200 c5 r10 C2 m1 md90 my90 sp229.5\n",
             "--\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 [30:0]\n",
-            "s12 t250 d50 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m1/90/90 []\n",
+            "+50 s12 a208 c5 r10 C2 m1 md90 my90 t300 d100 sp255 [30:0]\n",
+            "+100 s12 a208 c5 r10 C2 m1 md90 my90 t250 d50 sp255\n",
             "--\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
+            "+50 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
         );
         const NOMELEE: &str = concat!(
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
-            "s12 t250 d50 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s13 t200 d0 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [31:0]\n",
+            "+50 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
+            "+150 s13 a208 c5 r10 C2 t200 sp255 [31:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.000000011175871 y0 sp0 b1/0 m0/0/0 []\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
+            "+50 s0 c5 r10 C2 q0.000000011175871\n",
+            "+100 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
+            "+50 s0 c5 r10 C2\n",
+            "+100 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2\n",
+            "+100 s0 c5 r10 C2\n",
             "--\n",
-            "s5 t80 d120 n1 a0 f0 c5 r10 p0 k280 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s5 t30 d70 n1 a0 f0 c5 r10 p0 k230 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s5 c5 r10 C2 t80 d120 n1 k280\n",
+            "+100 s5 c5 r10 C2 t30 d70 n1 k230\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s12 t300 d100 n0 a208 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 [30:0]\n",
+            "+50 s0 c5 r10 C2\n",
+            "+100 s12 a208 c5 r10 C2 t300 d100 sp255 [30:0]\n",
             "--\n",
-            "s1 t150 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s1 t100 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s1 c5 r10 C2 t150\n",
+            "+100 s1 c5 r10 C2 t100\n",
         );
         const SIGHT: &str = concat!(
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.5 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.000000011175871 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q0.33333334\n",
+            "+250 s0 c5 r10 C2 v1 q1\n",
+            "+300 s0 c5 r10 C2 q0.5\n",
+            "+400 s0 c5 r10 C2\n",
         );
         const SPRINTSIGHT: &str = concat!(
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.5 y0 sp0 b1/0 m0/0/0 [14:0]\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.000000011175871 y0 sp0 b1/0 m0/0/0 [14:0]\n",
+            "+50 s0 c5 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c5 r10 C2 v1 q1\n",
+            "+250 s0 c5 r10 C2 q0.5 [14:0]\n",
+            "+300 s0 c5 r10 C2 q0.000000011175871 [14:0]\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.95/50 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.9025/100 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.5 y0 sp0 b0.9365227/50 m0/0/0 [14:0]\n",
+            "+50 s0 c5 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c5 r10 C2 v1 q1\n",
+            "+250 s0 f4 c5 r10 C2 v1 q1 b0.95 h50\n",
+            "+300 s0 f4 c5 r10 C2 v1 q1 b0.9025 h100\n",
+            "+350 s0 c5 r10 C2 q0.5 b0.9365227 h50 [14:0]\n",
         );
         const PRONESIGHT: &str = concat!(
-            "s0 t0 d0 n0 a0 f0 c5 r10 p1 k0 g0 o0 C2 v11 q0.33333334 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p1 k0 g0 o0 C2 v01 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p1 k0 g0 o0 C2 v01 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p1 k0 g0 o0 C2 v11 q0.33333334 y0 sp178.5 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 p1 q0.33333334 sp255\n",
+            "+100 s0 c5 r10 C2 p1 sp255\n",
+            "+150 s0 c5 r10 C2 p1 sp255\n",
+            "+200 s0 c5 r10 C2 v1 p1 q0.33333334 sp178.5\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p1 k0 g0 o0 C2 v11 q0.33333334 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p1 k0 g0 o0 C2 v11 q0.6666667 y0 sp178.5 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 sp255\n",
+            "+100 s0 c5 r10 C2 v1 p1 q0.33333334 sp255\n",
+            "+50 s0 c5 r10 C2 v1 p1 q0.6666667 sp178.5\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.5833333 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.9166666 y0 sp255 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp178.5 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q0.5833333 sp255\n",
+            "+150 s0 c5 r10 C2 v1 q1 sp178.5\n",
         );
         const LOWERED: &str = concat!(
-            "s4 t60 d0 n0 a213 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [23:0]\n",
-            "s4 t10 d0 n0 a213 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.5 y0 sp0 b1/0 m0/0/0 []\n",
-            "s1 t0 d0 n0 a16 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.000000011175871 y0 sp255 b1/0 m0/0/0 [22:0]\n",
-            "s0 t0 d0 n0 a200 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s4 a213 c5 r10 C2 v1 t60 q1 [23:0]\n",
+            "+100 s4 a213 c5 r10 C2 t10 q0.5\n",
+            "+150 s1 a16 c5 r10 C2 w0 O1 q0.000000011175871 sp255 [22:0]\n",
+            "+200 s0 a200 c5 r10 C2 w0 O1\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c2 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s7 t300 d200 n0 a20d f0 c2 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [14:0 19:0 15:0]\n",
-            "s7 t250 d150 n0 a20d f0 c2 r10 p0 k0 g0 o0 C2 v10 q0.5 y0 sp0 b1/0 m0/0/0 []\n",
-            "s7 t200 d100 n0 a20d f0 c2 r10 p0 k0 g0 o0 C2 v10 q0.000000011175871 y0 sp0 b1/0 m0/0/0 []\n",
-            "s7 t150 d50 n0 a20d f0 c2 r10 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s7 t100 d0 n0 a20d f0 c5 r7 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 [20:0]\n",
-            "s7 t50 d0 n0 a20d f0 c5 r7 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r7 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r7 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r7 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c2 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c2 r10 C2 v1 q1\n",
+            "+250 s7 a20d c2 r10 C2 v1 t300 d200 q1 [14:0 19:0 15:0]\n",
+            "+450 s7 a20d c5 r7 C2 v1 t100 [20:0]\n",
+            "+550 s0 c5 r7 C2 v1 q0.6666667\n",
+            "+650 s0 c5 r7 C2 v1 q1\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c4 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c4 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s9 t200 d0 n0 a20f f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [14:0 19:0 17:0]\n",
-            "s9 t150 d0 n0 a20f f0 c4 r10 p0 k0 g0 o0 C2 v10 q0.5 y0 sp0 b1/0 m0/0/0 []\n",
-            "s9 t100 d0 n0 a20f f0 c4 r10 p0 k0 g0 o0 C2 v10 q0.000000011175871 y0 sp0 b1/0 m0/0/0 []\n",
-            "s9 t50 d0 n0 a20f f0 c4 r10 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s7 t150 d100 n0 ad f0 c4 r10 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 [15:0]\n",
-            "s7 t100 d50 n0 ad f0 c4 r10 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s7 t50 d0 n0 ad f0 c5 r9 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 [20:0]\n",
-            "s11 t150 d0 n0 a210 f0 c5 r9 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 [18:0]\n",
-            "s11 t100 d0 n0 a210 f0 c5 r9 p0 k0 g0 o0 C2 v10 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s11 t50 d0 n0 a210 f0 c5 r9 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r9 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c4 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c4 r10 C2 v1 q1\n",
+            "+250 s9 a20f c4 r10 C2 v1 t200 q1 [14:0 19:0 17:0]\n",
+            "+450 s7 ad c4 r10 C2 v1 t150 d100 [15:0]\n",
+            "+550 s7 ad c5 r9 C2 v1 t50 [20:0]\n",
+            "+600 s11 a210 c5 r9 C2 v1 t150 [18:0]\n",
+            "+750 s0 c5 r9 C2 v1 q0.6666667\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s5 t80 d0 n1 a205 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [26:0]\n",
-            "s5 t30 d0 n1 a205 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s6 t200 d1 n0 a207 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [28:0]\n",
-            "s6 t150 d0 n0 a207 f0 c4 r10 p0 k0 g0 o0 C2 v10 q0.5 y0 sp0 b1/0 m0/0/0 [29:0]\n",
-            "s6 t100 d0 n0 a207 f0 c4 r10 p0 k0 g0 o0 C2 v10 q0.000000011175871 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c5 r10 C2 v1 q1\n",
+            "+250 s5 a205 c4 r10 C2 v1 B2 t80 n1 q1 [26:0]\n",
+            "+350 s0 c4 r10 C2 v1 B2 q1\n",
+            "+400 s6 a207 c4 r10 C2 v1 B2 t200 d1 q1 [28:0]\n",
+            "+450 s6 a207 c4 r10 C2 v1 t150 q0.5 [29:0]\n",
+            "+500 s6 a207 c4 r10 C2 v1 t100 q0.000000011175871\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s5 t80 d0 n1 a205 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [26:0]\n",
-            "s5 t30 d0 n1 a205 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s6 t200 d1 n0 a207 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [28:0]\n",
-            "s6 t150 d0 n0 a207 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 [29:0]\n",
-            "s6 t100 d0 n0 a207 f0 c4 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c5 r10 C2 v1 q1\n",
+            "+250 s5 a205 c4 r10 C2 v1 B2 t80 n1 q1 [26:0]\n",
+            "+350 s0 c4 r10 C2 v1 B2 q1\n",
+            "+400 s6 a207 c4 r10 C2 v1 B2 t200 d1 q1 [28:0]\n",
+            "+450 s6 a207 c4 r10 C2 v1 t150 q1 [29:0]\n",
+            "+500 s6 a207 c4 r10 C2 v1 t100 q1\n",
             "--\n",
         );
         const BARREDSIGHT: &str = concat!(
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2\n",
+            "+100 s0 c5 r10 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2\n",
+            "+100 s0 c5 r10 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f20 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f20 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 f20 c5 r10 C2\n",
+            "+100 s0 f20 c5 r10 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c0 r0 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c0 r0 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 C2\n",
+            "+100 s0 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0.5 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 q0.5\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2\n",
         );
         const SPREAD: &str = concat!(
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp174.5 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp149 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp161.75 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp123.5 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp123.5 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp46.999996 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 sp174.5\n",
+            "+100 s0 c5 r10 C2 sp149\n",
+            "+50 s0 c5 r10 C2 sp161.75\n",
+            "+100 s0 c5 r10 C2 sp123.5\n",
+            "+50 s0 c5 r10 C2 sp123.5\n",
+            "+100 s0 c5 r10 C2 sp46.999996\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp132.64 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp165.28 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 sp132.64\n",
+            "+100 s0 c5 r10 C2 sp165.28\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp54.58888 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp59.177757 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp63.766636 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 sp54.58888\n",
+            "+100 s0 c5 r10 C2 sp59.177757\n",
+            "+150 s0 c5 r10 C2 sp63.766636\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp58.33403 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp66.66806 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp41.16806 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp255 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 sp58.33403\n",
+            "+100 s0 c5 r10 C2 sp66.66806\n",
+            "+50 s0 c5 r10 C2 sp41.16806\n",
+            "+50 s0 c5 r10 C2 sp255\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp107.25 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp141.16667 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp115.66667 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp90.16667 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp64.66667 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp39.16667 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp13.666672 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q1 sp107.25\n",
+            "+50 s0 c5 r10 C2 sp141.16667\n",
+            "+400 s0 c5 r10 C2\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v00 q0 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2\n",
+            "+50 s0 c5 r10 C2\n",
         );
         const BREATH: &str = concat!(
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.95/50 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.9025/100 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.85737497/150 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.81450623/200 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.77378094/250 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.73509187/300 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.69833726/350 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.6634204/400 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1.8143942/700 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b2.545076/650 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b2.981553/600 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b3.2120872/550 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b3.298461/500 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b3.2839227/450 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b3.198746/400 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b3.0641222/350 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b2.8948855/300 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b2.7014198/250 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b2.490994/200 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b2.2686958/150 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q1\n",
+            "+100 s0 f4 c5 r10 C2 v1 q1 b0.95 h50\n",
+            "+500 s0 c5 r10 C2 v1 q1 b1.8143942 h700\n",
+            "+650 s0 c5 r10 C2 v1 q1 b3.2120872 h550\n",
+            "+1050 s0 c5 r10 C2 v1 q1 b2.2686958 h150\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.95/50 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.9025/100 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.85737497/150 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1.0501624/100 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1.1101137/50 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1.0770797/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1.0232257/50 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.9720644/100 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q1\n",
+            "+100 s0 f4 c5 r10 C2 v1 q1 b0.95 h50\n",
+            "+200 s0 f4 c5 r10 C2 v1 q1 b0.85737497 h150\n",
+            "+250 s0 c5 r10 C2 v1 q1 b1.0501624 h100\n",
+            "+400 s0 f4 c5 r10 C2 v1 q1 b1.0232257 h50\n",
+            "+450 s0 f4 c5 r10 C2 v1 q1 b0.9720644 h100\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.95/50 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.9025/100 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.85737497/150 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.81450623/200 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.77378094/250 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.73509187/300 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.69833726/350 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.6634204/400 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.6302494/450 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f4 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b0.5987369/500 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q1\n",
+            "+100 s0 f4 c5 r10 C2 v1 q1 b0.95 h50\n",
+            "+550 s0 f4 c5 r10 C2 v1 q1 b0.5987369 h500\n",
             "--\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.33333334 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q0.6666667 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
-            "s0 t0 d0 n0 a0 f0 c5 r10 p0 k0 g0 o0 C2 v10 q1 y0 sp0 b1/0 m0/0/0 []\n",
+            "+50 s0 c5 r10 C2 v1 q0.33333334\n",
+            "+200 s0 c5 r10 C2 v1 q1\n",
+            "+300 s0 c5 r10 C2 v1 q1\n",
+            "+50 s0 c5 r10 C2 v1 q1\n",
+            "+150 s0 c5 r10 C2 v1 q1\n",
+            "+50 s0 c5 r10 C2 v1 q1\n",
+            "+100 s0 c5 r10 C2 v1 q1\n",
         );
         const CHARGEOFF: &str = concat!(
             "1 70 241 Vec3(251.0, 145.0, 0.0)\n",

@@ -1015,6 +1015,20 @@ mod tests {
             });
         level.run_frame(now + 100);
         assert_eq!(sent(&level), (60.0, [5, 60, 0, 0]), "the intermission");
+        let cmd = vcod_cod2::net::UserCmd2 {
+            server_time: now + 150,
+            ..Default::default()
+        };
+        level.client_think(0, &cmd);
+        level.run_frame(now + 150);
+        let w = level.wire_playerstate(0, 2).unwrap();
+        let rest = [
+            w.f[vcod_cod2::ps!("gravity")],
+            w.f[vcod_cod2::ps!("groundEntityNum")],
+            w.f[vcod_cod2::ps!("pm_flags")],
+            w.stats[2] as u32,
+        ];
+        assert_eq!(rest, [0, 0, 0x1000, 100], "after a cmd of the intermission");
     }
 
     /// A move's first cmd is a delta off the playerstate its client was sent.

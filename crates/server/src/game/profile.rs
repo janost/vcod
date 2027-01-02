@@ -309,6 +309,9 @@ pub struct ItemRules {
     /// The evicted drop is freed in the launch, not by a think at the next
     /// millisecond (CoD2, cod2-combat.md 6.3).
     pub drop_ring_free_now: bool,
+    /// What `FinishSpawningItem` waits after the load's `G_SpawnItem` (1.1d 0x4e7dc, CoD2
+    /// 0x81074f2, CoD4 0x809089e).
+    pub finish_spawning_ms: i32,
 }
 
 /// [`SpawnRules::weapon_pickup`]'s spawn: the entity, the weapon and its `spawnflags`.
@@ -534,6 +537,7 @@ const fn cod1(
             drop_ring_by_number: v1,
             drop_ring_farthest: !v1,
             drop_ring_free_now: false,
+            finish_spawning_ms: 200,
         },
         votes: if v1 {
             VoteRules::COD1
@@ -683,6 +687,7 @@ pub static COD2: HostProfile = HostProfile {
         drop_ring_by_number: false,
         drop_ring_farthest: true,
         drop_ring_free_now: true,
+        finish_spawning_ms: 100,
     },
     votes: VoteRules::COD2,
     print: PrintRules {
@@ -801,6 +806,7 @@ pub static COD4: HostProfile = HostProfile {
         drop_ring_by_number: true,
         drop_ring_farthest: false,
         drop_ring_free_now: false,
+        finish_spawning_ms: 100,
     },
     votes: VoteRules::COD4,
     print: PrintRules {

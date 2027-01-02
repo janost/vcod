@@ -1681,7 +1681,9 @@ pub fn player_leaves(
     };
     let nodes = &inputs.anims.tree.nodes;
     let mut node = |layers: &[crate::animclock::Layer]| -> Vec<LeafTree> {
-        let mut layers: Vec<&crate::animclock::Layer> = layers.iter().collect();
+        // The current clip is the last layer. 1.7 puts a clip's new node before its old one
+        // (`iw3mp.exe` 0x5840e0, `cod4_lnxded` 0x81bdb4e).
+        let mut layers: Vec<&crate::animclock::Layer> = layers.iter().rev().collect();
         layers.sort_by_key(|l| l.index);
         layers
             .into_iter()

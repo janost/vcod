@@ -195,6 +195,18 @@ struct Mount {
     hint: u32,
 }
 
+/// A retail recording's `angles2[0]` of mp_overgrown's two idle guns (cod4-gsc.md 9.1).
+#[test]
+fn idle_guns_rest_where_retails_do() {
+    let Some(level) = super::level::probe_level("mp_overgrown", std::path::Path::new("")) else {
+        return;
+    };
+    let guns = level.rt.host.turrets.values();
+    let mut rest: Vec<f32> = guns.map(|t| t.rest_pitch).collect();
+    rest.sort_by(f32::total_cmp);
+    assert_eq!(rest, [-87.0, -75.0]);
+}
+
 /// The view is 70 past the yaw arc and 40 above the pitch arc. `turret_think_client` tests
 /// `sessionState` (0x80b7a40).
 #[test]
