@@ -222,6 +222,7 @@ on_every_server! {
     ping_limits_hold_off_the_lan: ping_limits;
     a_live_clients_slot_is_his_until_he_falls_silent: reconnects;
     a_silent_client_times_out: timeouts;
+    a_zombie_off_the_lan_hears_once_a_second: zombies;
     a_challenge_argument_adds_no_keys: challenge_argument;
     rcon_needs_its_password_and_has_a_window: rcon_window;
     rcon_runs_the_commands_every_console_has: console;
@@ -654,14 +655,6 @@ fn a_pure_server_refuses_a_client_without_a_good_cp() {
     all_hold(vec![
         ("CoD2", Box::new(pure::<Cod2Player>)),
         ("CoD4", Box::new(pure::<Probe>)),
-    ]);
-}
-
-#[test]
-fn a_zombie_off_the_lan_hears_once_a_second() {
-    all_hold(vec![
-        ("CoD2", Box::new(zombies::<Cod2Player>)),
-        ("CoD4", Box::new(zombies::<Probe>)),
     ]);
 }
 

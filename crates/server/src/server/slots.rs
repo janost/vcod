@@ -169,6 +169,7 @@ impl Server {
         if v15 {
             own = self.client_disconnect(slot);
         }
+        c.download.close();
         // The first slot with the client's address (0x8085cf4).
         if !c.is_bot {
             self.core.challenges.release(c.link.addr);
