@@ -1,5 +1,5 @@
-//! What the CoD2 replay gates share: the parser of move_probe's captures, the probe level and
-//! the cmd loop.
+//! What the CoD2 level tests share: the parser of move_probe's captures, the probe level, the
+//! cmd loop, and a driven level with its join.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -12,6 +12,7 @@ use vcod_cod2::pmove::PlayerState;
 use vcod_common::pk3::Pk3Fs;
 
 use crate::game::cod2::Cod2Level;
+use crate::game::script::MenuRef;
 
 pub(super) type Ents = BTreeMap<u32, [u32; ENTITY_FIELDS]>;
 /// The roster by client number (`r` lines; empty in captures made before
@@ -342,5 +343,117 @@ pub(super) fn run_cmds(
             level.packet();
         }
         level.client_think(*slot, c);
+    }
+}
+
+/// The first rifle of a stock weapon menu.
+fn rifle(menu: &str) -> &'static str {
+    match menu {
+        "weapon_american" => "m1garand_mp",
+        "weapon_british" => "enfield_mp",
+        "weapon_russian" => "mosin_nagant_mp",
+        _ => "kar98k_mp",
+    }
+}
+
+/// A level and its clock, driven one 50 ms frame at a time with a cmd per
+/// joined client per frame.
+pub(crate) struct Drive {
+    pub level: Cod2Level,
+    pub now: i32,
+    pub slots: usize,
+    /// Each slot's forward move.
+    pub forward: [i8; 2],
+}
+
+impl Drive {
+    pub fn new(level: Cod2Level) -> Drive {
+        Drive {
+            level,
+            now: 0,
+            slots: 0,
+            forward: [0; 2],
+        }
+    }
+
+    pub fn load(fs: Rc<Pk3Fs>, map: &str, gametype: &str, set: &[(&str, &str)]) -> Drive {
+        // `developer 0`, the server's default: a runtime error ends only
+        // its instruction (still listed in `aborts`), as retail's does.
+        let mut cvars = crate::cvars::Cvars::new();
+        for (k, v) in set {
+            cvars.set(k, v);
+        }
+        let level = Cod2Level::load(fs, map, gametype, cvars, 0)
+            .unwrap_or_else(|e| panic!("{map} {gametype}: {e:#}"));
+        Drive::new(level)
+    }
+
+    pub fn frame(&mut self) {
+        self.now += 50;
+        for slot in 0..self.slots {
+            let cmd = UserCmd2 {
+                server_time: self.now,
+                forward_move: self.forward[slot],
+                angles: [0, (self.now * 8 + slot as i32 * 20000) & 0xffff, 0],
+                ..Default::default()
+            };
+            self.level.client_think(slot, &cmd);
+        }
+        self.level.run_frame(self.now);
+    }
+
+    pub fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.frame();
+        }
+    }
+
+    pub fn field(&mut self, slot: usize, name: &str) -> String {
+        self.level.rt.client_field(slot, name).unwrap_or_default()
+    }
+
+    /// The menus the level precached (configstrings from 1246).
+    fn menus(&self) -> Vec<String> {
+        let cs = self.level.rt.configstrings();
+        (1246..1246 + 32)
+            .map(|i| cs[i].clone())
+            .filter(|s| !s.is_empty())
+            .collect()
+    }
+
+    /// Each `(name, team)` connects and begins, answers the team menu and takes the first rifle
+    /// of its side's weapon menu. A client with no team stays a spectator.
+    pub fn join(&mut self, clients: &[(&str, Option<&str>)]) {
+        self.slots = clients.len();
+        for (slot, (name, _)) in clients.iter().enumerate() {
+            self.level.connect(slot, name);
+        }
+        self.frame();
+        for slot in 0..clients.len() {
+            self.level.begin(slot);
+        }
+        self.frame();
+        let menus = self.menus();
+        let team_menu = menus
+            .iter()
+            .find(|m| m.starts_with("team_"))
+            .expect("a team menu");
+        for (slot, (_, team)) in clients.iter().enumerate() {
+            if let Some(team) = team {
+                self.level
+                    .menu_response(slot, &MenuRef::Name(team_menu.clone()), team);
+            }
+        }
+        self.frames(4);
+        // The allies' weapon menu, then the axis'.
+        let sides: Vec<&String> = menus.iter().filter(|m| m.starts_with("weapon_")).collect();
+        for (slot, (_, team)) in clients.iter().enumerate() {
+            let Some(team) = *team else { continue };
+            let axis = team == "axis" || self.field(slot, "sessionteam") == "axis";
+            let menu = sides[usize::from(axis)];
+            self.level
+                .menu_response(slot, &MenuRef::Name(menu.clone()), rifle(menu));
+        }
+        self.frames(4);
     }
 }
