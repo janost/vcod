@@ -5861,7 +5861,7 @@ mod tests {
         let settle = |app: &mut App| {
             assert!(app.wait_line().unwrap().starts_with("Looking up "));
             assert!(!app.wait_quads((640.0, 480.0)).is_empty());
-            let until = Instant::now() + std::time::Duration::from_secs(20);
+            let until = Instant::now() + crate::harness::HELPER_WAIT;
             while app.lookup.is_some() && Instant::now() < until {
                 app.poll_lookup();
                 std::thread::sleep(std::time::Duration::from_millis(1));
@@ -5999,7 +5999,7 @@ mod tests {
     }
 
     fn poll_rcon_until(app: &mut App, done: impl Fn(&App) -> bool) {
-        let until = Instant::now() + std::time::Duration::from_secs(20);
+        let until = Instant::now() + crate::harness::HELPER_WAIT;
         while !done(app) && Instant::now() < until {
             app.poll_rcon();
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -6036,7 +6036,7 @@ mod tests {
         assert!(app.server_process.is_none() && app.wait_line().is_none());
 
         launch(&mut app);
-        let until = Instant::now() + std::time::Duration::from_secs(20);
+        let until = Instant::now() + crate::harness::HELPER_WAIT;
         while app.server_process.is_some() && Instant::now() < until {
             app.poll_server();
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -6055,7 +6055,7 @@ mod tests {
             launch(&mut app);
             let server = app.server_process.as_mut().unwrap();
             server.joined = true;
-            let until = Instant::now() + std::time::Duration::from_secs(20);
+            let until = Instant::now() + crate::harness::HELPER_WAIT;
             while server.exited().is_none() && Instant::now() < until {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }

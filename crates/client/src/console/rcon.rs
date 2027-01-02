@@ -469,7 +469,7 @@ mod tests {
         let a = |l: &str| -> Vec<String> { l.split(' ').map(str::to_string).collect() };
         let lines = |l: &[&str]| Cod4RconOut::Lines(l.iter().map(|s| s.to_string()).collect());
         let answer = |r: &mut Cod4Rcon, own: &OwnRcon| {
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let end = std::time::Instant::now() + crate::harness::HELPER_WAIT;
             loop {
                 if let Some(answer) = r.poll(Some(own)) {
                     break answer;
