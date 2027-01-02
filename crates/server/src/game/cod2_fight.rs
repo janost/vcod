@@ -6,65 +6,11 @@ use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
 
 use crate::game::cod2::Cod2Level;
-use crate::game::script::MenuRef;
-
-/// The two clients' cmds for one frame and the frame itself.
-pub(super) struct Fight {
-    pub(super) level: Cod2Level,
-    pub(super) now: i32,
-    /// Each slot's view (pitch, yaw) and held buttons.
-    pub(super) aim: [[f32; 2]; 2],
-    pub(super) buttons: [i32; 2],
-    /// The weapon each client asks for: the last he had up, which stays his
-    /// pick while the gun is away.
-    pick: [u8; 2],
-}
+use crate::game::cod2_replay::Drive;
 
 const ADS: i32 = vcod_cod2::pmove::button::ADS;
 
-fn short(deg: f32) -> i32 {
-    ((deg * 65536.0 / 360.0) as i32) & 0xffff
-}
-
-impl Fight {
-    pub(super) fn frame(&mut self) {
-        self.now += 50;
-        for slot in 0..2 {
-            let Some(p) = self.level.players[slot].as_ref() else {
-                continue;
-            };
-            let mut angles = [0; 3];
-            for (k, a) in angles.iter_mut().take(2).enumerate() {
-                *a = (short(self.aim[slot][k]) - p.ps.delta_angles[k]) & 0xffff;
-            }
-            let up = self.level.rt.host.clients[slot].weapons.current;
-            if up != 0 {
-                self.pick[slot] = up;
-            }
-            let weapon = self.pick[slot];
-            let cmd = UserCmd2 {
-                server_time: self.now,
-                buttons: self.buttons[slot],
-                weapon,
-                off_hand_index: self.level.rt.host.cod2().clients[slot].offhand,
-                angles,
-                ..Default::default()
-            };
-            self.level.client_think(slot, &cmd);
-        }
-        self.level.run_frame(self.now);
-    }
-
-    pub(super) fn frames(&mut self, n: usize) {
-        for _ in 0..n {
-            self.frame();
-        }
-    }
-
-    pub(super) fn field(&mut self, slot: usize, name: &str) -> String {
-        self.level.rt.client_field(slot, name).unwrap_or_default()
-    }
-
+impl Drive {
     /// Both clients on `team`, the script none the wiser.
     pub(super) fn join_side(&mut self, team: &str) {
         for slot in 0..2 {
@@ -139,55 +85,26 @@ impl Fight {
 
 /// `dm` on mp_toujane with two clients spawned and armed, killcam off and
 /// a forced respawn so a death comes back on its own.
-pub(super) fn fight() -> Option<Fight> {
+pub(super) fn fight() -> Option<Drive> {
     fight_with(&[])
 }
 
 /// [`fight`] with `cvars` set over its own before the load.
-pub(super) fn fight_with(cvars_over: &[(&str, &str)]) -> Option<Fight> {
+pub(super) fn fight_with(cvars_over: &[(&str, &str)]) -> Option<Drive> {
     let fs = vcod_common::testing::cod2_fs()?;
     vcod_cod2::model::register();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    cvars.set("scr_killcam", "0");
-    cvars.set("scr_forcerespawn", "1");
-    for (k, v) in cvars_over {
-        cvars.set(k, v);
-    }
-    let level = Cod2Level::load(Rc::new(fs), "mp_toujane", "dm", cvars, 0).expect("load dm");
-    let mut f = Fight {
-        level,
-        now: 0,
-        aim: [[0.0; 2]; 2],
-        buttons: [0; 2],
-        pick: [0; 2],
-    };
-    f.level.connect(0, "shooter");
-    f.level.connect(1, "victim");
-    f.frame();
-    f.level.begin(0);
-    f.level.begin(1);
-    f.frame();
-    for slot in 0..2 {
-        f.level.rt.menu_response(
-            slot,
-            &MenuRef::Name("team_britishgerman".into()),
-            "autoassign",
-        );
-    }
-    f.frames(4);
-    for slot in 0..2 {
-        let (menu, weapon) =
-            if f.field(slot, "sessionteam") == "axis" || f.field(slot, "pers") == "axis" {
-                ("weapon_german", "kar98k_mp")
-            } else {
-                ("weapon_british", "enfield_mp")
-            };
-        f.level
-            .rt
-            .menu_response(slot, &MenuRef::Name(menu.into()), weapon);
-    }
-    f.frames(4);
+    let set = [
+        ("developer", "1"),
+        ("scr_killcam", "0"),
+        ("scr_forcerespawn", "1"),
+    ];
+    let set = [&set, cvars_over].concat();
+    let mut f = Drive::load(Rc::new(fs), "mp_toujane", "dm", &set);
+    f.turning = false;
+    f.join(&[
+        ("shooter", Some("autoassign")),
+        ("victim", Some("autoassign")),
+    ]);
     for slot in 0..2 {
         assert_eq!(f.field(slot, "sessionstate"), "playing", "slot {slot}");
     }
@@ -196,7 +113,7 @@ pub(super) fn fight_with(cvars_over: &[(&str, &str)]) -> Option<Fight> {
     Some(f)
 }
 
-pub(super) fn assert_no_script_errors(f: &mut Fight) {
+pub(super) fn assert_no_script_errors(f: &mut Drive) {
     let aborts = f.level.rt.aborts();
     assert!(aborts.is_empty(), "{}", aborts.join("\n"));
 }
@@ -504,7 +421,7 @@ fn a_kill_plays_the_death_anim_on_the_corpse_and_use_respawns() {
     assert_eq!(ps.legs_anim & !toggle, death);
     assert_eq!(ps.torso_anim & !toggle, 0);
     assert!(ps.legs_timer > 0 && ps.legs_timer == ps.torso_timer);
-    let corpse = |f: &Fight| {
+    let corpse = |f: &Drive| {
         let (_, e) = f.level.rt.host.bodies.entities().next().expect("a corpse");
         crate::game::cod2_wire::to_cod2_entity(&e).unwrap()
     };
@@ -671,25 +588,8 @@ fn the_held_weapon_scales_the_run() {
     h.clients[0].weapons.current = index as u8;
     f.face_off();
     f.aim_at(1, 0, 44.0);
-    for _ in 0..10 {
-        f.now += 50;
-        for slot in 0..2 {
-            let p = f.level.players[slot].as_ref().unwrap();
-            let mut angles = [0; 3];
-            for (k, a) in angles.iter_mut().take(2).enumerate() {
-                *a = (short(f.aim[slot][k]) - p.ps.delta_angles[k]) & 0xffff;
-            }
-            let cmd = UserCmd2 {
-                server_time: f.now,
-                weapon: f.level.rt.host.clients[slot].weapons.current,
-                angles,
-                forward_move: 127,
-                ..Default::default()
-            };
-            f.level.client_think(slot, &cmd);
-        }
-        f.level.run_frame(f.now);
-    }
+    f.forward = [127; 2];
+    f.frames(10);
     let speed = |slot: usize| {
         let p = f.level.players[slot].as_ref().unwrap();
         (p.ws.weapon, p.ps.velocity.truncate().length())
@@ -706,7 +606,7 @@ fn the_held_weapon_scales_the_run() {
 
 /// Two playing clients set down on one spot `apart` units along x from
 /// the first spawn's floor, both still.
-fn stacked(f: &mut Fight, apart: f32) -> Vec3 {
+fn stacked(f: &mut Drive, apart: f32) -> Vec3 {
     let spot = Vec3::from(f.level.world.spawn_points[0]);
     let at = f.level.combat.floor_under(spot + Vec3::Z * 8.0).unwrap() + Vec3::Z * 0.25;
     for (slot, x) in [(0, 0.0), (1, apart)] {
@@ -770,7 +670,7 @@ fn players_block_each_other_and_overlapping_ones_part() {
     assert_no_script_errors(&mut f);
 
     // `solid` on the wire, which the clients' own moves clip against.
-    let solid = |f: &Fight, slot: usize| {
+    let solid = |f: &Drive, slot: usize| {
         let body = f.level.player_entity(slot).unwrap();
         body.fields[vcod_cod2::es!("solid")]
     };
@@ -778,7 +678,7 @@ fn players_block_each_other_and_overlapping_ones_part() {
     stacked(&mut f, 10.0);
     f.aim = [[0.0, 0.0]; 2];
     f.frame();
-    let contents = |f: &Fight, slot: usize| f.level.players[slot].as_ref().unwrap().contents;
+    let contents = |f: &Drive, slot: usize| f.level.players[slot].as_ref().unwrap().contents;
     // Slot 1's own turn finds the pair again (a 0x4000000 partner still
     // counts) and pushes the same way.
     assert_eq!(contents(&f, 0), vcod_common::movetrace::CONTENTS_CORPSE);

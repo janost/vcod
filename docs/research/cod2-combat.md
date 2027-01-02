@@ -1117,6 +1117,31 @@ blending two weighted leaves (a corpse has only one with a goal weight).
 Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
 `game::cod2_bodies_ab`.
 
+#### 6.2.1 The script traces over a corpse
+
+- `bodies/toujane-corpse-trace.txt` (2027-01-02): a test client dies standing in
+  the open on mp_toujane, and the script traces down and across him.
+  `bulletTrace` stops on the clone and names it, with and without
+  `hitCharacters`, and `bulletTracePassed` answers 0: from the killed callback
+  that made it up to the script pass of the frame in which `deathAnimDuration`
+  runs out. From the next frame on both pass it. `sightTracePassed` passes it
+  always. A trace whose last argument is the clone passes it. VERIFIED (the
+  capture).
+- That is the masks: the clone's 0x4002000 shares 0x2000 with 0x2802831 and with
+  0x802831 (0x8113874), nothing with `sightTracePassed`'s 0x2801803, and
+  `BodyEnd` leaves 0x4000000. VERIFIED (the instructions).
+- The clone is a capsule 15 wide and 70 high, the living man's numbers to the
+  last digit, surface `default`. 16 off its middle a trace misses. VERIFIED
+  (the capture).
+- `CanDamage`'s probes run the same `G_LocationalTracePassed` (0x81020db,
+  0x8102276) under 0x802891, which holds 0x2000 too. So a fresh corpse covers
+  what lies behind it from a blast. INFERRED (no live blast over one).
+- Inside the killed callback the dying man still stops a `hitCharacters` trace
+  and `sightTracePassed`, and no more once `suicide()` returns. VERIFIED (a run
+  of the same probe, not kept). vcod's traces pass him from the blow on.
+- vcod: `builtins::cod2::corpse_hit` over `BodyQueue::fresh_corpses`, which
+  CoD4's script traces read too.
+
 ### 6.3 The dropped weapon
 
 - The stock killed callbacks call `_weapons::dropWeapon` and
@@ -1881,7 +1906,7 @@ kar98k rounds from 1340 that meet a wall, a killing head shot
   words, `pm_flags`, `pm_time` and velocity, the shooter's weapon words
   and rounds, the event entities and the missiles.
 
-All match where `GAPS` does not name a row. VERIFIED, the gate.
+All match. VERIFIED, the gate.
 
 - `P_DamageFeedback` (Mac 0x1a3366), from `ClientEndFrame` (0x1a47a8)
   after `Player_UpdateLookAtEntity` and once `gclient+0x2810` has taken
@@ -2174,7 +2199,7 @@ the target's bones and logs where they stand every frame from 8500 to
   normal retail's does: the blast, its damage and the target's words
   after it match. The flight after the body is off only in the last bits
   of `trBase` (81.89673 against 81.896774 at 10050, before the pose and
-  the walk below) and `trDelta` (6e-5 at most; `GAPS`). VERIFIED, `hit-throw`'s frames
+  the walk below) and `trDelta` (6e-5 at most). VERIFIED, `hit-throw`'s frames
   (`COMBAT_MISSILES=hit-throw`). Posed in retail's arithmetic
   (cod2-player-anims.md 11), `trDelta[2]` goes wrong in 3 rows where it
   went in 6, the rest as they were. VERIFIED, the gate. With the body's

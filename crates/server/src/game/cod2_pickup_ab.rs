@@ -2,16 +2,15 @@
 //! swap (cod2-combat.md 6.3), a kar98k in hand, a thompson in the other slot, an mp40 hanging ahead,
 //! and what a still man takes by touch: a grenade, rounds and the health items (6.3.3).
 
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use glam::Vec3;
-use vcod_cod2::net::delta::field_index;
-use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
-use vcod_cod2::net::{EntityState2, PlayerState2, UserCmd2};
+use vcod_cod2::net::delta::ENTITY_FIELDS;
+use vcod_cod2::net::{PlayerState2, UserCmd2};
 use vcod_cod2::pmove::PlayerState;
 
 use crate::game::cod2::Cod2Level;
+use crate::game::cod2_replay::{Capture, eword, load_probe, parse, word};
 
 const SWAP: &str = include_str!("../../../cod2/tests/fixtures/pickup/carentan-swap.txt");
 /// The items a still client takes by touch, each run's gametype, script and capture.
@@ -32,98 +31,15 @@ const GSC: &str = include_str!("../../../cod2/tests/fixtures/pickup/probe_pickup
 const ITEM: u32 = 298;
 const DROPPED: u32 = 299;
 
-struct Snap {
-    time: i32,
-    ps: PlayerState2,
-    ents: BTreeMap<u32, EntityState2>,
-}
-
-struct Capture {
-    cmds: Vec<UserCmd2>,
-    snaps: Vec<Snap>,
-    /// Server commands, with their packet's snapshot's time.
-    commands: Vec<(i32, String)>,
-}
-
-fn parse(text: &str) -> Capture {
-    let mut c = Capture {
-        cmds: Vec::new(),
-        snaps: Vec::new(),
-        commands: Vec::new(),
-    };
-    let mut ps = PlayerState2::default();
-    let mut ents: BTreeMap<u32, EntityState2> = BTreeMap::new();
-    let fields = |e: &mut EntityState2, kv: std::str::SplitWhitespace| {
-        for kv in kv {
-            let (k, v) = kv.split_once('=').unwrap();
-            e.f[field_index(&ENTITY_STATE_FIELDS, k)] = u32::from_str_radix(v, 16).unwrap();
-        }
-    };
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("# cmd ") {
-            let (t, text) = rest.split_once(' ').unwrap();
-            c.commands.push((t.parse().unwrap(), text.to_string()));
-            continue;
-        }
-        let mut w = line.split_whitespace();
-        match w.next() {
-            Some("c") => {
-                let n: Vec<i64> = w
-                    .enumerate()
-                    .map(|(k, t)| {
-                        if k == 1 {
-                            i64::from_str_radix(t, 16).unwrap()
-                        } else {
-                            t.parse().unwrap()
-                        }
-                    })
-                    .collect();
-                c.cmds.push(UserCmd2 {
-                    server_time: n[0] as i32,
-                    buttons: n[1] as i32,
-                    weapon: n[2] as u8,
-                    off_hand_index: n[3] as u8,
-                    angles: [n[4] as i32, n[5] as i32, n[6] as i32],
-                    forward_move: n[7] as i8,
-                    right_move: n[8] as i8,
-                });
-            }
-            Some("s") => {
-                let time = w.nth(1).unwrap().parse().unwrap();
-                for kv in w {
-                    let (k, v) = kv.split_once('=').unwrap();
-                    let v = u32::from_str_radix(v, 16).unwrap();
-                    let at = |k: &str| k[2..k.len() - 1].parse::<usize>().unwrap();
-                    match &k[..2] {
-                        "S[" => ps.stats[at(k)] = v as i32,
-                        "A[" => ps.ammo[at(k)] = v as i32,
-                        "C[" => ps.ammoclip[at(k)] = v as i32,
-                        _ => ps.f[field_index(&PLAYER_STATE_FIELDS, k)] = v,
-                    }
-                }
-                c.snaps.push(Snap {
-                    time,
-                    ps: ps.clone(),
-                    ents: ents.clone(),
-                });
-            }
-            Some(kind @ ("e" | "e-")) => {
-                let n = w.next().unwrap().parse().unwrap();
-                if kind == "e" {
-                    fields(ents.entry(n).or_insert(EntityState2::null(n)), w);
-                } else {
-                    ents.remove(&n);
-                }
-                c.snaps.last_mut().unwrap().ents = ents.clone();
-            }
-            _ => {}
-        }
-    }
-    c
-}
-
 fn i(ps: &PlayerState2, n: &str) -> i32 {
-    ps.f[field_index(&PLAYER_STATE_FIELDS, n)] as i32
+    word(ps, n) as i32
+}
+
+/// Where retail's mp40 hangs.
+fn item_at(c: &Capture) -> Vec3 {
+    let item = &c.side.snaps[0].ents[&ITEM];
+    let base = [0, 1, 2].map(|k| f32::from_bits(eword(item, &format!("pos.trBase[{k}]"))));
+    Vec3::from(base)
 }
 
 /// The words compared each snapshot.
@@ -146,28 +62,15 @@ type Replayed = (Vec<String>, Vec<(i32, String)>, Option<Vec3>);
 fn replay() -> Option<Replayed> {
     let fs = vcod_common::testing::cod2_fs()?;
     let c = parse(SWAP);
-    let first = &c.snaps[0];
-    let mut cvars = crate::cvars::Cvars::new();
-    for (k, v) in [
-        ("probe_x", "1718"),
-        ("probe_y", "1824"),
-        ("probe_z", "5"),
-        ("developer", "1"),
-    ] {
-        cvars.set(k, v);
-    }
-    let mut level = Cod2Level::load_with_script(
+    let first = &c.side.snaps[0];
+    let mut level = load_probe(
         Rc::new(fs),
         "mp_carentan",
         "probe_pickup",
-        (
-            "maps/mp/gametypes/probe_pickup".to_string(),
-            GSC.to_string(),
-        ),
-        cvars,
+        GSC,
+        &c.cvars,
         first.time - 2000,
-    )
-    .expect("load probe_pickup");
+    );
     let names: Vec<String> = (1..=6)
         .map(|k| level.rt.host.weapon_name(k).unwrap_or_default())
         .collect();
@@ -184,12 +87,7 @@ fn replay() -> Option<Replayed> {
         now += 50;
         level.run_frame(now);
     }
-    let item = &c.snaps[0].ents[&ITEM];
-    let at = Vec3::new(
-        item.f32("pos.trBase[0]"),
-        item.f32("pos.trBase[1]"),
-        item.f32("pos.trBase[2]"),
-    );
+    let at = item_at(&c);
     let gun = (level.rt.host.ents.iter_inuse()).find(|(_, e)| e.item.is_some());
     let gun = gun.expect("the script's mp40 is an item").0;
     let ours = Vec3::from(level.rt.entity_origin_of(gun).unwrap());
@@ -200,11 +98,12 @@ fn replay() -> Option<Replayed> {
     let p = level.players[0].as_mut().unwrap();
     p.ps = PlayerState::from_wire(&first.ps);
     let ct = first.ps.f[0] as i32;
-    let mut ci = c.cmds.iter().take_while(|k| k.server_time <= ct).count();
+    let cmds = &c.side.cmds;
+    let mut ci = cmds.iter().take_while(|k| k.server_time <= ct).count();
     p.oldcmd = UserCmd2 {
         server_time: ct,
         buttons: 0,
-        ..c.cmds[ci]
+        ..cmds[ci]
     };
     level.run_frame(first.time);
     let mut diffs = Vec::new();
@@ -214,14 +113,14 @@ fn replay() -> Option<Replayed> {
         i(&first.ps, "eventSequence"),
         level.wire_playerstate(0, 0).map(|w| i(&w, "eventSequence")),
     );
-    for snap in &c.snaps[1..] {
+    for snap in &c.side.snaps[1..] {
         let ct = snap.ps.f[0] as i32;
         while now + 50 < snap.time {
             now += 50;
             level.run_frame(now);
         }
-        while ci < c.cmds.len() && c.cmds[ci].server_time <= ct {
-            level.client_think(0, &c.cmds[ci]);
+        while ci < cmds.len() && cmds[ci].server_time <= ct {
+            level.client_think(0, &cmds[ci]);
             ci += 1;
         }
         now = snap.time;
@@ -301,12 +200,7 @@ fn retail_use_key_swap_replays_on_the_cod2_server() {
     let retail = texts(&c.commands);
     assert_eq!(retail[2..], ["a 6", "I \"1\""]);
     assert_eq!(texts(&sent), retail, "the swap selects the new weapon");
-    let item = &c.snaps[0].ents[&ITEM];
-    let at = Vec3::new(
-        item.f32("pos.trBase[0]"),
-        item.f32("pos.trBase[1]"),
-        item.f32("pos.trBase[2]"),
-    );
+    let at = item_at(&c);
     let dropped = dropped_at.expect("the kar98k was dropped");
     assert!(dropped.distance(at) < 1.0, "{dropped} vs {at}");
     assert!(
@@ -336,12 +230,16 @@ const HANDS: [&str; 5] = [
     "cursorHint",
 ];
 
-fn shown(ps: &PlayerState2, ents: &BTreeMap<u32, EntityState2>, commands: Vec<String>) -> Shown {
+fn shown<'a>(
+    ps: &PlayerState2,
+    ents: impl Iterator<Item = &'a [u32; ENTITY_FIELDS]>,
+    commands: Vec<String>,
+) -> Shown {
     let last = (i(ps, "eventSequence") - 1) & 3;
     let event = ["events", "eventParms"].map(|n| i(ps, &format!("{n}[{last}]")));
-    let items = (ents.values())
-        .filter(|e| e.i32("eType") == vcod_cod2::net::events::ET_ITEM)
-        .map(|e| e.i32("index"))
+    let items = ents
+        .filter(|e| eword(e, "eType") as i32 == vcod_cod2::net::events::ET_ITEM)
+        .map(|e| eword(e, "index") as i32)
         .collect();
     (
         [ps.stats[0], ps.stats[2]],
@@ -385,33 +283,33 @@ fn touched_replays(mut level: Cod2Level, gametype: &str, capture: &str) {
             .map(|k| k.1.clone())
     };
     let retail = steps(
-        (c.snaps.iter())
-            .map(|s| shown(&s.ps, &s.ents, sent(s.time).collect()))
+        (c.side.snaps.iter())
+            .map(|s| shown(&s.ps, s.ents.values(), sent(s.time).collect()))
             .collect(),
         capture.lines().filter_map(logged).collect(),
     );
     for (k, v) in [("x", "-299"), ("y", "997"), ("z", "43"), ("yaw", "90")] {
         level.rt.host.cvars.set(&format!("probe_{k}"), v);
     }
-    let start = c.snaps[0].time;
+    let start = c.side.snaps[0].time;
     level.connect(0, "vcodmoves");
     level.run_frame(start - 50);
     level.begin(0);
-    let mut cmds = c.cmds.iter().peekable();
+    let mut cmds = c.side.cmds.iter().peekable();
     let mut frames = Vec::new();
-    for now in (start..=c.snaps.last().unwrap().time).step_by(50) {
+    for now in (start..=c.side.snaps.last().unwrap().time).step_by(50) {
         while let Some(cmd) = cmds.next_if(|k| k.server_time <= now) {
             level.client_think(0, cmd);
         }
         level.run_frame(now);
         let commands = level.rt.host.client_commands.take();
         let ps = level.wire_playerstate(0, 0).unwrap();
-        let ents = (level.world_entities(now).into_iter())
-            .filter_map(|(n, (e, _))| Some((n, crate::game::cod2_wire::to_cod2_entity(&e)?)))
+        let ents: Vec<_> = (level.world_entities(now).into_values())
+            .filter_map(|(e, _)| crate::game::cod2_wire::to_cod2_entity(&e))
             .collect();
         frames.push(shown(
             &ps,
-            &ents,
+            ents.iter().map(|e| &e.f),
             commands.into_iter().map(|k| k.1).collect(),
         ));
     }

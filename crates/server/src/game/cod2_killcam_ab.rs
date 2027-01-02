@@ -1,23 +1,18 @@
 //! Retail's killcams (`crates/cod2/tests/fixtures/killcam/`, a shooter's `<name>.txt` and the
 //! target's `<name>-b.txt`) replayed on `Cod2Level` as `cod2_combat_ab`'s. Each frame archives
-//! after the snapshot, as `SV_Frame` does. A difference must be named in [`GAPS`] with its section
-//! of cod2-killcam.md.
+//! after the snapshot, as `SV_Frame` does.
 
 use std::rc::Rc;
 
+use vcod_cod2::net::PlayerState2;
 use vcod_cod2::net::delta::ClientState2;
 use vcod_cod2::net::fields::CLIENT_STATE_FIELDS;
-use vcod_cod2::net::{PlayerState2, UserCmd2};
-use vcod_cod2::pmove::PlayerState;
 
 use super::cod2::Cod2Level;
-use super::cod2_combat_ab::{Roster, Snap, parse, weapon_from_wire, word};
+use super::cod2_replay::{Roster, Snap, load_probe, parse, run_cmds, take_snapshot, word};
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/killcam");
-
-/// What the replay still gets wrong: (check, count, why).
-const GAPS: &[(&str, usize, &str)] = &[];
 
 /// The copy's words compared exactly inside the killcam.
 const COPY_WORDS: &[&str] = &[
@@ -92,11 +87,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)>
     let shooter = parse(&read(&format!("{name}.txt")));
     let target = parse(&read(&format!("{name}-b.txt")));
     let gsc = read("probe_killcam.gsc");
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    for (k, v) in &shooter.cvars {
-        cvars.set(k, v);
-    }
     let playing = |s: &Snap| word(&s.ps, "pm_type") == 0 && word(&s.ps, "weapon") != 0;
     let start = shooter
         .side
@@ -106,15 +96,14 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)>
         .find(|s| target.side.at(s.time).is_some_and(playing))
         .map(|s| s.time)
         .expect("no snapshot time both share");
-    let mut level = Cod2Level::load_with_script(
+    let mut level = load_probe(
         fs.clone(),
         &shooter.map,
         "probe_killcam",
-        ("maps/mp/gametypes/probe_killcam".to_string(), gsc),
-        cvars,
+        gsc,
+        &shooter.cvars,
         start - 2000,
-    )
-    .expect("load probe_killcam");
+    );
     level.connect(0, NAMES[0]);
     level.connect(1, NAMES[1]);
     level.run_frame(start - 1950);
@@ -150,13 +139,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)>
             );
         }
         let snap = side.at(start).unwrap();
-        let p = level.players[slot].as_mut().expect("both connected");
-        p.ps = PlayerState::from_wire(&snap.ps);
-        weapon_from_wire(p, &snap.ps);
-        done[slot] = p.ps.command_time;
-        if let Some(c) = side.cmds.iter().rev().find(|c| c.server_time <= done[slot]) {
-            p.oldcmd = *c;
-        }
+        done[slot] = take_snapshot(&mut level, slot, side, snap);
     }
     let end = shooter
         .side
@@ -173,22 +156,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)>
         let (Some(rs), Some(rt)) = (shooter.side.at(t), target.side.at(t)) else {
             continue;
         };
-        let mut due: Vec<(i32, usize, UserCmd2)> = Vec::new();
-        for (slot, snap) in [(0, rt), (1, rs)] {
-            let ct = word(&snap.ps, "commandTime") as i32;
-            let side = sides[slot];
-            for (k, c) in side.cmds.iter().enumerate() {
-                if c.server_time > done[slot] && c.server_time <= ct {
-                    let sent = side.sent.get(k).copied().unwrap_or(c.server_time);
-                    due.push((sent, slot, *c));
-                }
-            }
-            done[slot] = done[slot].max(ct);
-        }
-        due.sort_by_key(|&(sent, slot, c)| (sent, slot, c.server_time));
-        for (_, slot, c) in &due {
-            level.client_think(*slot, c);
-        }
+        run_cmds(&mut level, &sides, &[Some(rt), Some(rs)], &mut done);
         level.run_frame(t);
         let world = level.world_entities(t);
         let live = roster(&mut level);
@@ -306,24 +274,15 @@ fn gate(name: &str) {
         return;
     };
     let found = replay(&Rc::new(fs), name);
-    let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
-    for (check, _) in &found {
-        *counts.entry(check.as_str()).or_default() += 1;
+    let mut counts: std::collections::BTreeMap<&str, (usize, &str)> = Default::default();
+    for (check, what) in &found {
+        counts.entry(check).or_insert((0, what)).0 += 1;
     }
-    let mut unexplained = Vec::new();
-    for (check, n) in &counts {
-        let allowed = GAPS.iter().find(|g| g.0 == *check).map_or(0, |g| g.1);
-        if *n != allowed {
-            let first = found.iter().find(|f| f.0 == *check).unwrap();
-            unexplained.push(format!("{check}: {n} (allowed {allowed}); {}", first.1));
-        }
-    }
-    for (check, n, why) in GAPS {
-        if !counts.contains_key(check) && *n > 0 {
-            unexplained.push(format!("{check}: gap no longer seen ({why})"));
-        }
-    }
-    assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
+    let wrong: Vec<String> = counts
+        .iter()
+        .map(|(check, (n, first))| format!("{check}: {n}; {first}"))
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

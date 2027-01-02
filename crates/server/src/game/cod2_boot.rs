@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use crate::game::cod2_replay::Drive;
 use crate::game::script::{PakScripts, ScriptRuntime};
 
 /// Two clients through `Cod2Level`: connect, begin, the team menu, the
@@ -10,16 +11,12 @@ use crate::game::script::{PakScripts, ScriptRuntime};
 /// with no script error and no unanswered builtin.
 #[test]
 fn cod2_dm_plays_two_clients_on_mp_toujane() {
-    use crate::game::cod2::Cod2Level;
-    use crate::game::script::MenuRef;
     let gametype = "dm";
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    let mut level = Cod2Level::load(Rc::new(fs), "mp_toujane", gametype, cvars, 0)
-        .unwrap_or_else(|e| panic!("{gametype}: {e:#}"));
+    let mut d = Drive::load(Rc::new(fs), "mp_toujane", gametype, &[("developer", "1")]);
+    let level = &mut d.level;
     assert!(level.rt.unimplemented_builtins().is_empty());
     // What `_gameobjects::main` leaves of mp_toujane's ten `trigger_radius` and three
     // `trigger_use_touch`, as on retail (cod2-gsc-diff.md 5.3).
@@ -33,75 +30,29 @@ fn cod2_dm_plays_two_clients_on_mp_toujane() {
     assert_eq!(triggers, (8, 0), "{gametype}");
     // `Callback_StartGameType`'s last statements ran.
     assert_eq!(level.rt.level_field_str("mapended"), "0", "{gametype}");
-    let mut now = 0;
-    let frame = |level: &mut Cod2Level, now: &mut i32, moving: bool| {
-        *now += 50;
-        for slot in 0..2 {
-            let cmd = vcod_cod2::net::UserCmd2 {
-                server_time: *now,
-                forward_move: if moving { 127 } else { 0 },
-                // A slow turn, so the runs go different ways.
-                angles: [0, (*now * 8 + slot * 20000) & 0xffff, 0],
-                ..Default::default()
-            };
-            level.client_think(slot as usize, &cmd);
-        }
-        level.run_frame(*now);
-    };
-    level.connect(0, "a");
-    level.connect(1, "b");
-    frame(&mut level, &mut now, false);
-    level.begin(0);
-    level.begin(1);
-    frame(&mut level, &mut now, false);
-    for slot in 0..2 {
-        let team = MenuRef::Name("team_britishgerman".into());
-        level.rt.menu_response(slot, &team, "autoassign");
-    }
-    for _ in 0..4 {
-        frame(&mut level, &mut now, false);
-    }
-    let weapons = [
-        ("weapon_british", "enfield_mp"),
-        ("weapon_german", "kar98k_mp"),
-    ];
-    for slot in 0..2 {
-        let session = level
-            .rt
-            .client_field(slot, "sessionteam")
-            .unwrap_or_default();
-        let (menu, weapon) = if session == "axis" {
-            weapons[1]
-        } else {
-            weapons[0]
-        };
-        level
-            .rt
-            .menu_response(slot, &MenuRef::Name(menu.into()), weapon);
-    }
-    for _ in 0..4 {
-        frame(&mut level, &mut now, false);
-    }
+    d.join(&[("a", Some("autoassign")), ("b", Some("autoassign"))]);
     let spawned: Vec<[f32; 3]> = (0..2)
         .map(|slot| {
-            let p = level.players[slot].as_ref().unwrap();
             assert_eq!(
-                level.rt.client_field(slot, "sessionstate").as_deref(),
-                Some("playing"),
+                d.field(slot, "sessionstate"),
+                "playing",
                 "{gametype}: slot {slot} never spawned"
             );
+            let p = d.level.players[slot].as_ref().unwrap();
             assert_eq!(p.ps.pm_type, vcod_cod2::pmove::pm_type::NORMAL);
             p.ps.origin.to_array()
         })
         .collect();
     let mut farthest = [0.0f32; 2];
+    d.forward = [127; 2];
     for _ in 0..600 {
-        frame(&mut level, &mut now, true);
+        d.frame();
         for (slot, far) in farthest.iter_mut().enumerate() {
-            let p = &level.players[slot].as_ref().unwrap().ps;
+            let p = &d.level.players[slot].as_ref().unwrap().ps;
             *far = far.max(glam::Vec3::from(spawned[slot]).distance(p.origin));
         }
     }
+    let (level, now) = (&mut d.level, d.now);
     for (slot, far) in farthest.into_iter().enumerate() {
         let p = &level.players[slot].as_ref().unwrap().ps;
         assert!(far > 64.0, "{gametype}: slot {slot} ran {far} at most");
