@@ -1211,6 +1211,9 @@ fn snap_towards(v: f32, to: f32) -> f32 {
 /// fuse runs past this, and marks it with `eFlags` 0x10.
 const SHOOTABLE_FUSE_MS: i32 = 500;
 const SHOOTABLE_EFLAGS: i32 = 0x10;
+/// What `fire_grenade` stores in `eFlags` (1.1d 0x54499, 1.5b 0x55393, UO 0x5f949), in the game's
+/// own layout. It lies above the field's 24 bits, so only the delta's change and zero bits carry it.
+const GRENADE_EFLAGS: i32 = 0x300_0000;
 
 /// `fire_artillery` adds 1000 to the point it is handed.
 const SHELL_LIFT: f32 = 1000.0;
@@ -1354,6 +1357,11 @@ impl Missiles {
             last_run_ms: now_ms,
             uo: self.uo,
             falls: self.falls,
+            eflags: if self.uo {
+                vcod_common::net::flags::eflags_v22_to_v1(GRENADE_EFLAGS)
+            } else {
+                GRENADE_EFLAGS
+            },
             ..Missile::blank()
         });
         Ok(id)
@@ -2156,7 +2164,7 @@ mod tests {
         ms.run(None, &[], &[], None, 4000);
         let e = ms.entities(p).next().unwrap().1;
         assert_eq!(e.field_i32(p, "eType"), ET_GENERAL);
-        assert_eq!(e.field_i32(p, "eFlags"), EF_NODRAW);
+        assert_eq!(e.field_i32(p, "eFlags"), GRENADE_EFLAGS | EF_NODRAW);
         assert_eq!(e.field_i32(p, "events[0]"), EV_GRENADE_EXPLODE);
         assert_eq!(e.field_i32(p, "eventSequence"), 1);
         assert!(
@@ -2527,7 +2535,10 @@ mod tests {
         assert!(frame.exploded.is_empty(), "no blast");
         let e = ms.entities(p).next().unwrap().1;
         assert_eq!(e.field_i32(p, "eType"), ET_MISSILE);
-        assert_eq!(e.field_i32(p, "eFlags"), 0);
+        assert_eq!(
+            vcod_common::net::flags::eflags_v1_to_v22(e.field_i32(p, "eFlags")),
+            GRENADE_EFLAGS
+        );
         assert_eq!(e.field_i32(p, "_union.scale"), 1);
         assert_eq!(e.field_i32(p, "events[0]"), EV_GRENADE_EXPLODE);
         assert!(

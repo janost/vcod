@@ -23,6 +23,7 @@ struct MissileSample {
     /// evaluated against.
     server_time: i32,
     e_type: i32,
+    e_flags: i32,
     pos: Trajectory,
     apos: Trajectory,
     events: [i32; 4],
@@ -101,6 +102,7 @@ fn retail_missiles(text: &str) -> Vec<RetailStep> {
             rel_ms: server_time - first.unwrap_or(server_time),
             server_time,
             e_type: i("eType"),
+            e_flags: i("eFlags"),
             pos: traj("pos"),
             apos: traj("apos"),
             events: four(&m["events"]),
@@ -157,6 +159,7 @@ fn ours_sample(e: &EntityState, rel_ms: i32, server_time: i32) -> MissileSample 
         rel_ms,
         server_time,
         e_type: e.field_i32(p, "eType"),
+        e_flags: e.field_i32(p, "eFlags"),
         pos: Trajectory::read(e, p, Trajectory::POS),
         apos: Trajectory::read(e, p, Trajectory::APOS),
         events: [
@@ -426,6 +429,20 @@ fn check(kind: &str) {
             "{label}: on the wire retail +{rw} ours +{ow}, bounces retail {rb} ours {ob}, \
              explode retail {re:?} ours {oe:?} (ms after the pullback), {pos_rows} pos rows differ"
         );
+        // A 24-bit field: of the bits above, the wire carries only that there are some.
+        let flags = |ss: &[MissileSample]| {
+            let on_wire = |s: &MissileSample| (s.e_type, s.e_flags & 0xff_ffff, s.e_flags == 0);
+            let mut rows: Vec<_> = ss.iter().map(on_wire).collect();
+            rows.dedup();
+            rows
+        };
+        if flags(&r) != flags(&o) {
+            bad.push(format!(
+                "{label}: eFlags retail {:x?} ours {:x?}",
+                flags(&r),
+                flags(&o)
+            ));
+        }
         // The blast the explode left for the radius damage pass, on the
         // frame the event reached the wire.
         if let Some(oe) = explode_at(&o) {
