@@ -547,8 +547,6 @@ impl CollisionWorld {
     }
 }
 
-impl CollisionWorld {}
-
 /// A trace's fixed inputs, as `trace_node` and `clip_leaf` read them.
 #[derive(Clone, Copy)]
 pub(super) struct TraceInput {
