@@ -34,13 +34,7 @@ own_install "$COD4_DIR" "$TREE"
 
 ip link set lo up
 ip addr add 127.0.0.2/8 dev lo 2>/dev/null
-printf '127.0.0.1 localhost\n' > "$OUT/hosts"
-for h in cod4master.activision.com cod4update.cod4x.ovh cod4master.cod4x.ovh \
-    raw.githubusercontent.com cod4x.ovh; do
-    printf '127.0.0.2 %s\n' "$h" >> "$OUT/hosts"
-done
-mount --bind "$OUT/hosts" /etc/hosts
-mount -t tmpfs none /run/systemd/resolve 2>/dev/null
+close_names
 # The server writes under its basepath's main/; keep it off the install.
 mount --bind "$COD4_DIR" "$COD4_DIR" && mount -o remount,bind,ro "$COD4_DIR"
 

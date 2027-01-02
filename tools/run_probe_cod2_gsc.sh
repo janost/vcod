@@ -2,7 +2,8 @@
 # Runs one script-semantics probe on the retail CoD2 1.3 Linux server and
 # prints its `PROBE` lines, tools/run_probe.sh's job for CoD2: the gametype
 # runs at the map load and logs through logPrint, no client joins. The server
-# runs headless inside a loopback-only network namespace (`unshare -rn`).
+# runs headless inside a loopback-only network namespace (`unshare -rn`)
+# with the names closed (tools/lib.sh, close_names).
 #
 #   COD2_DIR      the CoD2 1.3 install, holding main/ (required)
 #   COD2_LNXDED   the 1.3 Linux dedicated server binary (required)
@@ -53,6 +54,8 @@ CONSOLE="$HOMEP/server.log"
 export CONSOLE
 # The inner shell is its pid namespace's init: the server goes with it.
 unshare -rn --pid --fork --kill-child --mount-proc bash -c '
+. tools/lib.sh
+close_names
 ip link set lo up
 LOG="$HOMEP/main/games_mp.log"
 LD_LIBRARY_PATH="$LIB" "$COD2_LNXDED" +set fs_basepath "$COD2_DIR" +set fs_homepath "$HOMEP" \

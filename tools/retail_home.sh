@@ -4,8 +4,9 @@
 #
 # In: COD_DIR, COD_VERSION (1.1, 1.5 or uo), COD_LNXDED, GDB_PY, PORT_USED.
 # Out: EXE, GAMEDIR (main or uo), MODULE (the game module under the homepath),
-# MAP_DEFAULT, BIN (the server binary), RUN (the words BIN runs under: gdb
-# with GDB_PY sourced, or none), LD_LIBRARY_PATH, HOMEPATH (absolute).
+# MAP_DEFAULT, BIN (the server binary), RUN (the words BIN runs under:
+# close_names in a mount namespace, then gdb with GDB_PY sourced, if set),
+# LD_LIBRARY_PATH, HOMEPATH (absolute).
 #
 # GDB_PY names a gdb python script for the CoD1 servers (tools/re/gdb_*.py):
 # the server runs under `gdb -q -batch -ex 'source GDB_PY' -ex run --args`.
@@ -44,10 +45,11 @@ if [ ! -e /lib/ld-linux.so.2 ]; then
     echo "32-bit loader /lib/ld-linux.so.2 missing; the server needs a 32-bit glibc" >&2
     exit 1
 fi
-RUN=()
+# a mount namespace only: clients still reach the server
+RUN=(unshare -rm bash -c '. tools/lib.sh; close_names; exec "$@"' bash)
 if [ -n "${GDB_PY:-}" ]; then
     [ -f "$GDB_PY" ] || { echo "no gdb script at $GDB_PY" >&2; exit 1; }
-    RUN=(gdb -q -batch -ex "source $GDB_PY" -ex run --args)
+    RUN+=(gdb -q -batch -ex "source $GDB_PY" -ex run --args)
 fi
 if [ -n "${COD_LNXDED_HOME:-}" ]; then
     [ -f "$COD_LNXDED_HOME/$MODULE" ] || {

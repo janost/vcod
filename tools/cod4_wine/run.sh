@@ -99,6 +99,9 @@ if [[ -z ${COD4_WINE_INNER:-} ]]; then
 fi
 grep -qE '^ *0 +0 +4294967295$' /proc/self/uid_map &&
 	{ echo "${0##*/}: the inner half runs only inside its own unshare; unset COD4_WINE_INNER" >&2; exit 1; }
+close_names
+# CoD 1.1 crashes once the MOTD name resolves; with no line for it the lookup fails
+hosts=$(grep -v motd /etc/hosts) && echo "$hosts" > /etc/hosts || exit 1
 
 RUN=$D/run
 rm -rf "$RUN"

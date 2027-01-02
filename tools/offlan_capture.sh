@@ -30,6 +30,7 @@ cd "$(dirname "$0")/.." || exit 1
 KIND=$1; OUT=$(realpath -m "$2"); shift 2
 PAIRS=("$@"); [ ${#PAIRS[@]} -eq 0 ] && PAIRS=(5000:20 25000:10 1000:30)
 mkdir -p "$OUT"
+close_names
 own_install "${COD_DIR:?set COD_DIR to the CoD 1.1 install}" "$OUT/sandbox"
 export COD_DIR=$OUT/sandbox
 offlan_veth

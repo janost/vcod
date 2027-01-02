@@ -1,7 +1,7 @@
 //! Headless CoD2 1.3 spectator: challenge, connect, gamestate, then `clc_move` cmds against each
 //! acknowledged snapshot, printing a summary a second (docs/research/cod2-protocol.md 9). Run a
-//! retail server only in a loopback-only namespace (`unshare -rn`): it heartbeats regardless of
-//! `dedicated`.
+//! retail server only in a loopback-only namespace (`unshare -rnm`) with the names closed
+//! (`close_names` in tools/lib.sh): it heartbeats regardless of `dedicated`.
 //!
 //! cargo run -p vcod-cod2 --example spectate -- 127.0.0.1:28970 [--secs N] [--save capture.bin]
 //! [--save-messages K] [--fly] [--join [--no-vote]], the other options in `main`

@@ -3,7 +3,8 @@
 # prints its `PROBE` lines, tools/run_probe_cod2_gsc.sh's job for CoD4: the
 # probe is installed as `maps/mp/gametypes/war.gsc` in an fs_game iwd, runs
 # at the map load and logs through logPrint, no client joins. The server runs
-# headless inside a loopback-only network namespace (`unshare -rn`).
+# headless inside a loopback-only network namespace (`unshare -rn`)
+# with the names closed (tools/lib.sh, close_names).
 #
 # A CoD1 probe runs as is, with two changes: its `SetupCallbacks()` line is
 # dropped (CoD4's would install the stock globallogic callbacks over the
@@ -88,6 +89,8 @@ FATAL_AWK='c > 0 { print; c--; next }
 export CONSOLE FATAL_AWK
 # The inner shell is its pid namespace's init: the server goes with it.
 unshare -rn --pid --fork --kill-child --mount-proc bash -c '
+. tools/lib.sh
+close_names
 ip link set lo up
 cd "$TREE"
 # PRE_MAP_ARGS is split on purpose: it is a list of engine arguments
