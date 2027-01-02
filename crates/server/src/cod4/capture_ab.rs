@@ -23,7 +23,7 @@ struct Pair {
     /// The captures' prefix: `play-1.7-<name>-target.txt`, `-shooter.txt`.
     name: &'static str,
     /// The run's `srand` seed (`G_InitGame`), recovered off the two
-    /// challenges by `wire_ab::recover_game_seed` (cod4-combat.md 10.9).
+    /// challenges (cod4-combat.md 10.9).
     seed: u32,
     /// The probe gsc's directory under `crates/cod4/tests/fixtures/gsc`,
     /// which retail ran as a mod's (`+set fs_game`).

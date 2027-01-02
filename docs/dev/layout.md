@@ -49,4 +49,4 @@ A CoD4 install is found through `COD4_DIR` by tests and tools, through
   `play/loopback.rs`, `play/replay.rs`; GPU gates `renderer/*_live.rs` and
   `renderer/pipeline_check.rs` over `renderer/frame_rig.rs`; soaks and sweeps
   in `tools/`, run by `examples/client_tools.rs`.
-- The gsc interpreter's microbench: `crates/gsc/tests/bench.rs`.
+- The gsc interpreter's microbench: `crates/gsc/examples/gsc_bench.rs`.

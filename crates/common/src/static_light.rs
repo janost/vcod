@@ -450,14 +450,11 @@ impl Sun {
 }
 
 /// The map's lightmaps on flat, upward lit ground, split by whether a ray
-/// to the sun gets out ([`sun_keep`]): median luminances in 0..1 of the
-/// stored bytes and the sample counts.
+/// to the sun gets out: median luminances in 0..1 of the stored bytes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SunKeep {
     pub lit: f32,
     pub shadowed: f32,
-    pub lit_n: usize,
-    pub shadowed_n: usize,
 }
 
 impl SunKeep {
@@ -467,7 +464,7 @@ impl SunKeep {
     }
 }
 
-/// Points for [`sun_keep`]: the centroids of up to `max` lightmapped
+/// Points for [`sun_keep_regions`]: the centroids of up to `max` lightmapped
 /// triangles facing within 18 degrees of straight up, each with the
 /// luminance of the nearest lightmap texel.
 pub fn sun_keep_samples(bsp: &MapWorld, max: usize) -> Vec<(Vec3, f32)> {
@@ -510,36 +507,20 @@ pub fn sun_keep_samples(bsp: &MapWorld, max: usize) -> Vec<(Vec3, f32)> {
         .collect()
 }
 
-/// Measures [`SunKeep`] over `samples`: a point that sees the sky straight up is lit or shadowed by
-/// a point trace towards `sun` through `world`, out to `reach`. `None` with under 16 samples on
-/// either side.
-pub fn sun_keep(
-    samples: &[(Vec3, f32)],
-    sun: Vec3,
-    world: &CollisionWorld,
-    statics: bool,
-    reach: f32,
-) -> Option<SunKeep> {
-    let (lit, shadowed) = split_by_sun(samples, sun, world, statics, reach);
-    let luma = |v: Vec<(Vec3, f32)>| v.into_iter().map(|(_, l)| l).collect();
-    SunKeep::of(luma(lit), luma(shadowed))
-}
-
-/// The outdoor `samples` of [`sun_keep`], split into those the sun reaches
-/// and the rest.
+/// The outdoor `samples`, split into those a point trace towards `sun` through `world`, out to
+/// `reach`, gets out to the sky and the rest.
 #[allow(clippy::type_complexity)]
 fn split_by_sun(
     samples: &[(Vec3, f32)],
     sun: Vec3,
     world: &CollisionWorld,
-    statics: bool,
     reach: f32,
 ) -> (Vec<(Vec3, f32)>, Vec<(Vec3, f32)>) {
     let (mut lit, mut shadowed) = (Vec::new(), Vec::new());
     for &(p, luma) in samples {
         let start = p + Vec3::Z;
         let sees = |dir: Vec3| {
-            let t = world.point_trace(start, start + dir * reach, VIS_MASK, statics);
+            let t = world.point_trace(start, start + dir * reach, VIS_MASK, false);
             !t.startsolid && (t.fraction >= 1.0 || t.surface_flags & SURF_SKY != 0)
         };
         // outdoors only: indoor floors miss the sky light as well
@@ -569,8 +550,6 @@ impl SunKeep {
         Some(SunKeep {
             lit: median(&mut lit),
             shadowed: median(&mut shadowed),
-            lit_n: lit.len(),
-            shadowed_n: shadowed.len(),
         })
     }
 }
@@ -663,15 +642,15 @@ impl RegionKeep {
     }
 }
 
-/// [`RegionKeep`] over `samples`, as [`sun_keep`] splits them.
+/// [`RegionKeep`] over the outdoor `samples`; `None` with under 16 of them on either side of the
+/// sun.
 pub fn sun_keep_regions(
     samples: &[(Vec3, f32)],
     sun: Vec3,
     world: &CollisionWorld,
-    statics: bool,
     reach: f32,
 ) -> Option<RegionKeep> {
-    let (lit, shadowed) = split_by_sun(samples, sun, world, statics, reach);
+    let (lit, shadowed) = split_by_sun(samples, sun, world, reach);
     RegionKeep::of(&lit, &shadowed)
 }
 
@@ -748,7 +727,7 @@ impl StaticLighting {
         let world = self.collision.clone()?;
         Some(std::thread::spawn(move || {
             crate::contain::job();
-            sun_keep_regions(&samples, sun, &world, false, reach)
+            sun_keep_regions(&samples, sun, &world, reach)
         }))
     }
 
@@ -1490,180 +1469,6 @@ mod tests {
         }
     }
 
-    /// docs/research/cod11-light-grid-and-leaf-lights.md, section 12.
-    #[test]
-    #[ignore = "tool: a measurement, prints a table"]
-    fn stock_sun_keep() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        for map in [
-            "mp_bocage",
-            "mp_brecourt",
-            "mp_carentan",
-            "mp_chateau",
-            "mp_dawnville",
-            "mp_depot",
-            "mp_harbor",
-            "mp_hurtgen",
-            "mp_pavlov",
-            "mp_powcamp",
-            "mp_railyard",
-            "mp_rocket",
-            "mp_ship",
-        ] {
-            let Some(path) = fs.resolve_map(map) else {
-                continue;
-            };
-            let bsp = bsp::parse(&fs.read(&path).unwrap()).unwrap();
-            let lighting = StaticLighting::new(&bsp);
-            let Some(sun) = lighting.sun() else {
-                continue;
-            };
-            let world = CollisionWorld::with_statics(
-                &bsp,
-                &crate::props::static_models(&fs, &bsp.entities),
-                LIGHT_BUILD,
-            );
-            let reach = world_reach(&bsp);
-            let k = sun_keep(
-                &sun_keep_samples(&bsp, 40_000),
-                sun.dir,
-                &world,
-                true,
-                reach,
-            );
-            let t0 = std::time::Instant::now();
-            let quick = lighting
-                .sun_keep_job(sun_keep_samples(&bsp, 4096), reach)
-                .and_then(|j| j.join().unwrap());
-            eprintln!(
-                "{map}: brushes only, {} ms: {:?}",
-                t0.elapsed().as_millis(),
-                quick.map(|k| (k.whole.keep(), k.whole.lit_n, k.whole.shadowed_n))
-            );
-            let ndl = sun.dir.z;
-            let predicted = (sun.sky + sun.ambient) / (sun.sun * ndl + sun.sky + sun.ambient);
-            eprintln!(
-                "{map}: keep {:?} predicted {predicted:.3} ({k:?})",
-                k.map(|k| k.keep())
-            );
-        }
-    }
-
-    /// Whether one number per map is enough (cod11-light-grid-and-leaf-lights.md, section 12), by
-    /// [`RegionKeep::CELL`] squares.
-    #[test]
-    #[ignore = "tool: a measurement, prints a table"]
-    fn regional_sun_keep() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        for map in [
-            "mp_brecourt",
-            "mp_carentan",
-            "mp_chateau",
-            "mp_dawnville",
-            "mp_depot",
-            "mp_harbor",
-            "mp_hurtgen",
-            "mp_pavlov",
-            "mp_powcamp",
-            "mp_railyard",
-            "mp_rocket",
-            "mp_ship",
-        ] {
-            let Some(path) = fs.resolve_map(map) else {
-                continue;
-            };
-            let bsp = bsp::parse(&fs.read(&path).unwrap()).unwrap();
-            let lighting = StaticLighting::new(&bsp);
-            let Some(sun) = lighting.sun() else {
-                continue;
-            };
-            let world = CollisionWorld::with_statics(
-                &bsp,
-                &crate::props::static_models(&fs, &bsp.entities),
-                LIGHT_BUILD,
-            );
-            let reach = world_reach(&bsp);
-            let (lit, shadowed) = split_by_sun(
-                &sun_keep_samples(&bsp, 40_000),
-                sun.dir,
-                &world,
-                true,
-                reach,
-            );
-            let Some(r) = RegionKeep::of(&lit, &shadowed) else {
-                continue;
-            };
-            // the same per cell from two halves of its samples: how much of
-            // the spread between cells is noise
-            let half =
-                |v: &[(Vec3, f32)], odd| v.iter().skip(odd).step_by(2).copied().collect::<Vec<_>>();
-            let halves = (
-                RegionKeep::of(&half(&lit, 0), &half(&shadowed, 0)),
-                RegionKeep::of(&half(&lit, 1), &half(&shadowed, 1)),
-            );
-            let (Some(a), Some(b)) = halves else {
-                eprintln!("{map}: too few samples to halve");
-                continue;
-            };
-            let pairs: Vec<f32> = r
-                .keeps
-                .iter()
-                .enumerate()
-                .filter_map(|(i, _)| {
-                    let c = (
-                        r.origin.0 + (i % r.size.0) as i32,
-                        r.origin.1 + (i / r.size.0) as i32,
-                    );
-                    Some((a.at(c)? - b.at(c)?).abs())
-                })
-                .collect();
-            let noise = pairs.iter().sum::<f32>() / pairs.len().max(1) as f32;
-            let whole = r.whole.keep();
-            let known: Vec<f32> = r.keeps.iter().flatten().copied().collect();
-            let off: Vec<f32> = known.iter().map(|k| (k - whole).abs()).collect();
-            let (lo, hi) = known
-                .iter()
-                .fold((f32::MAX, f32::MIN), |(a, b), &k| (a.min(k), b.max(k)));
-            let t0 = std::time::Instant::now();
-            let quick = lighting
-                .sun_keep_job(sun_keep_samples(&bsp, 16_384), reach)
-                .and_then(|j| j.join().unwrap());
-            let quick_cells = quick
-                .as_ref()
-                .map_or(0, |q| q.keeps.iter().flatten().count());
-            let quick_off: Vec<f32> = quick
-                .iter()
-                .flat_map(|q| {
-                    r.keeps.iter().enumerate().filter_map(|(i, k)| {
-                        let c = (
-                            r.origin.0 + (i % r.size.0) as i32,
-                            r.origin.1 + (i / r.size.0) as i32,
-                        );
-                        Some((q.at(c)? - (*k)?).abs())
-                    })
-                })
-                .collect();
-            eprintln!(
-                "{map}: keep {whole:.3}, {} of {} cells known, cell keep {lo:.3}..{hi:.3}, \
-                 mean |cell - map| {:.3}, {} cells off by > 0.1; halves {} cells, \
-                 mean |a - b| {noise:.3}; brushes only 16k samples: {} ms, {quick_cells} cells, \
-                 mean |brushes - full| {:.3} (whole {:.3})",
-                known.len(),
-                r.keeps.len(),
-                off.iter().sum::<f32>() / off.len().max(1) as f32,
-                off.iter().filter(|&&o| o > 0.1).count(),
-                pairs.len(),
-                t0.elapsed().as_millis(),
-                quick_off.iter().sum::<f32>() / quick_off.len().max(1) as f32,
-                quick.map_or(f32::NAN, |q| q.whole.keep()),
-            );
-        }
-    }
-
     #[test]
     fn a_region_keep_holds_each_cell_with_enough_samples() {
         let c = RegionKeep::CELL;
@@ -1689,7 +1494,7 @@ mod tests {
         assert_eq!(at(1, 0), None);
         assert_eq!(at(0, -1), None);
         assert_eq!(at(5, 0), None);
-        assert_eq!(r.whole.lit_n, 120);
+        assert_eq!((r.whole.lit, r.whole.shadowed), (0.7, 0.4));
     }
 
     #[test]
@@ -1708,7 +1513,7 @@ mod tests {
             let r = RegionKeep::of(&lit, &shadowed).unwrap();
             assert_eq!((r.size, r.keeps.len()), ((0, 0), 0));
             assert_eq!(r.at((0, 0)), None);
-            assert_eq!(r.whole.lit_n, 40);
+            assert_eq!((r.whole.lit, r.whole.shadowed), (0.8, 0.4));
         }
     }
 
