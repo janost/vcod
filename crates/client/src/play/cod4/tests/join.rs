@@ -229,10 +229,10 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 && changed
                 && c.state == vcod_server::engine::slot::State::Active
             {
-                ahead.push(c.last_cmd_time - sv.core.sv_time_ms);
-                if c.delta_message > c.gamestate_message {
+                ahead.push(c.gamestate.last_cmd_time - sv.core.sv_time_ms);
+                if c.gamestate.delta_message > c.gamestate.message {
                     let sent = c.link.netchan.outgoing_sequence as i32;
-                    base_age = base_age.max(sent - c.delta_message);
+                    base_age = base_age.max(sent - c.gamestate.delta_message);
                 }
             }
             if !quiet && spawned_once.load(Ordering::Relaxed) {

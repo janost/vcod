@@ -1195,7 +1195,7 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   0x780 reach, so a base held still for long enough is refused even
   inside the 28 messages. VERIFIED (the instructions above). vcod:
   `engine::conn::write_snapshot` makes the state and age tests and
-  `Conn::gamestate_message`'s. vcod's frames keep their own lists, so it
+  `SentGamestate::message`'s. vcod's frames keep their own lists, so it
   has no server ring to test. INFERRED (the code). The sweep's refusals
   were such a held base: cod4-map-sweep.md 7.
 

@@ -230,7 +230,7 @@ fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
     sv.load(None).unwrap();
     let mut cl = connect(&mut sv, now);
     run(&mut sv, &mut cl, None, 2);
-    let last_cmd = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().last_cmd_time;
+    let last_cmd = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().gamestate.last_cmd_time;
 
     let other = SocketAddr::from(([127, 0, 0, 1], 28999));
     sv.handle_packet(other, &oob::getchallenge(None), now);
@@ -273,7 +273,7 @@ fn a_cod2_move_from_a_client_not_active_is_not_thought() {
     let pkt = move_packet(&mut cl, &sv, good_ack, rel_ack);
     sv.handle_packet(addr(), &pkt, Instant::now() + Duration::from_secs(1));
     let c = sv.core.clients[0].as_ref().unwrap();
-    assert_eq!(c.delta_message, good_ack, "the move was read");
+    assert_eq!(c.gamestate.delta_message, good_ack, "the move was read");
     assert_eq!(thought(&sv), before);
 }
 
@@ -289,15 +289,15 @@ fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
     let good_ack = cl.netchan.incoming_sequence as i32;
     let rel_ack = cl.parser.server_command_sequence;
     let t0 = sv.core.sv_time_ms;
-    let last = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().last_cmd_time;
+    let last = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().gamestate.last_cmd_time;
     let c = sv.core.clients[0].as_mut().unwrap();
     c.state = State::Primed;
-    c.last_cmd_time = t0 + 5000;
+    c.gamestate.last_cmd_time = t0 + 5000;
     let later = Instant::now() + Duration::from_secs(1);
     let pkt = moves_packet(&mut cl, &sv, good_ack, rel_ack, &[0, 0]);
     sv.handle_packet(addr(), &pkt, later);
     let c = sv.core.clients[0].as_ref().unwrap();
-    assert_eq!((c.state, c.last_cmd_time), (State::Active, 0));
+    assert_eq!((c.state, c.gamestate.last_cmd_time), (State::Active, 0));
     let pkt = moves_packet(&mut cl, &sv, good_ack, rel_ack, &[t0 - FRAME_MS, t0]);
     sv.handle_packet(addr(), &pkt, later);
     assert_eq!(last(&sv), t0);

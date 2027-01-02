@@ -94,7 +94,10 @@ pub enum Pure {
 
 pub struct Client {
     /// The connection half both servers keep alike (`engine::slot`).
-    pub link: Link<Snapshot>,
+    pub link: Link,
+    /// Frames sent to this client, by message number `% SV_PACKET_BACKUP`; the
+    /// delta base for a later frame is picked from here.
+    pub frames: Vec<Option<Snapshot>>,
     pub pure: Pure,
     /// The pak being sent, from `download` until it ends.
     pub download: crate::download::Download,
@@ -155,6 +158,7 @@ impl Client {
         let name = engine_name(link.raw_name());
         Client {
             link,
+            frames: vec![None; SV_PACKET_BACKUP],
             pure: Pure::Unchecked,
             download: Default::default(),
             name,
@@ -191,7 +195,7 @@ impl Client {
         self.state = ClientState::Connected;
         self.gamestate_message_num = -1;
         self.sim = None;
-        self.link.frames = vec![None; SV_PACKET_BACKUP];
+        self.frames = vec![None; SV_PACKET_BACKUP];
         self.pending.clear();
         self.commands_at.clear();
         self.last_cmd = NULL_USERCMD;
@@ -204,7 +208,7 @@ impl Client {
     /// -1`; `last_cmd` is kept for `SV_ClientEnterWorld`.
     pub fn reset_for_restart(&mut self) {
         self.sim = None;
-        self.link.frames = vec![None; SV_PACKET_BACKUP];
+        self.frames = vec![None; SV_PACKET_BACKUP];
         self.pending.clear();
         self.commands_at.clear();
     }
@@ -249,7 +253,7 @@ impl Client {
 
     /// The frame sent as `message_num`, if still in the ring.
     pub fn sent_frame(&self, message_num: u32) -> Option<&Snapshot> {
-        self.link.frames[message_num as usize % SV_PACKET_BACKUP]
+        self.frames[message_num as usize % SV_PACKET_BACKUP]
             .as_ref()
             .filter(|s| s.message_num == message_num)
     }
@@ -257,7 +261,7 @@ impl Client {
     /// File a frame under the sequence its packet will carry.
     pub fn record_frame(&mut self, snap: Snapshot) {
         let idx = snap.message_num as usize % SV_PACKET_BACKUP;
-        self.link.frames[idx] = Some(snap);
+        self.frames[idx] = Some(snap);
     }
 
     /// `SV_SendMessageToClient` (0x808f680): stamps the ring slot of the

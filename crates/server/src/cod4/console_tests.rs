@@ -652,7 +652,7 @@ fn cod4_an_idle_off_lan_client_waits_a_second() {
     }
     // The hint of the cap: once a delta frame in the world is held back.
     let c = sv.core.clients[2].as_mut().unwrap();
-    (c.state, c.delta_message) = (State::Active, c.gamestate_message + 1);
+    (c.state, c.gamestate.delta_message) = (State::Active, c.gamestate.message + 1);
     let ops: Vec<u8> = (0..700u32).map(|i| (i * i) as u8).collect();
     for (rate, bytes, told) in [
         ("25000", 700, false),
@@ -676,8 +676,8 @@ fn cod4_an_unacking_client_backs_off() {
     let svs = sv.core.sv_time_ms;
     let c = sv.core.clients[0].as_mut().unwrap();
     assert_eq!(c.state, State::Active);
-    c.delta_message = c.link.netchan.outgoing_sequence as i32 - 28;
-    assert!(c.delta_message >= 0);
+    c.gamestate.delta_message = c.link.netchan.outgoing_sequence as i32 - 28;
+    assert!(c.gamestate.delta_message >= 0);
     sv.transmit(0, Vec::new());
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!((c.link.next_message_ms, c.extra.stall_exp), (svs - 1, 0));
@@ -693,7 +693,7 @@ fn cod4_an_unacking_client_backs_off() {
     }
     assert!(longest >= 2 * msec, "{longest}");
     let c = sv.core.clients[0].as_mut().unwrap();
-    c.delta_message = c.link.netchan.outgoing_sequence as i32 - 1;
+    c.gamestate.delta_message = c.link.netchan.outgoing_sequence as i32 - 1;
     sv.transmit(0, Vec::new());
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!((c.link.next_message_ms, c.extra.stall_exp), (svs - 1, 0));

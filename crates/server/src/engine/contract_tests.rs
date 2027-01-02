@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use super::bans::guid_of;
 use super::clock_tests::{Cod1Player, Cod2Player, Player};
-use super::conn::FrameOf;
 use super::console::ConsoleGame;
 use super::link::{Lan, PER_IP_CVAR, PER_IP_REFUSAL};
 use super::ratelimit::{
@@ -19,9 +18,9 @@ use super::ratelimit::{
 };
 use super::slot::{Link, NO_NETCHAN_TIMEOUT_S};
 use super::{Engine, GameModule, StatusQuery};
-use crate::cod2::{Cod2Config, Cod2Game, Cod2Server};
+use crate::cod2::{Cod2Config, Cod2Server};
 use crate::cod4::test_harness::Probe;
-use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
+use crate::cod4::{Cod4Config, Cod4Server};
 use crate::rcon;
 use crate::server::{Server, ServerConfig};
 use vcod_common::net::connectionless::MAX_INFO_STRING;
@@ -33,7 +32,6 @@ type Client<P> = <<P as Player>::Game as GameModule>::Client;
 
 /// A server with no level, and what its game does its own way.
 trait Bare: Player<Game: ConsoleGame> + 'static {
-    type Frame;
     /// The version a client of another protocol is told.
     const VERSION: &'static str;
     /// Byte 0x92 of a command: a CoD1 client sends none past 127.
@@ -62,7 +60,7 @@ trait Bare: Player<Game: ConsoleGame> + 'static {
     fn set(sv: &mut Engine<Self::Game>, name: &str, value: &str);
     /// A game write of configstring `i`.
     fn write(sv: &mut Engine<Self::Game>, i: usize, value: &str);
-    fn link(c: &Client<Self>) -> &Link<Self::Frame>;
+    fn link(c: &Client<Self>) -> &Link;
     fn connect_packet(userinfo: &str) -> Vec<u8> {
         build_oob(&format!("connect \"{userinfo}\""))
     }
@@ -74,7 +72,6 @@ trait Bare: Player<Game: ConsoleGame> + 'static {
 }
 
 impl Bare for Cod1Player {
-    type Frame = vcod_common::net::snapshot::SentSnapshot;
     const VERSION: &'static str = "1.1";
     const BYTE_92: char = '.';
     const INFO_COUNTS: [&'static str; 2] = ["2", "2"];
@@ -103,7 +100,7 @@ impl Bare for Cod1Player {
     fn write(sv: &mut Server, i: usize, value: &str) {
         sv.core.configstrings[i] = value.into();
     }
-    fn link(c: &Client<Self>) -> &Link<Self::Frame> {
+    fn link(c: &Client<Self>) -> &Link {
         &c.link
     }
     fn connect_packet(userinfo: &str) -> Vec<u8> {
@@ -115,7 +112,6 @@ impl Bare for Cod1Player {
 }
 
 impl Bare for Cod2Player {
-    type Frame = (i32, FrameOf<Cod2Game>);
     const VERSION: &'static str = "1.3";
     const INFO_COUNTS: [&'static str; 2] = ["3", "3"];
     const REFUSED_KEEPS_SLOT: bool = false;
@@ -147,13 +143,12 @@ impl Bare for Cod2Player {
     fn write(sv: &mut Cod2Server, i: usize, value: &str) {
         sv.set_configstring(i, value.into());
     }
-    fn link(c: &Client<Self>) -> &Link<Self::Frame> {
+    fn link(c: &Client<Self>) -> &Link {
         &c.link
     }
 }
 
 impl Bare for Probe {
-    type Frame = (i32, FrameOf<Cod4Game>);
     const VERSION: &'static str = "1.7";
     const INFO_COUNTS: [&'static str; 2] = Cod2Player::INFO_COUNTS;
     const REFUSED_KEEPS_SLOT: bool = false;
@@ -182,7 +177,7 @@ impl Bare for Probe {
     fn write(sv: &mut Cod4Server, i: usize, value: &str) {
         sv.set_configstring(i, value.into());
     }
-    fn link(c: &Client<Self>) -> &Link<Self::Frame> {
+    fn link(c: &Client<Self>) -> &Link {
         &c.link
     }
 }
@@ -382,7 +377,7 @@ impl<P: Bare> Rig<P> {
         held.unwrap_or_else(|| panic!("no client on {from}"))
     }
 
-    fn link(&self, from: SocketAddr) -> &Link<P::Frame> {
+    fn link(&self, from: SocketAddr) -> &Link {
         P::link(self.client(from))
     }
 

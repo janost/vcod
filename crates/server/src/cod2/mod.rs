@@ -847,7 +847,7 @@ impl Cod2Server {
             State::Zombie => true,
             _ if !stale => self.reads_to_end(slot, &m, &ops),
             state if restarted => state == State::Primed,
-            _ => m.message_ack > c.gamestate_message,
+            _ => m.message_ack > c.gamestate.message,
         };
         if !taken {
             log::debug!("cod2: client {slot}: message from {from} not taken");
@@ -889,7 +889,7 @@ impl Cod2Server {
                     if self.pure()
                         && self.core.clients[slot]
                             .as_ref()
-                            .is_some_and(|c| c.pure == Some(false))
+                            .is_some_and(|c| c.gamestate.pure == Some(false))
                     {
                         self.drop_client(slot, "EXE_UNPURECLIENTDETECTED");
                         self.send_client_message(slot);
@@ -970,7 +970,7 @@ impl Cod2Server {
     fn user_move(&mut self, slot: usize, r: &mut MsgReader, message_ack: i32, delta: bool) {
         crate::tick_trace::step!("SV_UserMove slot {slot}");
         let c = self.core.clients[slot].as_mut().unwrap();
-        c.delta_message = if delta { message_ack } else { -1 };
+        c.gamestate.delta_message = if delta { message_ack } else { -1 };
         let count = usize::from(r.read_byte());
         if count == 0 || count > MAX_PACKET_USERCMDS {
             return;

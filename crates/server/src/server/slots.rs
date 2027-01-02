@@ -48,7 +48,7 @@ fn zombie_message(
     c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
     let message_num = c.link.netchan.outgoing_sequence;
     let ps = fresh.clone().unwrap_or_else(|| {
-        c.link.frames[message_num as usize % crate::client::SV_PACKET_BACKUP]
+        c.frames[message_num as usize % crate::client::SV_PACKET_BACKUP]
             .as_ref()
             .map_or_else(|| msg::PlayerState::null(proto), |f| f.ps.clone())
     });
