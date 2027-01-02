@@ -119,8 +119,8 @@ impl<G: ConnGame> Engine<G> {
             global: self.int("voice_global") != 0,
             local_echo: self.int("voice_localEcho") != 0,
             dead_chat: self.int("voice_deadChat") != 0,
-            parabolic_radius: atof(G::cvar(self, "perk_parabolicRadius")),
-            parabolic_angle: atof(G::cvar(self, "perk_parabolicAngle")),
+            parabolic_radius: atof(self.game.dvars().get("perk_parabolicRadius")),
+            parabolic_angle: atof(self.game.dvars().get("perk_parabolicAngle")),
         };
         if let Some(rt) = G::script(self) {
             rt.host.voice_talked(talker);

@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 use std::time::Instant;
 
-use vcod_common::net::connectionless::Info;
+use vcod_common::net::connectionless::{Info, string_line};
 
 use super::{Cod2Game, Cod2Server};
 use crate::cvars::Domain;
@@ -350,7 +350,7 @@ impl Cod2Server {
             self.voice_packet(from, body);
             return;
         }
-        let text = conn::oob_line(payload);
+        let text = string_line(payload, false);
         let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
         self.core.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {

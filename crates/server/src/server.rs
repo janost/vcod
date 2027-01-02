@@ -433,7 +433,6 @@ impl Server {
             None,
             &PROTOCOL_V1,
         );
-        core.sent_configstrings = core.configstrings.clone();
         // One glibc `rand()` for the engine and the game module; each level's
         // `G_InitGame` seeds it again (map-cycle doc 4.8.1).
         core.rng = crate::engine::core::LibcRand::glibc(seed as u32);
@@ -442,6 +441,7 @@ impl Server {
             cfg,
             proto: &PROTOCOL_V1,
             server_id,
+            sent_configstrings: core.configstrings.clone(),
             module: Cod1Module::new(seed, bots, bots_shoot, fall),
             stuck_rand: None,
             world: None,
@@ -472,7 +472,6 @@ impl Server {
             rcon_password: String::new(),
             killed: false,
             shutdown_log: Vec::new(),
-            game_log: Default::default(),
             cheats: false,
             tick_moved: None,
             frame_moved: Vec::new(),

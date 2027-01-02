@@ -2881,7 +2881,7 @@ struct Rounds {
 
 impl Rounds {
     /// Whether a new `sv_serverid` is a restart ending a drawn round. A restart moves only the low
-    /// nibble, a load the high one too (`console::next_restart_id`, `next_map_id`).
+    /// nibble, a load the high one too (`conn::restart_server_id`, `spawn_server_id`).
     fn new_id(&mut self, old: i32, new: i32) -> bool {
         let draw = if old >> 4 == new >> 4 {
             self.restarts += 1;

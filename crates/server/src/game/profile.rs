@@ -217,9 +217,6 @@ pub struct CombatRules {
     pub damage_notify_six_args: bool,
     /// `obituary()` writes nothing under `sv_obituary 0` (UO's).
     pub obituary_cvar: bool,
-    /// `obituary()` raises its event at `vec3_origin` (UO's 0x6a819), not
-    /// at the victim's origin.
-    pub obituary_at_origin: bool,
     /// `radiusDamage()` takes an attacker and an inflictor after its four
     /// arguments (UO's 0x6c229, coduo-vehicles.md 11.2).
     pub radius_damage_attacker_args: bool,
@@ -584,7 +581,6 @@ const fn cod1(
             damage_trigger_uo_means: uo,
             damage_notify_six_args: uo,
             obituary_cvar: uo,
-            obituary_at_origin: uo,
             radius_damage_attacker_args: uo,
             stored_damage_dir: !v1,
             turret_heat: uo,
@@ -740,7 +736,6 @@ const COD2_COMBAT: CombatRules = CombatRules {
     damage_trigger_uo_means: false,
     damage_notify_six_args: false,
     obituary_cvar: false,
-    obituary_at_origin: false,
     radius_damage_attacker_args: false,
     stored_damage_dir: false,
     turret_heat: false,

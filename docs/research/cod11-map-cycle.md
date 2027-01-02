@@ -349,8 +349,8 @@ It is in the engine.
   frames. The map path puts no `d` on the
   wire. Not measured: what retail's own broadcast does with a client below
   `CS_PRIMED`; its gate is on `sv.state`, not on the client's.
-- `crates/server/src/console.rs` owns step 16's serverId nibble arithmetic
-  (`next_map_id`), shared with 4 step 5 (`next_restart_id`).
+- `crates/server/src/engine/conn.rs` owns step 16's serverId nibble arithmetic
+  (`spawn_server_id`), shared with 4 step 5 (`restart_server_id`).
 - Step 21 runs on every load, the first map's included
   (`Server::load_scripts` runs the three settle frames and the baseline
   pass as `spawn_server` does). `rebuild_baselines` writes what
@@ -626,6 +626,8 @@ command queue"): `sv.restarting` lets every write that changes its slot
 through; the fog cleared to `"0"` and set back to the same text still
 queues a `d 12`, and the squash keeps one `d` per slot at its last write,
 which orders the burst 13, 12, 3.
+VERIFIED (live): a UO 1.51b server sends its fog, slot 13, again at each round
+restart with the value unchanged.
 
 As implemented: the game's table is a `ConfigStrings`
 (`crates/server/src/configstrings.rs`) whose only write is `set`, shaped as

@@ -8,6 +8,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use vcod_common::game_dir::confined_rel_path;
 
+use super::Engine;
+use super::console::ConsoleGame;
+
 /// The separator `G_InitGame` and `G_ShutdownGame` write (0x821ae48).
 pub const SEPARATOR: &str = "------------------------------------------------------------\n";
 
@@ -138,6 +141,27 @@ impl LevelLog {
     /// The open file's path.
     pub fn path(&self) -> Option<&Path> {
         self.file.as_ref().map(|f| f.path.as_path())
+    }
+}
+
+impl<G: ConsoleGame> Engine<G> {
+    /// The level's `G_LogPrintf` lines since the last call into the file.
+    pub(crate) fn drain_game_log(&mut self) {
+        if let Some(rt) = G::script(self) {
+            let lines = std::mem::take(&mut rt.host.game_log);
+            let _p = crate::tick_profile::phase("game log");
+            self.core.game_log.write(lines);
+        }
+    }
+
+    /// [`LevelLog::shutdown`] with the level's last lines. A load that
+    /// failed leaves no level and its log open.
+    pub(crate) fn shutdown_game_log(&mut self, word: &str) {
+        let (lines, at) = match G::script(self) {
+            Some(rt) => (std::mem::take(&mut rt.host.game_log), rt.host.level_time_ms),
+            None => (Vec::new(), self.core.sv_time_ms),
+        };
+        self.core.game_log.shutdown(lines, at, word);
     }
 }
 

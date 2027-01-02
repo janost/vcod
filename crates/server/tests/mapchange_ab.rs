@@ -366,12 +366,12 @@ fn a_dm_map_end_and_rotation_match_retail() {
     ] {
         assert_eq!(
             restart,
-            i32::from(vcod_server::console::next_restart_id(before as u8)),
+            i32::from(vcod_server::engine::conn::restart_server_id(before as u8)),
             "{who}: the restart's serverId is not the low nibble of {before} up one"
         );
         assert_eq!(
             map,
-            i32::from(vcod_server::console::next_map_id(restart as u8)),
+            i32::from(vcod_server::engine::conn::spawn_server_id(restart as u8)),
             "{who}: the map change's serverId is not the high nibble of {restart} up one"
         );
     }

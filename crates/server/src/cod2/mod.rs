@@ -30,10 +30,12 @@ use vcod_cod2::ps;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::com_hash_key_bytes;
+use vcod_common::net::connectionless::Info;
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
 use vcod_common::pk3::Pk3Fs;
 
+use crate::engine::gamelog::SHUTDOWN;
 use crate::engine::{Lan, conn, link};
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_wire::to_cod2_entity;
@@ -132,8 +134,6 @@ pub struct Cod2Game {
     /// test client added after a map change is `bot1` (VERIFIED live, tdm
     /// past its score limit).
     bot_port: u32,
-    /// `games_mp.log` while a level runs with `g_log` set.
-    game_log: crate::engine::gamelog::LevelLog,
     /// `SV_Shutdown` ran: no level, no packet read, no frame run until a
     /// console `map`.
     killed: bool,
@@ -242,8 +242,6 @@ impl crate::engine::GameModule for Cod2Game {
 
     fn configstrings_head(e: &mut Cod2Server) {
         e.refresh_info_configstrings();
-        e.copy_script_configstrings();
-        e.broadcast_configstrings();
     }
 
     fn bots(e: &mut Cod2Server) {
@@ -313,7 +311,7 @@ impl crate::engine::GameModule for Cod2Game {
             return;
         }
         e.final_messages(reason);
-        e.shutdown_game_log();
+        e.shutdown_game_log(SHUTDOWN);
         e.heartbeat(true);
         e.game.retire_level();
         e.game.killed = true;
@@ -345,14 +343,20 @@ impl conn::ConnGame for Cod2Game {
     type Frame = (i32, Frame2);
     type Extra = Cod2Client;
 
-    fn cvar<'a>(e: &'a Cod2Server, name: &str) -> &'a str {
-        e.game.cvars().get(name)
+    fn dvars(&self) -> &crate::cvars::Cvars {
+        self.cvars()
     }
-    fn dvars(e: &Cod2Server) -> &crate::cvars::Cvars {
-        e.game.cvars()
+    fn dvars_mut(&mut self) -> &mut crate::cvars::Cvars {
+        self.cvars_mut()
     }
-    fn dvars_mut(e: &mut Cod2Server) -> &mut crate::cvars::Cvars {
-        e.game.cvars_mut()
+    const HEARTBEAT_GAME: &'static str = "COD-2";
+    const PUSHES_STATUS: bool = true;
+    /// None on a bare server.
+    fn mirror_writes(e: &Cod2Server) -> Result<Vec<(usize, String)>, &'static str> {
+        match &e.game.level {
+            Some(l) => l.rt.host.cvars.mirror_writes(&e.core.configstrings),
+            None => Ok(Vec::new()),
+        }
     }
     fn set_dvar(e: &mut Cod2Server, name: &str, value: &str) {
         e.set_cvar(name, value);
@@ -520,7 +524,6 @@ impl Cod2Server {
                 bot_port: 0,
                 bots: None,
                 killed: false,
-                game_log: Default::default(),
                 game_seed: None,
                 past_maxclients: Vec::new(),
             },
@@ -530,15 +533,14 @@ impl Cod2Server {
         // `sv_serverid` starts at 0 and the first spawn makes it 16
         // (cod2-map-cycle.md 1).
         s.core.checksum_feed = s.rand();
-        s.write_engine_configstrings();
-        s.core.sent_configstrings = s.core.configstrings.clone();
+        s.spawn_configstrings();
         s
     }
 
     /// `sv_serverid` and its dvar, as `SV_SpawnServer` (0x8093848) and
     /// `SV_MapRestart` (0x808bf55) `Dvar_SetInt` it.
-    fn set_server_id(&mut self, id: i32) {
-        self.game.server_id = id;
+    fn set_server_id(&mut self, id: u8) {
+        self.game.server_id = id.into();
         self.game.cvars_mut().set("sv_serverid", &id.to_string());
     }
 
@@ -584,11 +586,10 @@ impl Cod2Server {
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
         }
-        self.set_server_id(conn::spawn_server_id(self.game.server_id));
+        self.set_server_id(conn::spawn_server_id(self.game.server_id as u8));
         self.game.snap_flags ^= 4;
         let Some(fs) = fs else {
-            self.write_engine_configstrings();
-            self.core.sent_configstrings = self.core.configstrings.clone();
+            self.spawn_configstrings();
             return Ok(());
         };
         // `default_mp.cfg`, which the engine execs at startup, under the
@@ -629,9 +630,7 @@ impl Cod2Server {
         self.game.iwds = pure_lists(&fs, self.core.checksum_feed);
         level.rt.load_script_models();
         drop(p);
-        self.copy_script_configstrings();
-        self.write_engine_configstrings();
-        self.core.sent_configstrings = self.core.configstrings.clone();
+        self.spawn_configstrings();
         log::info!(
             "cod2: {} {} up in {:.0} ms, {} configstrings, {} baselines, {} iwds referenced",
             self.game.cfg.map,
@@ -648,148 +647,29 @@ impl Cod2Server {
         Ok(())
     }
 
-    /// The script's configstrings past 1 into the table, the dvar mirror's
-    /// block (the engine's) left alone.
-    fn copy_script_configstrings(&mut self) {
-        let (first, last) = PROTOCOL_118.cs.cvar_names;
-        let mirror = first..=PROTOCOL_118.cs.cvar_values + last - first;
-        if let Some(level) = &self.game.level {
-            for (i, s) in level.rt.configstrings().iter().enumerate().skip(2) {
-                if mirror.contains(&i) {
-                    continue;
-                }
-                if let Some(slot) = self.core.configstrings.get_mut(i) {
-                    slot.clone_from(s);
-                }
-            }
-        }
-    }
-
-    /// The level's `G_LogPrintf` lines since the last call into the file.
-    fn drain_game_log(&mut self) {
-        if let Some(level) = self.game.level.as_mut() {
-            let lines = std::mem::take(&mut level.rt.host.game_log);
-            self.game.game_log.write(lines);
-        }
-    }
-
-    /// `G_ShutdownGame`: the level's last lines, `ShutdownGame:` and the
-    /// separator at its last `level.time`, the file closed.
-    fn shutdown_game_log(&mut self) {
-        let (lines, at) = match self.game.level.as_mut() {
-            Some(l) => (
-                std::mem::take(&mut l.rt.host.game_log),
-                l.rt.host.level_time_ms,
-            ),
-            // A load that failed opened it.
-            None => (Vec::new(), self.core.sv_time_ms),
-        };
-        self.game
-            .game_log
-            .shutdown(lines, at, crate::engine::gamelog::SHUTDOWN);
-    }
-
-    /// Configstrings 0 and 1 and the dvar mirror (142..237, 238..333), written
-    /// at a spawn over a cleared table, which clears their modified bits
-    /// (0x8093486..0x8093514; cod2-protocol.md 6, 9, 11.3).
-    fn write_engine_configstrings(&mut self) {
-        use crate::cvars::flag;
-        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
-        self.core.configstrings[1] = self.systeminfo();
-        // A bare server, no level, holds no mirror.
-        if let Some(level) = self.game.level.as_ref()
-            && let Err(e) = level
-                .rt
-                .host
-                .cvars
-                .write_mirror(&mut self.core.configstrings)
-        {
-            log::warn!("cod2: {e:?}");
-        }
-        let live = self.game.cvars_mut();
-        live.take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
-    }
-
-    /// `SV_Frame`'s head (0x8096d16..0x8096da3): configstrings 0 and 1 and the mirror again
-    /// when a write changed a dvar flagged 4 (or a script's 0x400), 8 or 0x100 since the
-    /// last frame (cod2-protocol.md 15.4.1.5, 15.4.1.7).
-    fn refresh_info_configstrings(&mut self) {
-        use crate::cvars::flag;
-        if self
-            .game
-            .cvars_mut()
-            .take_modified_flags(flag::ANY_SERVERINFO)
-        {
-            let info = self.game.cvars().serverinfo().to_string();
-            self.set_configstring(0, info);
-        }
-        if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
-            let info = self.systeminfo();
-            self.set_configstring(1, info);
-        }
-        if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
-            match self.game.cvars().mirror_writes(&self.core.configstrings) {
-                Ok(writes) => {
-                    for (i, v) in writes {
-                        self.set_configstring(i, v);
-                    }
-                }
-                Err(e) => log::warn!("cod2: {e:?}"),
-            }
-        }
-    }
-
     fn pure(&self) -> bool {
         self.game.cvars().get("sv_pure") != "0"
     }
 
     /// `Dvar_InfoString_Big(8)` over the live dvars: configstring 1 and the
-    /// console's `systeminfo`.
+    /// console's `systeminfo`, the iwd lists left out off pure.
     fn systeminfo(&self) -> String {
-        let live = self.game.cvars();
-        let mut pairs: Vec<(String, String)> = oob::SYSTEMINFO
-            .iter()
-            .map(|n| (n.to_string(), live.get(n).to_string()))
+        let (live, iwds) = (self.game.cvars(), &self.game.iwds);
+        let sum = |s: &i32| format!("{s} ");
+        let mut pairs: Vec<(&str, String)> = (oob::SYSTEMINFO.iter())
+            .map(|n| (*n, live.get(n).to_string()))
             .collect();
-        let join = |v: Vec<String>| v.join(" ");
-        let (sums, names) = if self.pure() {
-            (
-                self.game
-                    .iwds
-                    .sums
-                    .iter()
-                    .map(|s| format!("{s} "))
-                    .collect(),
-                join(self.game.iwds.names.clone()),
-            )
-        } else {
-            (String::new(), String::new())
-        };
-        pairs.push(("sv_iwds".into(), sums));
-        pairs.push(("sv_iwdNames".into(), names));
-        pairs.push((
-            "sv_referencedIwds".into(),
-            self.game
-                .iwds
-                .referenced
-                .iter()
-                .map(|(s, _)| format!("{s} "))
-                .collect(),
-        ));
-        pairs.push((
-            "sv_referencedIwdNames".into(),
-            join(
-                self.game
-                    .iwds
-                    .referenced
-                    .iter()
-                    .map(|(_, n)| n.clone())
-                    .collect(),
-            ),
-        ));
-        pairs.push(("sv_serverid".into(), self.game.server_id.to_string()));
-        pairs.push(("sv_pure".into(), u8::from(self.pure()).to_string()));
-        info_sorted(pairs)
+        if self.pure() {
+            pairs.push(("sv_iwds", iwds.sums.iter().map(sum).collect()));
+            pairs.push(("sv_iwdNames", iwds.names.join(" ")));
+        }
+        let refs = iwds.referenced.iter();
+        let names: Vec<&str> = refs.clone().map(|(_, n)| n.as_str()).collect();
+        pairs.push(("sv_referencedIwds", refs.map(|(s, _)| sum(s)).collect()));
+        pairs.push(("sv_referencedIwdNames", names.join(" ")));
+        pairs.push(("sv_serverid", self.game.server_id.to_string()));
+        pairs.push(("sv_pure", u8::from(self.pure()).to_string()));
+        Info::from_pairs_sorted(pairs).to_string()
     }
 
     pub fn configstring(&self, i: usize) -> &str {
@@ -816,33 +696,6 @@ impl Cod2Server {
         match self.game.game_seed {
             Some(s) => s,
             None => self.rand() as u32,
-        }
-    }
-
-    /// `SV_MasterHeartbeat(text)` at `dedicated 2`; the flatline ignores
-    /// the timer.
-    fn heartbeat(&mut self, flatline: bool) {
-        let dedicated = self.int("dedicated");
-        let cvars = self.game.cvars();
-        self.core
-            .masters
-            .sync_cvars(vcod_common::net::master::COD2_MASTER.host, |n| cvars.get(n));
-        let beats = if flatline {
-            self.core.masters.shutdown(dedicated, self.core.sv_time_ms)
-        } else {
-            self.core.masters.heartbeat(
-                dedicated,
-                self.core.sv_time_ms,
-                crate::master::HEARTBEAT_GAME_COD2,
-                self.core.resolver,
-            )
-        };
-        self.core.outbox.extend(beats);
-        if !flatline {
-            let argv1 = self.core.argv1.clone();
-            for to in self.core.masters.status(dedicated, self.core.sv_time_ms) {
-                crate::engine::answer_status(self, to, crate::engine::StatusQuery::Status, &argv1);
-            }
         }
     }
 
@@ -1818,16 +1671,6 @@ fn pure_lists(fs: &Pk3Fs, feed: i32) -> Iwds {
         .map(|(p, _)| (p.checksum, p.qualified_name()))
         .collect();
     out
-}
-
-/// An info string in `Dvar`'s case-folded order; empty values left out.
-fn info_sorted(mut pairs: Vec<(String, String)>) -> String {
-    pairs.sort_by_key(|(k, _)| k.to_ascii_lowercase());
-    let mut info = vcod_common::net::connectionless::Info::new();
-    for (k, v) in &pairs {
-        info.set(k, v);
-    }
-    info.to_string()
 }
 
 #[cfg(test)]

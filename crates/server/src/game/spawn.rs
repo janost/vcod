@@ -245,6 +245,7 @@ pub fn link_script_entity(
                 };
                 host.link_shaped(cx, id, shape);
             }
+            host.list_brush4(cx, id, true);
         }
         "script_model" => {
             // `SP_script_model`'s `G_DObjUpdate` (0x61002) makes the object
@@ -1348,7 +1349,8 @@ mod tests {
         assert_eq!(host.items.bitstring().chars().nth(4), Some('1'));
     }
 
-    /// `rgd-33russianfrag_mp`'s `radiantName` is no spelling of its file name.
+    /// `rgd-33russianfrag_mp`'s `radiantName` is no spelling of its file name. An empty classname
+    /// takes the first weapon without one (object model doc 17).
     #[test]
     fn a_placed_weapon_registers_by_its_files_radiant_name() {
         let (mut vm, mut host) = fixture();
@@ -1361,15 +1363,20 @@ mod tests {
             ..Default::default()
         }));
         host.weapons = std::rc::Rc::new(crate::weapons::WeaponTable::from_defs(defs));
-        let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
-                    {\n\"classname\" \"mpweapon_russiangrenade\"\n}\n";
-        vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
-            .unwrap();
         let mut expected = Items::default();
-        expected
-            .register("rgd-33russianfrag_mp", &host.weapons, true)
-            .unwrap();
-        assert_eq!(host.items.bitstring(), expected.bitstring());
+        for (classname, item) in [
+            ("mpweapon_russiangrenade", "rgd-33russianfrag_mp"),
+            ("", crate::defs::V1.weapon_name(1).unwrap()),
+        ] {
+            let lump = format!(
+                "{{\n\"classname\" \"worldspawn\"\n}}\n{{\n\"classname\" \"{classname}\"\n}}\n"
+            );
+            vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &lump))
+                .unwrap();
+            expected.register(item, &host.weapons, true).unwrap();
+            let registered = host.items.bitstring();
+            assert_eq!(registered, expected.bitstring(), "classname {classname:?}");
+        }
     }
 
     /// The index happens while the fields are parsed, before the classname is dispatched (object

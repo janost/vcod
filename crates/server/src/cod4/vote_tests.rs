@@ -179,7 +179,10 @@ fn cod4_a_restart_vote_passes_and_restarts() {
     assert_eq!(probes[1].configstring(13), "");
     assert_eq!(sv.server_id(), id, "the command waits 3 s");
     run_ms(&mut sv, &mut probes, &mut now, 3500);
-    assert_eq!(sv.server_id(), crate::engine::conn::restart_server_id(id));
+    assert_eq!(
+        sv.server_id(),
+        i32::from(crate::engine::conn::restart_server_id(id as u8))
+    );
 }
 
 /// `map <name>`: the serverId's high nibble steps.
