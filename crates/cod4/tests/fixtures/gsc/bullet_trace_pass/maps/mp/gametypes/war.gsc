@@ -7,7 +7,8 @@
 // with `a` linked to `b`, then with `b.owner` set to `a`, passing `a` through
 // `b`. Where the map has the hollow brush model `missile06`, `brushes` writes
 // its origin and its angles, at rest and during a move and a turn, and traces
-// its side and its middle in the same frame (cod11-movers.md 9.1).
+// its side and its middle in the same frame (cod11-movers.md 9.1), then again
+// at the map load (`load`) and after `notSolid`, `solid`, `hide` and `delete`.
 main()
 {
 	precacheModel( "com_bomb_objective" );
@@ -30,6 +31,12 @@ row( name, over, pass )
 
 run()
 {
+	m = getEnt( "missile06", "targetname" );
+	if( isDefined( m ) )
+	{
+		m.origin = ( 829, 126, 1500 );
+		brush( "load", m, m.origin );
+	}
 	wait 0.05;
 	a = spawn( "script_model", ( 429, 126, 1500 ) );
 	a setModel( "com_bomb_objective" );
@@ -47,7 +54,6 @@ run()
 	row( "linked_self", a, a );
 	b.owner = a;
 	row( "owned_var", b, a );
-	m = getEnt( "missile06", "targetname" );
 	if( isDefined( m ) )
 		brushes( m, ( 829, 126, 1500 ), ( 1029, 126, 1500 ) );
 	logPrint( "PROBE pass done\n" );
@@ -95,4 +101,16 @@ brushes( m, a, b )
 	brush( "turn_side_0", m, b + side );
 	m.angles = ( 90, 0, 0 );
 	brush( "turn_angles_90", m, b );
+
+	m.angles = ( 0, 0, 0 );
+	m notSolid();
+	brush( "notsolid", m, b );
+	wait 0.05;
+	brush( "notsolid_later", m, b );
+	m solid();
+	brush( "solid", m, b );
+	m hide();
+	brush( "hide", m, b );
+	m delete();
+	brush( "delete", m, b );
 }

@@ -49,6 +49,8 @@ pub struct EntityNumbers {
     pub et_turret: i32,
     pub ef_teleport: i32,
     pub ef_nodraw: i32,
+    /// What `notSolid()` sets on a brush model; CoD1's sets nothing (movers doc 9).
+    pub ef_nonsolid: i32,
     pub ef_firing: i32,
     /// What every item carries in `eFlags` beside `ef_nodraw`.
     pub item_eflags: i32,
@@ -69,6 +71,7 @@ pub const COD1_ENTITY_NUMBERS: EntityNumbers = EntityNumbers {
     et_turret: ET_TURRET,
     ef_teleport: EF_TELEPORT_BIT,
     ef_nodraw: EF_NODRAW,
+    ef_nonsolid: 0,
     ef_firing: EF_FIRING,
     item_eflags: ITEM_EFLAGS,
     event: Some,
@@ -449,6 +452,8 @@ fn build(
     if let Some(g) = host.ents.get(id).map(|e| e.ground) {
         seti(&mut e, EsField::GroundEntityNum, g);
     }
+    let passable = host.ents.get(id).is_some_and(|e| !e.solid);
+    let nonsolid = if passable { n.ef_nonsolid } else { 0 };
     match kind {
         Kind::Item(item) => {
             seti(&mut e, EsField::EType, n.et_item);
@@ -487,13 +492,13 @@ fn build(
             seti(&mut e, EsField::EType, n.et_mover);
             seti(&mut e, EsField::Index, model);
             seti(&mut e, EsField::Solid, SOLID_BMODEL);
-            seti(&mut e, EsField::EFlags, eflags_script(host, id));
+            seti(&mut e, EsField::EFlags, eflags_script(host, id) | nonsolid);
         }
         Kind::BrushModel(model) => {
             seti(&mut e, EsField::EType, n.et_scriptmover);
             seti(&mut e, EsField::Index, model);
             seti(&mut e, EsField::Solid, SOLID_BMODEL);
-            seti(&mut e, EsField::EFlags, eflags_script(host, id));
+            seti(&mut e, EsField::EFlags, eflags_script(host, id) | nonsolid);
         }
         // `SP_script_origin` (0x61055) links with contents 0, so it has no clusters and rides no
         // snapshot until a `playSound` makes it broadcast.
