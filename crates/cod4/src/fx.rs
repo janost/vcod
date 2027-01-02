@@ -52,9 +52,10 @@ pub mod flags {
     pub const SPAWN_OFFSET_MASK: u32 = 0x30;
     pub const SPAWN_OFFSET_SPHERE: u32 = 0x10;
     pub const SPAWN_OFFSET_CYLINDER: u32 = 0x20;
-    /// Bits 6-7: what the element moves with: the world (0), its spawn
-    /// (`0x40`), the effect (`0x80`), the effect's offset (`0xc0`).
+    /// Bits 6-7: the frame the element moves in: the world's (0), the effect's at its play
+    /// (`0x40`), the effect's now (`0x80`), or one on the spawn offset at the play (`0xc0`).
     pub const RUN_MASK: u32 = 0xc0;
+    pub const RUN_RELATIVE_TO_SPAWN: u32 = 0x40;
     pub const RUN_RELATIVE_TO_EFFECT: u32 = 0x80;
     pub const USE_COLLISION: u32 = 0x100;
     /// The first hit of a [`USE_COLLISION`] element ends it, and nothing else reads the bit

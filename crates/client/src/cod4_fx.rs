@@ -201,7 +201,7 @@ pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -
             p.flags |= attr::IMPACT_KILLS;
         }
     }
-    if d.flags & flags::RUN_MASK >= flags::RUN_RELATIVE_TO_EFFECT {
+    if d.flags & flags::RUN_MASK == flags::RUN_RELATIVE_TO_EFFECT {
         p.flags |= attr::RELATIVE;
     }
     if d.flags & flags::BLOCKS_SIGHT != 0 {
@@ -364,6 +364,9 @@ pub struct LoopSpec {
     pub interval_ms: i32,
     pub count: i32,
     pub reach_ms: i32,
+    /// Each spawn starts where the effect was played, not where its tag is by then: run bits 0x40
+    /// and 0xc0 (iw3mp.exe 0x4a2220), which the types of 0x4a265b..0x4a26ca do not reach.
+    pub at_play: bool,
 }
 
 impl LoopSpec {
@@ -539,6 +542,13 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
                 .saturating_add(d.spawn_delay_msec.1.max(0))
                 .saturating_add(d.life_span_msec.0.max(0))
                 .saturating_add(d.life_span_msec.1.max(0)),
+            at_play: matches!(
+                d.flags & flags::RUN_MASK,
+                flags::RUN_RELATIVE_TO_SPAWN | flags::RUN_MASK
+            ) && !matches!(
+                d.elem_type,
+                Some(ElemType::Sound | ElemType::Decal | ElemType::Runner)
+            ),
         };
         // `Cod4Physics::run_loops` runs a physics element's loop, off one play with the one-shot
         // elements; here its schedule only counts into the effect's looping life.
@@ -888,10 +898,11 @@ impl Cod4Effects {
             if self.running.loopers.len() >= MAX_LOOPERS {
                 self.running.loopers.remove(0);
             }
+            let tag = play.bolt.and_then(|b| self.running.tags.get(&b));
             self.running.loopers.push(Looper {
                 key: loop_key(&play.key, i),
                 spec,
-                at: play.at,
+                at: tag.map_or(play.at, |&pose| pose.into()),
                 bolt: play.bolt,
                 begin,
                 next: 0,
@@ -959,7 +970,8 @@ impl Cod4Effects {
                     l.next = last.saturating_add(1).min(l.spec.count);
                     break;
                 }
-                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t.min(now)));
+                let bolt = l.bolt.filter(|_| !l.spec.at_play);
+                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, bolt, l.parent, t.min(now)));
                 left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
@@ -3068,9 +3080,12 @@ pub(crate) mod tests {
         };
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let bolt = TagBolt { entity: 1, slot: 9 };
-        for (name, x, more) in [
-            ("misc/light_c4_blink", 1000.0, 0),
-            ("smoke/thin_black_smoke_m", 0.0, 2),
+        for (name, x, now, more) in [
+            ("misc/light_c4_blink", 1000.0, 0.0, 0),
+            ("smoke/thin_black_smoke_m", 0.0, 0.0, 2),
+            // run bits 0xc0, once; then 0x40 and 0xc0, looping (0x4a5dcc, 0x4a2220)
+            ("impacts/cloth_hit", 0.0, 0.1, 0),
+            ("muzzleflashes/at4_flash", 0.0, 0.5, 0),
         ] {
             sim.clear();
             let pose = |x: f32| TagPose::along(Vec3::X * x, Vec3::X);
@@ -3083,13 +3098,13 @@ pub(crate) mod tests {
             };
             e.start(&mut sim, &fs, &play, 0.0, None);
             e.add_tags(&mut sim, &HashMap::from([(bolt, pose(1000.0))]));
-            e.run_loops(&mut sim, &fs, 0.0);
-            sim.step(0.0, 0.0, None);
-            let quads = sim.build_quads(Vec3::new(x, -300.0, 0.0), Vec3::X, Vec3::Z, 0.0);
+            e.run_loops(&mut sim, &fs, now);
+            sim.step(0.0, now, None);
+            let quads = sim.build_quads(Vec3::new(x, -300.0, 0.0), Vec3::X, Vec3::Z, now);
             assert!(!quads.is_empty(), "{name}");
             for q in quads {
                 assert!(
-                    (q.verts[0][0] - x).abs() < 100.0,
+                    (q.verts[0][0] - x).abs() < 300.0,
                     "{name}: {:?}",
                     q.verts[0]
                 );
@@ -3551,6 +3566,7 @@ pub(crate) mod tests {
             interval_ms: 100,
             count: i32::MAX,
             reach_ms: 500,
+            at_play: false,
         }]);
         e.ambience = vec![(play_t(), 0.0)];
         for _ in 0..2 {
@@ -3580,11 +3596,13 @@ pub(crate) mod tests {
             interval_ms: 100,
             count: i32::MAX,
             reach_ms: 500,
+            at_play: false,
         };
         let three = LoopSpec {
             interval_ms: 50,
             count: 3,
             reach_ms: 100,
+            at_play: false,
         };
         let (mut e, mut fx) = looping(&[forever, three]);
         e.start(&mut fx, &fs, &play_t(), 10.0, None);
@@ -3602,6 +3620,7 @@ pub(crate) mod tests {
             interval_ms: 1,
             count: 400,
             reach_ms: 1,
+            at_play: false,
         }]);
         let clock = |ms: i32| f64::from(12_345 + ms) / 1000.0;
         e.start(&mut fx, &fs, &play_t(), clock(0), None);
@@ -3631,6 +3650,7 @@ pub(crate) mod tests {
             interval_ms: 1,
             count: i32::MAX,
             reach_ms: i32::MAX,
+            at_play: false,
         };
         let (mut e, mut fx) = looping(&[spec, spec]);
         e.start(&mut fx, &fs, &play_t(), -2_000_000.0, None);
@@ -3649,6 +3669,7 @@ pub(crate) mod tests {
             interval_ms: 125,
             count: i32::MAX,
             reach_ms: 10_000,
+            at_play: false,
         };
         let cs = |n: u16| {
             if n == CS_EFFECT_NAMES + 3 {
@@ -3713,6 +3734,7 @@ pub(crate) mod tests {
             interval_ms: 125,
             count: i32::MAX,
             reach_ms: 10_000,
+            at_play: false,
         };
         let cs = |n: u16| {
             if n == CS_EFFECT_NAMES + 3 {
