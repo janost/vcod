@@ -129,16 +129,23 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --lib --bins --tests --features vcod/testing --locked -- -D warnings
 
-      # The suite itself: a test that assumes Linux paths fails here.
+      # The suite itself: a test that assumes Linux paths fails here. Metal is
+      # no backend of Windows, so the tests that draw skip: beside them another
+      # test's thread has waited minutes for its turn.
       - name: Test
+        env:
+          WGPU_BACKEND: metal
         run: cargo test --workspace --lib --bins --tests --locked --no-fail-fast
 
-      # The renderer's pipelines on the runner's own adapter, WARP.
-      - name: Pipelines on DX12
+      # The client's tests that draw, on the runner's own adapter, WARP.
+      - name: Render tests on DX12
+        shell: bash
         env:
-          VCOD_REQUIRE_GPU: 1
           WGPU_BACKEND: dx12
-        run: cargo test -p vcod --lib --locked renderer::pipeline_check -- --nocapture
+          VCOD_REQUIRE_INSTALL: ""
+          LIVE_JOBS: 1
+          RUST_TEST_THREADS: 2
+        run: tools/render_gate.sh
 
   # Cargo.toml's rust-version. Skipped under nightly.yml, as windows is.
   msrv:
