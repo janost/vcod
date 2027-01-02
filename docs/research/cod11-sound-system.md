@@ -1482,7 +1482,9 @@ players only, and only when the server asked for it. `DAT_015ce990` is the
 second number of `challengeResponse` (`0x410ae1`), 0 when there is none. The
 server answers `challengeResponse %i %i` instead of `challengeResponse %i`
 when `sv_onlyVisibleClients` is not 0 (default 0, `cod_lnxded`
-`0x8084eea` and `0x8085004`).
+`0x8084eea` and `0x8085004`). 1.5b (`0x8088b8a`) and UO (`0x808998e`) have the
+same two formats and register the cvar. vcod-server sends the cvar's value as
+the second number. vcod's client reads only the first and has no such test.
 On the hidden verdict the client sets bit `0x100` (`EF_NODRAW`) of the entity's
 `eFlags`, and on any visible ray it clears the bit. `DAT_01617360[entnum]`
 timestamps the last visible test, and a newly hidden entity keeps its old bit

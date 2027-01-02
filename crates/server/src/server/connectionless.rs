@@ -399,7 +399,12 @@ impl Server {
             .core
             .challenges
             .issue(from, svs, || (rng.rand() << 16) ^ rng.rand() ^ game);
-        self.send_oob(from, &format!("challengeResponse {challenge}"));
+        // Asks the client to hide whom it cannot see (1.1d 0x8084eea, sound doc 11c).
+        let hide = match self.live_int_cvar("sv_onlyVisibleClients") {
+            0 => String::new(),
+            n => format!(" {n}"),
+        };
+        self.send_oob(from, &format!("challengeResponse {challenge}{hide}"));
     }
 
     /// Whether `ban.txt` or a temporary ban holds `from` out; if so he is
@@ -929,6 +934,10 @@ mod tests {
         let (_, _, c) = reply(&mut sv);
         assert_ne!(a, c);
         assert!(latin1(&a).trim().parse::<i32>().is_ok());
+        sv.set_cvar("sv_onlyVisibleClients", "1");
+        sv.handle_packet(addr(6), &oob("getchallenge"), now);
+        let (_, _, asks) = reply(&mut sv);
+        assert_eq!(latin1(&asks), format!("{} 1", latin1(&c)));
     }
 
     /// Bots sit at loopback ports and qports a real client can share.
