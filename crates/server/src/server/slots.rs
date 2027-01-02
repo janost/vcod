@@ -28,7 +28,7 @@ pub(super) fn write_download(
     open: &impl Fn(&str) -> Result<crate::download::DownloadFile, crate::download::Refusal>,
     www: Option<&crate::download::WwwConfig>,
 ) {
-    let budget = crate::download::blocks_per_message(rate, c.snapshot_msec());
+    let budget = crate::engine::download::blocks_per_message(rate, c.snapshot_msec());
     let wants_www = c.wants_www();
     if let Some(dl) = c.download.as_mut()
         && !dl.write(w, now, budget, open, www, wants_www, &mut c.www)

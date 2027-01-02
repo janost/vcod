@@ -5,8 +5,8 @@
 
 use vcod_common::net::msg::MsgWriter;
 
-use crate::engine::download::{BLOCK, DownloadWire, Transfer};
 pub use crate::engine::download::{DownloadFile, NextDl, WwwReply, WwwState};
+use crate::engine::download::{DownloadWire, Transfer};
 
 /// `svc_download`.
 const SVC_DOWNLOAD: u8 = 6;
@@ -162,10 +162,7 @@ impl ServerDownload {
             state.redirected = false;
             self.streaming = true;
         }
-        match self
-            .transfer
-            .write::<Cod1Download>(w, now_ms, budget.max(1))
-        {
+        match self.transfer.write::<Cod1Download>(w, now_ms, budget) {
             Ok(()) => true,
             Err(e) => {
                 log::warn!("clientDownload: {:?} read failed: {e}", self.name);
@@ -193,15 +190,10 @@ impl ServerDownload {
     }
 }
 
-/// `SV_WriteDownloadToClient`'s blocks per message: the whole 2 KiB units
-/// the client's rate allows over one snapshot interval, plus one.
-pub fn blocks_per_message(rate: i32, snapshot_ms: i32) -> u32 {
-    (rate.saturating_mul(snapshot_ms) / 1000 / BLOCK as i32).max(0) as u32 + 1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::download::BLOCK;
     use std::io::{Read, Seek, SeekFrom};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use vcod_common::net::huffman::Huffman;
@@ -312,13 +304,6 @@ mod tests {
         let got = blocks(&w.finish(&huff), &huff);
         assert_eq!(got[0].1, -1);
         assert_eq!(got[0].2, b"EXE_AUTODL_FILENOTONSERVER\x15main/zzz_map.pk3");
-    }
-
-    #[test]
-    fn the_rate_sets_blocks_per_message() {
-        assert_eq!(blocks_per_message(25000, 50), 1);
-        assert_eq!(blocks_per_message(99999, 50), 3);
-        assert_eq!(blocks_per_message(0, 50), 1);
     }
 
     fn www(disconnected: bool) -> WwwConfig {

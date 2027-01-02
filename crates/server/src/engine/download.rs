@@ -449,9 +449,9 @@ pub struct DownloadCvars {
     pub www_disconnected: bool,
 }
 
-/// CoD2's and CoD4's blocks a message: the rate over one snapshot interval
-/// in 2 KiB units, rounded up past a whole one; 1 at rate 0 (CoD2
-/// 0x808fdc2, CoD4 0x816fa21..0x816fa93).
+/// The blocks a message: the rate over one snapshot interval in 2 KiB units,
+/// rounded up past a whole one; 1 at rate 0 (CoD1 0x8086290, CoD2 0x808fdc2,
+/// CoD4 0x816fa21..0x816fa93).
 pub fn blocks_per_message(rate: i32, snapshot_msec: i32) -> u32 {
     if rate == 0 {
         return 1;
@@ -589,6 +589,7 @@ mod tests {
     fn blocks_per_message_rounds_past_a_whole_block() {
         assert_eq!(blocks_per_message(25000, 50), 1);
         assert_eq!(blocks_per_message(90000, 33), 2);
+        assert_eq!(blocks_per_message(99999, 50), 3);
         assert_eq!(blocks_per_message(0, 50), 1);
     }
 }
