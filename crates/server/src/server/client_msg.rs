@@ -1,6 +1,7 @@
 //! A client's packets: the message parse, its commands and its moves.
 
 use super::*;
+use crate::engine::download::Www;
 
 /// The last script menu `Cmd_MenuResponse_f` (0x486d8) will look up, and the
 /// last `GScr_GetScriptMenuIndex` (0x5c73c) will hand out: both walk
@@ -368,7 +369,7 @@ impl Server {
             "download" => {
                 let name = args.split_whitespace().next().unwrap_or("");
                 if let Some(c) = self.core.clients[slot].as_mut() {
-                    c.download = Some(crate::download::ServerDownload::new(name));
+                    c.download.begin(name);
                 }
             }
             "nextdl" => {
@@ -377,19 +378,17 @@ impl Server {
                 let Some(c) = self.core.clients[slot].as_mut() else {
                     return false;
                 };
-                use crate::download::NextDl;
-                match c.download.as_mut().map(|d| d.next_dl(block, now)) {
-                    Some(NextDl::Completed) => c.download = None,
-                    Some(NextDl::Acked) | None => {}
-                    Some(NextDl::Broken) => {
-                        self.drop_client(slot, "broken download");
-                        return false;
-                    }
+                // vcod's: without a download it is ignored, and any block before the
+                // file opened is broken.
+                let d = &mut c.download;
+                if d.active() && (d.transfer.file().is_none() || !d.next_dl(block, now)) {
+                    self.drop_client(slot, "broken download");
+                    return false;
                 }
             }
             "stopdl" => {
                 if let Some(c) = self.core.clients[slot].as_mut() {
-                    c.download = None;
+                    c.download.close();
                 }
             }
             "donedl" => {
@@ -409,21 +408,19 @@ impl Server {
                 };
                 // 1.5b's redirect clears the name it sent (0x808b81e), so its
                 // warning prints ''; UO's keeps it (cod15-protocol-diff.md 14).
-                let name = match &c.download {
-                    Some(d) if uo => d.name.as_str(),
-                    _ => "",
-                };
-                use crate::download::WwwReply;
-                match crate::download::wwwdl(&mut c.www, sub, &c.name, name) {
-                    WwwReply::None => {}
-                    WwwReply::Close => c.download = None,
-                    WwwReply::CloseAndGamestate => {
-                        c.download = None;
-                        if !c.gamestate_last() {
-                            self.send_gamestate(slot);
-                        }
-                    }
-                    WwwReply::Drop(reason) => {
+                let name = c.download.name.clone();
+                if !uo {
+                    c.download.name.clear();
+                }
+                let reply = c.download.wwwdl(sub, &c.name);
+                if c.download.www.acked {
+                    c.download.name = name;
+                }
+                match reply {
+                    Www::None => {}
+                    Www::Gamestate if c.gamestate_last() => {}
+                    Www::Gamestate => self.send_gamestate(slot),
+                    Www::Drop(reason) => {
                         self.drop_client(slot, reason);
                         return false;
                     }
@@ -431,11 +428,8 @@ impl Server {
             }
             "retransdl" => {
                 let block = args.trim().parse::<i32>().unwrap_or(0);
-                if let Some(d) = self.core.clients[slot]
-                    .as_mut()
-                    .and_then(|c| c.download.as_mut())
-                {
-                    d.retransmit(block);
+                if let Some(c) = self.core.clients[slot].as_mut() {
+                    c.download.transfer.retransmit(block);
                 }
             }
             // The engine's copy, then the game's `ClientUserinfoChanged`.

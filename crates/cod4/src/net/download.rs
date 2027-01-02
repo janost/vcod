@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
 use vcod_common::game_dir::{Home, confined_rel_path};
-use vcod_common::net::codec::{MsgReader, MsgWriter};
+use vcod_common::net::codec::MsgReader;
+pub use vcod_common::net::download::DownloadMsg;
 use vcod_common::net::download::queue::{Answer, BadFile, Current, Queue, QueueWire, Step};
 use vcod_common::net::download::{DownloadBudget, MAX_DOWNLOAD_SIZE, cannot_write, check_archive};
 use vcod_common::net::http::Fetch;
@@ -31,79 +32,15 @@ pub const SVC_DOWNLOAD: u8 = 5;
 /// a long first, so it sees the short and the low half of the -1.
 const REFUSAL_HEAD: i32 = 0xffff_0000_u32 as i32;
 
-/// One `svc_download`, after its op byte.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DownloadMsg {
-    /// Block -1 (`SV_WWWRedirectClient`, 0x816f674): the URL, the file's
-    /// size and `sv_wwwDlDisconnected`.
-    Redirect { url: String, size: i32, flags: i32 },
-    /// The refusal, `EXE_...\x15<name>`.
-    Refused(String),
-    /// A block of the file; block 0 carries the file's size. The empty block
-    /// past the last byte ends the transfer.
-    Block {
-        block: i32,
-        size: Option<i32>,
-        data: Vec<u8>,
-    },
-}
-
-impl DownloadMsg {
-    /// As `CL_ParseDownload` reads it: the block as a long, -1 a redirect, 0 the file's size as a
-    /// long (negative: a refusal string), then the block's size as a short and its bytes. The
-    /// server's refusal (a short 0 before the long -1), which retail misreads, is read whole.
-    pub fn read(r: &mut MsgReader) -> DownloadMsg {
-        let block = r.read_long();
-        if block == -1 {
-            let url = latin1(&r.read_string_bytes());
-            let size = r.read_long();
-            let flags = r.read_long();
-            return DownloadMsg::Redirect { url, size, flags };
-        }
-        if block == REFUSAL_HEAD {
-            r.read_short();
-            return DownloadMsg::Refused(latin1(&r.read_string_bytes()));
-        }
-        let mut size = None;
-        if block == 0 {
-            let s = r.read_long();
-            if s < 0 {
-                return DownloadMsg::Refused(latin1(&r.read_string_bytes()));
-            }
-            size = Some(s);
-        }
-        let len = r.read_short().max(0) as usize;
-        let data = (0..len).map(|_| r.read_byte()).collect();
-        DownloadMsg::Block { block, size, data }
+/// One `svc_download` after its op byte, as `CL_ParseDownload` reads it: the block as a long, -1
+/// a redirect. The server's refusal, which retail misreads, is read whole.
+pub fn read_download(r: &mut MsgReader) -> DownloadMsg {
+    let block = r.read_long();
+    if block == REFUSAL_HEAD {
+        r.read_short();
+        return DownloadMsg::Refused(latin1(&r.read_string_bytes()));
     }
-
-    /// Writes it with its op, as the 1.7 server does.
-    pub fn write(&self, w: &mut MsgWriter) {
-        w.write_byte(SVC_DOWNLOAD);
-        match self {
-            DownloadMsg::Redirect { url, size, flags } => {
-                w.write_long(-1);
-                w.write_string_bytes(&latin1_bytes(url));
-                w.write_long(*size);
-                w.write_long(*flags);
-            }
-            DownloadMsg::Refused(reason) => {
-                w.write_short(0);
-                w.write_long(-1);
-                w.write_string_bytes(&latin1_bytes(reason));
-            }
-            DownloadMsg::Block { block, size, data } => {
-                w.write_long(*block);
-                if let Some(s) = size {
-                    w.write_long(*s);
-                }
-                w.write_short(data.len() as i16);
-                for &b in data {
-                    w.write_byte(b);
-                }
-            }
-        }
-    }
+    DownloadMsg::read(r, block, block == -1)
 }
 
 /// A CoD4x server's checksum record for a referenced file: a 64-byte name,
@@ -698,14 +635,15 @@ impl Downloads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::net::codec::MsgWriter;
 
     fn round_trip(m: &DownloadMsg) -> DownloadMsg {
         let mut w = MsgWriter::new();
-        m.write(&mut w);
+        m.write(&mut w, SVC_DOWNLOAD, true);
         let bytes = w.into_ops();
         assert_eq!(bytes[0], SVC_DOWNLOAD);
         let mut r = MsgReader::from_plain(bytes[1..].to_vec());
-        let got = DownloadMsg::read(&mut r);
+        let got = read_download(&mut r);
         assert!(!r.is_overflowed());
         got
     }
@@ -737,7 +675,7 @@ mod tests {
     #[test]
     fn the_refusal_is_a_short_then_a_long() {
         let mut w = MsgWriter::new();
-        DownloadMsg::Refused("E".into()).write(&mut w);
+        DownloadMsg::Refused("E".into()).write(&mut w, SVC_DOWNLOAD, true);
         assert_eq!(w.into_ops(), [5, 0, 0, 0xff, 0xff, 0xff, 0xff, b'E', 0]);
     }
 

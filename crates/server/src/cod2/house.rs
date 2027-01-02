@@ -1,11 +1,8 @@
 //! CoD2 server housekeeping (docs/research/cod2-protocol.md 17): the
 //! timeouts' defaults and the UDP download with its www redirect.
 
-use vcod_cod2::net::download::DownloadMsg;
-use vcod_common::net::codec::MsgWriter;
-
 use super::Cod2Game;
-use crate::engine::download::{DownloadFile, DownloadWire, stock_iwd};
+use crate::engine::download::{DownloadFile, DownloadWire};
 
 /// `sv_timeout`, `sv_zombietime` and `sv_reconnectlimit` defaults, seconds
 /// (`SV_Init` 0x8093adc).
@@ -14,68 +11,13 @@ pub const ZOMBIETIME_S: &str = "2";
 pub const RECONNECT_LIMIT_S: &str = "3";
 pub use crate::engine::download::DownloadCvars;
 
-/// One client's transfer state (client +0x20c68 .. +0x20e14).
-pub type Download = crate::engine::download::Download<Cod2Game>;
-
 /// CoD2's `svc_download` shapes (0x808fd64) and its `wwwdl` drops
 /// (`SV_WWWDownload_f` 0x808f97c).
 impl DownloadWire for Cod2Game {
     const UNEXPECTED: &'static str = "PC_PATCH_1_1_UNEXPECTEDDOWLOADMESSAGE";
     const DISCONNECTED: &'static str = "PC_PATCH_1_1_DOWNLOADDISCONNECTED";
-
-    fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>) {
-        let block = block as i32;
-        DownloadMsg::Block { block, size, data }.write(w);
-    }
-
-    fn write_refusal(w: &mut MsgWriter, text: String) {
-        DownloadMsg::Refused(text).write(w);
-    }
-
-    fn write_redirect(w: &mut MsgWriter, url: String, size: i32, flags: i32) {
-        DownloadMsg::Redirect { url, size, flags }.write(w);
-    }
-}
-
-impl Download {
-    /// `SV_WriteDownloadToClient` (0x808fdc2): the www redirect first when both
-    /// sides want it, then up to `budget` blocks inside the window. `open`
-    /// opens a file as [`open_download`] does.
-    pub fn write(
-        &mut self,
-        w: &mut MsgWriter,
-        svs_ms: i32,
-        budget: u32,
-        cvars: &DownloadCvars,
-        wants_www: bool,
-        open: &dyn Fn(&str) -> Option<DownloadFile>,
-    ) {
-        if self.name.is_empty() || self.www.acked {
-            return;
-        }
-        if self.transfer.file().is_none() {
-            if cvars.www && wants_www {
-                if !self.www.fallback {
-                    // `SV_WWWRedirectClient`: only when the file opens. No stock iwd is vcod's.
-                    if !stock_iwd(&self.name)
-                        && let Some(file) = open(&self.name)
-                    {
-                        self.redirect(w, cvars, &file);
-                        return;
-                    }
-                } else {
-                    self.www.fallback = false;
-                }
-            }
-            self.www.redirected = false;
-            let Some(file) = self.open_checked(w, cvars, open) else {
-                return;
-            };
-            log::debug!("clientDownload: beginning {:?}", self.name);
-            self.transfer.start(file);
-        }
-        self.write_blocks(w, svs_ms, budget);
-    }
+    const REDIRECT_FIRST: bool = true;
+    const OP: u8 = vcod_cod2::net::ops::Svc::Download as u8;
 }
 
 /// `FS_SV_FOpenFileRead` (0x8064558) for a download: under `<fs_homepath>`, then

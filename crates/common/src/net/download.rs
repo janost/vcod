@@ -14,10 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub mod queue;
 
 use super::JoinError;
+use super::codec::{MsgReader, MsgWriter};
 use super::protocol::Cod1Wire;
 use super::wire::Transport;
 use crate::game_dir::plain_component;
 use crate::pk3::sent::DownloadList;
+use crate::text::{latin1, latin1_bytes};
 
 /// Pak names from `sv_referencedPakNames`, e.g. `main/bellicourt_v1_1`.
 pub fn referenced_pak_names(systeminfo: &str) -> Vec<String> {
@@ -371,6 +373,80 @@ pub fn check_archive(path: &Path) -> anyhow::Result<()> {
 /// The block a 16-bit wire number names: the one nearest `due`. Below 0 is the www redirect's -1.
 pub fn full_block(wire: i16, due: i32) -> i32 {
     due + i32::from(wire.wrapping_sub(due as i16))
+}
+
+/// One `svc_download` after its op. CoD1 and CoD2 number a block with a
+/// short, CoD4 with a long.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DownloadMsg {
+    /// Block -1: `SV_WWWRedirectClient`'s URL, the file's size and the flags
+    /// (bit 0 `sv_wwwDlDisconnected`).
+    Redirect { url: String, size: i32, flags: i32 },
+    /// Block 0 with size -1: the refusal, `EXE_...\x15<name>`.
+    Refused(String),
+    /// A block of the file; block 0 carries the file's size. The empty
+    /// block past the last byte ends the transfer.
+    Block {
+        block: i32,
+        size: Option<i32>,
+        data: Vec<u8>,
+    },
+}
+
+impl DownloadMsg {
+    /// Reads what follows the number of `block`, a www `redirect` or the file's.
+    pub fn read(r: &mut MsgReader, block: i32, redirect: bool) -> DownloadMsg {
+        if redirect {
+            let url = latin1(&r.read_string_bytes());
+            let size = r.read_long();
+            let flags = r.read_long();
+            return DownloadMsg::Redirect { url, size, flags };
+        }
+        let mut size = None;
+        if block == 0 {
+            let s = r.read_long();
+            if s < 0 {
+                return DownloadMsg::Refused(latin1(&r.read_string_bytes()));
+            }
+            size = Some(s);
+        }
+        let len = r.read_short().max(0) as usize;
+        let data = (0..len).map(|_| r.read_byte()).collect();
+        DownloadMsg::Block { block, size, data }
+    }
+
+    /// Writes it with its `op` (cod2_lnxded 0x808fd64, cod4_lnxded 0x816f774). The refusal's
+    /// block 0 is a short on CoD4 too (0x816f5f2).
+    pub fn write(&self, w: &mut MsgWriter, op: u8, long_block: bool) {
+        w.write_byte(op);
+        let number = |w: &mut MsgWriter, n: i32| match long_block {
+            true => w.write_long(n),
+            false => w.write_short(n as i16),
+        };
+        match self {
+            DownloadMsg::Redirect { url, size, flags } => {
+                number(w, -1);
+                w.write_string_bytes(&latin1_bytes(url));
+                w.write_long(*size);
+                w.write_long(*flags);
+            }
+            DownloadMsg::Refused(reason) => {
+                w.write_short(0);
+                w.write_long(-1);
+                w.write_string_bytes(&latin1_bytes(reason));
+            }
+            DownloadMsg::Block { block, size, data } => {
+                number(w, *block);
+                if let Some(s) = size {
+                    w.write_long(*s);
+                }
+                w.write_short(data.len() as i16);
+                for &b in data {
+                    w.write_byte(b);
+                }
+            }
+        }
+    }
 }
 
 /// What a player is told of a file the system would not write or the join's budget does not hold.

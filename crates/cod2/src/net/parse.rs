@@ -244,10 +244,8 @@ impl Parser {
                     out.snapshot = Some(s);
                 }
                 Some(Svc::Download) => {
-                    out.downloads.push(super::download::DownloadMsg::read(
-                        &mut r,
-                        self.download_due,
-                    ));
+                    out.downloads
+                        .push(super::download::read_download(&mut r, self.download_due));
                 }
                 _ => bail!(Illegible(op.into())),
             }

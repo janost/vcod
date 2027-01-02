@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use vcod_common::game::Game;
 use vcod_common::game_dir::{Home, plain_component, resolve_ci};
-use vcod_common::net::codec::{MsgReader, MsgWriter};
+use vcod_common::net::codec::MsgReader;
+pub use vcod_common::net::download::DownloadMsg;
 pub use vcod_common::net::download::queue::Progress;
 use vcod_common::net::download::queue::{Answer, BadFile, Current, Queue, QueueWire, Step, Wanted};
 use vcod_common::net::download::{DownloadBudget, MAX_DOWNLOAD_SIZE, WrongChecksum, full_block};
@@ -19,82 +20,16 @@ use vcod_common::net::http::Fetch;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 use vcod_common::pk3::sent::DownloadList;
 
-use super::ops::Svc;
-
 /// `FS_svrIwd` (0x8065450): a name holding `_svr_`, any case.
 pub fn fs_svr_iwd(name: &str) -> bool {
     name.to_ascii_lowercase().contains("_svr_")
 }
 
-/// One `svc_download`, as `CL_ParseDownload` reads it after the op.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DownloadMsg {
-    /// Block -1: `SV_WWWRedirectClient`'s URL, the file's size and the flags
-    /// (bit 0 `sv_wwwDlDisconnected`).
-    Redirect { url: String, size: i32, flags: i32 },
-    /// Block 0 with size -1: the refusal, `EXE_...\x15<name>`.
-    Refused(String),
-    /// A block of the file; block 0 carries the file's size. The empty
-    /// block past the last byte ends the transfer.
-    Block {
-        block: i32,
-        size: Option<i32>,
-        data: Vec<u8>,
-    },
-}
-
-impl DownloadMsg {
-    /// Reads one after its op byte, `due` the block expected next
-    /// ([`full_block`]).
-    pub fn read(r: &mut MsgReader, due: i32) -> DownloadMsg {
-        let block = full_block(r.read_short(), due);
-        if block < 0 {
-            let url = super::latin1(&r.read_string_bytes());
-            let size = r.read_long();
-            let flags = r.read_long();
-            return DownloadMsg::Redirect { url, size, flags };
-        }
-        let mut size = None;
-        if block == 0 {
-            let s = r.read_long();
-            if s < 0 {
-                return DownloadMsg::Refused(super::latin1(&r.read_string_bytes()));
-            }
-            size = Some(s);
-        }
-        let len = r.read_short().max(0) as usize;
-        let data = (0..len).map(|_| r.read_byte()).collect();
-        DownloadMsg::Block { block, size, data }
-    }
-
-    /// Writes it with its op: `SV_WriteDownloadToClient`'s blocks,
-    /// `SV_WWWRedirectClient` and the refusal (0x808fd64).
-    pub fn write(&self, w: &mut MsgWriter) {
-        w.write_byte(Svc::Download as u8);
-        match self {
-            DownloadMsg::Redirect { url, size, flags } => {
-                w.write_short(-1);
-                w.write_string_bytes(&super::write::latin1_bytes(url));
-                w.write_long(*size);
-                w.write_long(*flags);
-            }
-            DownloadMsg::Refused(reason) => {
-                w.write_short(0);
-                w.write_long(-1);
-                w.write_string_bytes(&super::write::latin1_bytes(reason));
-            }
-            DownloadMsg::Block { block, size, data } => {
-                w.write_short(*block as i16);
-                if let Some(s) = size {
-                    w.write_long(*s);
-                }
-                w.write_short(data.len() as i16);
-                for &b in data {
-                    w.write_byte(b);
-                }
-            }
-        }
-    }
+/// One `svc_download` after its op byte, as `CL_ParseDownload` reads it, `due` the block expected
+/// next ([`full_block`]).
+pub fn read_download(r: &mut MsgReader, due: i32) -> DownloadMsg {
+    let block = full_block(r.read_short(), due);
+    DownloadMsg::read(r, block, block < 0)
 }
 
 /// `sv_referencedIwds` and `sv_referencedIwdNames` paired up.
@@ -327,6 +262,8 @@ impl Downloads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::ops::Svc;
+    use vcod_common::net::codec::MsgWriter;
 
     #[test]
     fn missing_iwds_skips_stock_svr_and_held_ones() {
@@ -669,9 +606,9 @@ mod tests {
             (udp.block, udp.size) = (due, 100);
             for n in [due, due + 1] {
                 let mut w = MsgWriter::new();
-                block(n, None, b"abc").write(&mut w);
+                block(n, None, b"abc").write(&mut w, Svc::Download as u8, false);
                 let mut r = MsgReader::from_plain(w.into_ops()[1..].to_vec());
-                let m = DownloadMsg::read(&mut r, dls.block_due());
+                let m = read_download(&mut r, dls.block_due());
                 assert_eq!(commands(&dls.on_message(&m)), [format!("nextdl {n}")]);
             }
         }
@@ -698,10 +635,10 @@ mod tests {
             },
         ] {
             let mut w = MsgWriter::new();
-            m.write(&mut w);
+            m.write(&mut w, Svc::Download as u8, false);
             let mut r = MsgReader::from_plain(w.into_ops());
             assert_eq!(r.read_byte(), Svc::Download as u8);
-            assert_eq!(DownloadMsg::read(&mut r, 0), m);
+            assert_eq!(read_download(&mut r, 0), m);
         }
     }
 }

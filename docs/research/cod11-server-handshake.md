@@ -2670,7 +2670,14 @@ clients unless named.
   done`) while the gamestate is still the last message it sent the client: one
   message of pipelined `donedl`s would otherwise queue a whole gamestate each.
   The same on CoD2 and CoD4 (cod2-protocol.md 14).
+- A drop ends the transfer: `SV_DropClient` closes the file and clears
+  `downloadName` (the call of `0x80878f4` at `0x8085da3`; 1.5b `0x808b20f` and
+  UO `0x808c016`, each `SV_FreeClient`'s first call), so a zombie is paced as
+  no downloader. VERIFIED (code).
 - `SV_WriteDownloadToClient` (`0x8086290`) opens the file on the next message.
+  With an empty `downloadName` it returns at once, so a `download` that names no
+  file gets no answer (`0x808629f`; 1.5b `0x808b8bc`, UO `0x808c56c`). VERIFIED
+  (code).
   A refusal is `svc_download`, block 0, size -1, the string with the name
   after `\x15`. VERIFIED (strings `0x80d4838`, `0x80d48c2`, `0x80d48a0`,
   `0x80d4914`):

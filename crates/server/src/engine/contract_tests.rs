@@ -221,6 +221,7 @@ on_every_server! {
     ping_limits_hold_off_the_lan: ping_limits;
     a_live_clients_slot_is_his_until_he_falls_silent: reconnects;
     a_silent_client_times_out: timeouts;
+    a_zombie_off_the_lan_hears_once_a_second: zombies;
     a_challenge_argument_adds_no_keys: challenge_argument;
     rcon_needs_its_password_and_has_a_window: rcon_window;
     rcon_runs_the_commands_every_console_has: console;
@@ -656,14 +657,6 @@ fn a_pure_server_refuses_a_client_without_a_good_cp() {
     ]);
 }
 
-#[test]
-fn a_zombie_off_the_lan_hears_once_a_second() {
-    all_hold(vec![
-        ("CoD2", Box::new(zombies::<Cod2Player>)),
-        ("CoD4", Box::new(zombies::<Probe>)),
-    ]);
-}
-
 fn challenge_argument<P: Bare>() {
     let mut r = Rig::<P>::new(4, &[]);
     for query in ["getinfo", "getstatus"] {
@@ -948,7 +941,7 @@ type Row<P> = (&'static str, fn(&mut Rig<P>));
 /// What [`HOSTILE`] does. A row asserts the bound on its cost; [`hostile`]
 /// checks the honest player after each. A flood of `score ` is not here: its
 /// scoreboard needs a level (each game's own flood test).
-fn hostile_rows<P: Bare>() -> [Row<P>; 11] {
+fn hostile_rows<P: Bare>() -> [Row<P>; 12] {
     [
         ("console commands sent as his own and as chat", |r| {
             let name = r.status(StatusQuery::Info);
@@ -1006,6 +999,17 @@ fn hostile_rows<P: Bare>() -> [Row<P>; 11] {
             r.speak(1);
             let sent = r.link(HOSTILE).netchan.outgoing_sequence - before;
             assert_eq!(sent, 1, "gamestates");
+        }),
+        ("a download that names no file", |r| {
+            let mut longest = |line: &str| {
+                r.player(HOSTILE).command(line);
+                let sent = r.play(500).into_iter();
+                let his = sent.filter(|(to, _)| *to == HOSTILE);
+                his.map(|(_, p)| p.len()).max().unwrap()
+            };
+            let quiet = longest("stopdl");
+            assert_eq!(longest("download"), quiet, "an answer");
+            assert!(longest("download main/x") > quiet + 15, "no refusal");
         }),
         ("two hundred cmds in a frame", |r| {
             let before = r.link(HOSTILE).netchan.incoming_sequence;

@@ -10,6 +10,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::download::DownloadMsg;
 
 /// All three servers read their blocks 0x800 bytes at a time.
 pub const BLOCK: usize = 2048;
@@ -19,7 +20,19 @@ const WINDOW: u32 = 8;
 /// at 0x816fb5f).
 const RETRANSMIT_MS: i32 = 1000;
 
-/// What the engine asks of a game: its block's encoding and its `wwwdl`
+/// Why a download is refused, the localized key the client shows.
+pub mod refusal {
+    pub const STOCK: &str = "EXE_CANTAUTODLGAMEPAK";
+    pub const NOT_FOUND: &str = "EXE_AUTODL_FILENOTONSERVER";
+    pub fn disabled(pure: bool) -> &'static str {
+        [
+            "EXE_AUTODL_SERVERDISABLED",
+            "EXE_AUTODL_SERVERDISABLED_PURE",
+        ][usize::from(pure)]
+    }
+}
+
+/// What the engine asks of a game: its `svc_download`'s shape and its `wwwdl`
 /// drop reasons.
 pub trait DownloadWire {
     /// The drop for a `wwwdl` before the redirect, before the ack, or unknown.
@@ -29,15 +42,28 @@ pub trait DownloadWire {
     /// `wwwdl done`, `fail` and `chkfail` clear the redirect mark too (CoD4
     /// 0x817110a, 0x8171184); CoD1 and CoD2 keep it until blocks start.
     const END_CLEARS_REDIRECT: bool = false;
+    /// The redirect goes ahead of the refusals, and a failed www transfer's blocks start at once
+    /// (CoD2 0x808fdc2); CoD4 lets a message go by first (0x816fc72).
+    const REDIRECT_FIRST: bool = false;
+    /// `svc_download`, and whether a block's number is a long.
+    const OP: u8;
+    const LONG_BLOCK: bool = false;
+    /// A message's text as the game's `MSG_WriteString` sends it.
+    fn text(s: String) -> String {
+        s
+    }
 
-    /// One block, its `svc_download` op first: its number, block 0's file
-    /// size, its bytes.
-    fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>);
     /// The refusal, `<key>\x15<name>`.
-    fn write_refusal(w: &mut MsgWriter, text: String);
-    /// The www redirect: the URL, the file's size, the flags (bit 0
-    /// `sv_wwwDlDisconnected`).
-    fn write_redirect(w: &mut MsgWriter, url: String, size: i32, flags: i32);
+    fn write_refusal(w: &mut MsgWriter, key: &str, name: &str) {
+        let text = Self::text(format!("{key}\x15{name}"));
+        DownloadMsg::Refused(text).write(w, Self::OP, Self::LONG_BLOCK);
+    }
+    /// The www redirect to `<sv_wwwBaseURL>/<name>` (UO 0x808c559, CoD2 0x808fc0c, CoD4 0x816f674).
+    fn write_redirect(w: &mut MsgWriter, base: &str, name: &str, size: i32, disconnected: bool) {
+        let url = Self::text(format!("{base}/{name}"));
+        let flags = i32::from(disconnected);
+        DownloadMsg::Redirect { url, size, flags }.write(w, Self::OP, Self::LONG_BLOCK);
+    }
 }
 
 trait Source: Read + Seek + Send {}
@@ -173,9 +199,10 @@ impl Transfer {
                 }
                 self.current = self.acked;
             }
-            let block = file.read_block(self.current)?;
+            let data = file.read_block(self.current)?;
+            let block = self.current as i32;
             let size = (self.current == 0).then(|| file.size());
-            G::write_block(w, self.current, size, block);
+            DownloadMsg::Block { block, size, data }.write(w, G::OP, G::LONG_BLOCK);
             self.current += 1;
             self.send_time = now_ms;
         }
@@ -219,75 +246,8 @@ pub struct WwwState {
     pub fallback: bool,
 }
 
-/// What a `wwwdl` subcommand does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WwwReply {
-    /// Nothing more to do.
-    None,
-    /// The transfer is over; close it.
-    Close,
-    /// Close it and resend the gamestate (`fail`, `chkfail`).
-    CloseAndGamestate,
-    /// Drop the client with this reason.
-    Drop(&'static str),
-}
-
-/// `SV_WWWDownload`: any subcommand before a redirect, an unknown one, or
-/// anything but `ack` and `bbl8r` before the ack drops the client. `client`
-/// and `download` name them in the log.
-pub fn wwwdl<G: DownloadWire>(
-    state: &mut WwwState,
-    sub: &str,
-    client: &str,
-    download: &str,
-) -> WwwReply {
-    if !state.redirected {
-        log::warn!("SV_WWWDownload: unexpected wwwdl '{sub}' for client '{client}'");
-        return WwwReply::Drop(G::UNEXPECTED);
-    }
-    let is = |s: &str| sub.eq_ignore_ascii_case(s);
-    if is("ack") {
-        if state.acked {
-            log::debug!("WARNING: dupe wwwdl ack from client '{client}'");
-        }
-        state.acked = true;
-        return WwwReply::None;
-    }
-    if is("bbl8r") {
-        return WwwReply::Drop(G::DISCONNECTED);
-    }
-    if !state.acked {
-        log::warn!("SV_WWWDownload: unexpected wwwdl '{sub}' for client '{client}'");
-        return WwwReply::Drop(G::UNEXPECTED);
-    }
-    let failed = if is("done") {
-        false
-    } else if is("chkfail") {
-        log::warn!(
-            "WARNING: client '{client}' reports that the redirect download for '{download}' \
-             had wrong checksum.\n         you should check your download redirect configuration."
-        );
-        true
-    } else if is("fail") {
-        true
-    } else {
-        log::warn!("SV_WWWDownload: unknown wwwdl subcommand '{sub}' for client '{client}'");
-        return WwwReply::Drop(G::UNEXPECTED);
-    };
-    state.acked = false;
-    if G::END_CLEARS_REDIRECT {
-        state.redirected = false;
-    }
-    if failed {
-        state.fallback = true;
-        WwwReply::CloseAndGamestate
-    } else {
-        WwwReply::Close
-    }
-}
-
-/// What a CoD2 or CoD4 `wwwdl` asks of the server once [`Download::wwwdl`]
-/// closed what it ends.
+/// What a `wwwdl` asks of the server once [`Download::wwwdl`] closed what it
+/// ends.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Www {
     None,
@@ -296,14 +256,15 @@ pub enum Www {
     Drop(&'static str),
 }
 
-/// One CoD2 or CoD4 client's transfer, kept on the client (CoD2 +0x20c68 ..
-/// +0x20e14, CoD4 +0x212a0 .. +0x21450). Each game's first write is its
-/// own `impl Download<G>`.
+/// One client's transfer, kept on the client (CoD1 +0x10a64 .., CoD2 +0x20c68 .. +0x20e14, CoD4
+/// +0x212a0 .. +0x21450).
 pub struct Download<G> {
     /// `downloadName`; empty when none.
     pub name: String,
     pub(crate) transfer: Transfer,
     pub(crate) www: WwwState,
+    /// CoD1's blocks go out over UDP; its file is open during a redirect too.
+    pub(crate) streaming: bool,
     game: PhantomData<fn() -> G>,
 }
 
@@ -313,6 +274,7 @@ impl<G> Default for Download<G> {
             name: String::new(),
             transfer: Transfer::default(),
             www: WwwState::default(),
+            streaming: false,
             game: PhantomData,
         }
     }
@@ -327,6 +289,7 @@ impl<G: DownloadWire> Download<G> {
     pub fn close(&mut self) {
         self.name.clear();
         self.transfer.close();
+        self.streaming = false;
     }
 
     /// `download <name>`: the old transfer closed, the name kept to 63
@@ -350,24 +313,92 @@ impl<G: DownloadWire> Download<G> {
         true
     }
 
-    /// `wwwdl <sub>` from the client named `client`.
+    /// `SV_WWWDownload`, `wwwdl <sub>` from the client named `client`: any subcommand before a
+    /// redirect, an unknown one, or anything but `ack` and `bbl8r` before the ack drops him.
     pub fn wwwdl(&mut self, sub: &str, client: &str) -> Www {
-        match wwwdl::<G>(&mut self.www, sub, client, &self.name) {
-            WwwReply::None => Www::None,
-            WwwReply::Close => {
-                self.close();
-                Www::None
-            }
-            WwwReply::CloseAndGamestate => {
-                self.close();
-                Www::Gamestate
-            }
-            WwwReply::Drop(why) => Www::Drop(why),
+        let is = |s: &str| sub.eq_ignore_ascii_case(s);
+        if !self.www.redirected || !(self.www.acked || is("ack") || is("bbl8r")) {
+            log::warn!("SV_WWWDownload: unexpected wwwdl '{sub}' for client '{client}'");
+            return Www::Drop(G::UNEXPECTED);
         }
+        if is("ack") {
+            if self.www.acked {
+                log::debug!("WARNING: dupe wwwdl ack from client '{client}'");
+            }
+            self.www.acked = true;
+            return Www::None;
+        }
+        if is("bbl8r") {
+            return Www::Drop(G::DISCONNECTED);
+        }
+        if is("chkfail") {
+            log::warn!(
+                "WARNING: client '{client}' reports that the redirect download for '{}' had wrong \
+                 checksum.\n         you should check your download redirect configuration.",
+                self.name
+            );
+        } else if !is("done") && !is("fail") {
+            log::warn!("SV_WWWDownload: unknown wwwdl subcommand '{sub}' for client '{client}'");
+            return Www::Drop(G::UNEXPECTED);
+        }
+        self.www.acked = false;
+        if G::END_CLEARS_REDIRECT {
+            self.www.redirected = false;
+        }
+        self.close();
+        if is("done") {
+            return Www::None;
+        }
+        self.www.fallback = true;
+        Www::Gamestate
     }
 
-    /// The blocks after the game's first write; a failed read closes the
-    /// transfer.
+    /// `SV_WriteDownloadToClient` (CoD2 0x808fdc2, CoD4 0x816f774): a refusal or, with both sides
+    /// for it, the www redirect, else up to `budget` blocks inside the window. `open` opens a
+    /// file, `None` when there is none to serve.
+    pub fn write(
+        &mut self,
+        w: &mut MsgWriter,
+        svs_ms: i32,
+        budget: u32,
+        cvars: &DownloadCvars,
+        wants_www: bool,
+        open: &dyn Fn(&str) -> Option<DownloadFile>,
+    ) {
+        if !self.active() || self.www.acked {
+            return;
+        }
+        if self.transfer.file().is_none() {
+            let www = cvars.www && wants_www;
+            if G::REDIRECT_FIRST {
+                // Only when the file opens. No stock iwd is vcod's.
+                if www
+                    && !std::mem::take(&mut self.www.fallback)
+                    && !stock_iwd(&self.name)
+                    && let Some(file) = open(&self.name)
+                {
+                    return self.redirect(w, cvars, &file);
+                }
+                self.www.redirected = false;
+            }
+            let Some(file) = self.open_checked(w, cvars, open) else {
+                return;
+            };
+            let skips = !G::REDIRECT_FIRST && www;
+            if skips && !std::mem::take(&mut self.www.fallback) {
+                return self.redirect(w, cvars, &file);
+            }
+            log::debug!("clientDownload: beginning {:?}", self.name);
+            self.www.redirected = false;
+            self.transfer.start(file);
+            if skips {
+                return;
+            }
+        }
+        self.write_blocks(w, svs_ms, budget);
+    }
+
+    /// The blocks that are due; a failed read closes the transfer.
     pub(crate) fn write_blocks(&mut self, w: &mut MsgWriter, svs_ms: i32, budget: u32) {
         if let Err(e) = self.transfer.write::<G>(w, svs_ms, budget) {
             log::warn!("clientDownload: {:?} read failed: {e}", self.name);
@@ -378,7 +409,7 @@ impl<G: DownloadWire> Download<G> {
     /// The refusals both games test on a first write, in this order: `sv_allowDownload` off
     /// (`_PURE` with `sv_pure`), a stock iwd, a file that does not open or is empty. `None`
     /// with the refusal written and the name cleared.
-    pub(crate) fn open_checked(
+    fn open_checked(
         &mut self,
         w: &mut MsgWriter,
         cvars: &DownloadCvars,
@@ -386,24 +417,20 @@ impl<G: DownloadWire> Download<G> {
     ) -> Option<DownloadFile> {
         let key = if !cvars.allow {
             log::debug!("clientDownload: {:?} download disabled", self.name);
-            if cvars.pure {
-                "EXE_AUTODL_SERVERDISABLED_PURE"
-            } else {
-                "EXE_AUTODL_SERVERDISABLED"
-            }
+            refusal::disabled(cvars.pure)
         } else if stock_iwd(&self.name) {
             log::debug!(
                 "clientDownload: {:?} cannot download IW iwd files",
                 self.name
             );
-            "EXE_CANTAUTODLGAMEPAK"
+            refusal::STOCK
         } else if let Some(file) = open(&self.name).filter(|f| !f.is_empty()) {
             return Some(file);
         } else {
             log::debug!("clientDownload: {:?} file not found on server", self.name);
-            "EXE_AUTODL_FILENOTONSERVER"
+            refusal::NOT_FOUND
         };
-        G::write_refusal(w, format!("{key}\x15{}", self.name));
+        G::write_refusal(w, key, &self.name);
         self.name.clear();
         None
     }
@@ -411,23 +438,18 @@ impl<G: DownloadWire> Download<G> {
     /// `SV_WWWRedirectClient` (CoD2 0x808fc0c, CoD4 0x816f674):
     /// `<sv_wwwBaseURL>/<name>`, `file`'s size and the disconnected flag,
     /// then the name cleared.
-    pub(crate) fn redirect(
-        &mut self,
-        w: &mut MsgWriter,
-        cvars: &DownloadCvars,
-        file: &DownloadFile,
-    ) {
-        let url = format!("{}/{}", cvars.www_base_url, self.name);
-        log::debug!("Redirecting client to {url}");
+    fn redirect(&mut self, w: &mut MsgWriter, cvars: &DownloadCvars, file: &DownloadFile) {
+        log::debug!("Redirecting client to {}/{}", cvars.www_base_url, self.name);
         self.www.redirected = true;
-        G::write_redirect(w, url, file.size(), i32::from(cvars.www_disconnected));
+        let (base, disconnected) = (&cvars.www_base_url, cvars.www_disconnected);
+        G::write_redirect(w, base, &self.name, file.size(), disconnected);
         self.name.clear();
     }
 }
 
 /// Whether `name` opens a stock iwd. Retail's own `FS_iwIwd` test gets the `.iwd` too and lets
 /// `main/iw_00.iwd` pass (cod2-protocol.md 11.5).
-pub(crate) fn stock_iwd(name: &str) -> bool {
+fn stock_iwd(name: &str) -> bool {
     let rel = vcod_common::game_dir::confined_rel_path(name.trim_start_matches(['/', '\\']));
     rel.is_some_and(|rel| {
         let name = rel.to_string_lossy().to_ascii_lowercase();
@@ -449,9 +471,9 @@ pub struct DownloadCvars {
     pub www_disconnected: bool,
 }
 
-/// CoD2's and CoD4's blocks a message: the rate over one snapshot interval
-/// in 2 KiB units, rounded up past a whole one; 1 at rate 0 (CoD2
-/// 0x808fdc2, CoD4 0x816fa21..0x816fa93).
+/// The blocks a message: the rate over one snapshot interval in 2 KiB units,
+/// rounded up past a whole one; 1 at rate 0 (CoD1 0x8086290, CoD2 0x808fdc2,
+/// CoD4 0x816fa21..0x816fa93).
 pub fn blocks_per_message(rate: i32, snapshot_msec: i32) -> u32 {
     if rate == 0 {
         return 1;
@@ -464,40 +486,25 @@ mod tests {
     use super::*;
     use vcod_common::net::msg::MsgReader;
 
-    /// A wire whose blocks read back as `(block, size, len)` triples.
     struct Plain;
 
     impl DownloadWire for Plain {
         const UNEXPECTED: &'static str = "unexpected";
         const DISCONNECTED: &'static str = "disconnected";
-        fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>) {
-            w.write_long(block as i32);
-            w.write_long(size.unwrap_or(-1));
-            w.write_short(data.len() as i16);
-            for b in data {
-                w.write_byte(b);
-            }
-        }
-        fn write_refusal(_: &mut MsgWriter, _: String) {}
-        fn write_redirect(_: &mut MsgWriter, _: String, _: i32, _: i32) {}
+        const OP: u8 = 5;
     }
 
-    fn blocks(w: MsgWriter) -> Vec<(i32, i32, usize)> {
-        let ops = w.into_ops();
-        let mut r = MsgReader::from_plain(ops);
+    fn blocks(w: MsgWriter) -> Vec<i32> {
+        let mut r = MsgReader::from_plain(w.into_ops());
         let mut out = Vec::new();
-        loop {
-            let block = r.read_long();
-            if r.is_overflowed() {
-                return out;
+        while r.read_byte() == Plain::OP && !r.is_overflowed() {
+            let block = i32::from(r.read_short());
+            match DownloadMsg::read(&mut r, block, false) {
+                DownloadMsg::Block { block, .. } => out.push(block),
+                m => panic!("{m:?}"),
             }
-            let size = r.read_long();
-            let len = r.read_short() as usize;
-            (0..len).for_each(|_| {
-                r.read_byte();
-            });
-            out.push((block, size, len));
         }
+        out
     }
 
     fn started(len: usize) -> Transfer {
@@ -517,13 +524,12 @@ mod tests {
         assert!(blocks(w).is_empty(), "nothing acked yet");
         let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1001, 2).unwrap();
-        let again: Vec<i32> = blocks(w).iter().map(|b| b.0).collect();
-        assert_eq!(again, [0, 1]);
+        assert_eq!(blocks(w), [0, 1]);
         assert_eq!(t.next_dl(5, 1001), NextDl::Broken, "out of order");
         t.retransmit(0);
         let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1002, 1).unwrap();
-        assert_eq!(blocks(w)[0].0, 0, "retransdl rewinds to the due block");
+        assert_eq!(blocks(w), [0], "retransdl rewinds to the due block");
     }
 
     #[test]
@@ -533,8 +539,7 @@ mod tests {
         t.write::<Plain>(&mut MsgWriter::new(), t0, 20).unwrap();
         let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, t0.wrapping_add(1500), 2).unwrap();
-        let again: Vec<i32> = blocks(w).iter().map(|b| b.0).collect();
-        assert_eq!(again, [0, 1]);
+        assert_eq!(blocks(w), [0, 1]);
     }
 
     #[test]
@@ -568,27 +573,24 @@ mod tests {
 
     #[test]
     fn wwwdl_out_of_turn_drops_the_client() {
-        let unexpected = WwwReply::Drop(Plain::UNEXPECTED);
-        let mut state = WwwState::default();
-        let www = |state: &mut WwwState, sub| wwwdl::<Plain>(state, sub, "c", "f");
-        assert_eq!(www(&mut state, "ack"), unexpected, "no redirect yet");
-        state.redirected = true;
-        assert_eq!(www(&mut state, "done"), unexpected, "before the ack");
-        assert_eq!(
-            www(&mut state, "bbl8r"),
-            WwwReply::Drop(Plain::DISCONNECTED)
-        );
-        state.acked = true;
-        assert_eq!(www(&mut state, "what"), unexpected, "unknown");
-        assert_eq!(www(&mut state, "ACK"), WwwReply::None);
-        assert_eq!(www(&mut state, "chkfail"), WwwReply::CloseAndGamestate);
-        assert!(state.fallback && !state.acked && state.redirected);
+        let unexpected = || Www::Drop(Plain::UNEXPECTED);
+        let mut d = Download::<Plain>::default();
+        assert_eq!(d.wwwdl("ack", "c"), unexpected(), "no redirect yet");
+        d.www.redirected = true;
+        assert_eq!(d.wwwdl("done", "c"), unexpected(), "before the ack");
+        assert_eq!(d.wwwdl("bbl8r", "c"), Www::Drop(Plain::DISCONNECTED));
+        d.www.acked = true;
+        assert_eq!(d.wwwdl("what", "c"), unexpected(), "unknown");
+        assert_eq!(d.wwwdl("ACK", "c"), Www::None);
+        assert_eq!(d.wwwdl("chkfail", "c"), Www::Gamestate);
+        assert!(d.www.fallback && !d.www.acked && d.www.redirected);
     }
 
     #[test]
     fn blocks_per_message_rounds_past_a_whole_block() {
         assert_eq!(blocks_per_message(25000, 50), 1);
         assert_eq!(blocks_per_message(90000, 33), 2);
+        assert_eq!(blocks_per_message(99999, 50), 3);
         assert_eq!(blocks_per_message(0, 50), 1);
     }
 }

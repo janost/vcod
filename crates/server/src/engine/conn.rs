@@ -1,8 +1,9 @@
 //! What CoD2's and CoD4's servers do alike between a datagram and the level,
-//! over their [`Conn`] slots (cod2-protocol.md 2, 3.4, 17; cod4-handshake.md 3,
-//! 15): packet acceptance, commands, moves, drops and timeouts, message pacing
-//! and fragments, snapshot deltas, the connectionless requests up to
-//! `ClientConnect`, the console queue and voice. What differs is a [`ConnGame`] hook. CoD1's server keeps its own.
+//! over their [`Conn`] slots (cod2-protocol.md 2, 3.4, 17; cod4-handshake.md
+//! 3, 15): packet acceptance, commands, moves, drops and timeouts, message
+//! pacing and fragments, snapshot deltas, the connectionless requests up to
+//! `ClientConnect`, the console queue and voice. What differs is a
+//! [`ConnGame`] hook. CoD1's server keeps its own.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;

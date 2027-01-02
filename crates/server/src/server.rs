@@ -374,7 +374,7 @@ struct FollowFrame {
 }
 
 /// [`Server::download_opener`]'s file reader.
-type Opener = dyn Fn(&str) -> Result<crate::download::DownloadFile, crate::download::Refusal>;
+type Opener = dyn Fn(&str) -> Result<crate::download::DownloadFile, &'static str>;
 
 /// What CoD1's `SV_SendClientMessages` builds once for every client's
 /// snapshot ([`Server::snapshots_begin`]).

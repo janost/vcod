@@ -1180,9 +1180,9 @@ and of 1.5 and UO `CoDMP.exe` / `CoDUOMP.exe`, and live runs on loopback
   `sv_wwwDlDisconnected` are read per message. A client whose userinfo
   `cl_wwwDownload` is non-zero gets the redirect on every message until
   `wwwdl ack`, then nothing until `done`, `fail` or `chkfail`
-  (`download::ServerDownload::write`, `download::wwwdl`).
+  (`Download::write_cod1`, `Download::wwwdl`).
 - The message is retail's byte for byte: the three fixtures above come out of
-  `ServerDownload::write` unchanged (gate
+  `Download::write_cod1` unchanged (gate
   `the_redirect_is_retails_byte_for_byte`).
 - `fail` and `chkfail` resend the gamestate. The `chkfail` warning prints `''`
   for the pak on protocol 6 and its name on 22, as each retail server does.

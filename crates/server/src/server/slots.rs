@@ -19,22 +19,17 @@ pub(super) fn write_pending_commands(w: &mut MsgWriter, nc: &ServerNetchan, from
 
 /// `SV_WriteDownloadToClient`'s blocks for `c`'s transfer, if it has one:
 /// as many as the rate carries in a snapshot interval, or the www redirect.
-/// A refusal ends it.
 pub(super) fn write_download(
     c: &mut Client,
     w: &mut MsgWriter,
     now: i32,
     rate: i32,
-    open: &impl Fn(&str) -> Result<crate::download::DownloadFile, crate::download::Refusal>,
+    open: &impl Fn(&str) -> Result<crate::download::DownloadFile, &'static str>,
     www: Option<&crate::download::WwwConfig>,
 ) {
-    let budget = crate::download::blocks_per_message(rate, c.snapshot_msec());
+    let budget = crate::engine::download::blocks_per_message(rate, c.snapshot_msec());
     let wants_www = c.wants_www();
-    if let Some(dl) = c.download.as_mut()
-        && !dl.write(w, now, budget, open, www, wants_www, &mut c.www)
-    {
-        c.download = None;
-    }
+    c.download.write_cod1(w, now, budget, open, www, wants_www);
 }
 
 /// A zombie's message (`SV_SendClientSnapshot` 0x808f844; handshake doc, "Zombie slots"):
@@ -174,6 +169,7 @@ impl Server {
         if v15 {
             own = self.client_disconnect(slot);
         }
+        c.download.close();
         // The first slot with the client's address (0x8085cf4).
         if !c.is_bot() {
             self.core.challenges.release(c.link.addr);
@@ -297,8 +293,7 @@ impl Server {
     /// `server.cfg` (cod11-server-handshake.md, "Serving a download"). A stock pak is refused.
     pub(super) fn download_opener(
         &self,
-    ) -> impl Fn(&str) -> Result<crate::download::DownloadFile, crate::download::Refusal> + use<>
-    {
+    ) -> impl Fn(&str) -> Result<crate::download::DownloadFile, &'static str> + use<> {
         let allow = self
             .level_cvar("sv_allowDownload")
             .is_none_or(|v| vcod_common::text::atoi(&v) != 0);
@@ -306,7 +301,7 @@ impl Server {
         let fs = self.game.fs.clone();
         let transport = &self.game.proto.transport;
         move |name: &str| {
-            use crate::download::Refusal;
+            use crate::engine::download::refusal;
             use vcod_common::net::download::is_stock_pak;
             let stem = name.strip_suffix(".pk3").unwrap_or(name);
             let pak = fs.as_deref().and_then(|fs| {
@@ -314,14 +309,14 @@ impl Server {
                     .find(|p| p.qualified_name().eq_ignore_ascii_case(stem))
             });
             if pak.is_some_and(|p| is_stock_pak(&p.qualified_name(), transport)) {
-                return Err(Refusal::Stock);
+                return Err(refusal::STOCK);
             }
             if !allow {
-                return Err(Refusal::Disabled { pure });
+                return Err(refusal::disabled(pure));
             }
             pak.and_then(|p| crate::download::DownloadFile::open(&p.path))
                 .filter(|f| !f.is_empty())
-                .ok_or(Refusal::NotFound)
+                .ok_or(refusal::NOT_FOUND)
         }
     }
 
@@ -566,16 +561,13 @@ mod tests {
 
     #[test]
     fn a_levels_sv_allowdownload_reads_as_a_number() {
-        use crate::download::Refusal;
+        use crate::engine::download::refusal;
         let mut sv = Server::new(cfg(), Instant::now());
         install_script(
             &mut sv,
             crate::game::script::ScriptRuntime::for_test("main() {}"),
         );
-        for (value, refusal) in [
-            ("1.0", Refusal::NotFound),
-            ("0", Refusal::Disabled { pure: false }),
-        ] {
+        for (value, refusal) in [("1.0", refusal::NOT_FOUND), ("0", refusal::disabled(false))] {
             let cvars = &mut sv.game.module.script.as_mut().unwrap().host.cvars;
             cvars.set("sv_allowDownload", value);
             let got = sv.download_opener()("main/none").err();
@@ -585,7 +577,7 @@ mod tests {
 
     #[test]
     fn a_stock_pak_is_refused_and_any_other_served() {
-        use crate::download::Refusal;
+        use crate::engine::download::refusal;
         use vcod_common::pk3::Pk3Fs;
         let root = tempfile::tempdir().unwrap();
         for pak in ["main/pak0", "main/zzz", "main/pak9", "mymod/pak0"] {
@@ -596,10 +588,10 @@ mod tests {
         let (main, mymod) = (root.path().join("main"), root.path().join("mymod"));
         let fs = Rc::new(Pk3Fs::open_search(&main, Some(&mymod), None, false).unwrap());
         for (proto, name, want) in [
-            (&PROTOCOL_V1, "main/pak0.pk3", Some(Refusal::Stock)),
-            (&PROTOCOL_V1, "Main/PAK0", Some(Refusal::Stock)),
+            (&PROTOCOL_V1, "main/pak0.pk3", Some(refusal::STOCK)),
+            (&PROTOCOL_V1, "Main/PAK0", Some(refusal::STOCK)),
             (&PROTOCOL_V1, "main/pak9.pk3", None),
-            (&PROTOCOL_V6, "main/pak9.pk3", Some(Refusal::Stock)),
+            (&PROTOCOL_V6, "main/pak9.pk3", Some(refusal::STOCK)),
             (&PROTOCOL_V1, "main/zzz.pk3", None),
             (&PROTOCOL_V1, "mymod/pak0.pk3", None),
         ] {
