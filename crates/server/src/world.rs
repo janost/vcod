@@ -111,37 +111,9 @@ fn box_dist_sq(lo: [f32; 3], hi: [f32; 3], p: [f32; 3]) -> f32 {
         .sum()
 }
 
-/// `SV_inSnapshot` (cod_lnxded 0x8087b90, 1.5b 0x808d5d2, UO 0x808e3a9; cod11-hud-protocol.md 9,
-/// "Compass friendlies"). `broadcast` reads as seen. An entity touching no cluster is seen on 1.1;
+/// `SV_inSnapshot` past the broadcast flag (cod_lnxded 0x8087b90, 1.5b 0x808d5d2, UO 0x808e3a9;
+/// cod11-hud-protocol.md 9, "Compass friendlies"). 1.1 (`v1`) sees an entity touching no cluster;
 /// 1.5 and UO test the areas first, count it as not seen, and add the fog.
-pub fn in_snapshot(
-    vis: &mapworld::Visibility,
-    eye: [f32; 3],
-    e: &EntityState,
-    broadcast: bool,
-    time: i32,
-    p: &Cod1Wire,
-    fog: Option<f32>,
-) -> bool {
-    broadcast || link_in_snapshot(vis, eye, &entity_link(vis, e, time, p), p.is_v1(), fog)
-}
-
-/// [`in_snapshot`]'s test past the broadcast flag, on a link the caller
-/// placed ([`link_at`]). `v1` is 1.1's rule for an entity touching no
-/// cluster.
-pub fn link_in_snapshot(
-    vis: &mapworld::Visibility,
-    eye: [f32; 3],
-    link: &EntityLink,
-    v1: bool,
-    fog: Option<f32>,
-) -> bool {
-    link_in_view(vis, || Viewer::at(vis, eye), link, v1, fog)
-}
-
-/// [`link_in_snapshot`] with the viewer from `viewer`, which runs only when
-/// the link has a cluster to test, so a caller testing many links from one
-/// eye can place it once.
 pub fn link_in_view(
     vis: &mapworld::Visibility,
     viewer: impl FnOnce() -> Viewer,
