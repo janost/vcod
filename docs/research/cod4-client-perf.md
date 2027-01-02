@@ -340,8 +340,9 @@ times the branches of the split t9 path, whose split stages hold no
 the prepass keeps one vertex stage and its `@invariant` depths. The load
 compiles every key before the first frame, on eight threads.
 
-`lit_pipeline_register_census` (ignored) builds each path behind a
-`LIT_REGS` line for a driver that prints shader statistics.
+`lit_pipeline_register_census` (ignored, `renderer/cod2/tests.rs` at
+090800851) built each path behind a `LIT_REGS` line for a driver that prints
+shader statistics.
 RADV does without a card under `VK_DRIVER_FILES=<radeon_icd.json>
 RADV_FORCE_FAMILY=navi21 RADV_DEBUG=shaderstats`.
 `VCOD_LIT_SPLIT=0` at load keeps the one shader.
@@ -880,8 +881,8 @@ evening on the 4080 ran at half the later ones' rate: leave it out. VERIFIED
   `subgroupBroadcastFirst` would end it only if a pixel wave never holds two
   draws of one multi-draw, which is not known. INFERRED (the ISA).
 - `lit_pipeline_register_census` and `table_pipeline_register_census`
-  (`renderer/cod2.rs`, ignored) build the pipelines one group at a time
-  behind a `LIT_REGS` line.
+  (`renderer/cod2/tests.rs` at 090800851, ignored) built the pipelines one
+  group at a time behind a `LIT_REGS` line.
 - `push_world_records` copies a brush model's whole span of records, though
   a draw reads only its own batches' rows: at most 34 KiB and 38 us a load
   over the stock maps.

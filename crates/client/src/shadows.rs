@@ -1902,8 +1902,6 @@ mod tests {
         let whole = SunKeep {
             lit: 0.5,
             shadowed: 0.3,
-            lit_n: 100,
-            shadowed_n: 100,
         };
         // 4 x 3 cells from cell (-2, 5); known: (-1, 5) 0.4, (1, 7) 0.1
         let mut keeps = vec![None; 12];

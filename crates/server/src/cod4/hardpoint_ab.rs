@@ -16,7 +16,7 @@ use super::*;
 use crate::game::cod4::vehicle::{ET_HELICOPTER, ET_PLANE};
 
 /// The run's `srand` seed (`G_InitGame`), recovered off the probe's
-/// challenge by `wire_ab::recover_game_seed` (cod4-combat.md 10.9).
+/// challenge (cod4-combat.md 10.9).
 const SEED: u32 = 1_936_999_990;
 
 /// The probe gsc's directory, read over the zones' scripts.

@@ -1477,7 +1477,7 @@ Addresses are `iw3mp.exe` 1.7.
   --script idle --goto "207 2380 296"` (with `--auth 127.0.0.2`), a
   second later `--name shooter --qport 4022 --secs 25 --team axis
   --script shoot --aim-z 75 --goto "207 2250 296"`. The run's seed came
-  off the two challenges (`wire_ab::recover_game_seed`).
+  off the two challenges (cod4-combat.md 10.9).
 
 ## 13. The effect and weapon sets' colour
 

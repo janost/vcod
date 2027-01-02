@@ -557,7 +557,7 @@ it reads are labelled; the design is not a claim about retail.
   samples through the brushes, 30-950 ms on the measuring machine), and on
   a map it fails on.
 - VERIFIED, vcod measurement (`static_light::sun_keep`, the ignored test
-  `stock_sun_keep`): the lightmap texel under the centroid of every
+  `stock_sun_keep`, both at 090800851): the lightmap texel under the centroid of every
   lightmapped triangle facing within 18 degrees of straight up, kept when
   a point trace (mask 0x2001, the light cache's) 1 unit above it reaches
   the sky straight up, split by whether one towards the sun does; median
@@ -589,7 +589,7 @@ it reads are labelled; the design is not a claim about retail.
   INFERRED: the compiler weighs the sun against the sky by rules section
   3's keys do not show.
 - VERIFIED, vcod measurement (ignored test
-  `static_light::tests::regional_sun_keep`, same samples and traces, props
+  `static_light::tests::regional_sun_keep` at 090800851, same samples and traces, props
   in): the keep per 1024-unit square, for squares with at least 32 samples
   on each side (`RegionKeep::MIN_SAMPLES`), against the whole map's. The
   halves column splits each square's samples (alternate samples, at least

@@ -2555,8 +2555,10 @@ fire) reaches it rests on the callback's test alone. INFERRED. The name of
 disassembly, the `g36c_gl`'s one alt draw).
 
 Seed recovery: `G_InitGame` creates the run's `games_mp.log` in the same
-millisecond, and the challenges pin the seed within a search
-(`cod4::wire_ab::recover_game_seed`): walk run 1803421502 (challenges at
+millisecond, and the challenges pin the seed within a search: seed glibc's
+`rand` with each millisecond around the file's time and keep the one where
+every captured challenge is `(d[k] << 16) ^ d[k+1] ^ t` of its first 65 draws
+`d`, `k` under 64 and `t` (`svs.time`) under 2^18: walk run 1803421502 (challenges at
 draws 19 and 21, `svs.time` 41200 and 42200), kill run 1807258603 (17 and
 19, 40300 and 41300). The walk's draw 116 is the frag's spin,
 `G_flrand(320, 800)` of 0.0492 and `G_flrand(180, 540)` of 0.2158 against
@@ -2868,7 +2870,7 @@ war +set sv_pure 0 +devmap mp_crash`, and two `cod4_probe`s 35 and 36 s
 after the start: `target` (allies, `--goto "207 2291 296"`) and `shooter`
 (axis, `--goto "123 2110 300"`), the scripts and extra `+set`s on each
 `Pair`. The seeds came off the two challenges
-(`wire_ab::recover_game_seed`, 10.9). Ours replays both probes in process
+(10.9). Ours replays both probes in process
 on retail's clock, seed and spawn spots, a frame's two packets in the
 order retail received them, and compares every playerstate
 word, health, ammo and every entity by number, both clients, snapshot by
