@@ -436,6 +436,16 @@ does the same, so the explode plays.
   the normal. The frame is 0x4a5d30's by the run bits (9.1), written to the
   draw state at +0x10 (0x4992a8). The element's angles are not read, its
   rotation turns the sprite in its plane. vcod: `fx::sim::Lay::In`.
+  So under run bits 0x80 it turns with its tag. VERIFIED (films of one demo on
+  the 1.7 server: `misc/ui_flagbase_gold` on four `tag_origin` models at yaw 100,
+  145 and 190 and at pitch -60, each then turned by 90 degrees in 2 s, and
+  `fire/jet_afterburner` on a jet at yaw 100 from behind and from the side).
+- **One side only.** 1.7 draws an oriented sprite from the side its axis 0 points
+  to: in that film the rings that face away are not there, and two of them come
+  into view as their tags turn them past the eye. VERIFIED (the film). The
+  emissive state of every sprite, tail, trail and cloud visual in `common_mp`'s
+  effects (995) culls back faces (`GFXS0_CULL_BACK`, 0x8000). VERIFIED (a scratch
+  walk of the zone). vcod's effect pass culls nothing.
 - **The image stands upright.** VERIFIED (the instructions). 0x496ef0 turns the
   two axes it is given, `x` and `y`, to `A = x cos + y sin` and `B = x sin - y
   cos` (the `fchs` at 0x49706f), so B points down. Its corners are `-A + B`, `-A
@@ -510,8 +520,10 @@ instructions) at the addresses they name, or carry their own label:
   left up x forward (0x55fa30); else left is `(0, 0, 1)` x forward, or
   `(0, 1, 0)` x forward where `|forward.z|` is 0.999 or more (the double
   at 0x70b270), normalized, and up forward x left (0x4a5e55..0x4a5eac).
-  That `+0x28` is the effect's frame at its spawn and `+0x44` its frame
-  now is INFERRED.
+  `+0x28` is the effect's frame at its spawn: nothing but the spawn writes it
+  (0x4a13db..0x4a13ef). `+0x44` is its frame now: each update of an effect on a
+  tag (0x4a4ff0, called at 0x4a50d9 and 0x4a518d) stores the tag's origin and
+  axes there (0x4a506e..0x4a508a).
 - The element's byte at `+2` is 255 at the spawn (0x4a2763). The update
   0x4a4a00 sets it once, while it is 255, when the element's position
   held over the update (0x432740, an exact compare; with flags 0x100 only
@@ -862,13 +874,11 @@ bit in the effect's frame; with 0x4a2d50's normalized quaternion
 VERIFIED (the run, ours).
 
 So only a moving effect's 0x80 bodies would see it move: they take its
-frame at the update (+0x44), the others the one it started in. That
-+0x44 is the frame at the update, as its use as the lerp's end says, is
-INFERRED (its writer is not read). vcod keeps the frame the effect
-started in (`EffectFrame`) for all three: of the stock physics effects
-only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
-`playfxontag` on each bomb), and theirs are one-shot 0x40 elements
-(9.1.1.4).
+frame at the update (+0x44, 9.1), the others the one it started in. vcod
+keeps the frame the effect started in (`EffectFrame`) for all three: of
+the stock physics effects only the cluster bombs' play on a moving tag
+(`_hardpoints.gsc`'s `playfxontag` on each bomb), and theirs are
+one-shot 0x40 elements (9.1.1.4).
 
 ## 10. The weapon's tags
 
