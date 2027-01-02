@@ -446,10 +446,11 @@ fn trace_args(cx: &Cx, args: &[Value]) -> Result<(Vec3, Vec3, bool, Option<EntId
 fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (start, end, characters, ignore) = trace_args(cx, args)?;
     let mut hit = super::combat::bullet_hit(host, cx, start, end, false, ignore).0;
+    let limit = |hit: &Hit| hit.map_or(1.0, |h| h.0);
     if characters {
-        let limit = hit.map_or(1.0, |h| h.0);
-        hit = player_hit(host, start, end, ignore, limit).or(hit);
+        hit = player_hit(host, start, end, ignore, limit(&hit)).or(hit);
     }
+    hit = corpse_hit(host, start, end, ignore, limit(&hit)).or(hit);
     let (fraction, normal, entity, surface) = match hit {
         Some((fraction, normal, entity, flags)) => {
             let material = (flags & clipmap::SURF_MATERIAL_MASK) >> 20;
@@ -464,29 +465,51 @@ fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     ))
 }
 
-/// The player a script's trace meets before `limit`: his box's capsule, not his bones, and no
-/// surface (cod2-combat.md 9.7). One in noclip or ufo, or killed this frame, has no contents.
-fn player_hit(
+/// A trace's contact: the fraction, the normal, the entity and the surface flags.
+type Hit = Option<(f32, Vec3, Option<EntId>, u32)>;
+
+/// The player a script's trace meets before `limit`. One in noclip or ufo, or killed this frame,
+/// has no contents.
+fn player_hit(host: &GameHost, start: Vec3, end: Vec3, ignore: Option<EntId>, limit: f32) -> Hit {
+    let clients = host.cod2().clients.iter().enumerate();
+    let players = clients.filter_map(|(slot, c)| {
+        let b = c.body.filter(|_| !c.noclip && !c.ufo)?;
+        (!host.clients[slot].vitals.dead).then_some((slot as u32, b.origin, b.mins, b.maxs))
+    });
+    capsule_hit(host, players, start, end, ignore, limit)
+}
+
+/// The corpse a bullet mask's trace meets before `limit`, with or without `hitCharacters`: a clone's
+/// contents 0x4002000 share the masks' 0x2000 until `BodyEnd` (cod2-combat.md 6.2.1).
+pub(crate) fn corpse_hit(
     host: &GameHost,
     start: Vec3,
     end: Vec3,
     ignore: Option<EntId>,
+    limit: f32,
+) -> Hit {
+    let corpses = host.bodies.fresh_corpses();
+    let corpses = corpses.map(|(n, c)| (n, c.origin, crate::game::corpse::MINS, c.maxs));
+    capsule_hit(host, corpses, start, end, ignore, limit)
+}
+
+/// The nearest of `bodies` (number, origin, mins, maxs) before `limit`: each its box's capsule, not
+/// its bones, and no surface (cod2-combat.md 9.7).
+fn capsule_hit(
+    host: &GameHost,
+    bodies: impl Iterator<Item = (u32, Vec3, Vec3, Vec3)>,
+    start: Vec3,
+    end: Vec3,
+    ignore: Option<EntId>,
     mut limit: f32,
-) -> Option<(f32, Vec3, Option<EntId>, u32)> {
+) -> Hit {
     let mut hit = None;
-    for (slot, c) in host.cod2().clients.iter().enumerate() {
-        let Some(b) = c.body.filter(|_| !c.noclip && !c.ufo) else {
-            continue;
-        };
-        let entity = slot as u32;
-        if ignore.is_some_and(|i| i.0 == entity) || host.clients[slot].vitals.dead {
-            continue;
-        }
+    for (entity, origin, mins, maxs) in bodies.filter(|b| ignore.is_none_or(|i| i.0 != b.0)) {
         let body = vcod_common::movetrace::Body {
             entity,
-            origin: b.origin,
-            mins: b.mins,
-            maxs: b.maxs,
+            origin,
+            mins,
+            maxs,
             contents: clipmap::CONTENTS_BODY,
             capsule: true,
         };

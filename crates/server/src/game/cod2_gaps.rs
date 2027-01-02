@@ -901,3 +901,34 @@ fn a_hudelem_names_a_player_a_map_and_a_gametype() {
     assert_eq!(host.configstrings[20], "sd");
     assert_no_script_errors(&mut f);
 }
+
+/// Retail's `toujane-corpse-trace.txt` (cod2-combat.md 6.2.1).
+#[test]
+fn script_traces_stop_on_a_fresh_corpse_as_retails() {
+    const GSC: &str = include_str!("../../../cod2/tests/fixtures/bodies/probe_corpse_trace.gsc");
+    const TAKE: &str = include_str!("../../../cod2/tests/fixtures/bodies/toujane-corpse-trace.txt");
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.level.rt.install_for_test(&format!(
+        "{}\nstands() {{ self setOrigin((-440, 1840, 146.125)); wait 0.5; self probe(); }}\n",
+        // Past the gametype's own functions, which `dm` has too.
+        &GSC[GSC.find("probe()\n{").unwrap()..]
+    ));
+    let ent = f.level.rt.client_entity(0).unwrap();
+    f.level.rt.start_thread_for_test(ent, "stands");
+    f.frames(140);
+    let rows = |l: &str| l.starts_with("PROBE");
+    let log = f.level.rt.script_log();
+    let ours: Vec<&str> = log
+        .iter()
+        .map(|l| l.trim_end())
+        .filter(|l| rows(l))
+        .collect();
+    let retail: Vec<&str> = TAKE.lines().filter(|l| rows(l)).collect();
+    assert_eq!((ours.len(), retail.len()), (73, 73));
+    let off = ours.iter().zip(&retail).filter(|(a, r)| a != r);
+    let off: Vec<String> = off.map(|(a, r)| format!("ours {a}\nretail {r}")).collect();
+    assert!(off.is_empty(), "{} off:\n{}", off.len(), off.join("\n"));
+    assert_no_script_errors(&mut f);
+}
