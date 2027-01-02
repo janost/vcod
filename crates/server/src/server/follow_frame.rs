@@ -38,7 +38,7 @@ pub(super) fn follow_end_frame(
     match session.state {
         follow::SessionState::Playing | follow::SessionState::Dead => {
             let c = clients[slot].as_mut().unwrap();
-            let cmd_angles = c.last_cmd.angles;
+            let cmd_angles = c.gamestate.last_cmd.angles;
             let sim = c.sim.as_mut().unwrap();
             // The playerstate is still a copy, its `clientNum` another
             // client's: `ClientSpawn` at its feet and yaw (0x40f82).
@@ -46,7 +46,7 @@ pub(super) fn follow_end_frame(
                 let playing = session.state == follow::SessionState::Playing;
                 let world = collision.map(vcod_common::movetrace::MoveWorld::bare);
                 sim.spawn_from_copy(&copied, playing, cmd_angles, world);
-                c.last_processed_st = now;
+                c.level.last_processed_st = now;
                 rt.engine_client_spawn(slot, copied.origin, copied.angles[1]);
             }
             sim.own_view = true;

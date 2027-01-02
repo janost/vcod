@@ -92,25 +92,12 @@ pub enum Pure {
     Unpure,
 }
 
-pub struct Client {
-    /// The connection half both servers keep alike (`engine::slot`).
-    pub link: Link<Snapshot>,
-    pub pure: Pure,
-    /// The pak being sent, from `download` until it ends.
-    pub download: crate::download::Download,
-    pub name: String,
-    pub state: ClientState,
-    /// `gamestateMessageNum`, -1 until a gamestate has gone out.
-    pub gamestate_message_num: i64,
-    pub last_packet: Instant,
-    pub last_connect: Instant,
-    /// Each ring slot's type beside `netchan.reliable`: true for
-    /// [`CmdKind::Reliable`] ([`crate::engine::commands::queue`]).
-    pub reliable_kept: [bool; MAX_RELIABLE_COMMANDS],
-    pub message_ack: i32,
-    /// `deltaMessage`: the acked message the next snapshot deltas from, set
-    /// by each move op, -1 after a `clc_moveNoDelta` or a gamestate.
-    pub delta_message: i32,
+/// What a level's start ends beside the [`ClientSim`], a `map_restart`'s too
+/// (cod11-map-cycle.md 3 step 22, 4 step 9): replaced whole.
+pub struct ClientLevel {
+    /// Frames sent to this client, by message number `% SV_PACKET_BACKUP`; the
+    /// delta base for a later frame is picked from here.
+    pub frames: Vec<Option<Snapshot>>,
     /// The serverTime of the last usercmd the sim consumed; cmd-to-cmd
     /// deltas drive the pmove dt, retail-style.
     pub last_processed_st: i32,
@@ -122,18 +109,66 @@ pub struct Client {
     /// flooded client cannot build unbounded latency.
     pub pending: Vec<QueuedCmd>,
     /// The [`PacketCommand`]s this client sent, each with the packet it
-    /// came in, in arrival order. Filled through [`Self::queue_command`].
+    /// came in, in arrival order. Filled through [`Client::queue_command`].
     pub commands_at: VecDeque<(u64, PacketCommand)>,
-    /// UO's `fdc <entnum>` (`Cmd_FlameDamageClient_f`, game.mp.uo 0x4ee2c):
-    /// whose flame the client says it stands in and the `level.time` it
-    /// said so.
-    pub flame: Option<(u32, i32)>,
+}
+
+impl Default for ClientLevel {
+    fn default() -> Self {
+        ClientLevel {
+            frames: vec![None; SV_PACKET_BACKUP],
+            last_processed_st: 0,
+            last_usercmd_st: 0,
+            pending: Vec::new(),
+            commands_at: VecDeque::new(),
+        }
+    }
+}
+
+/// The gamestate last sent and what it starts anew, replaced whole when the next goes out or is
+/// due. A `map_restart` sends none and leaves it.
+pub struct SentGamestate {
+    /// `gamestateMessageNum`; at -1 the client's next message pulls a
+    /// gamestate (cod11-map-cycle.md 3.1).
+    pub message: i64,
+    /// `deltaMessage`: the acked message the next snapshot deltas from, set
+    /// by each move op, -1 after a `clc_moveNoDelta`.
+    pub delta_message: i32,
     /// The last usercmd successfully decoded from this message stream; the
     /// delta base for the next clc_move (`cl->lastUsercmd`). Omitted fields
     /// decode against it, so it commits only after a whole message parses.
     pub last_cmd: UserCmd,
-    /// Set once the client enters the world.
+}
+
+impl SentGamestate {
+    pub fn new(message: i64) -> Self {
+        SentGamestate {
+            message,
+            delta_message: -1,
+            last_cmd: NULL_USERCMD,
+        }
+    }
+}
+
+pub struct Client {
+    /// The connection half both servers keep alike (`engine::slot`).
+    pub link: Link,
+    pub gamestate: SentGamestate,
+    pub level: ClientLevel,
+    /// Set once the client enters the world. What one life ends is in it.
     pub sim: Option<ClientSim>,
+    /// A new level keeps it: only a `cp` or a `vdr` writes it.
+    pub pure: Pure,
+    /// The pak being sent, from `download` until it ends.
+    pub download: crate::download::Download,
+    pub name: String,
+    pub state: ClientState,
+    pub last_packet: Instant,
+    pub last_connect: Instant,
+    /// Each ring slot's type beside `netchan.reliable`: true for
+    /// [`CmdKind::Reliable`] ([`crate::engine::commands::queue`]).
+    pub reliable_kept: [bool; MAX_RELIABLE_COMMANDS],
+    pub message_ack: i32,
     /// A server-side bot's netadr port, `None` for a socket client. `SV_AddTestClient`
     /// (0x80875cf) connects a bot from a type-0 address, which `status` prints IPX-style and
     /// `Sys_IsLANAddress` does not count as LAN.
@@ -159,24 +194,18 @@ impl Client {
         let name = engine_name(link.raw_name());
         Client {
             link,
+            gamestate: SentGamestate::new(-1),
+            level: ClientLevel::default(),
+            sim: None,
             pure: Pure::Unchecked,
             download: Default::default(),
             name,
             state: ClientState::Connected,
-            gamestate_message_num: -1,
             last_packet: now,
             last_connect: now,
             zombie: false,
             reliable_kept: [false; MAX_RELIABLE_COMMANDS],
             message_ack: 0,
-            delta_message: -1,
-            last_processed_st: 0,
-            last_usercmd_st: 0,
-            pending: Vec::new(),
-            commands_at: VecDeque::new(),
-            flame: None,
-            last_cmd: NULL_USERCMD,
-            sim: None,
             bot: None,
         }
     }
@@ -185,41 +214,16 @@ impl Client {
     /// a flood, each one a whole gamestate built (vcod's limit, as
     /// `engine::conn::gamestate_last`).
     pub fn gamestate_last(&self) -> bool {
-        self.gamestate_message_num >= 0
-            && self.gamestate_message_num == i64::from(self.link.netchan.outgoing_sequence) - 1
-    }
-
-    /// `SV_SpawnServer`'s client pass (cod11-map-cycle.md 3 step 22): back to
-    /// `CS_CONNECTED`, the netchan and both reliable rings kept. With
-    /// `gamestate_message_num` -1 the client's next message pulls the new gamestate (3.1).
-    pub fn reset_for_level(&mut self) {
-        self.state = ClientState::Connected;
-        self.gamestate_message_num = -1;
-        self.sim = None;
-        self.link.frames = vec![None; SV_PACKET_BACKUP];
-        self.pending.clear();
-        self.commands_at.clear();
-        self.last_cmd = NULL_USERCMD;
-        self.last_processed_st = 0;
-        self.last_usercmd_st = 0;
-    }
-
-    /// `SV_MapRestart_f`'s client pass (map-cycle doc 4 steps 9 to 11): the level state
-    /// goes, the connection state stays. The snapshot ring clears, retail's `deltaMessage =
-    /// -1`; `last_cmd` is kept for `SV_ClientEnterWorld`.
-    pub fn reset_for_restart(&mut self) {
-        self.sim = None;
-        self.link.frames = vec![None; SV_PACKET_BACKUP];
-        self.pending.clear();
-        self.commands_at.clear();
+        self.gamestate.message >= 0
+            && self.gamestate.message == i64::from(self.link.netchan.outgoing_sequence) - 1
     }
 
     /// Queues a packet's command for the move pass. Past
     /// `MAX_RELIABLE_COMMANDS` queued, the most an honest client can have
     /// unacknowledged, a flood of exempt `mr`s is dropped (vcod's bound).
     pub fn queue_command(&mut self, packet: u64, command: PacketCommand) {
-        if self.commands_at.len() < MAX_RELIABLE_COMMANDS {
-            self.commands_at.push_back((packet, command));
+        if self.level.commands_at.len() < MAX_RELIABLE_COMMANDS {
+            self.level.commands_at.push_back((packet, command));
         }
     }
 
@@ -254,7 +258,7 @@ impl Client {
 
     /// The frame sent as `message_num`, if still in the ring.
     pub fn sent_frame(&self, message_num: u32) -> Option<&Snapshot> {
-        self.link.frames[message_num as usize % SV_PACKET_BACKUP]
+        self.level.frames[message_num as usize % SV_PACKET_BACKUP]
             .as_ref()
             .filter(|s| s.message_num == message_num)
     }
@@ -262,7 +266,7 @@ impl Client {
     /// File a frame under the sequence its packet will carry.
     pub fn record_frame(&mut self, snap: Snapshot) {
         let idx = snap.message_num as usize % SV_PACKET_BACKUP;
-        self.link.frames[idx] = Some(snap);
+        self.level.frames[idx] = Some(snap);
     }
 
     /// `SV_SendMessageToClient` (0x808f680): stamps the ring slot of the

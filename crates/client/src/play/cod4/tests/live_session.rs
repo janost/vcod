@@ -58,7 +58,7 @@ fn cod4_live_silence_interrupts_then_times_out() {
     use crate::play::bad_link::{check_interrupted, delay};
     const TIMEOUT: Duration = Duration::from_secs(6);
     let Some((interrupted, dropped)) = live_join_ctl(|s, _, t0, tx| {
-        // When the first frame with the message came, and the drop.
+        // When the first frame with the message came, and how long after the last packet the drop.
         let frames = |s: &mut Cod4Session, ms: u64| {
             let start = clk_now();
             let mut interrupted = None;
@@ -71,7 +71,10 @@ fn cod4_live_silence_interrupts_then_times_out() {
                     interrupted.get_or_insert(since(start));
                 }
                 if let Some(why) = s.take_dropped() {
-                    return (interrupted, Some((why, since(start))));
+                    let Source::Live { last_msg, .. } = &s.source else {
+                        unreachable!()
+                    };
+                    return (interrupted, Some((why, since(*last_msg))));
                 }
                 clk_sleep(Duration::from_millis(4));
             }
