@@ -60,6 +60,8 @@ trait Bare: Player<Game: ConsoleGame> + 'static {
 
     fn bare(slots: usize) -> Engine<Self::Game>;
     fn set(sv: &mut Engine<Self::Game>, name: &str, value: &str);
+    /// A game write of configstring `i`.
+    fn write(sv: &mut Engine<Self::Game>, i: usize, value: &str);
     fn link(c: &Client<Self>) -> &Link<Self::Frame>;
     fn connect_packet(userinfo: &str) -> Vec<u8> {
         build_oob(&format!("connect \"{userinfo}\""))
@@ -98,6 +100,9 @@ impl Bare for Cod1Player {
     }
     fn set(sv: &mut Server, name: &str, value: &str) {
         sv.set_cvar(name, value);
+    }
+    fn write(sv: &mut Server, i: usize, value: &str) {
+        sv.core.configstrings[i] = value.into();
     }
     fn link(c: &Client<Self>) -> &Link<Self::Frame> {
         &c.link
@@ -140,6 +145,9 @@ impl Bare for Cod2Player {
     fn set(sv: &mut Cod2Server, name: &str, value: &str) {
         sv.set_cvar(name, value);
     }
+    fn write(sv: &mut Cod2Server, i: usize, value: &str) {
+        sv.set_configstring(i, value.into());
+    }
     fn link(c: &Client<Self>) -> &Link<Self::Frame> {
         &c.link
     }
@@ -171,6 +179,9 @@ impl Bare for Probe {
     }
     fn set(sv: &mut Cod4Server, name: &str, value: &str) {
         sv.set_cvar(name, value);
+    }
+    fn write(sv: &mut Cod4Server, i: usize, value: &str) {
+        sv.set_configstring(i, value.into());
     }
     fn link(c: &Client<Self>) -> &Link<Self::Frame> {
         &c.link
@@ -796,7 +807,7 @@ fn long_configstring<P: Bare>() {
     let from = lan(1, 5000);
     r.join(from);
     let text: String = (0..500).map(|i| format!("{i:5}")).collect();
-    r.sv.core.configstrings[900] = text.clone();
+    P::write(&mut r.sv, 900, &text);
     r.play(500);
     assert_eq!(r.player(from).configstring(900), text);
     let before = r.link(from).netchan.incoming_sequence;
@@ -1107,7 +1118,7 @@ fn server_id<P: Bare>(r: &Rig<P>) -> u8 {
 /// that reads, as NAT may move a port, and any other moves nothing.
 fn forged<P: Bare>(r: &mut Rig<P>) {
     // A command he has yet to acknowledge.
-    r.sv.core.configstrings[900] = "new".into();
+    P::write(&mut r.sv, 900, "new");
     r.tick();
     let l = r.link(HOSTILE);
     let (ack, rel) = (
@@ -1158,7 +1169,7 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
     assert_eq!(seq, before.0 + 1, "his own message, his port moved");
 
     // Retail's clamp, which keeps the sequence.
-    r.sv.core.configstrings[900] = "newer".into();
+    P::write(&mut r.sv, 900, "newer");
     r.tick();
     let l = r.link(forger);
     let ack = l.netchan.outgoing_sequence as i32 - 1;

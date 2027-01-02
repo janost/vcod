@@ -158,8 +158,7 @@ off and see a panic unwind as before.
 ## Engine state
 
 `EngineCore` is the engine state every game drives: transport, slot table,
-configstrings and their sent copy, console queue, challenges, query limiter,
-bans, masters, rcon limiter, the game clock and `rand()`. A time on that
+configstrings, console queue, challenges, query limiter, bans, masters, rcon limiter, the game clock and `rand()`. A time on that
 clock that outlives a level goes into `EngineCore::run`. A slot's netchan, acks, frame and
 ping rings, pacing, fragments and timeout clock are its `link`
 (`engine::slot::Link`).

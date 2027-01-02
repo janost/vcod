@@ -118,6 +118,10 @@ pub struct Cod1Game {
     /// `sv_cheats`: set by `devmap`, cleared by `map`, carried in
     /// systeminfo.
     pub(super) cheats: bool,
+    /// The configstrings as the clients last heard them, which is what a
+    /// mid-level change is diffed against. Re-synced wherever a client is
+    /// handed the whole table again.
+    pub(super) sent_configstrings: Vec<String>,
     /// The game module's state.
     pub(super) module: Cod1Module,
     /// The moves the tick's first frame replayed, by slot, for its

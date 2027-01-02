@@ -252,7 +252,6 @@ impl crate::engine::GameModule for Cod4Game {
     }
     fn configstrings_head(e: &mut Cod4Server) {
         e.refresh_info_configstrings();
-        e.broadcast_configstrings();
     }
     fn bots(e: &mut Cod4Server) {
         e.step_bots();
@@ -604,7 +603,6 @@ impl Cod4Server {
         };
         s.core.checksum_feed = s.rand();
         s.write_engine_configstrings();
-        s.core.sent_configstrings = s.core.configstrings.clone();
         s
     }
 
@@ -693,7 +691,6 @@ impl Cod4Server {
             // `SV_SpawnServer`'s frames ahead of the baselines.
             self.core.sv_time_ms += SPAWN_FRAMES * SPAWN_FRAME_MS;
             self.write_engine_configstrings();
-            self.core.sent_configstrings = self.core.configstrings.clone();
             return Ok(());
         };
         let t0 = Instant::now();
@@ -786,11 +783,6 @@ impl Cod4Server {
             .into_iter()
             .map(|(n, e)| (n, e.sent()))
             .collect();
-        for (i, v) in level.rt.configstrings().iter().enumerate().skip(2) {
-            if let Some(slot) = self.core.configstrings.get_mut(i) {
-                slot.clone_from(v);
-            }
-        }
         self.game.level = Some(level);
         (self.core.loads).up(&self.game.cfg.map, &self.game.cfg.gametype);
         self.game.fastfiles = referenced_fastfiles(install, lang, &self.game.cfg.map);
@@ -799,7 +791,6 @@ impl Cod4Server {
             self.game.iwds.referenced = referenced_iwds(z.source.iwds(), g, &self.game.cfg.map);
         }
         self.write_engine_configstrings();
-        self.core.sent_configstrings = self.core.configstrings.clone();
         log::info!(
             "cod4: {} {} up in {:.0} ms, {} iwds, {} baselines, intermission at {:?}",
             self.game.cfg.map,
@@ -867,9 +858,9 @@ impl Cod4Server {
     /// A spawn's engine configstrings. It emptied every slot first
     /// (0x8174ba1..0x8174bce), so the mirror's block comes out sorted.
     fn write_engine_configstrings(&mut self) {
+        self.spawn_configstrings();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
-        self.write_info_configstrings();
     }
 
     /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to

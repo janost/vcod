@@ -344,7 +344,7 @@ impl Server {
         let (_, carry) = self.lift_persistence();
         // What every client holds of the table, which the incoming level's
         // writes are measured against below.
-        let held = self.core.sent_configstrings.clone();
+        let held = self.game.sent_configstrings.clone();
         // Step 4's six counters: what this level queued and nothing else,
         // since a restart keeps the map and its collision.
         self.game.module.pending_explosions.clear();
@@ -420,7 +420,7 @@ impl Server {
         let flushed = |i: usize| i < 2 || self.game.proto.cs.cvar_mirror().any(|m| m == i);
         for (i, now) in self.core.configstrings.iter().enumerate() {
             if flushed(i) {
-                self.core.sent_configstrings[i].clone_from(&table[i]);
+                self.game.sent_configstrings[i].clone_from(&table[i]);
             } else if table[i] != *now {
                 writes.push((i, now.clone()));
             }

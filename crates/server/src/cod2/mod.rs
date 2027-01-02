@@ -243,8 +243,6 @@ impl crate::engine::GameModule for Cod2Game {
 
     fn configstrings_head(e: &mut Cod2Server) {
         e.refresh_info_configstrings();
-        e.copy_script_configstrings();
-        e.broadcast_configstrings();
     }
 
     fn bots(e: &mut Cod2Server) {
@@ -538,8 +536,7 @@ impl Cod2Server {
         // `sv_serverid` starts at 0 and the first spawn makes it 16
         // (cod2-map-cycle.md 1).
         s.core.checksum_feed = s.rand();
-        s.write_info_configstrings();
-        s.core.sent_configstrings = s.core.configstrings.clone();
+        s.spawn_configstrings();
         s
     }
 
@@ -595,8 +592,7 @@ impl Cod2Server {
         self.set_server_id(conn::spawn_server_id(self.game.server_id));
         self.game.snap_flags ^= 4;
         let Some(fs) = fs else {
-            self.write_info_configstrings();
-            self.core.sent_configstrings = self.core.configstrings.clone();
+            self.spawn_configstrings();
             return Ok(());
         };
         // `default_mp.cfg`, which the engine execs at startup, under the
@@ -637,9 +633,7 @@ impl Cod2Server {
         self.game.iwds = pure_lists(&fs, self.core.checksum_feed);
         level.rt.load_script_models();
         drop(p);
-        self.copy_script_configstrings();
-        self.write_info_configstrings();
-        self.core.sent_configstrings = self.core.configstrings.clone();
+        self.spawn_configstrings();
         log::info!(
             "cod2: {} {} up in {:.0} ms, {} configstrings, {} baselines, {} iwds referenced",
             self.game.cfg.map,
@@ -654,23 +648,6 @@ impl Cod2Server {
             self.game.iwds.referenced.len()
         );
         Ok(())
-    }
-
-    /// The script's configstrings past 1 into the table, the dvar mirror's
-    /// block (the engine's) left alone.
-    fn copy_script_configstrings(&mut self) {
-        let (first, last) = PROTOCOL_118.cs.cvar_names;
-        let mirror = first..=PROTOCOL_118.cs.cvar_values + last - first;
-        if let Some(level) = &self.game.level {
-            for (i, s) in level.rt.configstrings().iter().enumerate().skip(2) {
-                if mirror.contains(&i) {
-                    continue;
-                }
-                if let Some(slot) = self.core.configstrings.get_mut(i) {
-                    slot.clone_from(s);
-                }
-            }
-        }
     }
 
     /// The level's `G_LogPrintf` lines since the last call into the file.

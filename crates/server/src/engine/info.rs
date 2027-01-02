@@ -9,9 +9,13 @@ use super::conn::ConnGame;
 use crate::cvars::flag;
 
 impl<G: ConnGame> Engine<G> {
-    /// A spawn's configstrings 0 and 1 and dvar mirror, the mirror over a cleared block, which
-    /// clears their modified bits (CoD2 0x8093486..0x8093514, CoD4 0x8174fe4..0x8175033).
-    pub(crate) fn write_info_configstrings(&mut self) {
+    /// A spawn's table: the level's, with configstrings 0 and 1 and the dvar mirror the engine's,
+    /// the mirror over a cleared block. Writing them clears their modified bits (CoD2
+    /// 0x8093486..0x8093514, CoD4 0x8174fe4..0x8175033).
+    pub(crate) fn spawn_configstrings(&mut self) {
+        if let Some(rt) = G::level_script(self) {
+            self.core.configstrings = rt.configstrings().to_vec();
+        }
         self.core.configstrings[0] = G::serverinfo(self).to_string();
         self.core.configstrings[1] = G::configstring_1(self);
         for i in G::wire(self).cs().cvar_mirror() {

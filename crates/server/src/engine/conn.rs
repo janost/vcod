@@ -499,9 +499,6 @@ impl<G: ConnGame> Engine<G> {
             return;
         }
         let cmds = configstring_commands(i, &value, G::configstring_piece(i));
-        if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
-            sent.clone_from(&value);
-        }
         self.core.configstrings[i] = value;
         for cmd in &cmds {
             self.send_to_all(cmd);
@@ -513,24 +510,6 @@ impl<G: ConnGame> Engine<G> {
     fn write_configstring(&mut self, i: usize, value: String) {
         if (2..self.core.configstrings.len()).contains(&i) {
             self.set_configstring(i, value);
-        }
-    }
-
-    /// Every configstring changed in the table alone, to the clients that
-    /// hold one.
-    pub(crate) fn broadcast_configstrings(&mut self) {
-        let changed: Vec<usize> = (0..self.core.configstrings.len())
-            .filter(|&i| self.core.sent_configstrings.get(i) != Some(&self.core.configstrings[i]))
-            .collect();
-        if changed.is_empty() {
-            return;
-        }
-        self.core.sent_configstrings = self.core.configstrings.clone();
-        for i in changed {
-            let text = &self.core.configstrings[i];
-            for cmd in configstring_commands(i, text, G::configstring_piece(i)) {
-                self.send_to_all(&cmd);
-            }
         }
     }
 

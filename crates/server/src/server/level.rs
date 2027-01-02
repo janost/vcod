@@ -145,7 +145,7 @@ impl Server {
             self.systeminfo_v6().as_deref(),
             p,
         );
-        self.core.sent_configstrings = self.core.configstrings.clone();
+        self.sync_sent_configstrings();
     }
 
     pub fn protocol(&self) -> &'static Cod1Wire {
