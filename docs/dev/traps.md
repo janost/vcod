@@ -242,7 +242,9 @@ function: read its doc comment. Here is what binds code elsewhere.
 - A look turns a walker's view only where `walk_turn` would turn it that tick:
   not on a jump, leap, ladder or mantle edge, a run off, a sprint leg or in a
   seat, nor on narrow footing (`BotView::narrow`). Turned keys there break the
-  edge the walk proved.
+  edge the walk proved. The look at a lost enemy and the careful walk in stay on
+  a jump, a leap, a run off and a stop: ended on the first three, no body landed
+  better and the view snapped more.
 - On a game whose move keys go whole (`BotWorld::WHOLE_KEYS`, CoD4) a strafe
   beside the forward key runs the body 45 off the view. A walker's look there
   goes through `eyes::whole_look` or `eyes::octant_look`, its keys through
