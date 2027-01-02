@@ -10,7 +10,7 @@
 use crate::renderer::gpu_util;
 
 pub struct SceneCopy {
-    /// Group 2 of `FxPass::distort_pipeline`.
+    /// Group 2 of `FxPass::distort_pipelines`.
     pub layout: wgpu::BindGroupLayout,
     /// Group 3 of the world fx pipelines.
     pub world_layout: wgpu::BindGroupLayout,

@@ -84,10 +84,9 @@ models, nearly all of them foliage cards in front of the eye.
   its cull 0x11e6820): every stage iterator loads `[shader+0xa8]` into
   esi before the call (0x500c26 in `RB_StageIteratorGeneric`, 0x5057cc,
   0x505a5c and 0x505cc9 in the static model surface's). VERIFIED (the
-  disassembly). `cull`'s parse sets it to 2 on one triple of names and
-  to 1 on another (decompile at the "missing cull parms" warning), the
-  strings `none`, `twosided`, `disable` and `back` beside them. VERIFIED;
-  which names make which triple is INFERRED from Q3's `ParseShader`.
+  disassembly). `cull`'s parse sets it to 2 on `none`, `twosided` and
+  `disable` and to 1 on `back`, `backside` and `backsided`
+  (0x4fafa0..0x4fb02a). There is no `front`. VERIFIED (the instructions).
 - A shader starts zeroed (0x4fc6ba, `rep stos` over 0x66 dwords from
   0x11e6778), so a skin with no `cull` draws one-sided. VERIFIED (the
   disassembly). No 1.1 model shadertype says `cull` (all of

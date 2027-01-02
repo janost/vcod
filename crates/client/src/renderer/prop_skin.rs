@@ -50,7 +50,7 @@ pub(super) fn prop_skin_draw(fs: &dyn AssetSource, skin: &str) -> PropSkinDraw {
 /// cull type, one-sided (0x4d5670, cod11-client-perf.md 5).
 pub(super) fn prop_skin_two_sided(fs: &dyn AssetSource, skin: &str) -> bool {
     crate::entity_material::template(fs, skin, &mut vcod_common::shader::WarnSet::new())
-        .is_some_and(|sh| sh.two_sided)
+        .is_some_and(|sh| sh.cull == Cull::None)
 }
 
 /// How a static prop's own skin image uploads, by its `type@` template and whether a surface

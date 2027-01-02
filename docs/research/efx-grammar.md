@@ -416,6 +416,13 @@ An `OrientedParticle` lies flat across the element's axis[0], the play's directi
 
 CoD2 does both alike: VERIFIED (the decompilation, Mac), `FX_AddLine` 0x5ae00, `FX_AddOrientedParticle` 0x5b6fc, `RB_TessEntity` 0xff3cc cases 8 and 7.
 
+Which side shows:
+
+- VERIFIED (the instructions): every quad goes through the stage iterators, which cull by the shader's `cull` (`GL_Cull` 0x4d5670, `cod11-client-perf.md` 5): without the word its back, with `cull back` its front (`gfx/effects/c47formation1`, `c47_singledetail` and `watersheet1`), with `none`, `disable` or `twosided` nothing. An effect's shader without a script culls nothing (lightmap index -4, 0x4fc50c). 1.5 (0x4b81f0, 0x4fd0cc) and UO (0x4bdbb0, 0x502ebc) do the same.
+- VERIFIED (the instructions): 0x50fe20 indexes its corners 0 1 3, 3 1 2 from the upper left, clockwise from the front. So a sprite, a `Line` and a `Tail` always show, and an `OrientedParticle` shows from the side its axis points to. A `Cylinder`'s columns (0x511350) run the other way, so without the word it shows its inside, and with `cull back` its outside.
+- VERIFIED (films of 1.1, 1.5 and UO): an `OrientedParticle` toward the eye and away from it and a `Cylinder` from the side and from the end, on a shader of each of the four kinds, show as above.
+- CoD2's effect materials all cull back faces (`mtlCullFace` 0x8000). VERIFIED (the iwds). A splash's rings (`gfx_water_splash_ring`) show toward the eye and not away from it. VERIFIED (a film of `fx/impacts/large_waterhit.efx` and `small_waterhit.efx`). Its builders index as CoD1's. VERIFIED (the decompilation, Mac: 0xfe330, 0xff3cc case 9).
+
 vcod: `fx::sim::push_quads` and `Lay`.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`

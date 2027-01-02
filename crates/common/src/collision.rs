@@ -418,6 +418,11 @@ impl CollisionWorld {
         self.has_ladder
     }
 
+    /// Names how the world stands: new after every write to what moves in it.
+    pub fn stamp(&self) -> u64 {
+        self.stamp.get()
+    }
+
     pub fn arith(&self) -> Arith {
         self.build.arith
     }

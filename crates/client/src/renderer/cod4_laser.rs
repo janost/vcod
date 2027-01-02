@@ -244,6 +244,7 @@ impl Renderer {
             laser: Some(laser),
             filter: TexFilter::Common,
             depth_always: light,
+            two_sided: false,
         };
         let at = self.fx.runs.partition_point(|r| r.sort < sort);
         self.fx.runs.insert(at, run);

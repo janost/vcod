@@ -231,7 +231,8 @@ enum Bolt {
     Tag(TagBolt),
 }
 
-/// Verts in world space, ring order for the [0,1,2, 0,2,3] index pattern.
+/// Verts in world space, ring order for the [0,1,2, 0,2,3] index pattern, clockwise from the
+/// side its material's `Cull::Back` leaves.
 pub struct FxQuad {
     /// CoD2: the place of its blast among the frame's, the farthest 1 ([`Clusters`]). 0 for a quad
     /// of no CoD2 effect.
@@ -242,6 +243,16 @@ pub struct FxQuad {
     pub shader: Arc<str>,
     /// `depthHack`: it draws in the view weapon's depth range, over the world.
     pub depth_hack: bool,
+}
+
+#[cfg(test)]
+impl FxQuad {
+    /// Whether the side `Cull::Back` leaves is turned to `eye`.
+    pub(crate) fn faces(&self, eye: Vec3) -> bool {
+        let v = self.verts.map(|v| Vec3::from(v) - eye);
+        let around: Vec3 = (0..4).map(|i| v[i].cross(v[(i + 1) % 4])).sum();
+        around.dot(v[0] + v[1] + v[2] + v[3]) > 0.0
+    }
 }
 
 pub struct FxLight {
@@ -4163,8 +4174,9 @@ mod tests {
             e.cod4 = cod4;
             let s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
             // t = 0.5 (life is 1s, spawn at 0): length(t) = 6 + (12-6)*0.5 = 9
-            let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.5);
-            assert_eq!(q.len(), 1);
+            let eye = Vec3::new(100.0, 0.0, 0.0);
+            let q = s.build_quads(eye, Vec3::X, Vec3::Z, 0.5);
+            assert!(q.len() == 1 && q[0].faces(eye));
             // The image's rows run exactly length(t) back from the head (grammar doc R5).
             let edge = up_the_image(&q[0]);
             assert!(
@@ -5949,8 +5961,9 @@ mod tests {
             let mut e = still_particle();
             e.cod4 = cod4;
             let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-            let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
-            assert!(up_the_image(q).z > 0.0, "cod4 {cod4}");
+            let eye = Vec3::new(0.0, -100.0, 0.0);
+            let q = &s.build_quads(eye, Vec3::X, Vec3::Z, 0.0)[0];
+            assert!(up_the_image(q).z > 0.0 && q.faces(eye), "cod4 {cod4}");
             assert!(
                 q.verts[0][0] < q.verts[1][0],
                 "the first column is on the left"
@@ -5965,6 +5978,7 @@ mod tests {
         let [a, b, ..] = q.verts.map(Vec3::from);
         assert!(q.verts.iter().all(|v| v[2].abs() < 1e-4), "{:?}", q.verts);
         assert!((b - a).cross(up_the_image(q)).z > 0.0);
+        assert!(q.faces(Vec3::Z) && !q.faces(Vec3::NEG_Z));
         // CoD4's lies along its frame's axes 1 and 2 (iw3mp.exe 0x497c10).
         e.cod4 = true;
         e.cod4_frame = Some(efx::Cod4Frame::World);
@@ -5974,9 +5988,11 @@ mod tests {
         assert!((b - a).normalize().abs_diff_eq(Vec3::Y, 1e-4), "{a} {b}");
         let up = up_the_image(q).normalize();
         assert!(up.abs_diff_eq(Vec3::Z, 1e-4), "{up}");
+        assert!(q.faces(Vec3::X) && !q.faces(Vec3::NEG_X));
     }
 
-    /// CoDMP.exe 0x511350: `size2` round the origin, `size` round the end of `length`.
+    /// CoDMP.exe 0x511350: `size2` round the origin, `size` round the end of `length`, wound to
+    /// show its inside.
     #[test]
     fn a_cylinder_is_two_rings_along_the_play() {
         let mut e = still_particle();
@@ -5987,7 +6003,7 @@ mod tests {
         for (eye, sides) in [(0.0, 32), (5000.0, 8)] {
             let q = s.build_quads(Vec3::new(eye, 0.0, 50.0), Vec3::Y, Vec3::Z, 0.0);
             assert_eq!(q.len(), sides);
-            assert!(q.iter().all(|q| q.depth_hack));
+            assert!(q.iter().all(|q| q.depth_hack && q.faces(Vec3::Z * 50.0)));
             for (v, uv) in q.iter().flat_map(|q| q.verts.iter().zip(q.uvs)) {
                 let p = Vec3::from(*v);
                 let (z, r) = if uv[1] == 1.0 {

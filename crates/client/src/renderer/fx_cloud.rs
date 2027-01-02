@@ -519,6 +519,7 @@ impl Renderer {
                     laser: None,
                     filter: sh.map_or(TexFilter::Common, |sh| sh.filter(TexSemantic::Color)),
                     depth_always: false,
+                    two_sided: true,
                 });
             }
         }
