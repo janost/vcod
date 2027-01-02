@@ -29,6 +29,25 @@ in_ns() {
 	exec unshare -rn --pid --fork --kill-child --mount-proc --forward-signals "$@"
 }
 
+# close_names: in the script's own mount namespace, the retail games' server
+# names answer 127.0.0.2 and systemd-resolved's socket is gone: without a
+# network of its own a lookup still leaves through it (cod4-handshake.md 7).
+# A failed mount ends the script.
+close_names() {
+	local dir
+	dir=$(mktemp -d) && mount -t tmpfs tmpfs "$dir" || exit 1
+	{
+		echo '127.0.0.1 localhost'
+		printf '127.0.0.2 %s.activision.com\n' {cod,coduo,cod2,cod4}{master,authorize,update,motd} \
+			au2cod{1..5} cod2update{2..5}
+		printf '127.0.0.2 %s\n' cod4master.cod4x.ovh cod4update.cod4x.ovh cod4x.ovh raw.githubusercontent.com
+	} > "$dir/hosts"
+	mount --bind "$dir/hosts" /etc/hosts || exit 1
+	# detached, not deleted: a second call cannot mount over a deleted file
+	umount -l "$dir" && rmdir "$dir" || exit 1
+	[[ ! -d /run/systemd/resolve ]] || mount -t tmpfs tmpfs /run/systemd/resolve || exit 1
+}
+
 # nested_kwin <width> <height> <log>: inside in_ns, a virtual KWin that the
 # programs started from here on draw into. Its sockets are in a runtime folder
 # only this run sees: two runs do not meet, and a killed one leaves none.

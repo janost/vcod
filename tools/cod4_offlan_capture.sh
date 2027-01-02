@@ -36,9 +36,7 @@ PAIRS=("$@"); [ ${#PAIRS[@]} -eq 0 ] && PAIRS=(20:20 40:20 30:20 40:30 20:30)
 SECS=${OFFLAN_SECS:-12}
 PORT=28960; PW=offlan
 mkdir -p "$OUT/home"
-printf '127.0.0.1 localhost\n127.0.0.2 cod4master.activision.com\n' > "$OUT/hosts"
-mount --bind "$OUT/hosts" /etc/hosts
-mount -t tmpfs none /run/systemd/resolve 2>/dev/null
+close_names
 offlan_veth
 
 # The authorize server: `ipAuthorize <challenge> accept KEY_IS_GOOD 0 <hex>`,

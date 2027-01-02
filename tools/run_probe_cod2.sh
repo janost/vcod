@@ -3,7 +3,8 @@
 # gametype (crates/cod2/tests/fixtures/moves/probe_moves.gsc) spawning every
 # client at a fixed spot, and `move_probe` playing one script against it,
 # both inside a loopback-only network namespace (`unshare -rn`: the retail
-# server heartbeats whatever `dedicated` says).
+# server heartbeats whatever `dedicated` says) with the names closed
+# (tools/lib.sh, close_names).
 #
 #   COD2_DIR      the CoD2 1.3 install, holding main/ (required)
 #   COD2_LNXDED   the 1.3 Linux dedicated server binary (required)
@@ -73,6 +74,8 @@ export GDB_PY="${GDB_PY:+$(realpath "$GDB_PY")}"
 # script is stopped, the server and the probes go with it.
 unshare -rn --pid --fork --kill-child --mount-proc --forward-signals bash -c '
 trap "exit 143" TERM INT
+. tools/lib.sh
+close_names
 ip link set lo up
 RUN=()
 [ -n "$GDB_PY" ] && RUN=(gdb -batch -x "$GDB_PY" --args)

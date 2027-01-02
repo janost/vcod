@@ -36,9 +36,9 @@ them on vcod.
   `tools/re/cod4_body_stance_gdb.py` holds its stance or presses its keys on a
   `PROBE body` line; `tools/re/cod4_trace_gdb.py` logs each trace builtin
   (cod4-collision.md 3.4).
-- Run the retail CoD2 and CoD4 Linux servers only inside `unshare -rnm`, with
-  its own hosts file and an empty `/run/systemd/resolve` (cod4-handshake.md 7):
-  in a bare `unshare -rn` the master server's name still goes to the resolver.
+- Before you start a retail server or client by hand, call `close_names`
+  (`tools/lib.sh`) inside `unshare -rnm`: in a bare `unshare -rn` the master
+  server's name still goes to the resolver. The tools here call it.
   A new namespace's loopback is down: run `ip link set lo up` inside it
   before a probe client joins `127.0.0.1`.
 - `tools/cod4x_capture.sh <server binary> <out dir> [client command]` runs
