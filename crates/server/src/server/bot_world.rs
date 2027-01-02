@@ -583,7 +583,7 @@ impl Server {
             let kept = bot.map_or(&[][..], |b| b.frags());
             crate::bots::live_frags(frags, kept, |o| {
                 self.game.world.as_ref().is_none_or(|w| {
-                    crate::bots::notices_frag(eye, sim.view_angles()[1], o, |a, b| {
+                    crate::bots::notices_frag(eye, sim.looks_along()[1], o, |a, b| {
                         w.collision.sight_clear(a, b)
                     })
                 })
@@ -595,7 +595,7 @@ impl Server {
             eye_settled: sim.ps.view_height_settled(),
             lean_offset: vcod_common::pmove::aim::lean_offset(sim.ps.yaw, sim.ps.lean).into(),
             delta_angles: sim.delta_angles(),
-            view: sim.view_angles(),
+            view: sim.looks_along(),
             gun_offset: sim.gun_offset(),
             weapon: sim.ps.weapon,
             weapons_held: sim.ps.weapons_held,
@@ -1119,7 +1119,7 @@ impl Server {
         let looker = crate::bots::Looker {
             origin: me.ps.origin,
             eye: my_eye,
-            view: me.view_angles(),
+            view: me.looks_along(),
             fov,
             tracked,
             attacker,

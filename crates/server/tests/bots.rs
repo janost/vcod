@@ -72,10 +72,28 @@ fn two_bots_join_through_the_stock_menus_and_wander() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    run(&mut sv, &mut now, 100);
+    common::pin_carentan_pair(&mut sv);
+    let mut first = [None; 2];
+    for _ in 0..100 {
+        run(&mut sv, &mut now, 1);
+        for (slot, seen) in first.iter_mut().enumerate() {
+            let playing = sv.bot_body(slot).is_some_and(|b| b.playing);
+            let yaw = playing.then(|| sv.test_bot_view(slot).unwrap()[1]);
+            // 1.1 shows 0 until the bot's own first cmd.
+            *seen = seen.or(yaw.filter(|y| *y != 0.0));
+        }
+    }
+    for (yaw, spawn) in (first.iter()).zip([common::CARENTAN_NORTH, common::CARENTAN_SOUTH]) {
+        let (yaw, from) = (yaw.expect("a view of its own"), spawn.1[1]);
+        let turn = (yaw - from + 180.0).rem_euclid(360.0) - 180.0;
+        assert!(
+            turn.abs() < 40.0,
+            "spawned facing {from}, looks along {yaw}"
+        );
+    }
 
     let slots = sv.bot_slots();
-    assert_eq!(slots.len(), 2, "two bots took two slots");
+    assert_eq!(slots, [0, 1], "two bots took two slots");
     for slot in &slots {
         let body = sv.bot_body(*slot).expect("a bot with no body");
         assert!(body.playing, "bot {slot} never spawned as a player");
