@@ -1,9 +1,9 @@
 //! The CoD2 movement A/B: each retail capture in `tests/fixtures/moves/` (made by
 //! `examples/move_probe.rs` through `tools/run_probe_cod2.sh`, the recipe in its header) replayed
 //! through `vcod_cod2::pmove`, and every snapshot's pmove fields compared with the wire's words.
-//! The free run never looks back at retail; the resynced run restarts every row from retail's
-//! snapshot, keeping only `oldVelocity`, which the wire lacks, and a field it finds wrong must
-//! stand in [`GAPS`].
+//! The free run never looks back at retail and must match every row; the resynced run restarts every
+//! row from retail's snapshot, keeping only `oldVelocity`, which the wire lacks, and a field it
+//! finds wrong must stand in [`GAPS`].
 //!
 //! Each cmd runs the weapon inside the step (`armed_step`) on the weapon table the capture's
 //! `# weapons` line names. What the server writes into the playerstate outside pmove, the replay
@@ -499,6 +499,12 @@ fn retail_moves_replay_on_vcod_pmove() {
             out.resync_matching,
             out.free_first.as_deref().unwrap_or("-")
         );
+        if let Some(first) = &out.free_first {
+            unexplained.push(format!(
+                "{name} free run: {} of {} rows, then {first}",
+                out.free_matching, out.rows
+            ));
+        }
         for (field, (n, first)) in &out.resync_fields {
             let gap = GAPS.iter().find(|&&(c, f, _, _)| c == *name && f == *field);
             eprintln!(
@@ -521,7 +527,7 @@ fn retail_moves_replay_on_vcod_pmove() {
     }
     assert!(
         unexplained.is_empty(),
-        "fields wrong outside GAPS:\n{}",
+        "off retail outside GAPS:\n{}",
         unexplained.join("\n")
     );
 }
