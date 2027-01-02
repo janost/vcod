@@ -140,12 +140,12 @@ fn feather(rig: &mut Rig, seen: &mut Seen) {
     let quad = |shader: &str| crate::fx::sim::FxQuad {
         blast: 0,
         verts: [
-            corner(-40.0, -40.0),
-            corner(40.0, -40.0),
-            corner(40.0, 40.0),
             corner(-40.0, 40.0),
+            corner(40.0, 40.0),
+            corner(40.0, -40.0),
+            corner(-40.0, -40.0),
         ],
-        uvs: [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+        uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         rgba: [1.0; 4],
         shader: shader.into(),
         depth_hack: false,

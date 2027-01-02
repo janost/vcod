@@ -408,6 +408,8 @@ pub enum Technique {
 pub enum Cull {
     #[default]
     Back,
+    /// CoD1's `cull back`: it shows from behind alone.
+    Front,
     /// `cull none` / `twoSided`.
     None,
 }

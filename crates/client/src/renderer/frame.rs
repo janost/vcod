@@ -922,6 +922,7 @@ impl Renderer {
                         let Some(Some(bg)) = fx.textures.get(image) else {
                             continue;
                         };
+                        let two_sided = usize::from(fx.runs[fi].two_sided);
                         if fx.runs[fi].distort {
                             // the copies are this frame's only after the split; retail
                             // skips the draw without them too (`R_SetupMaterial`)
@@ -939,7 +940,7 @@ impl Renderer {
                                 fx.index_buf.slice(..),
                                 wgpu::IndexFormat::Uint32,
                             );
-                            pass.set_pipeline(&fx.distort_pipeline);
+                            pass.set_pipeline(&fx.distort_pipelines[two_sided]);
                             let start = (fx_firsts[fi] * 6) as u32;
                             let end = ((fx_firsts[fi] + count) * 6) as u32;
                             pass.draw_indexed(start..end, 0, 0..1);
@@ -1015,9 +1016,9 @@ impl Renderer {
                         if fx.runs[fi].outdoor {
                             pass.set_bind_group(3, &fx.clouds.outdoor_bg, &[]);
                             tally(&self.census, |c| c.bind_groups += 1);
-                            pass.set_pipeline(&fx.outdoor_pipelines[usize::from(soft)]);
+                            pass.set_pipeline(&fx.outdoor_pipelines[usize::from(soft)][two_sided]);
                         } else {
-                            pass.set_pipeline(&set[*blend as usize]);
+                            pass.set_pipeline(&set[*blend as usize][two_sided]);
                         }
                         pass.set_bind_group(1, bg, &[]);
                         let start = (fx_firsts[fi] * 6) as u32;

@@ -239,22 +239,22 @@ pub(crate) fn beam(
     let (a0, a1) = side(0);
     let cap = begin - flat * radius.0;
     out.push(quad(
-        [cap, a0, a1, a1],
-        [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]],
+        [cap, a1, a0, a0],
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 0.0]],
     ));
     let mut prev = (a0, a1);
     for i in 1..=n {
         let next = side(i);
         out.push(quad(
-            [prev.0, next.0, next.1, prev.1],
-            [[1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 1.0]],
+            [prev.1, next.1, next.0, prev.0],
+            [[0.0, 1.0], [0.0, 1.0], [1.0, 0.0], [1.0, 0.0]],
         ));
         prev = next;
     }
     let cap = end + flat * radius.1;
     out.push(quad(
-        [prev.0, cap, prev.1, prev.1],
-        [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 1.0]],
+        [prev.1, cap, prev.0, prev.0],
+        [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [1.0, 0.0]],
     ));
 }
 
@@ -327,6 +327,7 @@ mod tests {
         // Looking down +y: right is +x.
         let q = t.quad(0.0, Vec3::ZERO, Vec3::X, Vec3::Z);
         assert_eq!(&*q.shader, "gfx/misc/tracer");
+        assert!(q.faces(Vec3::ZERO));
         let v: Vec<Vec3> = q.verts.iter().map(|v| Vec3::from(*v)).collect();
         // Head at x 160, tail at 0, offset along z only.
         assert_eq!(v[0].x, 160.0);
@@ -354,7 +355,7 @@ mod tests {
         // looking down +y: right +x, up +z, forward up x right
         t.quads(0.0, Vec3::ZERO, Vec3::Y, Vec3::X, Vec3::Z, &mut q);
         assert_eq!(q.len(), 14);
-        assert!(q.iter().all(|q| &*q.shader == "gfx_tracer"));
+        assert!((q.iter()).all(|q| &*q.shader == "gfx_tracer" && q.faces(Vec3::ZERO)));
         // the begin cap 4 units behind the tail along the beam
         assert!((q[0].verts[0][0] + 4.0).abs() < 1e-5);
         // segment end i's middle: x i * 160 / 12 + 0.5 cos, z 0.5 sin
