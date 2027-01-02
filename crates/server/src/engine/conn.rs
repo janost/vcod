@@ -69,6 +69,10 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     /// What a drop says: to everyone the reason and the slot's letter, to the client his `w`.
     /// `was` is the state he was dropped from.
     fn tell_dropped(e: &mut Engine<Self>, slot: usize, was: State, name: &str, reason: &str);
+    /// The ms without a packet that `SV_CheckTimeouts` gives a client past `CS_ZOMBIE`.
+    fn timeout_ms(e: &Engine<Self>, c: &Conn<Self>) -> i32;
+    /// A client that timed out stays a zombie (CoD4 0x8175830), not free at once.
+    const TIMED_OUT_ZOMBIE: bool = false;
     /// `ClientCommand`: a command the engine has no handler for.
     fn game_command(e: &mut Engine<Self>, slot: usize, args: &[String], text: &str);
     /// The gamestate `slot` loads, its last server command `sequence`.
@@ -144,6 +148,9 @@ pub type FrameOf<G> = <<G as GameModule>::Wire as WireGame>::Frame;
 /// How long a live slot must have been silent before a connect with
 /// another challenge may take it ([`Engine::connect_slot`]).
 pub(crate) const RECONNECT_SILENCE_MS: i32 = 3000;
+
+/// `SV_CheckTimeouts` drops a client on its sixth stale frame.
+const TIMEOUT_FRAMES: u32 = 5;
 
 /// The `sv_maxRate` below which the log names the cap.
 const RATE_CAP_HINT: i32 = 25000;
@@ -549,6 +556,41 @@ impl<G: ConnGame> Engine<G> {
         G::free_level_slot(self, slot);
         self.flush_game_commands();
         G::tell_dropped(self, slot, was, &name, reason);
+    }
+
+    /// `SV_CheckTimeouts` (CoD2 0x809657e, cod2-protocol.md 17.3; CoD4 0x8175830,
+    /// cod4-server-frame.md 3): a zombie silent `sv_zombietime` is freed, anyone else dropped on
+    /// the sixth frame past his timeout.
+    pub(crate) fn check_timeouts(&mut self) {
+        let svs = self.core.sv_time_ms;
+        let free_before = svs - self.int("sv_zombietime") * 1000;
+        for slot in 0..self.core.clients.len() {
+            let Some(c) = self.core.clients[slot].as_ref() else {
+                continue;
+            };
+            if c.bot && c.state != State::Zombie {
+                continue;
+            }
+            let drop_before = svs - G::timeout_ms(self, c);
+            let c = self.core.clients[slot].as_mut().unwrap();
+            c.link.last_packet_ms = c.link.last_packet_ms.min(svs);
+            if c.state == State::Zombie {
+                if c.link.last_packet_ms < free_before {
+                    log::debug!("Going from CS_ZOMBIE to CS_FREE for client #{slot}");
+                    self.core.clients[slot] = None;
+                }
+            } else if c.link.last_packet_ms >= drop_before {
+                c.link.timeout_count = 0;
+            } else {
+                c.link.timeout_count += 1;
+                if c.link.timeout_count > TIMEOUT_FRAMES {
+                    self.drop_client(slot, "EXE_TIMEDOUT");
+                    if !G::TIMED_OUT_ZOMBIE {
+                        self.core.clients[slot] = None;
+                    }
+                }
+            }
+        }
     }
 
     /// `SV_UserinfoChanged` (CoD2 0x80907cc, CoD4 0x8170320), then the game's

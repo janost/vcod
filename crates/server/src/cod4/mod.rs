@@ -55,8 +55,6 @@ const SPAWN_FRAMES: i32 = 3;
 const SPAWN_FRAME_MS: i32 = 100;
 /// `SNAPFLAG_SERVERCOUNT`, flipped by every spawn.
 const SNAPFLAG_SERVERCOUNT: u8 = 4;
-/// `SV_CheckTimeouts`' stale calls before the drop (0x8175830).
-const TIMEOUT_CALLS: u32 = 5;
 /// A map's zone, parsed and walked.
 type LoadedMap = (vcod_cod4::map::ServerMap, vcod_cod4::walk::WalkedFile);
 /// What `vcod-server <map> --game cod4` starts with.
@@ -435,6 +433,12 @@ impl conn::ConnGame for Cod4Game {
             e.send_oob_client(slot, &format!("disconnect {reason}"));
         }
     }
+    /// `sv_connectTimeout` while loading.
+    fn timeout_ms(e: &Cod4Server, c: &Client) -> i32 {
+        let active = c.state == State::Active;
+        e.int(["sv_connectTimeout", "sv_timeout"][usize::from(active)]) * 1000
+    }
+    const TIMED_OUT_ZOMBIE: bool = true;
     fn game_command(e: &mut Cod4Server, slot: usize, args: &[String], text: &str) {
         e.game_command(slot, args, text);
     }
@@ -1257,41 +1261,6 @@ impl Cod4Server {
         let at = startup_zones(&[]).position(|z| z == "localized_code_post_gfx_mp");
         at.and_then(|i| self.game.common.get(i))
             .is_some_and(|z| z.localize.iter().any(|l| l.name.eq_ignore_ascii_case(key)))
-    }
-
-    /// `SV_CheckTimeouts` (0x8175830, cod4-server-frame.md 3): a zombie silent
-    /// `sv_zombietime` is freed, a client silent past `sv_timeout`
-    /// (`sv_connectTimeout` while loading) dropped on his sixth stale call.
-    fn check_timeouts(&mut self) {
-        let svs = self.core.sv_time_ms;
-        let active = svs - self.int("sv_timeout") * 1000;
-        let loading = svs - self.int("sv_connectTimeout") * 1000;
-        let zombie = svs - self.int("sv_zombietime") * 1000;
-        for slot in 0..self.core.clients.len() {
-            let Some(c) = self.core.clients[slot].as_mut() else {
-                continue;
-            };
-            c.link.last_packet_ms = c.link.last_packet_ms.min(svs);
-            let last = c.link.last_packet_ms;
-            match c.state {
-                State::Zombie if last < zombie => {
-                    log::debug!("Going from CS_ZOMBIE to CS_FREE for client #{slot}");
-                    self.core.clients[slot] = None;
-                }
-                State::Zombie => {}
-                s => {
-                    let limit = if s == State::Active { active } else { loading };
-                    if last >= limit {
-                        c.link.timeout_count = 0;
-                    } else {
-                        c.link.timeout_count += 1;
-                        if c.link.timeout_count > TIMEOUT_CALLS {
-                            self.drop_client(slot, "EXE_TIMEDOUT");
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /// One client state per client with a gamestate: the level's, else a

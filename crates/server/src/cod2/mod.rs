@@ -414,6 +414,10 @@ impl conn::ConnGame for Cod2Game {
             e.core.masters.force();
         }
     }
+    /// A slot without one netchan message is held to vcod's cap.
+    fn timeout_ms(e: &Cod2Server, c: &Client) -> i32 {
+        crate::engine::slot::timeout_ms(&c.link, e.int("sv_timeout"))
+    }
     fn game_command(e: &mut Cod2Server, slot: usize, args: &[String], text: &str) {
         e.game_command(slot, args, text);
     }
@@ -1123,37 +1127,6 @@ impl Cod2Server {
                 level.rt.expire_broadcast_times(svs);
             }
             level.archive_frame(world.as_ref(), &roster);
-        }
-    }
-
-    /// `SV_CheckTimeouts` (0x809657e; cod2-protocol.md 17.3): a zombie silent `sv_zombietime` is
-    /// freed, anyone else dropped on the sixth frame past `sv_timeout`, with no zombie turn. A
-    /// slot without one netchan message is held to `slot::NO_NETCHAN_TIMEOUT_S`, vcod's.
-    fn check_timeouts(&mut self) {
-        let svs = self.core.sv_time_ms;
-        let timeout_s = self.int("sv_timeout");
-        let free_before = svs - self.int("sv_zombietime") * 1000;
-        for slot in 0..self.core.clients.len() {
-            let Some(c) = self.core.clients[slot].as_mut() else {
-                continue;
-            };
-            if c.bot {
-                continue;
-            }
-            c.link.last_packet_ms = c.link.last_packet_ms.min(svs);
-            let drop_before = svs.wrapping_sub(crate::engine::slot::timeout_ms(&c.link, timeout_s));
-            if c.state == State::Zombie && c.link.last_packet_ms < free_before {
-                log::debug!("cod2: client {slot} from CS_ZOMBIE to CS_FREE");
-                self.core.clients[slot] = None;
-            } else if c.state == State::Zombie || c.link.last_packet_ms >= drop_before {
-                c.link.timeout_count = 0;
-            } else {
-                c.link.timeout_count += 1;
-                if c.link.timeout_count > house::TIMEOUT_FRAMES {
-                    self.drop_client(slot, "EXE_TIMEDOUT");
-                    self.core.clients[slot] = None;
-                }
-            }
         }
     }
 
