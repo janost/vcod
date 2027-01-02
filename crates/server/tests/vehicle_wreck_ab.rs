@@ -37,7 +37,7 @@ fn retail() -> Vec<(i32, GameEvent)> {
     out
 }
 
-fn ours(secs: i64) -> Vec<(i32, GameEvent)> {
+fn ours() -> Vec<(i32, GameEvent)> {
     let fs = vcod_common::testing::uo_fs().unwrap();
     let p = &PROTOCOL_V22;
     let src = format!("../gsc/tests/fixtures/semantics/client-probes/{PROBE}.gsc");
@@ -54,7 +54,7 @@ fn ours(secs: i64) -> Vec<(i32, GameEvent)> {
     let mut join = common::Join::new("axis", "kar98k_mp");
     let mut tracker = EventTracker::new();
     let mut out = Vec::new();
-    for _ in 0..secs * 1000 / common::FRAME_MS {
+    for _ in 0..48_000 / common::FRAME_MS {
         now += Duration::from_millis(common::FRAME_MS as u64);
         cl.send_frame(&UserCmd::default());
         for e in common::step(&mut sv, &q, &mut cl, now) {
@@ -99,7 +99,7 @@ fn the_wrecks_duplicate_plays_its_impact_sound() {
         return;
     }
     let r = retail();
-    let o = ours(48);
+    let o = ours();
     let (_, rs) = wreck_sounds(&r);
     let (_, os) = wreck_sounds(&o);
     assert_eq!(rs.len(), 1, "{rs:?}");

@@ -44,7 +44,6 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
@@ -420,7 +419,6 @@ fn the_kill_command_suicides_a_player() {
     use vcod_common::net::msg::NULL_USERCMD;
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
@@ -577,7 +575,6 @@ fn the_kill_commands_death_frame_is_retails() {
     use vcod_common::net::msg::NULL_USERCMD;
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
@@ -663,7 +660,6 @@ fn a_bullet_deaths_frame_is_retails() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut l = Lobby::pair(
@@ -740,7 +736,6 @@ fn a_player_killed_earlier_in_the_frame_stops_no_later_round() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let (sv, now) = common::Boot::on(cfg()).start(fs);
@@ -813,7 +808,6 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
     use vcod_common::net::msg::{BUTTON_MELEE, NULL_USERCMD, UserCmd};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut l = Lobby::pair(
@@ -1041,7 +1035,6 @@ fn a_thrown_grenade_damages_a_player_in_its_blast() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 
     let Some(mut l) = two_placed(downrange) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -1088,7 +1081,6 @@ fn a_frag_whose_thrower_left_charges_no_one() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
     let Some(mut l) = two_placed(downrange) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -1415,7 +1407,6 @@ fn a_throw_s_first_frame_matches_retail_s_capture() {
     ];
     for (feet, (pitch, yaw), want_base, want_delta) in throws {
         let Some(mut l) = two_placed(|_, _| [1192.0, 3296.0, -23.0]) else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let p = &PROTOCOL_V1;
@@ -1485,7 +1476,6 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
     let Some(mut l) = two_placed(downrange) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -1622,7 +1612,6 @@ fn a_wall_shields_a_player_from_a_blast() {
     let Some(mut l) = two_placed(|sv, spot| {
         shielded_spot(sv, spot).expect("no shielded spot within 330 units of the spawn")
     }) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -1853,7 +1842,6 @@ impl Followed {
 fn a_shot_death_pushes_the_scoreboard_to_the_victims_follower() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK};
     let Some(mut r) = Followed::new() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // Two taps down the sight 30 frames apart: two head hits of 67.
@@ -1877,7 +1865,6 @@ fn a_shot_death_pushes_the_scoreboard_to_the_victims_follower() {
 #[test]
 fn a_kill_pushes_the_scoreboard_to_the_victims_follower() {
     let Some(mut r) = Followed::new() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     r.cb.send_reliable("kill");
@@ -2220,7 +2207,6 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let map = "mp_depot";
@@ -2338,7 +2324,6 @@ damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, 
 }
 "#;
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let garand = ("allies", "m1garand_mp");

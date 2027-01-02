@@ -1,12 +1,14 @@
 //! What the guard posts' builds cost, per objective and band: wall ms, user-space
 //! instructions (the least of three), traces, and a digest of the posts
-//! (`Server::test_post_build_times`). A measurement, not a gate:
-//! `cargo test --release -p vcod-server --features testing --test server -- --ignored --nocapture
-//! --test-threads 1 cover_build::`.
+//! (`Server::test_post_build_times`). Runs each game whose install is set:
+//! `cargo run --release -p vcod-server --features testing --example cover_build`.
 
-use crate::common;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+#[allow(dead_code)]
+#[path = "../tests/common/boot.rs"]
+mod boot;
 
 const FRAME: Duration = Duration::from_millis(50);
 
@@ -37,16 +39,16 @@ fn cod1(fs: vcod_common::pk3::Pk3Fs, uo: bool, map: &str, gametype: &str) -> usi
         max_clients: 10,
         bots: 8,
         bots_shoot: false,
-        ..common::cfg(map, gametype)
+        ..boot::cfg(map, gametype)
     };
-    let (mut sv, mut now) = common::Boot {
+    let (mut sv, mut now) = boot::Boot {
         proto: Some(match uo {
             true => &vcod_common::net::protocol::PROTOCOL_V22,
             false => &vcod_common::net::protocol::PROTOCOL_V1,
         }),
         cvars: &[("sv_pure", "0")],
         prep: Some(&|sv: &mut vcod_server::Server| sv.test_seed_rng(7)),
-        ..common::Boot::on(cfg)
+        ..boot::Boot::on(cfg)
     }
     .start(fs);
     for _ in 0..TICKS {
@@ -57,8 +59,13 @@ fn cod1(fs: vcod_common::pk3::Pk3Fs, uo: bool, map: &str, gametype: &str) -> usi
     report(if uo { "uo" } else { "11" }, map, gametype, rounds)
 }
 
-#[test]
-#[ignore = "tool: builds a nav graph and runs a match; COD_DIR at a 1.1 install"]
+fn main() {
+    cover_build_11();
+    cover_build_uo();
+    cover_build_cod2();
+    cover_build_cod4();
+}
+
 fn cover_build_11() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
@@ -66,8 +73,6 @@ fn cover_build_11() {
     assert!(cod1(fs, false, "mp_carentan", "sd") > 0);
 }
 
-#[test]
-#[ignore = "tool: builds nav graphs and runs matches; COD_DIR at a UO install"]
 fn cover_build_uo() {
     if vcod_common::testing::uo_fs().is_none() {
         return;
@@ -77,8 +82,6 @@ fn cover_build_uo() {
     }
 }
 
-#[test]
-#[ignore = "tool: builds a nav graph and runs a match; needs COD2_DIR"]
 fn cover_build_cod2() {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
     vcod_server::nav::testing::keep_graphs();
@@ -107,8 +110,6 @@ fn cover_build_cod2() {
     assert!(report("cod2", "mp_toujane", "sd", rounds) > 0);
 }
 
-#[test]
-#[ignore = "tool: builds a nav graph and runs a match; needs COD4_DIR"]
 fn cover_build_cod4() {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;

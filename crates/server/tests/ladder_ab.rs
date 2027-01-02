@@ -228,7 +228,6 @@ fn fixture(name: &str) -> Vec<Line> {
 #[test]
 fn the_ladder_mover_climbs_where_retail_does() {
     let Some((worlds, weapons)) = load() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // A 1.1 capture replays on 1.1's paks only (a UO install's `main/` is
@@ -324,7 +323,6 @@ fn retail_climbs_at_the_level_and_clamped_rates() {
 #[test]
 fn a_15_grab_waits_for_the_trace_along_the_normal() {
     let Some((worlds, weapons)) = load() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let install_11 = vcod_common::testing::game_fs_11().is_some();

@@ -310,6 +310,9 @@ pub fn client_command_bytes(s: &str) -> Vec<u8> {
     bytes
 }
 
+/// What `Com_Parse`'s buffer keeps of a token (cod_lnxded 0x808170c, cod2_lnxded 0x80b67f8).
+pub const MAX_TOKEN: usize = 1023;
+
 /// Bytes `start..end` of a retail string, one char here each, clamped to
 /// its length.
 pub fn byte_slice(s: &str, start: usize, end: usize) -> &str {

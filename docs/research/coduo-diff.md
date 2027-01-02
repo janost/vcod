@@ -4080,8 +4080,8 @@ a UO install:
   Each probe moves every spawn onto a fixed spot per team (each team's first
   spawn point), so what one probe sees of the other is not the spawn
   script's random pick. A UO run drops objective entity numbers and model
-  entity numbers, which the vehicles shift by about 40. `gametypes_ab::GAPS`
-  is empty.
+  entity numbers, which the vehicles shift by about 40. `gametypes_ab` leaves
+  no view out.
 
 ### 22.1 What each probe drives
 
@@ -4601,7 +4601,8 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
 
 ### 22.5 What the gate once missed
 
-`gametypes_ab::GAPS` is empty. The rows it held, and what closed each:
+`gametypes_ab` leaves no view out. The differences it once held, and what
+closed each:
 
 - **bas `hud`.** Retail's `map_restart` recompiles the scripts, about 850 ms
   of wall time, and catches the frames up before its first snapshot (level

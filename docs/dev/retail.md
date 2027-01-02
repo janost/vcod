@@ -757,7 +757,9 @@ diff the result. CoD2's and CoD4's gates sit beside their code
 and in their crates (`crates/cod2/tests/*_ab.rs`, `crates/cod4/tests/moves_ab.rs`).
 
 - Where a gate tolerates rows, it names them in a `*GAPS` constant with the
-  research section that explains each.
+  research section that explains each. A gap table is written with its first
+  row and deleted with its last; a gate without a known difference compares
+  directly.
 - A gate's assert prints both sides' values, so a gate has no print switch.
   The few left (`TURRET_REPORT`, CoD4's `MOVES_TRACE`) are named in a
   research doc beside what was measured with them.

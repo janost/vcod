@@ -628,6 +628,31 @@ fn tail_field<'a>(rest: &'a str, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no {key} in {rest}"))
 }
 
+/// Retail's rows between `from` and `until` on the wall's plane, moving into it under `flag`.
+fn pressed(retail: &Retail, from: i32, until: i32, flag: i32) -> usize {
+    retail
+        .falls
+        .iter()
+        .filter(|r| r.t > from && r.t < until)
+        .filter(|r| {
+            let flags = i32::from_str_radix(tail_field(&r.rest, "pm_flags=0x"), 16).unwrap();
+            let y: f32 = tail_field(&r.rest, "origin=")
+                .split(',')
+                .nth(1)
+                .unwrap()
+                .parse()
+                .unwrap();
+            let vy: f32 = tail_field(&r.rest, "vel=")
+                .split(',')
+                .nth(1)
+                .unwrap()
+                .parse()
+                .unwrap();
+            flags & flag != 0 && (y - 1815.125).abs() < 0.01 && vy < 0.0
+        })
+        .count()
+}
+
 /// The walk from the first drop on ([`compare_rows`]) but for the event ring, whose
 /// footsteps count from the first drop's own cadence. Retail must have pressed into the
 /// wall under the stun: rows on its plane with a velocity into it.
@@ -638,32 +663,35 @@ fn compare_walk_rows(retail: &Retail, ours: &Ours, from: i32) -> Vec<String> {
         .expect("a fatal drop");
     let (lines, diffs) = compare_rows(retail, ours, from, i32::MAX, false);
     assert!(lines > 200, "only {lines} walk lines past the first drop");
-    let pressed = retail
-        .falls
-        .iter()
-        .filter(|r| r.t > from && r.t < fatal)
-        .filter(|r| {
-            let flags = i32::from_str_radix(tail_field(&r.rest, "pm_flags=0x"), 16).unwrap();
-            let y: f32 = tail_field(&r.rest, "origin=")
-                .split(',')
-                .nth(1)
-                .unwrap()
-                .parse()
-                .unwrap();
-            let vy: i32 = tail_field(&r.rest, "vel=")
-                .split(',')
-                .nth(1)
-                .unwrap()
-                .parse()
-                .unwrap();
-            flags & 0x100 != 0 && (y - 1815.125).abs() < 0.01 && vy < 0
-        })
-        .count();
+    let pressed = pressed(retail, from, fatal, 0x100);
     assert!(
         pressed > 20,
         "retail pressed into the wall on only {pressed} rows"
     );
     diffs
+}
+
+/// `FALL_DUMP=<path>`: retail's rows beside ours, paired by time.
+fn dump(retail: &Retail, ours: &Ours) {
+    let Some(path) = std::env::var_os("FALL_DUMP") else {
+        return;
+    };
+    let mut out = String::new();
+    for r in &retail.falls {
+        let o = ours.falls.get(&(r.t + ours.shift));
+        out += &format!(
+            "t={} R ct={} {}\n         O {}\n",
+            r.t,
+            r.ct + ours.shift,
+            r.rest.split(" seq=").next().unwrap(),
+            o.map_or("-".into(), |o| format!(
+                "ct={} {}",
+                o.ct,
+                o.rest.split(" seq=").next().unwrap()
+            ))
+        );
+    }
+    std::fs::write(path, out).unwrap();
 }
 
 /// `sets` are the two bounds as retail's systeminfo carried them, `walk` the
@@ -691,24 +719,7 @@ fn gate_on(
     );
     let retail_events = ring_events(retail.falls.iter());
     let ours = run_aligned(FALL_PROBE, sets, walk, hitch, &retail, slick);
-    if let Some(path) = std::env::var_os("FALL_DUMP") {
-        let mut out = String::new();
-        for r in &retail.falls {
-            let o = ours.falls.get(&(r.t + ours.shift));
-            out += &format!(
-                "t={} R ct={} {}\n         O {}\n",
-                r.t,
-                r.ct + ours.shift,
-                r.rest.split(" seq=").next().unwrap(),
-                o.map_or("-".into(), |o| format!(
-                    "ct={} {}",
-                    o.ct,
-                    o.rest.split(" seq=").next().unwrap()
-                ))
-            );
-        }
-        std::fs::write(path, out).unwrap();
-    }
+    dump(&retail, &ours);
     let ours_events = ring_events(ours.falls.values());
     let mut diffs = Vec::new();
 
@@ -844,49 +855,13 @@ fn slide_gate(fixture: &str) {
         retail.probe.iter().any(|l| l.starts_with("PROBE done")),
         "{fixture} has no finished run"
     );
-    let pressed = retail
-        .falls
-        .iter()
-        .filter(|r| {
-            let flags = i32::from_str_radix(tail_field(&r.rest, "pm_flags=0x"), 16).unwrap();
-            let y: f32 = tail_field(&r.rest, "origin=")
-                .split(',')
-                .nth(1)
-                .unwrap()
-                .parse()
-                .unwrap();
-            let vy: f32 = tail_field(&r.rest, "vel=")
-                .split(',')
-                .nth(1)
-                .unwrap()
-                .parse()
-                .unwrap();
-            flags & 0x200 != 0 && (y - 1815.125).abs() < 0.01 && vy < 0.0
-        })
-        .count();
+    let pressed = pressed(&retail, i32::MIN, i32::MAX, 0x200);
     assert!(
         pressed >= 10,
         "retail pressed into the wall under a hit's timer on only {pressed} rows"
     );
     let ours = run_aligned(SLIDE_PROBE, &[], Some(WALK_YAW), None, &retail, false);
-    if let Some(path) = std::env::var_os("FALL_DUMP") {
-        let mut out = String::new();
-        for r in &retail.falls {
-            let o = ours.falls.get(&(r.t + ours.shift));
-            out += &format!(
-                "t={} R ct={} {}\n         O {}\n",
-                r.t,
-                r.ct + ours.shift,
-                r.rest.split(" seq=").next().unwrap(),
-                o.map_or("-".into(), |o| format!(
-                    "ct={} {}",
-                    o.ct,
-                    o.rest.split(" seq=").next().unwrap()
-                ))
-            );
-        }
-        std::fs::write(path, out).unwrap();
-    }
+    dump(&retail, &ours);
     let first = drop_time(&retail.probe, 0).expect("a retail drop");
     // The client's last partial `CMDS` line never printed, so rows past the
     // last logged cmd have nothing to replay.

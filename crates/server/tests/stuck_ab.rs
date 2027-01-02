@@ -509,7 +509,6 @@ fn overlap_on_ours(
 #[test]
 fn ours_pushes_the_still_pair_the_way_retail_does() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or not 1.1's: skipping");
         return;
     };
     let frames = overlap_on_ours(fs, None, false, 0);
@@ -521,7 +520,6 @@ fn ours_pushes_the_still_pair_the_way_retail_does() {
 #[test]
 fn ours_pushes_only_the_walker_when_it_walks_in() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or not 1.1's: skipping");
         return;
     };
     let frames = overlap_on_ours(fs, None, false, 15);
@@ -534,7 +532,6 @@ fn ours_pushes_only_the_walker_when_it_walks_in() {
 #[test]
 fn ours_does_not_push_beside_a_spectator_in_slot_0() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or not 1.1's: skipping");
         return;
     };
     let frames = overlap_on_ours(fs, None, true, 0);
@@ -572,7 +569,6 @@ fn push_vels(frames: &[Frame]) -> Vec<Vec2> {
 #[test]
 fn ours_15_pushes_the_still_pair_beside_a_spectator_in_slot_0() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
-        eprintln!("COD_DIR unset or not 1.5's: skipping");
         return;
     };
     let frames = overlap_on_ours(fs, Some(SEED_15), true, 0);
@@ -589,7 +585,6 @@ fn ours_15_pushes_the_still_pair_beside_a_spectator_in_slot_0() {
 #[test]
 fn ours_15_pushes_only_the_walker_beside_a_spectator_in_slot_0() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
-        eprintln!("COD_DIR unset or not 1.5's: skipping");
         return;
     };
     let frames = overlap_on_ours(fs, Some((SEED_15.0, SEED_15.1 + 8)), true, 15);

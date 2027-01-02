@@ -2,7 +2,9 @@
 //! docs/research/bsp-ibsp59-format.md.
 
 use crate::bytes::{f32_at, i32_at, u16_at, u32_at, vec3_at};
+use crate::clipmap::TraceFloats;
 use crate::fguard;
+use crate::text::{MAX_TOKEN, byte_slice};
 use anyhow::{Result, anyhow, ensure};
 
 /// The IBSP 59 records are the [`MapWorld`]'s; they stay reachable here.
@@ -429,6 +431,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         static_lods: Vec::new(),
         nodes,
         leafs,
+        link_floats: TraceFloats::Cod4Client,
         pvs,
         terrain,
         patches,
@@ -480,7 +483,8 @@ pub fn color_normalize(c: [f32; 3]) -> ([f32; 3], f32) {
     (c.map(|v| v / max), max)
 }
 
-/// A line's quoted key and value; a value without its closing quote runs to the line's end.
+/// A line's quoted key and value, cut as a token; a value without its closing quote runs to the
+/// line's end.
 fn entity_pair(line: &str) -> Option<(&str, &str)> {
     let mut quotes = (line.bytes().enumerate()).filter_map(|(i, b)| (b == b'"').then_some(i));
     let (key, end, value) = (quotes.next()? + 1, quotes.next()?, quotes.next()? + 1);
@@ -488,7 +492,7 @@ fn entity_pair(line: &str) -> Option<(&str, &str)> {
         Some(end) => &line[value..end],
         None => line[value..].trim_end(),
     };
-    Some((&line[key..end], value))
+    Some((&line[key..end], byte_slice(value, 0, MAX_TOKEN)))
 }
 
 /// Every block in lump order, each parsed as it is asked for.
@@ -1305,6 +1309,10 @@ mod tests {
             anyhow::Ok(vis)
         };
         assert_ne!(run(&good).unwrap().stats.occluders, 0);
+        // CoD1's box up to the plane from behind is on both sides of it (`cod_lnxded` 0x80c8634).
+        let vis = parse(&good).unwrap().visibility();
+        let touching = vis.link_clusters([-8.0, 0.0, 0.0], [0.0, 1.0, 1.0]);
+        assert_eq!(touching.clusters.len(), 2);
         crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
             let _ = run(b);
         });

@@ -1,9 +1,8 @@
 //! The leaned muzzle against retail's `mp_carentan-tdm-lean.txt`: scoped shots
 //! at a wall, level, leaning each way and crouched leaning. With `adsSpread 0`
-//! a round leaves along the view plus the idle sway (combat doc 15), so the
-//! impact's offset across the swayed ray is the muzzle's from the eye:
-//! `G_AddLean` and `FireWeapon`'s truncation (2.1). That offset and `leanf` are
-//! compared shot for shot.
+//! a round leaves along the view plus the idle sway (combat doc 15), so its
+//! impact holds the muzzle: `G_AddLean` and `FireWeapon`'s truncation (2.1).
+//! The impact, the eye and `leanf` are compared shot for shot.
 
 use crate::common;
 
@@ -14,16 +13,11 @@ use vcod_common::net::events::ET_EVENTS;
 use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::net::trajectory::Trajectory;
 
-/// Each step opens on retail's level clock, so both sides sway alike.
-const OFFSET_TOL: f32 = 0.0;
 /// How long after a tap step opens our replay's round leaves: the tap's
 /// cmd runs in the step's first frame and its event rides that frame's
 /// snapshot.
 const SHOT_LAG_MS: i32 = common::FRAME_MS as i32;
 const LEANF_TOL: f32 = 0.01;
-/// `adsIdleAmount` of the scoped kar98k, and `idleCrouchFactor`.
-const ADS_IDLE: f32 = 45.0;
-const IDLE_CROUCH: f32 = 0.2;
 
 /// One shot as its impact reads, on either side.
 #[derive(Debug)]
@@ -34,30 +28,6 @@ struct Shot {
     view_height: f32,
     leanf: f32,
     view: [f32; 3],
-}
-
-impl Shot {
-    /// The impact's offset across the swayed ray through the unleaned eye
-    /// (origin and eye truncated as `FireWeapon` truncates them).
-    fn muzzle_offset(&self) -> Vec3 {
-        let o = self.origin.trunc();
-        let eye = Vec3::new(o.x, o.y, (o.z + self.view_height).trunc());
-        // A crouched shot has eased its sway to the crouch factor: every
-        // crouched step holds 2.5 s before it taps.
-        let amount = ADS_IDLE
-            * if self.view_height < 50.0 {
-                IDLE_CROUCH
-            } else {
-                1.0
-            };
-        let t = self.server_time as f64;
-        let pitch = self.view[0] + 0.01 * amount * (t * 0.001).sin() as f32;
-        let yaw = self.view[1] + 0.01 * amount * (t * 0.0007).sin() as f32;
-        let (p, y) = (pitch.to_radians(), yaw.to_radians());
-        let d = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
-        let v = self.at - eye;
-        v - d * v.dot(d)
-    }
 }
 
 /// Retail's shots: the first `!impact` line of each temp entity.
@@ -162,18 +132,14 @@ fn a_leaning_scoped_shot_leaves_from_retails_muzzle() {
 
     let mut bad = Vec::new();
     for (i, (r, o)) in retail.iter().zip(&ours).enumerate() {
-        let (rm, om) = (r.muzzle_offset(), o.muzzle_offset());
-        let line = format!(
-            "shot {i} at {} / {}: leanf retail {} ours {}, offset retail {rm:.2} ours {om:.2}",
-            r.server_time, o.server_time, r.leanf, o.leanf
-        );
-        eprintln!("{line}");
         if r.server_time != o.server_time
             || r.at != o.at
+            || r.origin != o.origin
+            || r.view_height != o.view_height
+            || r.view != o.view
             || (r.leanf - o.leanf).abs() > LEANF_TOL
-            || (rm - om).length() > OFFSET_TOL
         {
-            bad.push(line);
+            bad.push(format!("shot {i}: retail {r:?}, ours {o:?}"));
         }
     }
     assert!(

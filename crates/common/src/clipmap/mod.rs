@@ -10,7 +10,7 @@ mod mesh;
 mod mesh4;
 mod pos4;
 mod reach;
-mod trace;
+pub(crate) mod trace;
 
 pub use reach::Reach;
 
@@ -103,6 +103,17 @@ pub struct CPlane {
     pub dist: f32,
     pub kind: u8,
     pub signbits: u8,
+}
+
+impl CPlane {
+    pub fn new(normal: Vec3, dist: f32) -> CPlane {
+        CPlane {
+            normal,
+            dist,
+            kind: (0..3).find(|&k| normal[k] == 1.0).unwrap_or(3) as u8,
+            signbits: (0..3).fold(0, |s, k| s | (u8::from(normal[k] < 0.0) << k)),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -232,7 +232,8 @@ pub fn game_world(b: &D3dBsp) -> MapWorld {
             .iter()
             .map(|l| Leaf {
                 cluster: l.cluster,
-                area: l.area,
+                // 1.3's snapshot cull reads the cluster alone (`cod2_lnxded` 0x8098b98).
+                area: l.cluster.min(0),
                 cell: l.cell,
             })
             .collect(),

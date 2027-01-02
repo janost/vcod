@@ -11,11 +11,6 @@ use std::collections::BTreeMap;
 /// checksum lists. `crates/server/tests/connect.rs` covers both.
 const STRUCTURAL_SKIP: &[usize] = &[0, 1];
 
-/// Slots vcod knowingly does not reproduce, each with the reason. Empty
-/// is the goal. A gap that starts matching fails the guard below, so this
-/// list cannot rot into a lie.
-const GAPS: &[(usize, &str)] = &[];
-
 fn cfg(map: &str, gametype: &str) -> vcod_server::ServerConfig {
     vcod_server::ServerConfig {
         // `sv_maxclients` reaches the script through the cvar table: as in the
@@ -112,7 +107,7 @@ fn diff(
     ours: &BTreeMap<usize, String>,
     structural: &[usize],
 ) {
-    let skip = |i: usize| structural.contains(&i) || GAPS.iter().any(|(g, _)| *g == i);
+    let skip = |i: usize| structural.contains(&i);
 
     let mut diffs = Vec::new();
     let mut slots: Vec<usize> = retail.keys().chain(ours.keys()).copied().collect();
@@ -136,15 +131,6 @@ fn diff(
         diffs.len(),
         diffs.join("\n")
     );
-
-    // A gap that starts matching is a gap that should have been deleted.
-    for (i, why) in GAPS {
-        assert_ne!(
-            retail.get(i),
-            ours.get(i),
-            "cs[{i}] now matches retail; drop it from GAPS ({why})"
-        );
-    }
 }
 
 #[test]

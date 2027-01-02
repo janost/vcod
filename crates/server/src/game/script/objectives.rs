@@ -3,7 +3,8 @@
 use super::*;
 use crate::bots::ObjRole;
 use crate::game::builtins::entity::get_ent;
-use crate::game::trigger::entity_abs_bounds;
+use crate::game::trigger::{aim_trace, entity_abs_bounds, look_dir};
+use glam::Vec3;
 use vcod_gsc::{ArrayKey, Cx, Host, StructId};
 
 /// `b` unless the script sent the trigger 10000 units down (`triggerOff`, `pickupFlag`), where
@@ -269,13 +270,35 @@ impl ScriptRuntime {
                 .into_iter()
                 .map(|id| entity_abs_bounds(host, cx, id))
                 .collect();
-            let bomb = trigger.filter(|_| planted).map(|id| {
-                let origin = cx.intern_folded("origin");
-                let at = host.vec_field_at(cx, id, origin).to_array();
-                (at, entity_abs_bounds(host, cx, id))
-            });
+            let bomb = trigger
+                .filter(|_| planted)
+                .map(|id| Charge::on_trigger(host, cx, id));
             SdObjectives { sides, sites, bomb }
         })
+    }
+
+    /// Where the client in `slot` looks to meet `charge`'s trigger when that
+    /// [is a copy of the world](crate::game::trigger::Trigger::is_world_lookat): of a fan of views
+    /// the nearest to the charge that does, else `None`.
+    pub fn charge_look(&mut self, slot: usize, charge: &Charge, now_ms: i32) -> Option<[f32; 3]> {
+        let id = charge.trigger;
+        (self.host.triggers.get(id)).filter(|t| t.is_world_lookat())?;
+        let (eye, _, rifle) = self.host.clients.get(slot)?.aim;
+        let to = Vec3::from(charge.aim) - Vec3::from(eye);
+        let straight = [
+            -to.z.atan2(to.truncate().length()).to_degrees(),
+            to.y.atan2(to.x).to_degrees(),
+        ];
+        let mut fan: Vec<[f32; 2]> = (-2..=2)
+            .flat_map(|p| (0..12).map(move |y| [p as f32 * 30.0, y as f32 * 30.0]))
+            .collect();
+        fan.sort_by(|a, b| look_dir(*b).dot(to).total_cmp(&look_dir(*a).dot(to)));
+        let host = &mut self.host;
+        let view = self.vm.with_cx(|cx| {
+            (std::iter::once(straight).chain(fan))
+                .find(|v| aim_trace(host, cx, slot, eye, *v, rifle, now_ms) == Some(id))
+        })?;
+        Some((Vec3::from(eye) + look_dir(view) * 64.0).into())
     }
 }
 
@@ -508,9 +531,12 @@ fn bas_bases(host: &mut GameHost, cx: &mut Cx, level: StructId) -> Option<Vec<Ba
             blows_in: planted.then(|| number(host.get_field(cx, b, countdown))),
             room: model.unwrap_or(at),
             charge: trigger
-                .map(|t| entity_abs_bounds(host, cx, t))
-                .and_then(live)
-                .zip(model),
+                .filter(|&t| live(entity_abs_bounds(host, cx, t)).is_some())
+                .zip(model)
+                .map(|(t, origin)| Charge {
+                    origin,
+                    ..Charge::on_trigger(host, cx, t)
+                }),
         });
     }
     Some(bases)
@@ -585,9 +611,8 @@ pub struct BasBase {
     /// While planted, `countdowntime`: whole seconds before the charge
     /// blows (`BaseAssault_bomb_countdown` counts it down once a second).
     pub blows_in: Option<f32>,
-    /// The plant trigger (a `trigger_lookat` or `trigger_use`) and the
-    /// objective model the plant and defuse measure 150 units from.
-    pub charge: Option<(Bounds, [f32; 3])>,
+    /// The plant trigger, a `trigger_lookat` or `trigger_use`.
+    pub charge: Option<Charge>,
 }
 
 /// [`ScriptRuntime::re_objectives`]: the retrieval state a bot plays to.
@@ -622,9 +647,39 @@ pub struct SdObjectives {
     pub sides: Sides,
     /// `(mins, maxs)` of each bombzone still standing.
     pub sites: Vec<Bounds>,
-    /// The planted bomb's defuse trigger: its origin (what `distance` reads)
-    /// and its bounds (what the aim trace enters).
-    pub bomb: Option<([f32; 3], Bounds)>,
+    /// The planted bomb's defuse trigger.
+    pub bomb: Option<Charge>,
+}
+
+/// A charge's trigger, which a plant or a defuse looks at.
+#[derive(Clone, Copy)]
+pub struct Charge {
+    pub trigger: EntId,
+    /// What the script's `distance` reads: the trigger's origin in `sd`, the objective model's in
+    /// `bas`.
+    pub origin: [f32; 3],
+    /// The middle of the trigger's box. One that is a copy of the world has it where a stock charge
+    /// trigger does, 8 over its origin.
+    pub aim: [f32; 3],
+}
+
+impl Charge {
+    pub(crate) fn on_trigger(host: &mut GameHost, cx: &mut Cx, trigger: EntId) -> Charge {
+        let atom = cx.intern_folded("origin");
+        let origin = host.vec_field_at(cx, trigger, atom).to_array();
+        let world = (host.triggers.get(trigger)).is_some_and(|t| t.is_world_lookat());
+        let aim = if world {
+            (Vec3::from(origin) + Vec3::Z * 8.0).into()
+        } else {
+            let (lo, hi) = entity_abs_bounds(host, cx, trigger);
+            std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5)
+        };
+        Charge {
+            trigger,
+            origin,
+            aim,
+        }
+    }
 }
 
 /// Absolute `(mins, maxs)`.

@@ -29,17 +29,6 @@ const RETAIL_CS: &str = "tests/fixtures/configstrings/mp_carentan-sd.txt";
 
 const PITCH_CLAMP_SHORT: i32 = 16000;
 
-/// Rows of the plant diff that are known divergences, each a substring of
-/// the row it excuses.
-const PLANT_GAPS: &[&str] = &[];
-
-/// Rows of the defuse diff that are known divergences, same shape.
-const DEFUSE_GAPS: &[&str] = &[];
-
-/// Sweep stations `(yaw, pitch)` whose fired-or-not the hull edge decides
-/// differently on ours, recorded with the number rather than widened over.
-const LOOKAT_GAPS: &[(f32, f32)] = &[];
-
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
@@ -472,21 +461,12 @@ impl Diff {
         }
     }
 
-    fn finish(self, what: &str, gaps: &[&str]) {
-        let open: Vec<&String> = self
-            .rows
-            .iter()
-            .filter(|r| !gaps.iter().any(|g| r.contains(g)))
-            .collect();
+    fn finish(self, what: &str) {
         assert!(
-            open.is_empty(),
-            "{what}: {} of {} rows differ from retail\n{}",
-            open.len(),
+            self.rows.is_empty(),
+            "{what}: {} rows differ from retail\n{}",
             self.rows.len(),
-            open.iter()
-                .map(|r| r.as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
+            self.rows.join("\n")
         );
     }
 }
@@ -603,7 +583,6 @@ fn plant(rig: &mut Rig, attacker: &SdFixture, with_abort: bool) -> Diff {
 #[test]
 fn the_plant_matches_retail_on_mp_carentan() {
     let Some(mut rig) = rig() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let attacker = common::parse_sd_fixture(&read(ATTACKER));
@@ -614,7 +593,7 @@ fn the_plant_matches_retail_on_mp_carentan() {
         .script_log()
         .iter()
         .any(|l| l.starts_with("A;") && l.contains("bomb_plant"));
-    diff.finish("plant", PLANT_GAPS);
+    diff.finish("plant");
     assert!(planted, "no `A;…bomb_plant` line in the script log");
 }
 
@@ -659,7 +638,6 @@ const CARRYOVER: usize = 2;
 #[test]
 fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
     let Some(mut rig) = rig() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let attacker = common::parse_sd_fixture(&read(ATTACKER));
@@ -711,7 +689,7 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
             .map(|s| s.fires)
             .sum();
         let (rf, of) = (r > CARRYOVER, o > CARRYOVER);
-        if rf != of && !LOOKAT_GAPS.contains(&(yaw, pitch)) {
+        if rf != of {
             rows.push(format!(
                 "station yaw={yaw:+.0} pitch={pitch:+.0}: retail fired on {r} frames, ours {o}"
             ));
@@ -752,7 +730,7 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
         .iter()
         .any(|l| l.starts_with("A;") && l.contains("bomb_defuse"));
     let last = ours.last().unwrap();
-    diff.finish("defuse", DEFUSE_GAPS);
+    diff.finish("defuse");
     assert!(
         rows.is_empty(),
         "lookat: {} stations differ from retail\n{}",
@@ -780,7 +758,6 @@ const FLAK_STATION: [f32; 3] = [-112.0, 2446.0, -22.0];
 #[test]
 fn the_charge_blows_on_the_wire_and_its_flak_shields_the_blast() {
     let Some(mut rig) = rig() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let attacker = common::parse_sd_fixture(&read(ATTACKER));

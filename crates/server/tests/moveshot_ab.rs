@@ -20,9 +20,6 @@ use vcod_common::pk3::Pk3Fs;
 const MAP: &str = "mp_carentan";
 const PROBE: &str = "probe_moveshot";
 
-/// Rounds of ours that may land off retail's unit: part, tag, round and why.
-const GAPS: &[(&str, &str, usize, &str)] = &[];
-
 /// One part of the probe: its `probe_spot`, the weapon and where the
 /// gametype places the body.
 #[derive(Clone, Copy)]
@@ -443,8 +440,7 @@ fn check(p: &'static Cod1Wire, fs: Option<Pk3Fs>, part: Part, tag: &str) {
     }
     for i in 0..retail.len().max(ours.len()) {
         let (r, o) = (retail.get(i), ours.get(i));
-        let gap = GAPS.iter().any(|g| (g.0, g.1, g.2) == (part.name, tag, i));
-        if !gap && !matches!((r, o), (Some(r), Some(o)) if r == o) {
+        if !matches!((r, o), (Some(r), Some(o)) if r == o) {
             bad.push(format!(
                 "{} {tag} round {i}: retail {r:?} ours {o:?}",
                 part.name

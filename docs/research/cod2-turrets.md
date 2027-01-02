@@ -634,6 +634,10 @@ snapshot of the release has the new origin, the flipped teleport bit, `eFlags`
 50 ms, with no blend off the gun: the bit resets his clips (cod11-movers.md
 15.8.4).
 
+VERIFIED (a recording off `cod2_lnxded`, a gunner on mp_toujane seen by a second
+player): his entity names the gun's number while he mans it. The gun's own
+`otherEntityNum` is his number from the mount on, and the release leaves it.
+
 A spectator following a gunner sees from the gun's `tag_player` too:
 `CG_CalcViewValues`' arm reads the playerstate the client draws, the
 followed one included. INFERRED, from the arm's test of

@@ -96,6 +96,16 @@ pub(crate) fn drop_ahead(
     None
 }
 
+/// The floor within a jump under the feet `p` of a body off the ground, as [`drop_ahead`] and
+/// [`wall_ahead`] feel from it: a hop, or a slide down a slope. `None` in a longer fall.
+pub(crate) fn floor_of_hop(world: &CollisionWorld, p: Vec3) -> Option<Vec3> {
+    use vcod_common::pmove::{HALF_WIDTH, JUMP_HEIGHT, STEPSIZE, Stance};
+    let mins = Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
+    let maxs = Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height() - STEPSIZE);
+    let t = world.box_trace(p, p - Vec3::Z * JUMP_HEIGHT, mins, maxs);
+    (!t.startsolid && t.fraction < 1.0).then_some(t.endpos)
+}
+
 /// Which spots on ground too steep to stand on drain into a crease
 /// ([`held_off_ground`]), by 8-unit cell. A level's world is fixed, and the
 /// test runs a body for up to 50 ticks, too dear for every bot every tick.

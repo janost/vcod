@@ -569,6 +569,7 @@ fn build(
             // A host with no collision world built no record: the barrel then goes out at its
             // zeroed default.
             if let Some(rec) = host.turrets.get(&id) {
+                seti(&mut e, EsField::OtherEntityNum, rec.named);
                 setf(&mut e, EsField::Angles2_0, rec.angles2[0]);
                 setf(&mut e, EsField::Angles2_1, rec.angles2[1]);
                 if let Some(arcs) = rec.wire_arcs(host.defs.proto) {

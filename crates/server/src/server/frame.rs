@@ -299,7 +299,6 @@ mod tests {
     #[test]
     fn the_script_clock_matches_probe_startclock() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();

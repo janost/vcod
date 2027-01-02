@@ -17,29 +17,15 @@ const EV_MELEE_SWIPE: i32 = 164;
 /// holds and which one is in hand.
 const HELD_FIELDS: &[&str] = &["weapons[0]", "weapon"];
 
-/// One channel of one step that the gate does not compare, by map, capture kind
-/// and step, with the reason. Two captures can share a map and a label, so the
-/// kind is in the key. [`check`] fails an entry that starts matching.
-const KNOWN_GAPS: &[Gap] = &[];
-
-/// One [`KNOWN_GAPS`] entry.
-struct Gap {
-    map: &'static str,
-    kind: &'static str,
-    label: &'static str,
-    /// `weapAnim`, `torsoAnim`, `legsAnim`, `weaponstate`, `weaponDelay`,
-    /// `transients` (the sight fraction, the spread counter and `pm_flags`) or
-    /// `viewangles`.
-    channel: &'static str,
-    why: &'static str,
-}
-
-/// The reason this map/kind/step/channel is not compared, if it is gapped.
-fn gapped(map: &str, kind: &str, label: &str, channel: &str) -> Option<&'static str> {
-    KNOWN_GAPS
-        .iter()
-        .find(|g| g.map == map && g.kind == kind && g.label == label && g.channel == channel)
-        .map(|g| g.why)
+/// `misses` of `total` samples under one report line; none when nothing missed.
+fn rows(label: &str, name: &str, misses: &[String], total: usize) -> Option<String> {
+    (!misses.is_empty()).then(|| {
+        format!(
+            "{label}: {name}: {} of {total} samples off\n    {}",
+            misses.len(),
+            misses.join("\n    ")
+        )
+    })
 }
 
 /// Steps whose `torsoAnim` index is drawn: the `meleeattack` clause lists
@@ -218,8 +204,7 @@ fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
 }
 
 /// Every retail sample's `viewangles` against ours, exactly:
-/// `SHORT2ANGLE(cmd.angles + delta_angles)` on the capture's own cmds. Apart
-/// from [`transient_misses`], so that a gap on one cannot hide the other.
+/// `SHORT2ANGLE(cmd.angles + delta_angles)` on the capture's own cmds.
 fn view_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
     let mut bad = Vec::new();
     for r in retail {
@@ -350,21 +335,12 @@ fn check_on(
             ));
         }
         let (rd, od) = (peak_delay(&step.trace), peak_delay(ours));
-        let delay_same = rd == od;
-        match gapped(map, kind, &step.label, "weaponDelay") {
-            Some(why) => assert!(
-                !delay_same,
-                "{map} {kind} {}: weaponDelay matches now; drop the KNOWN_GAPS \
-                 entry ({why})",
-                step.label
-            ),
-            None if !delay_same => bad.push(format!(
+        if rd != od {
+            bad.push(format!(
                 "{}: the longest weaponDelay is {rd} on retail, {od} on ours",
                 step.label
-            )),
-            None => {}
+            ));
         }
-        let mut state_bad = Vec::new();
         for state in [1, 2, 3, 4, 5, 10, 11] {
             let ((r, r_runs), (o, o_runs)) = (
                 state_samples(&step.trace, state),
@@ -373,39 +349,21 @@ fn check_on(
             if r == 0 && o == 0 {
                 continue;
             }
-            let differs = r != o || r_runs != o_runs;
-            if differs {
-                state_bad.push(format!(
+            if r != o || r_runs != o_runs {
+                bad.push(format!(
                     "{}: weaponstate {state} holds {r} samples over {r_runs} runs on \
                      retail, {o} over {o_runs} on ours",
                     step.label
                 ));
             }
         }
-        match gapped(map, kind, &step.label, "weaponstate") {
-            Some(why) => assert!(
-                !state_bad.is_empty(),
-                "{map} {kind} {}: every weaponstate matches now; drop the KNOWN_GAPS \
-                 entry ({why})",
-                step.label
-            ),
-            None => bad.append(&mut state_bad),
-        }
-        let same_anims = anims(&step.trace) == anims(ours);
-        match gapped(map, kind, &step.label, "weapAnim") {
-            Some(why) => assert!(
-                !same_anims,
-                "{map} {kind} {}: the weapAnim indices match now; drop the KNOWN_GAPS \
-                 entry ({why})",
-                step.label
-            ),
-            None if !same_anims => bad.push(format!(
+        if anims(&step.trace) != anims(ours) {
+            bad.push(format!(
                 "{}: weapAnim indices retail {:?} ours {:?}",
                 step.label,
                 anims(&step.trace),
                 anims(ours)
-            )),
-            None => {}
+            ));
         }
         // A drawn index is not reproducible, so the comparison drops to
         // whether the channel was written at all.
@@ -420,30 +378,20 @@ fn check_on(
             torsos(&step.trace) == torsos(ours)
         };
         let (r_flips, o_flips) = (torso_flips(&step.trace), torso_flips(ours));
-        match gapped(map, kind, &step.label, "torsoAnim") {
-            Some(why) => assert!(
-                !same_torsos,
-                "{map} {kind} {}: the torsoAnim indices match now; drop the KNOWN_GAPS \
-                 entry ({why})",
+        if !same_torsos {
+            bad.push(format!(
+                "{}: torsoAnim indices retail {:?} ours {:?}",
+                step.label,
+                torsos(&step.trace),
+                torsos(ours)
+            ));
+        }
+        if r_flips != o_flips {
+            bad.push(format!(
+                "{}: the torso toggle flipped {r_flips} times on retail, {o_flips} on ours \
+                 ({rs} shots)",
                 step.label
-            ),
-            None => {
-                if !same_torsos {
-                    bad.push(format!(
-                        "{}: torsoAnim indices retail {:?} ours {:?}",
-                        step.label,
-                        torsos(&step.trace),
-                        torsos(ours)
-                    ));
-                }
-                if r_flips != o_flips {
-                    bad.push(format!(
-                        "{}: the torso toggle flipped {r_flips} times on retail, {o_flips} on \
-                         ours ({rs} shots)",
-                        step.label
-                    ));
-                }
-            }
+            ));
         }
         // Retail's last throw spends the frag's only clip and the weapon goes
         // with it (combat doc 1.5 step 9).
@@ -458,56 +406,16 @@ fn check_on(
                 }
             }
         }
-        let view_bad = view_misses(&step.trace, ours);
-        match gapped(map, kind, &step.label, "viewangles") {
-            Some(why) => assert!(
-                !view_bad.is_empty(),
-                "{map} {kind} {}: the view matches now; drop the KNOWN_GAPS \
-                 entry ({why})",
-                step.label
+        let total = step.trace.len();
+        for (name, misses) in [
+            ("viewangles", view_misses(&step.trace, ours)),
+            ("legsAnim", legs_misses(&step.trace, ours)),
+            (
+                "the sight, spread and flags",
+                transient_misses(&step.trace, ours),
             ),
-            None if !view_bad.is_empty() => bad.push(format!(
-                "{}: {} of {} samples off\n    {}",
-                step.label,
-                view_bad.len(),
-                step.trace.len(),
-                view_bad.join("\n    ")
-            )),
-            None => {}
-        }
-        let legs_bad = legs_misses(&step.trace, ours);
-        match gapped(map, kind, &step.label, "legsAnim") {
-            Some(why) => assert!(
-                !legs_bad.is_empty(),
-                "{map} {kind} {}: the legs match now; drop the KNOWN_GAPS \
-                 entry ({why})",
-                step.label
-            ),
-            None if !legs_bad.is_empty() => bad.push(format!(
-                "{}: {} of {} samples off\n    {}",
-                step.label,
-                legs_bad.len(),
-                step.trace.len(),
-                legs_bad.join("\n    ")
-            )),
-            None => {}
-        }
-        let misses = transient_misses(&step.trace, ours);
-        match gapped(map, kind, &step.label, "transients") {
-            Some(why) => assert!(
-                !misses.is_empty(),
-                "{map} {kind} {}: the sight, spread and flags match now; drop the \
-                 KNOWN_GAPS entry ({why})",
-                step.label
-            ),
-            None if !misses.is_empty() => bad.push(format!(
-                "{}: {} of {} samples off\n    {}",
-                step.label,
-                misses.len(),
-                step.trace.len(),
-                misses.join("\n    ")
-            )),
-            None => {}
+        ] {
+            bad.extend(rows(&step.label, name, &misses, total));
         }
     }
     assert!(
