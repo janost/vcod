@@ -6,7 +6,9 @@
 //! strings come from docs/research/cod11-server-handshake.md. Here: the types, construction, the
 //! packet entry and the test helpers several seams share; `server/` splits `impl Server` by seam.
 
-use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd};
+use crate::client::{
+    Client, ClientLevel, ClientState, PacketCommand, Queued, QueuedCmd, SentGamestate,
+};
 use crate::compass;
 use crate::configstrings;
 use crate::console;

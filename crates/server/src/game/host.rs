@@ -2862,7 +2862,7 @@ impl GameHost {
 
     /// `turret_think` (0x5328c; turrets doc 9) for a gun nobody mans: the loop sound runs out and
     /// the barrel walks home. A manned gun's frame is `ScriptRuntime::turret_think_client`.
-    pub fn run_turret_think(&mut self, id: EntId) {
+    pub fn run_turret_think(&mut self, cx: &mut Cx, id: EntId) {
         use crate::game::turret::{loop_tick, slew_home, sound_indices};
         let Some(rec) = self.turrets.get_mut(&id) else {
             return;
@@ -2887,6 +2887,10 @@ impl GameHost {
             // `turret_think_init`'s own frame measures the rest pitch and
             // moves nothing.
             rec.init_at = None;
+            let rest = crate::game::spawn::settle_turret_pitch(self, cx, id);
+            if let Some(rec) = self.turrets.get_mut(&id) {
+                rec.rest_pitch = rest;
+            }
             return;
         }
         let (loop_index, stop_index) =

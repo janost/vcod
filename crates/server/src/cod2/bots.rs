@@ -581,10 +581,10 @@ impl BotWorld for Cod2Server {
             let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
                 break;
             };
-            if cmd.server_time <= c.last_cmd_time {
+            if cmd.server_time <= c.gamestate.last_cmd_time {
                 continue;
             }
-            c.last_cmd_time = cmd.server_time;
+            c.gamestate.last_cmd_time = cmd.server_time;
             if let Some(level) = self.game.level.as_mut() {
                 level.client_think(slot, &cmd);
             }

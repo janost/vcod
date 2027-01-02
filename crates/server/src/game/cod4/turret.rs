@@ -308,6 +308,7 @@ impl Cod4Level {
         rec.fresh_mount = true;
         rec.busy = 1;
         rec.owner = Some(slot);
+        rec.named = slot as i32;
         // His side: the clamp on the arcs, the gun's stance, the lock.
         for (axis, arc) in Arc::pair(rec).into_iter().enumerate() {
             let (base, range) = arc.view_clamp(gun.angles[axis]);
@@ -625,9 +626,7 @@ impl Cod4Level {
                 t.0[w] = e.0[w];
             }
             t.0[es_word!(ET_MG42, "weapon")] = weapon;
-            if let Some(owner) = rec.owner {
-                t.0[es_word!(ET_MG42, "otherEntityNum")] = owner as u32;
-            }
+            t.0[es_word!(ET_MG42, "otherEntityNum")] = rec.named as u32;
             let mut flags = 0;
             if rec.teleport_bit {
                 flags |= 2;

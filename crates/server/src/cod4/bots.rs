@@ -675,10 +675,10 @@ impl BotWorld for Cod4Server {
             let Some(c) = self.core.clients[slot].as_mut() else {
                 break;
             };
-            if c.state != State::Active || cmd.server_time <= c.last_cmd_time {
+            if c.state != State::Active || cmd.server_time <= c.gamestate.last_cmd_time {
                 continue;
             }
-            c.last_cmd_time = cmd.server_time;
+            c.gamestate.last_cmd_time = cmd.server_time;
             c.extra.command_time = cmd.server_time;
             if let Some(level) = self.game.level.as_mut() {
                 level.client_think(slot, &cmd);

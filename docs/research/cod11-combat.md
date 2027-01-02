@@ -1713,7 +1713,7 @@ list below. INFERRED: the ordering, and every "when", "otherwise" and
   (VERIFIED, `vehicle_ab`'s `the_jeep_driver_killed_in_his_seat_replays_on_ours`
   with the replay sending that cmd after the spawn: with the dropped cmd
   left out of `oldcmd`, ours read `aimSpreadScale` 226 where retail's read
-  0). vcod: `ClientSim::stale_cmd`, off `Client::last_usercmd_st`.
+  0). vcod: `ClientSim::stale_cmd`, off `ClientLevel::last_usercmd_st`.
 - 1.1d and 1.5b rotate it the same way. VERIFIED, 1.1d `ClientThink`
   (0x41540): `rep movs` of six words from `client+0x20f0` (`pers.cmd`) to
   `+0x2108` (`pers.oldcmd`) at 0x41570, `trap_GetUsercmd` into `pers.cmd`
