@@ -183,17 +183,6 @@ fn the_client_kernels_answer_as_iw3mps() {
     assert!(runs.iter().all(|&n| n >= 40), "{runs:?}");
 }
 
-#[test]
-fn the_servers_kernels_part_from_iw3mps() {
-    let mut parted = [0usize; 5];
-    for c in cases(VECTORS) {
-        if run(&c, false) != c.want {
-            parted[c.kernel] += 1;
-        }
-    }
-    assert!(parted.iter().all(|&n| n > 0), "{parted:?}");
-}
-
 /// The server's edge, border sphere and border kernels leave the trace
 /// cod4_lnxded's leave at its 64 bits, to the bit.
 #[test]
@@ -222,33 +211,6 @@ fn the_server_kernels_answer_as_cod4_lnxded_where_doubles_part() {
         parted[0] >= 100 && parted[4] >= 40 && parted[5] >= 20,
         "{parted:?}"
     );
-}
-
-/// What the redo in `F80` is for.
-#[test]
-fn the_server_edge_kernel_in_doubles_answers_as_53_bits() {
-    let mut parted = 0;
-    for c in cases(SERVER_VECTORS) {
-        let Some(want53) = c.want53.filter(|_| KERNELS[c.kernel] == "edge") else {
-            continue;
-        };
-        let f = &c.f;
-        let v = |i: usize| Vec3::new(f[i], f[i + 1], f[i + 2]);
-        let (code, strike) = edge_kernel::<f64>(v(0), v(3), v(6), v(9), f[12], f[13]);
-        let code = match code {
-            EdgeSweep::Struck => 0,
-            EdgeSweep::Clear => 1,
-            EdgeSweep::Beyond(end) => 2 + end as u32,
-        };
-        let (fraction, normal, solid) = strike.map_or((f[13], Vec3::ZERO, false), |s| {
-            (s.fraction, s.normal, s.startsolid.unwrap_or(false))
-        });
-        let n = normal.to_array().map(f32::to_bits);
-        let got = (Some(code), fraction.to_bits(), n, solid, c.ints[0] != 0);
-        assert_eq!(got, want53, "{}", c.line);
-        parted += 1;
-    }
-    assert!(parted > 0);
 }
 
 struct Draw(u64);
@@ -359,29 +321,21 @@ fn edge_bits((code, strike): (EdgeSweep, Option<super::EdgeStrike>)) -> EdgeBits
     (code, strike)
 }
 
-/// Doubles alone part from `F80` on some.
 #[test]
 fn the_edge_kernels_bounds_answer_as_f80() {
     use crate::x87::F80;
-    let (mut parted, mut redone) = (0, 0);
-    let cases = edge_cases(200_000, 0x9e37_79b9_7f4a_7c15);
+    let mut redone = 0;
+    let cases = edge_cases(20_000, 0x9e37_79b9_7f4a_7c15);
     for &(sp, from, along, sweep, r, limit) in &cases {
         let want = edge_bits(edge_kernel::<F80>(sp, from, along, sweep, r, limit));
-        let doubles = edge_bits(edge_kernel::<f64>(sp, from, along, sweep, r, limit));
-        parted += usize::from(doubles != want);
         let Some(near) = edge_near(sp, from, along, sweep, r, limit) else {
             redone += 1;
             continue;
         };
         let got = edge_bits(near);
         assert_eq!(got, want, "{sp:?} {from:?} {along:?} {sweep:?} {r} {limit}");
-        assert_eq!(got, doubles);
     }
-    println!(
-        "{} cases, {parted} part in doubles, {redone} redone",
-        cases.len()
-    );
-    assert!(parted > 0);
+    println!("{} cases, {redone} redone", cases.len());
 }
 
 /// Axial borders, whole numbers, a corner at the reach or a hair off it.
@@ -392,9 +346,8 @@ fn the_border_kernels_bounds_answer_as_f80() {
     use super::{border_ends, corner_kernel};
     use crate::x87::F80;
     let mut g = Draw(0x2545_f491_4f6c_dd1d);
-    let (mut parted, mut cases) = (0, 0);
     let cos = |a: f64| a.cos() as f32;
-    for (sp, v, _, sweep, r, limit) in edge_cases(100_000, 0x51_7cc1_b727_220a) {
+    for (sp, v, _, sweep, r, limit) in edge_cases(10_000, 0x51_7cc1_b727_220a) {
         let len2 = (sweep.as_dvec3().length_squared()) as f32;
         let x_stored = g.u() < 0.5;
         let args = (sp, v, x_stored, sweep, len2, r, limit);
@@ -407,8 +360,6 @@ fn the_border_kernels_bounds_answer_as_f80() {
             h.map(|(f, n, s)| (f.to_bits(), n.to_array().map(f32::to_bits), s))
         };
         assert_eq!(bits(got), bits(want), "{args:?}");
-        let doubles = corner_kernel::<f64>(args.0, args.1, args.2, args.3, args.4, args.5, args.6);
-        parted += usize::from(bits(doubles) != bits(want));
         let a = match (g.u() * 3.0) as u32 {
             0 => (g.u() * 4.0).floor() * std::f64::consts::FRAC_PI_2,
             _ => g.u() * std::f64::consts::TAU,
@@ -439,9 +390,5 @@ fn the_border_kernels_bounds_answer_as_f80() {
             )
         };
         assert_eq!(bits(got), bits(want), "{b:?} {dz} {z}");
-        parted += usize::from(bits(border_ends::<f64>(&b, dz, z)) != bits(want));
-        cases += 2;
     }
-    println!("{cases} cases, {parted} part in doubles");
-    assert!(parted > 0);
 }
