@@ -1222,6 +1222,13 @@ fourth spawn 220. After `wait 0.5` the next spawn was 217 and the one after
   3519-3530, `BaseAssault_base_think` 4029-4037); without the notify the write
   lands on a dead entity, a script error (seen on mp_foy bas with four
   shooting bots, seed 11).
+- An item deleted in the air stays on the wire until that free. `G_RunItem` links it
+  again on each frame its `trType` is neither 0 nor 8, ahead of the think (1.1d 0x4eb18
+  with the link at 0x4ec19, 1.5b 0x4d63d and 0x4d7c4, UO 0x56876 and 0x569fd). One at
+  rest only thinks, so it leaves at once. VERIFIED (the instructions). VERIFIED (retail
+  1.1d, `mp_carentan-dm-linkto2-wire.txt`): an `item_health` deleted at 30650 is in the
+  snapshots of 30650 and 30700. Its touch and use functions are gone with the delete
+  (0x5da86, 0x5da90), so nobody picks it up. vcod: `item::run_item`.
 
 `ObjectTable::schedule`/`run_thinks` (`crates/server/src/game/entity.rs`)
 reproduce the think pass. A think is an absolute `nextthink` in `level.time`
@@ -1601,6 +1608,14 @@ so the `panzerfaust_mp` bit comes from live entities (`cod11-items.md` section
 
 VERIFIED (the instructions): `BG_FillInWeaponItems` (0x35e74) copies each
 weapon's `radiantName` (`def+0x184`) into its `bg_itemlist` row's classname.
+
+An empty classname is a match like any other. VERIFIED (the instructions):
+`G_CallSpawn` (1.1d 0x6163c, 1.5b 0x658d9, UO 0x71a7e) and `G_CallSpawnEntity`
+(1.5b 0x659f3) compare it with `strcmp` from item 1 on, and only a missing key
+is refused. So a block with `"classname" ""` places the first weapon whose file
+has no `radiantName`, `bar_slow_mp` (item 2) on a stock 1.1 or 1.5. One
+third-party 1.1 map has such a block, and retail registers that weapon's models
+there. VERIFIED (live). vcod: `GameHost::item_of_class`.
 
 `misc_mg42` and `misc_turret` (section 8) reach `RegisterItem` by a second
 path: their `SP_` function is `SP_turret` (0x533b0). VERIFIED, addresses and
@@ -3107,6 +3122,18 @@ progress loop allows `distance(other.origin, self.origin) < 64`, and
 32` stops holding. INFERRED, off the two radii: between 32 and 64 units the
 icon is created and destroyed with no `wait` between, never reaching a
 snapshot; a capture from 47 units out saw no icon.
+
+A record keeps its last move. `newHudElem` (1.1d 0x4b19b..0x4b250, 1.5b
+0x4890e..0x48a11, UO 0x5190e..0x51a05) and `reset()` (1.1d 0x4c8cf..0x4c9bf)
+write every field but `moveOverTime`'s four at +0x4c..+0x58 and, on UO, the two
+texture coordinates at +0x70 and +0x74. `HudElem_Free` clears the type word
+only (UO 0x51b13). So a new element starts with the move and the coordinates of
+the last element on its record, and the map's start clears them
+(`HudElem_DestroyAll`, 1.5b 0x48c1a). VERIFIED (the instructions). A UO
+server shows it: the respawn text, which `setText` fills,
+goes out with both coordinates at 1.0, a shader element's. VERIFIED (live). The
+client reads neither on a text, and a move that ended long ago moves nothing
+(INFERRED). vcod: `HudState::renewed`, for CoD1 only.
 
 ### 23.5 `useButtonPressed`, `isOnGround`, `isAlive`
 

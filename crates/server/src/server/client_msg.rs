@@ -694,9 +694,8 @@ impl Server {
                 to.clone_from(from);
             }
         }
-        let core = &self.core;
-        if (slots.into_iter()).any(|i| core.sent_configstrings.get(i) != core.configstrings.get(i))
-        {
+        let (now, sent) = (&self.core.configstrings, &self.game.sent_configstrings);
+        if (slots.into_iter()).any(|i| sent.get(i) != now.get(i)) {
             self.broadcast_configstring_changes();
         }
     }

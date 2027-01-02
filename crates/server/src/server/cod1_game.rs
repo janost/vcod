@@ -113,11 +113,13 @@ pub struct Cod1Game {
     /// The script log of the level a shutdown took down, for
     /// [`Self::script_log`].
     pub(super) shutdown_log: Vec<String>,
-    /// `games_mp.log` while a level runs with `g_log` set.
-    pub(super) game_log: crate::engine::gamelog::LevelLog,
     /// `sv_cheats`: set by `devmap`, cleared by `map`, carried in
     /// systeminfo.
     pub(super) cheats: bool,
+    /// The configstrings as the clients last heard them, which is what a
+    /// mid-level change is diffed against. Re-synced wherever a client is
+    /// handed the whole table again.
+    pub(super) sent_configstrings: Vec<String>,
     /// The game module's state.
     pub(super) module: Cod1Module,
     /// The moves the tick's first frame replayed, by slot, for its

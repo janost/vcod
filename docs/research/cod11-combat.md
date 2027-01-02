@@ -5939,7 +5939,11 @@ ordering, and every "when" and "otherwise" in it, which are branch conditions.
   `entityState+0xB` in `G_RunMissile` (`0x54219`) and `G_MissileImpact`
   (`0x53AE5`) and the two `test` immediates in `G_BounceMissile` (12.4).
   INFERRED: they are the two bounce flags, since bouncing is all any of the
-  three does with them.
+  three does with them. VERIFIED, 1.5b stores the same at `0x55393` and UO at
+  `0x5f949`. The netfield is 24 bits wide, so the value itself never leaves
+  the server. The delta still marks the field as changed and as not zero, with
+  24 zero bits behind it, and vcod's reader shows that as 0x1000000 (`eFlags=16777216`
+  in the capture below).
 - `r.svFlags` (`+0xF4`) takes `0x88`. VERIFIED: `0x8` is the bit `0x5A7EC`
   sets as `SVF_BROADCAST`. UNVERIFIED: what `0x80` means.
 - `s.weapon` (`+0xC8`) takes the `weapon` argument, `r.ownerNum` (`+0x14C`)

@@ -29,11 +29,6 @@ pub fn iwd_checksum(crcs: &[u32], checksum_feed: i32) -> i32 {
     block_checksum_key32(&words, checksum_feed as u32) as i32
 }
 
-/// `sv_iwds`: the unkeyed checksums of the server's non-localized iwds.
-pub fn loaded_iwds(systeminfo: &str) -> Vec<i32> {
-    checksum_list(systeminfo, "sv_iwds")
-}
-
 /// The entry CRCs of each `*.iwd` in `dir`. One that does not read is left
 /// out with a warning, as the search path leaves it out.
 pub fn iwds_in(dir: &Path) -> Vec<Vec<u32>> {
@@ -60,7 +55,7 @@ pub fn iwd_crcs(path: &Path) -> anyhow::Result<Vec<u32>> {
 /// `sv_iwds`, in that order. With no match it is the bare key, which the server's check also
 /// passes.
 pub fn pure_command(main: &Path, systeminfo: &str, checksum_feed: i32) -> String {
-    let listed = loaded_iwds(systeminfo);
+    let listed = checksum_list(systeminfo, "sv_iwds");
     let ours: Vec<(i32, i32)> = iwds_in(main)
         .iter()
         .map(|crcs| (iwd_checksum(crcs, 0), iwd_checksum(crcs, checksum_feed)))
