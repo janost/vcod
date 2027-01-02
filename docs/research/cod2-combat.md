@@ -1137,8 +1137,11 @@ Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
   0x8102276) under 0x802891, which holds 0x2000 too. So a fresh corpse covers
   what lies behind it from a blast. INFERRED (no live blast over one).
 - Inside the killed callback the dying man still stops a `hitCharacters` trace
-  and `sightTracePassed`, and no more once `suicide()` returns. VERIFIED (a run
-  of the same probe, not kept). vcod's traces pass him from the blow on.
+  and `sightTracePassed`, over his own clone too, and no more once `suicide()`
+  returns. VERIFIED (the capture, its `dying` and `cloned` rows). `player_die`
+  stores the contents (0x8101a45), the top of 30 (0x8101ab3) and the relink
+  (0x8101ac4) behind the callback and the follower walk. VERIFIED (the
+  instructions). The other games are alike (cod11-combat.md 5.1.3).
 - vcod: `builtins::cod2::corpse_hit` over `BodyQueue::fresh_corpses`, which
   CoD4's script traces read too.
 
@@ -1968,7 +1971,13 @@ All match. VERIFIED, the gate.
   inside `g_friendlyfireDist` (default 256), or 0x200000 for anyone else
   inside the held weapon's `enemyCrosshairRange` (def +0x260). VERIFIED,
   the decompile and the target's 0xa00000 while the shooter stands in its
-  view. The smoke test (`SV_FX_GetVisibility` 0.2) is open in vcod.
+  view. Under `eFlags` 0x300 the range and the rifle's priority map are the
+  manned gun's (`s.weapon` off `viewlocked_entNum`, 0x8122077..0x81220da), as
+  long as he holds a weapon at all (0x81220ce). VERIFIED (the instructions). The
+  stock MGs' range is 4000, a held weapon's 384 to 1600. VERIFIED (the weapon
+  files). 1.1 (0x4f8d1), 1.5b (0x4e72f) and UO (0x57cf4) take the held weapon's
+  priority and have no range; CoD4's client takes the held weapon's range
+  (`iw3mp.exe` 0x42dd4f). VERIFIED (the instructions). The smoke test (`SV_FX_GetVisibility` 0.2) is open in vcod.
   `isLookingAt` compares its argument with `gclient+0x282c` (lnxded
   0x80fd976), which the same function zeroes (0x8122039) and fills: an
   entity of classname `trigger_lookat` (contents 0x20000000 alone, 0x811d246)

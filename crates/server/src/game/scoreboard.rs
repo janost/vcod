@@ -215,7 +215,7 @@ impl GameHost {
     /// `player_die`'s walk (combat doc 5.1 step 9), run once the victim's
     /// `CodeCallback_PlayerKilled` has returned: every spectator following
     /// the victim is sent the scoreboard, behind what that callback queued.
-    pub fn player_die_walk(&mut self, cx: &mut Cx, victim: usize) {
+    pub(super) fn player_die_walk(&mut self, cx: &mut Cx, victim: usize) {
         for slot in 0..self.clients.len() {
             let Some(r) = self.clients[slot].roster else {
                 continue;

@@ -1255,12 +1255,24 @@ impl GameHost {
     }
 
     /// The vitals half of `player_die`, the one place a client dies (combat doc 5.1 step 10). The
-    /// follower walk runs once the killed callback returns ([`GameHost::player_die_walk`]).
+    /// rest waits for the killed callback's return ([`GameHost::player_died`]).
     pub fn die(&mut self, slot: usize) {
         let v = &mut self.clients[slot].vitals;
         v.health = 0;
         v.dead = true;
         v.takedamage = true;
+    }
+
+    /// `player_die` past the killed callback, whose own traces still meet the dying man (combat doc
+    /// 5.1.3): the follower walk, then the corpse's contents and box. Not for one it respawned.
+    pub fn player_died(&mut self, cx: &mut Cx, slot: usize) {
+        self.player_die_walk(cx, slot);
+        if !self.clients.get(slot).is_some_and(|c| c.vitals.dead) {
+            return;
+        }
+        if let Some(c4) = self.as_cod4_mut() {
+            c4.trace_bodies.retain(|b| b.entity != slot as u32);
+        }
         // `player_die` relinks, so the dying player goes to its node's head (combat doc 14.7) with
         // the box `isTouching` reads until his next cmd (object model doc 22.3).
         self.clients[slot].height = PLAYER_DIE_HEIGHT;
@@ -1272,6 +1284,12 @@ impl GameHost {
             self.area.unlink(slot as u32);
             self.area.link(slot as u32, &link);
         }
+    }
+
+    /// Whether client `slot`'s last link has `CONTENTS_BODY`: a body a trace meets.
+    pub fn body_linked(&self, slot: usize) -> bool {
+        let link = self.area.last_link(slot as u32);
+        link.is_some_and(|l| l.contents & vcod_common::movetrace::CONTENTS_BODY as i32 != 0)
     }
 
     /// `G_SpawnTurret`'s closing `trap_LinkEntity` (0x53025): the turret's
@@ -3135,7 +3153,7 @@ impl Host for GameHost {
                 crate::game::blast_walk::step(self, cx);
             }
         } else {
-            self.player_die_walk(cx, token as usize);
+            self.player_died(cx, token as usize);
         }
     }
 

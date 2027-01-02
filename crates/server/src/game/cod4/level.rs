@@ -2064,7 +2064,7 @@ impl Cod4Level {
             log::error!("gsc: {e:#}");
         }
         self.rt.host.cod4_mut().callback = Default::default();
-        self.rt.with_host(|h, cx| h.player_die_walk(cx, slot));
+        self.rt.with_host(|h, cx| h.player_died(cx, slot));
         None
     }
 

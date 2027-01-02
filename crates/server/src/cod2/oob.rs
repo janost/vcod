@@ -68,6 +68,11 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("g_voiceChatTalkingDuration", "500"),
     // The drop ring's size: 16, 1..32 (0x8108740, cod2-combat.md 6.3).
     ("g_maxDroppedWeapons", "16"),
+    // Archived dvars nothing here reads, at the values a retail `writeconfig` wrote (17.9).
+    ("com_hunkMegs", "160"),
+    ("com_introPlayed", "0"),
+    ("loc_forceEnglish", "0"),
+    ("loc_language", "0"),
     // Where `download` finds its files: the install, set by `main.rs`.
     ("fs_basepath", ""),
 ];
@@ -131,6 +136,14 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("fs_homepath", 0x1010),
     ("fs_restrict", 0x1010),
     ("com_hunkMegs", 0x1021),
+    ("loc_forceEnglish", 0x1021),
+    ("loc_language", 0x1021),
+    ("com_introPlayed", 0x1001),
+    ("com_maxfps", 0x1001),
+    ("g_banIPs", 0x1001),
+    ("g_log", 0x1001),
+    ("sv_hostname", 0x1005),
+    ("sv_wwwBaseURL", 0x1001),
     ("arch", 0x1040),
     ("username", 0x1040),
     ("ttycon", 0x1010),
@@ -270,6 +283,7 @@ const COMMANDS: &[Command<Cod2Game>] = &[
     ("banUser", Engine::ban_player),
     ("onlykick", Engine::kick_by_name),
     ("heartbeat", Engine::beat),
+    ("writeconfig", Engine::write_config),
     ("quit", Engine::quit),
     ("exec", Engine::exec_file),
     ("wait", Engine::wait),
