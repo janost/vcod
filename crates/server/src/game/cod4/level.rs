@@ -32,7 +32,7 @@ use crate::game::builtins::cod4_combat::{CorpseSource, DeathState, draw_death_an
 use crate::game::combat::Attacker;
 use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
-use crate::game::script::{MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE};
+use crate::game::script::{ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE};
 use crate::game::temp_entity::withheld;
 use vcod_gsc::Value;
 
@@ -633,10 +633,6 @@ impl Cod4Level {
             .get(slot)
             .and_then(Option::as_ref)
             .is_some_and(|p| p.ps.pm_type() == pm_type::INTERMISSION)
-    }
-
-    pub fn menu_response(&mut self, slot: usize, menu: &MenuRef, response: &str) {
-        self.rt.menu_response(slot, menu, response);
     }
 
     /// `ClientThink` for one cmd: `sess.cmd` and the buttons the script

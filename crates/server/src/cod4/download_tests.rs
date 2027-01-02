@@ -70,6 +70,8 @@ fn fetch(base: &Path, home: &Path, wanted: Vec<Wanted>, sets: &[(&str, &str)]) -
                             waiting = false;
                             match wanted.take() {
                                 Some(w) => {
+                                    // No number: `atoi` reads 0, so no redirect.
+                                    conn.command(r#"userinfo "\rate\25000\cl_wwwDownload\off""#);
                                     let d = dls.insert(Downloads::new(&home, w));
                                     d.next_download()
                                 }
@@ -176,7 +178,8 @@ fn wanted(base: &Path, ff: &[u8]) -> Vec<Wanted> {
 fn a_mod_downloads_and_the_client_joins_on_the_next_gamestate() {
     let (base, iwd, ff) = base();
     let home = tempfile::tempdir().unwrap();
-    let seen = fetch(base.path(), home.path(), wanted(base.path(), &ff), &[]);
+    let www = [("sv_wwwDownload", "1"), ("sv_wwwBaseURL", "http:")];
+    let seen = fetch(base.path(), home.path(), wanted(base.path(), &ff), &www);
     let finished: Vec<&PathBuf> = seen
         .events
         .iter()

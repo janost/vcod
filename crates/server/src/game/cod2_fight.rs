@@ -169,7 +169,7 @@ pub(super) fn fight_with(cvars_over: &[(&str, &str)]) -> Option<Fight> {
     f.level.begin(1);
     f.frame();
     for slot in 0..2 {
-        f.level.menu_response(
+        f.level.rt.menu_response(
             slot,
             &MenuRef::Name("team_britishgerman".into()),
             "autoassign",
@@ -184,6 +184,7 @@ pub(super) fn fight_with(cvars_over: &[(&str, &str)]) -> Option<Fight> {
                 ("weapon_british", "enfield_mp")
             };
         f.level
+            .rt
             .menu_response(slot, &MenuRef::Name(menu.into()), weapon);
     }
     f.frames(4);
@@ -642,7 +643,7 @@ fn kill_obituary_and_score_rank_a_suicide_last() {
     assert_eq!(obit, (0, 0, 0x80 | 12));
     // A playing client asked again: nothing, he is dead.
     f.level.kill(0);
-    let board = f.level.scoreboard();
+    let board = f.level.rt.scoreboard();
     let words: Vec<i32> = board
         .split_whitespace()
         .skip(1)

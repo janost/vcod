@@ -9,7 +9,6 @@ mod house;
 mod oob;
 mod voice;
 
-use crate::game::commands::Recipient;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -32,13 +31,14 @@ use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::com_hash_key_bytes;
 use vcod_common::net::connectionless::Info;
 use vcod_common::net::msg::EntityState;
-use vcod_common::net::netchan::{ClientMessage, NetchanParams, ServerNetchan};
+use vcod_common::net::netchan::ClientMessage;
 use vcod_common::pk3::Pk3Fs;
 
 use crate::engine::gamelog::SHUTDOWN;
-use crate::engine::{Lan, conn, link};
+use crate::engine::{conn, link};
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_wire::to_cod2_entity;
+use crate::game::vote::Sends;
 
 /// `sv_fps 20`.
 pub const FRAME_MS: i32 = 50;
@@ -70,24 +70,17 @@ pub struct Cod2Config {
 
 use crate::engine::slot::State;
 
-/// A CoD2 client slot (`engine::slot::Conn`); its frames are the message
-/// number each went in and the frame.
-pub type Client = crate::engine::slot::Conn<(i32, Frame2), Cod2Client>;
+/// A CoD2 client slot.
+pub type Client = crate::engine::slot::Conn<Cod2Game>;
 
 /// What a CoD2 slot keeps beside the engine's connection.
 pub struct Cod2Client {
     /// A bare server's spectator; with a level the playerstate is the
     /// level's (`Cod2Level::players`).
     ps: PlayerState,
-    download: house::Download,
     /// An `addTestClient` client: the bots' pass thinks for it on a
     /// random cmd, where a vcod bot (`bot` alone) has its brain.
     test: bool,
-}
-
-/// `SV_UserinfoChanged` (0x80907cc) copies the name into 0x20 bytes.
-impl crate::engine::slot::ConnExtra for Cod2Client {
-    const NAME_MAX: usize = 31;
 }
 
 /// The pure lists of `SV_SpawnServer` (cod2-protocol.md 11.3).
@@ -340,8 +333,9 @@ impl crate::engine::GameModule for Cod2Game {
 }
 
 impl conn::ConnGame for Cod2Game {
-    type Frame = (i32, Frame2);
     type Extra = Cod2Client;
+    /// `SV_UserinfoChanged` (0x80907cc) copies it into 0x20 bytes.
+    const NAME_MAX: usize = 31;
 
     fn dvars(&self) -> &crate::cvars::Cvars {
         self.cvars()
@@ -370,8 +364,119 @@ impl conn::ConnGame for Cod2Game {
     fn takes_commands(c: &Client) -> bool {
         !c.extra.test
     }
-    fn downloading(c: &Client) -> bool {
-        !c.extra.download.name.is_empty()
+    fn keyed_iwds(e: &Cod2Server) -> &[i32] {
+        &e.game.iwds.keyed
+    }
+    fn rates(e: &Cod2Server, userinfo: &str, lan: bool) -> (link::Rates, bool) {
+        let rates = link::Rates::of(userinfo, lan, e.int("dedicated"));
+        (rates, crate::voice::wants(userinfo, rates.rate))
+    }
+    fn flood_exempt(text: &str, args: &[String]) -> bool {
+        args.is_empty()
+            || ["team ", "score ", "mr "].iter().any(|p| {
+                let head = text.as_bytes().get(..p.len());
+                head.is_some_and(|h| h.eq_ignore_ascii_case(p.as_bytes()))
+            })
+    }
+    /// 0x8090bac: inside 800 ms of the last one no command reaches the game, and each pushes the
+    /// window on.
+    fn flood_ok(c: &mut Client, protect: i32, svs: i32, exempt: bool) -> bool {
+        let held = c.state == State::Active && protect != 0 && svs < c.link.next_reliable_ms;
+        if !exempt {
+            c.link.next_reliable_ms = svs + crate::engine::commands::FLOOD_WINDOW_MS;
+        }
+        exempt || !held
+    }
+    /// The reason as `e` (a localized one behind `\x14`, a plain disconnect not at all) and the
+    /// slot's `J`, then the client's `w`. A bot's slot is free at once.
+    fn tell_dropped(e: &mut Cod2Server, slot: usize, _: State, name: &str, reason: &str) {
+        if e.core.clients[slot].as_ref().is_some_and(|c| c.bot) {
+            e.core.clients[slot] = None;
+            if let Some(b) = e.game.bots.as_mut() {
+                b.remove(slot);
+            }
+        }
+        let localized = ["EXE_", "GAME_", "PC_PATCH_"]
+            .iter()
+            .any(|p| reason.starts_with(p));
+        if !reason.eq_ignore_ascii_case("EXE_DISCONNECTED") {
+            let mark = if localized { "\u{14}" } else { "" };
+            e.send_to_all(&format!("e \"\u{15}{name}^7 {mark}{reason}\""));
+        }
+        e.send_to_all(&format!("J {slot}"));
+        let w = if localized {
+            format!("w \"{reason}\"")
+        } else {
+            format!("w \"{name}^7 {reason}\" PB")
+        };
+        e.send_server_command(slot, &w);
+        if e.client_count() == 0 {
+            e.core.masters.force();
+        }
+    }
+    /// A slot without one netchan message is held to vcod's cap.
+    fn timeout_ms(e: &Cod2Server, c: &Client) -> i32 {
+        crate::engine::slot::timeout_ms(&c.link, e.int("sv_timeout"))
+    }
+    fn begin(e: &mut Cod2Server, slot: usize) {
+        if let Some(level) = e.game.level.as_mut() {
+            level.begin(slot);
+        }
+    }
+    type Cmd = UserCmd2;
+    fn think(e: &mut Cod2Server, slot: usize, cmd: &UserCmd2) -> bool {
+        let Some(level) = e.game.level.as_mut() else {
+            // A bare server: the cmds advance the clock and nothing else.
+            let ps = &mut e.core.clients[slot].as_mut().unwrap().extra.ps;
+            ps.command_time = ps.command_time.max(cmd.server_time);
+            return true;
+        };
+        let active = cmd.forward_move != 0 || cmd.right_move != 0 || cmd.buttons & 0x401 != 0;
+        if level.rt.inactivity_timer(slot, active) {
+            return false;
+        }
+        level.client_think(slot, cmd);
+        true
+    }
+    fn at_intermission(e: &Cod2Server, slot: usize) -> bool {
+        (e.game.level.as_ref()).is_some_and(|l| l.at_intermission(slot))
+    }
+    /// The votes are the engine's under `g_oldVoting` 1, the script's under 0 (`game::vote`).
+    fn level_command(e: &mut Cod2Server, slot: usize, cmd: &str, args: &[String]) -> Sends {
+        let svs = e.core.sv_time_ms;
+        let level = e.game.level.as_mut().expect("a level");
+        match cmd {
+            "kill" => level.kill(slot),
+            "callvote" | "vote" => return level.rt.vote_command(slot, args, svs),
+            _ => {
+                let out = level.client_command(slot, args);
+                for line in out.prints {
+                    log::info!("{line}");
+                }
+                return out.sends;
+            }
+        }
+        Vec::new()
+    }
+    fn server_id(e: &Cod2Server) -> i32 {
+        e.game.server_id
+    }
+    /// `SV_CalcPings` (0x80963c8) has no bot arm: a bot acks no frame, so it reads 999
+    /// (`!count`). VERIFIED.
+    const BOT_PING: i32 = 999;
+    fn write_gamestate(e: &Cod2Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
+        let strings = e.core.configstrings.iter().enumerate();
+        let gs = Gamestate2 {
+            server_command_sequence: sequence,
+            configstrings: strings
+                .filter(|(_, s)| !s.is_empty())
+                .map(|(i, s)| (i as u16, s.clone()))
+                .collect(),
+            baselines: e.game.baselines.clone(),
+            client_num: slot as i32,
+            checksum_feed: e.core.checksum_feed,
+        };
+        PROTOCOL_118.write_gamestate(w, &gs);
     }
     fn flushed(e: &mut Cod2Server) {
         e.follow_maxclients();
@@ -734,7 +839,7 @@ impl Cod2Server {
         let ops = self.core.huff.decompress_block(&m.ops);
         // A downloading client's messages are read whatever their serverId
         // (`SV_ExecuteClientMessage` 0x809114e).
-        let stale = id != running && c.extra.download.name.is_empty();
+        let stale = id != running && !c.download.active();
         let restarted = id & 0xf0 == running & 0xf0;
         // Nothing comes of any other stale message, so the netchan does not
         // take it: vcod's, a forged one is no client's (cod2-protocol.md 2.2).
@@ -758,10 +863,7 @@ impl Cod2Server {
             // `SV_ExecuteClientMessage` (0x809114e): an id from before a `fast_restart`
             // lets a primed client in, any other stale one gets the gamestate again.
             if restarted {
-                c.state = State::Active;
-                if let Some(level) = self.game.level.as_mut() {
-                    level.begin(slot);
-                }
+                self.enter_world(slot);
             } else {
                 self.send_gamestate(slot);
             }
@@ -777,7 +879,7 @@ impl Cod2Server {
                 x if x == Clc::ClientCommand as i32 => {
                     let seq = r.read_long();
                     let text = latin1(&r.read_string_bytes());
-                    if !self.client_command(slot, seq, text) {
+                    if !self.client_command(slot, seq, text, false) {
                         return;
                     }
                 }
@@ -863,215 +965,10 @@ impl Cod2Server {
         }
     }
 
-    /// One `clc_clientCommand`. False when the client was dropped.
-    fn client_command(&mut self, slot: usize, seq: i32, text: String) -> bool {
-        match self.take_client_command(slot, seq, &text) {
-            conn::CommandSeq::Old => return true,
-            conn::CommandSeq::Lost => return false,
-            conn::CommandSeq::Next => {}
-        }
-        log::debug!("cod2: client {slot} command {seq} {text:?}");
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
-        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
-        let Some(cmd) = args.first() else {
-            return true;
-        };
-        // `SV_ClientCommand`'s flood rule (0x8090bac): inside 800 ms of the last one a command
-        // other than `team `, `score ` and `mr ` reaches no game, and each pushes the window on.
-        let now = self.core.sv_time_ms;
-        let flood = self.game.cvars().get("sv_floodProtect") != "0";
-        let c = self.core.clients[slot].as_mut().unwrap();
-        let exempt = ["team ", "score ", "mr "].iter().any(|p| {
-            text.len() >= p.len() && text.as_bytes()[..p.len()].eq_ignore_ascii_case(p.as_bytes())
-        });
-        let game_ok =
-            !(c.state == State::Active && flood && now < c.link.next_reliable_ms && !exempt);
-        if !exempt {
-            c.link.next_reliable_ms = now + crate::engine::commands::FLOOD_WINDOW_MS;
-        }
-        // `SV_ExecuteClientCommand` (0x8090b14): the engine's `ucmds`
-        // (0x817d9e0), matched case for case, then the game's `ClientCommand`.
-        match cmd.as_str() {
-            "cp" => {
-                let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-                let ok = vcod_cod2::net::pure::verify_cp(
-                    &argv,
-                    &self.game.iwds.keyed,
-                    self.core.checksum_feed,
-                );
-                log::debug!("cod2: client {slot} cp {}", if ok { "ok" } else { "bad" });
-                c.pure = Some(ok);
-            }
-            "disconnect" => {
-                self.drop_client(slot, "EXE_DISCONNECTED");
-                return false;
-            }
-            // `SV_UpdateUserinfo_f` (0x8090a04): the engine's copy, then
-            // `ClientUserinfoChanged` (0x80f8c5e) for the game's name.
-            "userinfo" => {
-                c.set_userinfo(args.get(1).map_or("", String::as_str));
-                self.userinfo_changed(slot);
-            }
-            "vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl" => {
-                self.download_command(slot, &args)
-            }
-            // `SV_MutePlayer_f` (0x8090a5a), `SV_UnmutePlayer_f` (0x8090aaa).
-            m @ ("muteplayer" | "unmuteplayer") => {
-                let arg = args.get(1).map_or("", String::as_str);
-                c.voice.mute_command(arg, m == "muteplayer");
-            }
-            _ => {
-                // vcod's limits, a loading client's window included.
-                let loading = c.state != State::Active && flood && !exempt;
-                let limits = &mut c.link.game_commands;
-                let ok = game_ok
-                    && (c.bot
-                        || (!loading || limits.take_loading(now, 1))
-                            && limits.take(now, cmd.eq_ignore_ascii_case("score")));
-                if ok {
-                    self.game_command(slot, &args, &text);
-                } else {
-                    log::debug!("cod2: client {slot}: text ignored: {cmd}");
-                }
-            }
-        }
-        self.core.clients[slot]
-            .as_ref()
-            .is_some_and(|c| c.state != State::Zombie)
-    }
-
-    /// The engine's `vdr` and download commands (`.data` 0x817d9e0,
-    /// cod2-protocol.md 17.5).
-    fn download_command(&mut self, slot: usize, args: &[String]) {
-        let arg = |i: usize| args.get(i).map_or("", String::as_str);
-        let atoi = crate::game::builtins::cvar::atoi;
-        let svs = self.core.sv_time_ms;
-        let Some(c) = self.core.clients[slot].as_mut() else {
-            return;
-        };
-        match args[0].as_str() {
-            // `vdr` (0x80907ba): the pure verdict back to unknown.
-            "vdr" => c.pure = None,
-            "download" => c.extra.download.begin(arg(1)),
-            "nextdl" => {
-                if !c.extra.download.next_dl(atoi(arg(1)), svs) {
-                    self.drop_client(slot, "broken download");
-                }
-            }
-            "stopdl" => {
-                if !c.extra.download.name.is_empty() {
-                    log::debug!(
-                        "clientDownload: {slot} : file {:?} aborted",
-                        c.extra.download.name
-                    );
-                }
-                c.extra.download.close();
-            }
-            // One gamestate a message turn, however many `donedl`s ask.
-            "donedl" if conn::gamestate_last(c) => {}
-            "donedl" => self.send_gamestate(slot),
-            "retransdl" => c.extra.download.transfer.retransmit(atoi(arg(1))),
-            "wwwdl" => match c.extra.download.wwwdl(arg(1), &c.name) {
-                house::Www::None => {}
-                house::Www::Gamestate if conn::gamestate_last(c) => {}
-                house::Www::Gamestate => self.send_gamestate(slot),
-                house::Www::Drop(why) => self.drop_client(slot, why),
-            },
-            _ => {}
-        }
-    }
-
-    /// `SV_UserinfoChanged` (0x80907cc): the rate, the snapshot interval,
-    /// `sendVoice` off the rate and `cl_voice`, the www flag, then the
-    /// game's `ClientUserinfoChanged`.
-    fn userinfo_changed(&mut self, slot: usize) {
-        let dedicated = self.int("dedicated");
-        if let Some(c) = self.core.clients[slot].as_mut() {
-            c.rates = link::Rates::of(&c.link.userinfo, c.lan, dedicated);
-            c.voice.send = crate::voice::wants(&c.link.userinfo, c.rates.rate);
-            if let Some(level) = self.game.level.as_mut() {
-                level.rt.host.clients[slot].addr = Some(c.link.addr.ip());
-                level.rt.userinfo_changed(slot, c.link.raw_name());
-            }
-        }
-    }
-
-    /// `ClientCommand` (Mac 0x1a7684) in retail's compare order: at the
-    /// intermission only `say`, `say_team` and `score` (cod2-protocol.md
-    /// 3.4.1).
-    fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
-        let svs = self.core.sv_time_ms;
-        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        level.rt.host.clients[slot].addr = addr;
-        let cmd = args[0].to_ascii_lowercase();
-        let mut sends: crate::game::vote::Sends = Vec::new();
-        match cmd.as_str() {
-            "say" | "say_team" => {
-                let mode = if cmd == "say" {
-                    crate::game::say::SayMode::All
-                } else {
-                    crate::game::say::SayMode::Team
-                };
-                let rest = text
-                    .trim_start()
-                    .split_once(char::is_whitespace)
-                    .map_or("", |(_, r)| r);
-                if let Some(line) =
-                    crate::game::say::concat_args(vcod_common::game::Game::Cod2, rest)
-                {
-                    for (to, line) in level.rt.say(slot, None, mode, &line) {
-                        let to = match to {
-                            Recipient::All => None,
-                            Recipient::One(s) => Some(s.index()),
-                        };
-                        sends.push((to, line));
-                    }
-                }
-            }
-            // `Cmd_Score_f` (Mac 0x1a5186): the scoreboard to the asker.
-            "score" => sends.push((Some(slot), level.scoreboard())),
-            _ if level.at_intermission(slot) => {}
-            // `mr <serverId> <menu> <response>`, 1.1's shapes (the handler
-            // at 0x8100d16).
-            "mr" => {
-                if let Some((menu, response)) =
-                    crate::server::parse_menu_response(text, self.game.server_id)
-                {
-                    level.menu_response(slot, &menu, &response);
-                }
-            }
-            // `Cmd_Kill_f` (in `ClientCommand`, Mac 0x1a7684): a playing
-            // client's `player_die` with `MOD_SUICIDE`.
-            "kill" => level.kill(slot),
-            // `Cmd_CallVote_f` and `Cmd_Vote_f`: the engine's vote under
-            // `g_oldVoting` 1, the script's under 0 (`game::vote`).
-            "callvote" | "vote" => sends = level.rt.vote_command(slot, args, svs),
-            _ => {
-                let out = level.client_command(slot, args);
-                for line in out.prints {
-                    log::info!("{line}");
-                }
-                sends = out.sends;
-            }
-        }
-        for (to, cmd) in sends {
-            match to {
-                Some(to) => self.send_server_command(to, &cmd),
-                None => self.send_to_all(&cmd),
-            }
-        }
-        self.flush_game_commands();
-    }
-
-    /// `SV_UserMove`: the keyed cmds, the pure verdict, entering the world,
-    /// then each cmd through the level's `ClientThink`
-    /// (`Cod2Level::client_think`).
+    /// `SV_UserMove`: the keyed cmds read, then [`Self::take_move`] and
+    /// [`Self::run_cmds`].
     fn user_move(&mut self, slot: usize, r: &mut MsgReader, message_ack: i32, delta: bool) {
         crate::tick_trace::step!("SV_UserMove slot {slot}");
-        let pure = self.pure();
         let c = self.core.clients[slot].as_mut().unwrap();
         c.delta_message = if delta { message_ack } else { -1 };
         let count = usize::from(r.read_byte());
@@ -1084,149 +981,19 @@ impl Cod2Server {
         let mut cmds = Vec::with_capacity(count);
         for _ in 0..count {
             let cmd = read_delta_usercmd(r, key, &from);
-            cmds.push(cmd);
+            cmds.push((cmd.server_time, cmd));
             from = cmd;
         }
         if r.is_overflowed() {
             return;
         }
-        // `svs.time` steps a frame at a time: a client that answers inside the
-        // frame reads 0 (cod2-protocol.md 3.4.1).
-        let now = self.core.sv_time_ms;
-        let c = self.core.clients[slot].as_mut().unwrap();
-        if message_ack >= 0 {
-            c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
+        if !self.take_move(slot, message_ack, cmds[0].0) {
+            return;
         }
-        // `SV_UserMove` (0x8090e34): the client enters the world on its first move, before
-        // the pure check, with `cmds[0]` as the last thought (cod2-protocol.md 4.4).
-        if c.state == State::Primed {
-            c.last_cmd_time = cmds[0].server_time;
-            c.state = State::Active;
-            log::info!("cod2: client {slot} entered the world");
-            if let Some(level) = self.game.level.as_mut() {
-                level.begin(slot);
-            }
-        }
-        let c = self.core.clients[slot].as_mut().unwrap();
-        // A failed `cp` was dropped before the move; no `cp` at all drops
-        // here, after the client entered the world.
-        if pure && c.pure.is_none() {
-            return self.drop_client(slot, "EXE_CANNOTVALIDATEPURECLIENT");
-        }
-        // `SV_ClientThink` (0x8090dac) stores the cmd and runs `ClientThink`
-        // only for an active client (cod2-protocol.md 14.1).
-        let active = c.state == State::Active;
-        // A cmd past the packet's newest or at or before the last thought
-        // is skipped.
-        let newest = cmds.last().map_or(0, |c| c.server_time);
         if let Some(level) = self.game.level.as_mut() {
             level.packet();
         }
-        for cmd in cmds {
-            if cmd.server_time > newest || cmd.server_time <= c.last_cmd_time {
-                continue;
-            }
-            c.last_cmd_time = cmd.server_time;
-            if !active {
-                continue;
-            }
-            match self.game.level.as_mut() {
-                Some(level) => {
-                    let active =
-                        cmd.forward_move != 0 || cmd.right_move != 0 || cmd.buttons & 0x401 != 0;
-                    if level.rt.inactivity_timer(slot, active) {
-                        return self.drop_client(slot, crate::game::inactivity::DROPPED);
-                    }
-                    level.client_think(slot, &cmd);
-                }
-                // A bare server: the cmds advance the clock and nothing else.
-                None => c.extra.ps.command_time = c.extra.ps.command_time.max(cmd.server_time),
-            }
-        }
-        self.flush_game_commands();
-    }
-
-    /// `SV_SendClientGameState`: the unacknowledged commands, the whole
-    /// configstring table and the baselines, then `CS_PRIMED`.
-    fn send_gamestate(&mut self, slot: usize) {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: self
-                .core
-                .configstrings
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| !s.is_empty())
-                .map(|(i, s)| (i as u16, s.clone()))
-                .collect(),
-            baselines: self.game.baselines.clone(),
-            client_num: slot as i32,
-            checksum_feed: self.core.checksum_feed,
-        };
-        let c = self.core.clients[slot].as_mut().unwrap();
-        let mut w = MsgWriter::new();
-        conn::write_pending_commands::<Cod2Game>(&mut w, c);
-        PROTOCOL_118.write_gamestate(
-            &mut w,
-            &Gamestate2 {
-                server_command_sequence: c.link.netchan.reliable_sequence as i32,
-                ..gs
-            },
-        );
-        self.transmit_gamestate(slot, w.into_ops());
-    }
-
-    /// `SV_DropClient` (0x808f02e; cod2-protocol.md 17.3): the slot turns `CS_ZOMBIE` and carries
-    /// the client's `w`; everyone else reads the reason as `e` (a localized one behind `\x14`, a
-    /// plain disconnect not at all) and the slot's `J`. A bot's slot is free at once.
-    fn drop_client(&mut self, slot: usize, reason: &str) {
-        let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
-            return;
-        };
-        if c.state == State::Zombie {
-            return;
-        }
-        log::info!("cod2: client {slot} dropped: {reason}");
-        c.state = State::Zombie;
-        c.extra.download.close();
-        let bot = c.bot;
-        let name = c.name.clone();
-        let addr = c.link.addr;
-        // The first slot with the client's address (`SV_DropClient`
-        // 0x808f02e), skipped for a bot.
-        if !bot {
-            self.core.challenges.release(addr);
-        }
-        if let Some(level) = self.game.level.as_mut() {
-            level.disconnect(slot);
-        }
-        self.flush_game_commands();
-        if bot {
-            self.core.clients[slot] = None;
-            if let Some(b) = self.game.bots.as_mut() {
-                b.remove(slot);
-            }
-        }
-        let localized = ["EXE_", "GAME_", "PC_PATCH_"]
-            .iter()
-            .any(|p| reason.starts_with(p));
-        if !reason.eq_ignore_ascii_case("EXE_DISCONNECTED") {
-            let mark = if localized { "\u{14}" } else { "" };
-            self.send_to_all(&format!("e \"\u{15}{name}^7 {mark}{reason}\""));
-        }
-        self.send_to_all(&format!("J {slot}"));
-        if self.core.clients[slot].is_some() {
-            let w = if localized {
-                format!("w \"{reason}\"")
-            } else {
-                format!("w \"{name}^7 {reason}\" PB")
-            };
-            self.send_server_command(slot, &w);
-        }
-        if self.client_count() == 0 {
-            self.core.masters.force();
-        }
-        self.flush_game_commands();
+        self.run_cmds(slot, cmds);
     }
 
     /// `G_RunFrame` on the stepped clock, then `SV_AddTestClient` for the
@@ -1281,61 +1048,6 @@ impl Cod2Server {
                 level.rt.expire_broadcast_times(svs);
             }
             level.archive_frame(world.as_ref(), &roster);
-        }
-    }
-
-    /// `SV_CheckTimeouts` (0x809657e; cod2-protocol.md 17.3): a zombie silent `sv_zombietime` is
-    /// freed, anyone else dropped on the sixth frame past `sv_timeout`, with no zombie turn. A
-    /// slot without one netchan message is held to `slot::NO_NETCHAN_TIMEOUT_S`, vcod's.
-    fn check_timeouts(&mut self) {
-        let svs = self.core.sv_time_ms;
-        let timeout_s = self.int("sv_timeout");
-        let free_before = svs - self.int("sv_zombietime") * 1000;
-        for slot in 0..self.core.clients.len() {
-            let Some(c) = self.core.clients[slot].as_mut() else {
-                continue;
-            };
-            if c.bot {
-                continue;
-            }
-            c.link.last_packet_ms = c.link.last_packet_ms.min(svs);
-            let drop_before = svs.wrapping_sub(crate::engine::slot::timeout_ms(&c.link, timeout_s));
-            if c.state == State::Zombie && c.link.last_packet_ms < free_before {
-                log::debug!("cod2: client {slot} from CS_ZOMBIE to CS_FREE");
-                self.core.clients[slot] = None;
-            } else if c.state == State::Zombie || c.link.last_packet_ms >= drop_before {
-                c.link.timeout_count = 0;
-            } else {
-                c.link.timeout_count += 1;
-                if c.link.timeout_count > house::TIMEOUT_FRAMES {
-                    self.drop_client(slot, "EXE_TIMEDOUT");
-                    self.core.clients[slot] = None;
-                }
-            }
-        }
-    }
-
-    /// `SV_CalcPings`: each client's ping into the level's roster, 999 for
-    /// one not yet in the world.
-    fn calc_pings(&mut self) {
-        for c in self.core.clients.iter_mut().flatten() {
-            // `SV_CalcPings` (0x80963c8) has no bot arm: a bot acks no
-            // frame, so it reads 999 (`!count`). VERIFIED.
-            c.link.ping = if c.bot {
-                999
-            } else if c.state == State::Active {
-                link::calc_ping(&c.link.ping_ring)
-            } else {
-                999
-            };
-        }
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        for (slot, c) in self.core.clients.iter().enumerate() {
-            if let Some(c) = c {
-                level.rt.set_ping(slot, c.link.ping);
-            }
         }
     }
 
@@ -1420,7 +1132,7 @@ impl Cod2Server {
         let c = self.core.clients[slot].as_mut().unwrap();
         let mut w = MsgWriter::new();
         if in_world {
-            conn::write_pending_commands::<Cod2Game>(&mut w, c);
+            conn::write_pending_commands(&mut w, c);
             let to = Frame2 {
                 server_time: Msec::from_raw(svs),
                 ps,
@@ -1442,8 +1154,7 @@ impl Cod2Server {
                 c.rates.snapshot_msec,
             );
             let open = |name: &str| house::open_download(&home, &base, name);
-            c.extra
-                .download
+            c.download
                 .write(&mut w, svs, budget, &dl_cvars, c.rates.wants_www, &open);
         }
         c.link.ping_ring[c.link.netchan.outgoing_sequence as usize % PACKET_BACKUP] = (svs, -1);
@@ -1486,7 +1197,7 @@ impl Cod2Server {
     /// reconnect's old client freed already).
     fn admit(&mut self, slot: usize, from: SocketAddr, qport: u16, challenge: i32, userinfo: &str) {
         let (origin, angles) = self.game.spot;
-        let c = self.new_client(slot, from, qport, challenge, userinfo);
+        let c = self.new_spectator(slot, from, qport, challenge, userinfo);
         if let Some(level) = self.game.level.as_mut() {
             level.connect_at(slot, c.link.raw_name(), origin, angles);
         }
@@ -1494,7 +1205,7 @@ impl Cod2Server {
     }
 
     /// A client connected in `slot`: a spectator at the intermission spot.
-    fn new_client(
+    fn new_spectator(
         &self,
         slot: usize,
         from: SocketAddr,
@@ -1512,28 +1223,8 @@ impl Cod2Server {
         ps.pm_flags = SPECTATOR_PM_FLAGS;
         ps.e_flags = SPECTATOR_EFLAGS;
         ps.client_num = slot as u32;
-        let svs = self.core.sv_time_ms;
-        let lan = Lan::Cod2.is_lan(from.ip());
-        let rates = link::Rates::of(userinfo, lan, self.int("dedicated"));
-        let mut link = crate::engine::slot::Link::new(
-            from,
-            ServerNetchan::with_params(qport, challenge, NetchanParams::COD2),
-            userinfo.to_string(),
-        );
-        link.next_message_ms = svs;
-        link.last_packet_ms = svs;
-        Client::connected(
-            link,
-            svs,
-            rates,
-            lan,
-            voice::client_voice(userinfo, rates.rate),
-            Cod2Client {
-                ps,
-                download: house::Download::default(),
-                test: false,
-            },
-        )
+        let extra = Cod2Client { ps, test: false };
+        self.new_client(from, qport, challenge, userinfo, extra)
     }
 
     /// `SV_AddTestClient` (lnxded 0x80913da): each slot `addTestClient`
@@ -1549,7 +1240,7 @@ impl Cod2Server {
                 vcod_cod2::net::ops::PROTOCOL
             );
             let addr = SocketAddr::from(([0, 0, 0, 0], port));
-            let mut c = self.new_client(slot, addr, 0, 0, &userinfo);
+            let mut c = self.new_spectator(slot, addr, 0, 0, &userinfo);
             c.bot = true;
             c.state = State::Active;
             c.extra.test = true;

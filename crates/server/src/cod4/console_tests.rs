@@ -80,7 +80,7 @@ fn cod4_a_long_userinfo_is_cut_and_its_name_cleaned() {
         .link
         .last_client_command
         + 1;
-    assert!(sv.client_command(0, seq, text.as_bytes(), false));
+    assert!(sv.client_command(0, seq, text.to_string(), false));
     // The probe never sent it: it stops here, its acks out of step.
     probes[0].joined = false;
     probes[0].connect_at = i32::MAX;

@@ -370,26 +370,6 @@ fn an_off_lan_client_is_paced_by_its_rate_and_snaps() {
     );
 }
 
-/// A message every frame on the LAN, one a second off it: retail's 40 and 2 in
-/// 2 s (cod2-protocol.md 17.3).
-#[test]
-fn a_zombie_is_sent_its_reason_until_sv_zombietime() {
-    for (ip, want) in [(LAN, 40), (OFF_LAN, 2)] {
-        let mut h = Harness::new(4, &[]);
-        let mut p = h.join(ip, "\\name\\zed\\rate\\25000\\snaps\\20");
-        h.pump(&mut p, 60, false);
-        p.cl.add_reliable("disconnect");
-        h.pump(&mut p, 1, false);
-        let t = h.sv.time_ms();
-        assert_eq!(h.sv.client_count(), 0);
-        h.pump(&mut p, 60, true);
-        let after = p.sent.iter().filter(|(at, _)| *at > t - FRAME_MS).count();
-        assert_eq!(after, want, "{ip:?} {:?}", p.sent);
-        assert!(p.commands.iter().any(|c| c == "w \"EXE_DISCONNECTED\""));
-        assert!(h.sv.core.clients[0].is_none());
-    }
-}
-
 /// A served iwd under `fs_basepath`.
 fn base_with_iwd() -> (tempfile::TempDir, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();

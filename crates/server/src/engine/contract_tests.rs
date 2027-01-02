@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::bans::guid_of;
 use super::clock_tests::{Cod1Player, Cod2Player, Player};
-use super::conn::ConnGame;
+use super::conn::FrameOf;
 use super::console::ConsoleGame;
 use super::link::{Lan, PER_IP_CVAR, PER_IP_REFUSAL};
 use super::ratelimit::{
@@ -116,7 +116,7 @@ impl Bare for Cod1Player {
 }
 
 impl Bare for Cod2Player {
-    type Frame = <Cod2Game as ConnGame>::Frame;
+    type Frame = (i32, FrameOf<Cod2Game>);
     const VERSION: &'static str = "1.3";
     const INFO_COUNTS: [&'static str; 2] = ["3", "3"];
     const REFUSED_KEEPS_SLOT: bool = false;
@@ -154,7 +154,7 @@ impl Bare for Cod2Player {
 }
 
 impl Bare for Probe {
-    type Frame = <Cod4Game as ConnGame>::Frame;
+    type Frame = (i32, FrameOf<Cod4Game>);
     const VERSION: &'static str = "1.7";
     const INFO_COUNTS: [&'static str; 2] = Cod2Player::INFO_COUNTS;
     const REFUSED_KEEPS_SLOT: bool = false;
@@ -606,6 +606,63 @@ fn timeouts<P: Bare>() {
         r.drop_client(next, "EXE_DISCONNECTED");
         r.idle(3100);
     }
+}
+
+/// Retail's 40 and 2 messages in `sv_zombietime` (cod2-protocol.md 17.3). The drop ends his
+/// download, which would keep his pace.
+fn zombies<P: Bare>() {
+    for (commands, from, want) in [
+        (&["disconnect"][..], lan(1, 5000), 40),
+        (&["disconnect"], wan(2, 5000), 2),
+        (&["download main/x.iwd", "disconnect"], wan(2, 5000), 2),
+    ] {
+        let mut r = Rig::<P>::new(4, &[]);
+        r.join(from);
+        for line in commands {
+            r.player(from).command(line);
+        }
+        r.speak(0);
+        let sent: usize = (0..60).map(|_| r.tick().len()).sum();
+        assert_eq!(sent, want, "{commands:?} from {from}");
+        assert!(r.player(from).dropped().is_some(), "{from}: no reason");
+    }
+}
+
+/// `SV_UserMove`'s pure check (cod2-protocol.md 11.4, cod4-handshake.md 8). CoD1's is in
+/// `server::client_msg`.
+fn pure<P: Bare>() {
+    for (commands, why) in [
+        (&["vdr"][..], "EXE_CANNOTVALIDATEPURECLIENT"),
+        (&["cp @ 1 2"], "EXE_UNPURECLIENTDETECTED"),
+        (&["cp @ 1 2", "vdr"], "EXE_CANNOTVALIDATEPURECLIENT"),
+    ] {
+        let mut r = Rig::<P>::new(4, &[]);
+        let from = lan(1, 5000);
+        r.join(from);
+        r.set("sv_pure", "1");
+        for line in commands {
+            r.player(from).command(line);
+        }
+        r.play(200);
+        let got = r.player(from).dropped();
+        assert_eq!(got, Some(format!("w \"{why}\"")), "{commands:?}");
+    }
+}
+
+#[test]
+fn a_pure_server_refuses_a_client_without_a_good_cp() {
+    all_hold(vec![
+        ("CoD2", Box::new(pure::<Cod2Player>)),
+        ("CoD4", Box::new(pure::<Probe>)),
+    ]);
+}
+
+#[test]
+fn a_zombie_off_the_lan_hears_once_a_second() {
+    all_hold(vec![
+        ("CoD2", Box::new(zombies::<Cod2Player>)),
+        ("CoD4", Box::new(zombies::<Probe>)),
+    ]);
 }
 
 fn challenge_argument<P: Bare>() {

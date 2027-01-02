@@ -1,6 +1,5 @@
 //! CoD2 server housekeeping (docs/research/cod2-protocol.md 17): the
-//! timeouts and the UDP download with its www redirect. The rate, pacing,
-//! ping and LAN test both servers share are `crate::engine::link`.
+//! timeouts' defaults and the UDP download with its www redirect.
 
 use vcod_cod2::net::download::DownloadMsg;
 use vcod_common::net::codec::MsgWriter;
@@ -13,9 +12,7 @@ use crate::engine::download::{DownloadFile, DownloadWire, stock_iwd};
 pub const TIMEOUT_S: &str = "240";
 pub const ZOMBIETIME_S: &str = "2";
 pub const RECONNECT_LIMIT_S: &str = "3";
-/// `SV_CheckTimeouts` drops a client on its sixth stale frame.
-pub const TIMEOUT_FRAMES: u32 = 5;
-pub use crate::engine::download::{DownloadCvars, Www};
+pub use crate::engine::download::DownloadCvars;
 
 /// One client's transfer state (client +0x20c68 .. +0x20e14).
 pub type Download = crate::engine::download::Download<Cod2Game>;

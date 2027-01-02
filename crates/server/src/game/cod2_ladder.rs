@@ -85,7 +85,9 @@ fn spawned(cmds: &[UserCmd2], snaps: &[PlayerState2]) -> Option<(Cod2Level, i32,
     idle(&mut level, &mut now);
     level.begin(0);
     idle(&mut level, &mut now);
-    level.menu_response(0, &MenuRef::Name("team_britishgerman".into()), "autoassign");
+    level
+        .rt
+        .menu_response(0, &MenuRef::Name("team_britishgerman".into()), "autoassign");
     for _ in 0..4 {
         idle(&mut level, &mut now);
     }
@@ -95,7 +97,9 @@ fn spawned(cmds: &[UserCmd2], snaps: &[PlayerState2]) -> Option<(Cod2Level, i32,
     } else {
         ("weapon_british", "enfield_mp")
     };
-    level.menu_response(0, &MenuRef::Name(menu.into()), weapon);
+    level
+        .rt
+        .menu_response(0, &MenuRef::Name(menu.into()), weapon);
     for _ in 0..4 {
         idle(&mut level, &mut now);
     }

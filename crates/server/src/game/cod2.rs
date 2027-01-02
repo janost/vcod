@@ -18,7 +18,7 @@ use vcod_common::pmove::{MoveRules, ProneCone};
 use crate::follow::SessionState;
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
-use crate::game::script::{MenuRef, PakScripts, PassStop, ScriptRuntime};
+use crate::game::script::{PakScripts, PassStop, ScriptRuntime};
 use crate::push::Rider;
 
 /// What CoD2's builtins read of a client that the shared host has no field
@@ -873,12 +873,6 @@ impl Cod2Level {
         self.rt.host.clients[slot].buttons = buttons;
     }
 
-    /// `Cmd_Score_f`: the `b` scoreboard for the asking client
-    /// (`DeathmatchScoreboardMessage`, cod2-protocol.md 3.4).
-    pub fn scoreboard(&mut self) -> String {
-        self.rt.scoreboard()
-    }
-
     /// `ClientDisconnect`: the `menuresponse` ("-1", "disconnect") notify,
     /// the disconnect callback and the entity's free.
     pub fn disconnect(&mut self, slot: usize) {
@@ -897,11 +891,6 @@ impl Cod2Level {
                 m.owner = None;
             }
         }
-    }
-
-    /// The `mr` client command.
-    pub fn menu_response(&mut self, slot: usize, menu: &MenuRef, response: &str) {
-        self.rt.menu_response(slot, menu, response);
     }
 
     /// `SV_ClientThink`, `ClientThink_real` and `ClientEvents` for one cmd. What the script reads
