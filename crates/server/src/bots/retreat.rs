@@ -134,7 +134,8 @@ pub(crate) fn nearest_pack(
     let Some(g) = g.filter(|_| near.len() > 1) else {
         return by_line();
     };
-    let Some(cost) = path_costs(g, o, HEAL_PATH) else {
+    let ends: Vec<u32> = near.iter().filter_map(|(_, p)| g.nearest(*p)).collect();
+    let Some(cost) = path_costs(g, o, HEAL_PATH, &ends) else {
         return by_line();
     };
     // Unreached ones rank after every reached one, by straight line.
@@ -149,15 +150,19 @@ pub(crate) fn nearest_pack(
         .map(|(_, p)| p)
 }
 
-/// The graph's way from the node nearest `from` to every node within
-/// `reach` along level and climbing edges (no risky one), infinite past it.
-fn path_costs(g: &NavGraph, from: [f32; 3], reach: f32) -> Option<Vec<f32>> {
+/// The graph's way from the node nearest `from` to each of `ends` within `reach` along level and
+/// climbing edges (no risky one), infinite past it; other nodes' costs may be unfinished.
+fn path_costs(g: &NavGraph, from: [f32; 3], reach: f32, ends: &[u32]) -> Option<Vec<f32>> {
     let start = g.nearest(from)?;
     let mut cost = vec![f32::INFINITY; g.nodes.len()];
     let mut open = BinaryHeap::new();
     cost[start as usize] = 0.0;
     open.push((Reverse(0u32), start));
     while let Some((Reverse(c), n)) = open.pop() {
+        // A node still open costs `c` or more, so it can shorten no way that is `c` or less.
+        if ends.iter().all(|&e| cost[e as usize] <= c as f32) {
+            break;
+        }
         if c as f32 > cost[n as usize] + 1.0 {
             continue;
         }

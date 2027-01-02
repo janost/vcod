@@ -1033,14 +1033,17 @@ impl Sim {
         if move_scale <= 0.0 || move_scale == 1.0 {
             return Sim::default();
         }
-        let map = vcod_common::xmodel::WeaponKeys::from_iter([(
-            "moveSpeedScale",
-            move_scale.to_string(),
-        )]);
+        // Parsing the blank file takes over 200 lookups and a walk needs the one field.
+        static BLANK: std::sync::LazyLock<vcod_common::weapon::WeaponDef> =
+            std::sync::LazyLock::new(|| {
+                vcod_common::weapon::WeaponDef::from_map(&Default::default())
+            });
+        let def = vcod_common::weapon::WeaponDef {
+            move_speed_scale: move_scale,
+            ..BLANK.clone()
+        };
         Sim {
-            weapons: Some(Arc::new([Some(vcod_common::weapon::WeaponDef::from_map(
-                &map,
-            ))])),
+            weapons: Some(Arc::new([Some(def)])),
             ..Sim::default()
         }
     }

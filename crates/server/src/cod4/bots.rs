@@ -247,20 +247,18 @@ impl Cod4Server {
         }
     }
 
-    /// The configstrings' menu block, from its first slot.
-    fn menu_names(&self) -> Vec<String> {
-        let (first, last) = vcod_cod4::net::wire::PROTOCOL_17.cs.bounds(CsRange::Menu);
-        (first..=last)
-            .map(|i| self.core.configstrings.get(i).cloned().unwrap_or_default())
-            .collect()
-    }
-
     fn cod4_bots(&self) -> &Cod4Bots {
         self.game
             .bots
             .as_ref()
             .expect("the bots' driver runs with bots")
     }
+}
+
+/// The configstrings' menu block, from its first slot.
+fn menu_names(configstrings: &[String]) -> &[String] {
+    let (first, last) = vcod_cod4::net::wire::PROTOCOL_17.cs.bounds(CsRange::Menu);
+    &configstrings[first..=last]
 }
 
 /// CoD4's game under the bots' driver (`bots::driver`), in CoD1's order;
@@ -443,13 +441,15 @@ impl BotWorld for Cod4Server {
     /// The team menu answers of the bots [`Self::respawn`] sends round by
     /// the spectators.
     fn take_orders(&mut self) -> Vec<(usize, String)> {
-        let menu = <super::Cod4Game as BotGame>::team_menu(self);
         let (sid, wait) = (self.game.server_id, self.menu_wait_ms());
         let (Some(b), Some(level)) = (self.game.bots.as_mut(), self.game.level.as_mut()) else {
             return Vec::new();
         };
         let due = b.take_rejoins(level, wait);
-        let Some(i) = menu else {
+        if due.is_empty() {
+            return Vec::new();
+        }
+        let Some(i) = <super::Cod4Game as BotGame>::team_menu(self) else {
             return Vec::new();
         };
         due.into_iter()
@@ -465,9 +465,9 @@ impl BotWorld for Cod4Server {
         sid: i32,
         replies: &mut Vec<(usize, String)>,
     ) -> Joining {
-        let menus = self.menu_names();
+        let menus = menu_names(&self.core.configstrings);
         if let Some(b) = self.game.bots.as_mut() {
-            b.read_commands(slot, &menus, sid, replies);
+            b.read_commands(slot, menus, sid, replies);
         }
         Joining::No
     }
@@ -741,7 +741,9 @@ impl BotGame for super::Cod4Game {
     }
 
     fn team_menu(e: &Cod4Server) -> Option<usize> {
-        e.menu_names().iter().position(|m| m.starts_with("team_"))
+        menu_names(&e.core.configstrings)
+            .iter()
+            .position(|m| m.starts_with("team_"))
     }
 }
 
@@ -1117,7 +1119,9 @@ mod tests {
         let Some(mut y) = Yard::new() else {
             return;
         };
-        let menu = y.sv.menu_names().iter().position(|m| m == "quickcommands");
+        let menu = menu_names(&y.sv.core.configstrings)
+            .iter()
+            .position(|m| m == "quickcommands");
         let menu = menu.expect("the quickcommands menu");
         assert!(y.p.command(&format!("mr {{sid}} {menu} 1")));
         let escort = |y: &Yard| {
