@@ -196,16 +196,7 @@ fn off3(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f64::max)
 }
 
-/// Rows a gate tolerates, each with the research section that explains it:
-/// the hit points and grid cells on `victim` from `from` to `to` ms.
-struct Gap {
-    victim: u32,
-    from: i32,
-    to: i32,
-    why: &'static str,
-}
-
-fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case, near: Near, gaps: &[Gap]) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case) {
     let Some(fs) = fs else { return };
     let retail = probe_lines(c.fixture.lines());
     let ours = ours(fs, c);
@@ -226,19 +217,6 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case, near: Near, gaps: &[Gap]
         "the guns, the site and the phases"
     );
     let mut bad = Vec::new();
-    // Each gap's worst row, which must stay past the bound.
-    let mut gap_off = vec![0.0f64; gaps.len()];
-    let mut gapped = |t: i32, v: u32, d: f64| -> bool {
-        let Some(k) = gaps
-            .iter()
-            .position(|g| g.victim == v && (g.from..=g.to).contains(&t))
-        else {
-            return false;
-        };
-        gap_off[k] = gap_off[k].max(d);
-        true
-    };
-
     let (ro, oo) = (origins(&retail), origins(&ours));
     assert_eq!(
         ro.keys().collect::<Vec<_>>(),
@@ -247,7 +225,7 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case, near: Near, gaps: &[Gap]
     );
     for (k, r) in &ro {
         let d = off3(*r, oo[k]);
-        if d > near.origin {
+        if d > STEP {
             bad.push(format!("origin {k:?}: retail {r:?} ours {:?}", oo[k]));
         }
     }
@@ -264,14 +242,14 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case, near: Near, gaps: &[Gap]
         let o = &oh[k];
         assert_eq!((&r.0, &r.1), (&o.0, &o.1), "hit {k:?}: location and damage");
         let dd = off3(r.3, o.3);
-        if dd > near.dir {
+        if dd > DIR_NEAR {
             bad.push(format!(
                 "hit {k:?} direction: retail {:?} ours {:?}",
                 r.3, o.3
             ));
         }
         let d = off3(r.2, o.2);
-        if d > near.point && !gapped(k.0, k.1, d) {
+        if d > POINT_NEAR {
             bad.push(format!(
                 "hit {k:?}: retail {:?} ours {:?} off {d}",
                 r.2, o.2
@@ -296,28 +274,11 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case, near: Near, gaps: &[Gap]
                 _ => f64::INFINITY,
             })
             .fold(0.0, f64::max);
-        if d > near.cell && !gapped(k.0, k.1, d) {
+        if d > CELL_NEAR {
             bad.push(format!("grid {k:?}:\n  retail {r:?}\n  ours   {o:?}"));
         }
     }
-    for (g, off) in gaps.iter().zip(&gap_off) {
-        if *off <= near.point.max(near.cell) {
-            bad.push(format!(
-                "gap on {} {}..{} reads retail's now ({off}): drop it ({})",
-                g.victim, g.from, g.to, g.why
-            ));
-        }
-    }
     assert!(bad.is_empty(), "off retail's:\n{}", bad.join("\n"));
-}
-
-/// How far a row may sit from retail's.
-#[derive(Clone, Copy)]
-struct Near {
-    origin: f64,
-    point: f64,
-    dir: f64,
-    cell: f64,
 }
 
 /// One float step at 1024..2048, where both guns' gunners stand, and the
@@ -328,12 +289,9 @@ const STEP: f64 = 1.0 / 8192.0 + 0.000001;
 /// 1.5b and UO: origins to the step, points to two (the hit trace's
 /// turned normal and fraction each round once), directions as retail
 /// prints them, and grid cells within the 0.0011 the turn phases read.
-const NEAR_15: Near = Near {
-    origin: STEP,
-    point: 2.0 * STEP,
-    dir: 0.000001,
-    cell: 0.0011,
-};
+const POINT_NEAR: f64 = 2.0 * STEP;
+const DIR_NEAR: f64 = 0.000001;
+const CELL_NEAR: f64 = 0.0011;
 
 #[test]
 fn two_gunners_in_each_others_arc_match_retail() {
@@ -342,7 +300,7 @@ fn two_gunners_in_each_others_arc_match_retail() {
         join_ms: 8500,
         late_ms: 3050,
     };
-    check(vcod_common::testing::game_fs_11(), &c, NEAR_15, &[]);
+    check(vcod_common::testing::game_fs_11(), &c);
 }
 
 #[test]
@@ -352,7 +310,7 @@ fn two_gunners_in_each_others_arc_match_15b() {
         join_ms: 7800,
         late_ms: 3100,
     };
-    check(vcod_common::testing::game_fs_15(), &c, NEAR_15, &[]);
+    check(vcod_common::testing::game_fs_15(), &c);
 }
 
 #[test]
@@ -362,5 +320,5 @@ fn two_gunners_in_each_others_arc_match_uo() {
         join_ms: 8700,
         late_ms: 3100,
     };
-    check(vcod_common::testing::uo_fs(), &c, NEAR_15, &[]);
+    check(vcod_common::testing::uo_fs(), &c);
 }

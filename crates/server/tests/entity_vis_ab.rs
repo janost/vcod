@@ -13,10 +13,6 @@ use std::rc::Rc;
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::protocol::PROTOCOL_V1;
 
-/// Samples vcod knowingly does not reproduce, as `(map, label, reason)`.
-/// Empty is the goal, and the guard below fails on one that starts matching.
-const GAPS: &[(&str, &str, &str)] = &[];
-
 fn cfg(map: &str) -> vcod_server::ServerConfig {
     common::cfg(map, "dm")
 }
@@ -123,7 +119,6 @@ fn check(map: &str) {
     let p = &PROTOCOL_V1;
 
     let mut findings: Vec<String> = Vec::new();
-    let mut gaps_hit: BTreeSet<&str> = BTreeSet::new();
     // One table for every sample, as one round's clients share it.
     let mut cull = None;
     for s in &samples {
@@ -135,13 +130,6 @@ fn check(map: &str) {
             .copied()
             .collect();
         if got == s.ents {
-            continue;
-        }
-        if let Some((_, g, _)) = GAPS
-            .iter()
-            .find(|(m, g, _)| *m == map && *g == s.label.as_str())
-        {
-            gaps_hit.insert(g);
             continue;
         }
         let missing: Vec<u32> = s.ents.difference(&got).copied().collect();
@@ -164,15 +152,6 @@ fn check(map: &str) {
         ));
     }
 
-    for (m, g, why) in GAPS {
-        if *m != map {
-            continue;
-        }
-        assert!(
-            gaps_hit.contains(g),
-            "{map}: GAPS lists sample {g:?} ({why}) but it matches now; drop it"
-        );
-    }
     assert!(
         findings.is_empty(),
         "{map}: {} of {} samples differ from {path} ({} entities on the map)\n{}",

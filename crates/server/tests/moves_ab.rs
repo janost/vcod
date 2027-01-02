@@ -687,16 +687,10 @@ fn the_predictor_replays_uo_prone_moves() {
         );
         print(file, &r);
         assert!(r.compared > 400, "{file}: only {} snapshots", r.compared);
-        let gaps = gaps_of(PRONEMOVE_GAPS, file);
-        failures.extend(over(&r, &gaps).into_iter().map(|f| format!("{file}: {f}")));
+        failures.extend(over(&r, &[]).into_iter().map(|f| format!("{file}: {f}")));
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
-
-/// Fields the prone move captures' replays may miss, per capture. None
-/// since the replay's point contents meet the script mount
-/// ([`script_mounts`]).
-const PRONEMOVE_GAPS: &[(&str, &str, &[i32])] = &[];
 
 /// The `spawnTriggerMount` box `client-probes/probe_uofoot` linked, as the server's
 /// `trap_PointContents` meets it (coduo-movement.md 11.1). No client is sent the trigger: the
@@ -864,7 +858,7 @@ fn the_predictor_replays_uo_seats() {
         assert!(seated > 400, "{file}: only {seated} seated snapshots");
         let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
         print(file, &r);
-        let failures = over(&r, &gaps_of(SEAT_GAPS, file));
+        let failures = over(&r, &[]);
         assert!(failures.is_empty(), "{file}: {failures:#?}");
 
         // With every seat taken off the playerstate the clamps and the sight
@@ -887,11 +881,6 @@ fn the_predictor_replays_uo_seats() {
         assert!(off > 20, "{file}: {off}");
     }
 }
-
-/// Fields the seat captures' replays may miss, per capture, with the
-/// commandTimes it misses them on and why. None since [`server_writes`]
-/// stands in for the seat change's and the damage feedback's writes.
-const SEAT_GAPS: &[(&str, &str, &[i32])] = &[];
 
 /// coduo-vehicles.md 2: `forwardmove` drives without turning the hull, `upmove`
 /// > 0 turns it to the view, as the client's keys send them (`play::input`).
@@ -1021,8 +1010,7 @@ fn the_predictor_replays_uo_mounts_and_cook() {
         );
         print(file, &r);
         assert!(r.compared > 500, "{file}: only {} snapshots", r.compared);
-        let gaps = gaps_of(UOFOOT_GAPS, file);
-        failures.extend(over(&r, &gaps).into_iter().map(|f| format!("{file}: {f}")));
+        failures.extend(over(&r, &[]).into_iter().map(|f| format!("{file}: {f}")));
 
         // Without the trigger each crouched deploy must stand for one snapshot.
         if file == UOFOOT_MOUNT {
@@ -1034,11 +1022,6 @@ fn the_predictor_replays_uo_mounts_and_cook() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
-
-/// Fields the mount and cook captures' replays may miss, per capture. None
-/// since the replay's point contents meet the script mount
-/// ([`script_mounts`]).
-const UOFOOT_GAPS: &[(&str, &str, &[i32])] = &[];
 
 /// Runs at, along and over mp_carentan's patches (`--probe-patchwalk`): a pole,
 /// a pillar on terrain and a row of posts, under each build's rules and patch

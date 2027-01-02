@@ -14,10 +14,6 @@ use std::rc::Rc;
 const BITS_SRC: &str = "../gsc/tests/fixtures/semantics/client-probes/probe_placebits.gsc";
 const BITS_FIXTURE: &str = "tests/fixtures/spawnpoints/placebits-retail.txt";
 
-/// The spawnpoints ours places off retail's height: server, map, entity, and
-/// ours' sign, whole part and 2^-24ths. A row fails once ours moves at all.
-const BITS_GAPS: &[(&str, &str, u32, &str)] = &[];
-
 /// The bit-exact capture's `PROBE` lines, keyed by the map of each
 /// `## <server> <map>` heading under `server`.
 fn bits_retail(server: &str) -> BTreeMap<String, Vec<String>> {
@@ -53,7 +49,7 @@ fn bits_ours(fs: &Rc<vcod_common::pk3::Pk3Fs>, probe: &str, map: &str) -> Vec<St
         .collect()
 }
 
-/// Every spawnpoint of every stock map on `server`, to the last bit but for [`BITS_GAPS`]. Some
+/// Every spawnpoint of every stock map on `server`, to the last bit. Some
 /// rest on a terrain edge or a near tie between two partitions, which only the build's own frames
 /// and leaf order settle (bsp-ibsp59-format.md, "Patch collision on 1.5 and UO", "The leaf walk").
 fn check_bits(fs: Option<vcod_common::pk3::Pk3Fs>, server: &str, maps: usize) {
@@ -71,18 +67,7 @@ fn check_bits(fs: Option<vcod_common::pk3::Pk3Fs>, server: &str, maps: usize) {
         let ours = bits_ours(&fs, &probe, map);
         assert_eq!(ours.len(), retail.len(), "{server} {map}: line count");
         for (o, r) in ours.iter().zip(retail) {
-            let tokens = |l: &str| l.split(' ').map(str::to_string).collect::<Vec<_>>();
-            let (ot, rt) = (tokens(o), tokens(r));
-            let gap = BITS_GAPS
-                .iter()
-                .find(|g| g.0 == server && g.1 == map && rt[2] == g.2.to_string());
-            // A gap keeps the entity, x and y and differs in the height
-            // exactly as pinned.
-            let fine = match gap {
-                None => o == r,
-                Some(g) => o != r && ot[..5] == rt[..5] && ot[6..].join(" ") == g.3,
-            };
-            if !fine {
+            if o != r {
                 diffs.push(format!("{server} {map}: ours {o} / retail {r}"));
             }
         }

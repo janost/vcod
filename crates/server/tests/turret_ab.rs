@@ -179,35 +179,60 @@ fn rig_with(cvars: &[(&str, &str)]) -> Option<Rig> {
 /// The rig with `cvars` set and the gunner joining with `weapon`; with
 /// `gunner_second` the target connects first and takes client 0.
 fn build(cvars: &[(&str, &str)], weapon: &str, gunner_second: bool) -> Option<Rig> {
-    build_on(
-        vcod_common::testing::game_fs_11()?,
-        &PROTOCOL_V1,
+    build_on(RigSetup {
         cvars,
         weapon,
         gunner_second,
-        None,
-        0,
-        None,
-        &[],
-        None,
-    )
+        ..RigSetup::new(vcod_common::testing::game_fs_11()?, &PROTOCOL_V1)
+    })
 }
 
-/// [`build`] on the paks of `fs`, the server speaking `p`; `gun_info` swaps the map's stand
-/// guns for that weapon file. The server runs `alone_ms` before the clients connect, and a
-/// non-empty `target_cmds` stamps the target's cmds from its join on.
-fn build_on(
+/// What [`build_on`] sets up: the paks of `fs` and the server's protocol `p`. `gun_info` swaps
+/// the map's stand guns for that weapon file. The server runs `alone_ms` before the clients
+/// connect, and a non-empty `target_cmds` stamps the target's cmds from its join on.
+struct RigSetup<'a> {
     fs: Pk3Fs,
     p: &'static Cod1Wire,
-    cvars: &[(&str, &str)],
-    weapon: &str,
+    cvars: &'a [(&'a str, &'a str)],
+    weapon: &'a str,
     gunner_second: bool,
-    gun_info: Option<&str>,
+    gun_info: Option<&'a str>,
     alone_ms: i64,
     late: Option<LateGunner>,
-    target_cmds: &[i32],
+    target_cmds: &'a [i32],
     target_spawn: Option<([f32; 3], [f32; 3])>,
-) -> Option<Rig> {
+}
+
+impl RigSetup<'_> {
+    fn new(fs: Pk3Fs, p: &'static Cod1Wire) -> Self {
+        RigSetup {
+            fs,
+            p,
+            cvars: &[],
+            weapon: "m1carbine_mp",
+            gunner_second: false,
+            gun_info: None,
+            alone_ms: 0,
+            late: None,
+            target_cmds: &[],
+            target_spawn: None,
+        }
+    }
+}
+
+fn build_on(setup: RigSetup) -> Option<Rig> {
+    let RigSetup {
+        fs,
+        p,
+        cvars,
+        weapon,
+        gunner_second,
+        gun_info,
+        alone_ms,
+        late,
+        target_cmds,
+        target_spawn,
+    } = setup;
     let bsp_path = fs.resolve_map(MAP).expect("map in the mounted paks");
     let mut bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     if let Some(info) = gun_info {
@@ -1225,7 +1250,7 @@ struct Capture {
     /// Every snapshot with its phase, `wait` included.
     traces: Vec<(String, Sample)>,
     /// Cvars the replay sets on ours beyond the recipe's.
-    cvars: &'static [(&'static str, &'static str)],
+    cvars: Vec<(String, String)>,
     /// Where retail's spawn put the target (`PROBE spawnat`), which ours
     /// pins: a spawn's think on a sloped point leaves him a drift.
     target_spawn: Option<([f32; 3], [f32; 3])>,
@@ -1354,7 +1379,7 @@ fn parse(text: &str) -> Capture {
     }
     Capture {
         target_cmds: Vec::new(),
-        cvars: &[],
+        cvars: Vec::new(),
         target_spawn: None,
         start,
         weapon,
@@ -1362,6 +1387,11 @@ fn parse(text: &str) -> Capture {
         cmds,
         traces,
     }
+}
+
+fn owned(cvars: &[(&str, &str)]) -> Vec<(String, String)> {
+    let own = |&(k, v): &(&str, &str)| (k.to_string(), v.to_string());
+    cvars.iter().map(own).collect()
 }
 
 /// A spawn's origin and angles, as [`Server::pin_spawns`] takes it.
@@ -1392,18 +1422,21 @@ fn rig_after(
     alone_ms: i64,
     late: Option<LateGunner>,
 ) -> Option<Rig> {
-    let mut rig = build_on(
-        fs,
-        p,
-        cap.cvars,
-        &cap.weapon,
-        true,
-        None,
+    let cvars: Vec<(&str, &str)> = cap
+        .cvars
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let mut rig = build_on(RigSetup {
+        cvars: &cvars,
+        weapon: &cap.weapon,
+        gunner_second: true,
         alone_ms,
         late,
-        &cap.target_cmds,
-        cap.target_spawn,
-    )?;
+        target_cmds: &cap.target_cmds,
+        target_spawn: cap.target_spawn,
+        ..RigSetup::new(fs, p)
+    })?;
     let at = cap.traces.first().expect("a snapshot").1.origin;
     let mut ours = rig.sample().origin;
     for i in 0..3 {
@@ -1789,31 +1822,8 @@ fn target_rows(cap: &Capture, log: &str, ours: &[Sample]) -> Vec<String> {
     rows
 }
 
-/// Fails on any row no `gaps` entry names, and on any entry that named no
-/// row, so the list cannot outlive what it excuses.
-fn finish(rows: Vec<String>, gaps: &[(&str, &str)]) {
-    let (gapped, real): (Vec<String>, Vec<String>) = rows
-        .into_iter()
-        .partition(|r| gaps.iter().any(|(g, _)| r.contains(g)));
-    if report() {
-        for r in &gapped {
-            let why = gaps.iter().find(|(g, _)| r.contains(g)).unwrap().1;
-            println!("gap: {r}\n     {why}");
-        }
-        for r in &real {
-            println!("{r}");
-        }
-    }
-    let stale: Vec<&str> = gaps
-        .iter()
-        .map(|(g, _)| *g)
-        .filter(|g| !gapped.iter().any(|r| r.contains(g)))
-        .collect();
-    assert!(real.is_empty(), "{} rows:\n{}", real.len(), real.join("\n"));
-    assert!(
-        stale.is_empty(),
-        "GAPS entries that match no row: {stale:?}"
-    );
+fn finish(rows: Vec<String>) {
+    assert!(rows.is_empty(), "{} rows:\n{}", rows.len(), rows.join("\n"));
 }
 
 static FIXTURE_LINKMG: vcod_common::manifest::ManifestPath =
@@ -1829,7 +1839,7 @@ fn the_linked_gun_capture_matches_retail_on_mp_carentan() {
         return;
     }
     let mut cap = parse(&read(&FIXTURE_LINKMG));
-    cap.cvars = &[("probe_linkmg", "11700")];
+    cap.cvars = owned(&[("probe_linkmg", "11700")]);
     let place = place_ms(read(&FIXTURE_LINKMG_SCRIPT).lines(), 0).expect("retail's PROBE place");
     let Some(mut rig) = rig_aligned(
         &cap,
@@ -1847,7 +1857,7 @@ fn the_linked_gun_capture_matches_retail_on_mp_carentan() {
         .into_iter()
         .filter(|r| !r.starts_with("[target]"))
         .collect();
-    finish(rows, &[]);
+    finish(rows);
 }
 
 /// The phases after the dismount, which puts the gunner back on his spot
@@ -1883,18 +1893,13 @@ fn the_142_step_off_the_sandbags_matches_retail() {
                 .any(|p| r.starts_with(&format!("[{p}]")))
         })
         .collect();
-    finish(rows, &[]);
+    finish(rows);
 }
 
 /// A `-<tag>` capture that logs each placement's level time and the target's own cmds
 /// (`-script` and `-target` halves), replayed on retail's level clock ([`rig_aligned`]) and
 /// compared in every phase. `fs` is `None` where the capture's server is not the install's.
-fn spawn_gate(
-    tag: &str,
-    fs: impl Fn() -> Option<Pk3Fs>,
-    p: &'static Cod1Wire,
-    gaps: &[(&str, &str)],
-) {
+fn spawn_gate(tag: &str, fs: impl Fn() -> Option<Pk3Fs>, p: &'static Cod1Wire) {
     if fs().is_none() {
         return;
     }
@@ -1924,7 +1929,7 @@ fn spawn_gate(
         rig.sv.script_log().iter().map(String::as_str),
     ));
     rows.extend(credit_rows(&read(&path("-script")), &rig));
-    finish(rows, gaps);
+    finish(rows);
 }
 
 /// Retail's UO tracer rolls, one per player hit in hit order: one that came up
@@ -1975,8 +1980,7 @@ fn hit_gate(
     tag: &str,
     fs: impl Fn() -> Option<Pk3Fs>,
     p: &'static Cod1Wire,
-    cvars: &'static [(&'static str, &'static str)],
-    gaps: &[(&str, &str)],
+    cvars: &[(&str, &str)],
 ) {
     let Some((script, log, mut rows)) = hit_replay(tag, fs, p, cvars) else {
         return;
@@ -1986,7 +1990,7 @@ fn hit_gate(
     }
     rows.extend(hitfine_rows(script.lines(), log.iter().map(String::as_str)));
     rows.extend(hitgrid_rows(script.lines(), log.iter().map(String::as_str)));
-    finish(rows, gaps);
+    finish(rows);
 }
 
 /// A hit-grid recipe's capture replayed: retail's `-script` half, our
@@ -1995,7 +1999,7 @@ fn hit_replay(
     tag: &str,
     fs: impl Fn() -> Option<Pk3Fs>,
     p: &'static Cod1Wire,
-    cvars: &'static [(&'static str, &'static str)],
+    cvars: &[(&str, &str)],
 ) -> Option<(String, Vec<String>, Vec<String>)> {
     fs()?;
     let path = |half: &str| {
@@ -2007,7 +2011,7 @@ fn hit_replay(
     let script = read(&path("-script"));
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
-        cvars,
+        cvars: owned(cvars),
         target_spawn: common::spawn_at(&script, "0").or(Some(PRE_SPAWNAT)),
         ..parse(&read(&path("")))
     };
@@ -2069,7 +2073,7 @@ fn hitfine<'a>(log: impl Iterator<Item = &'a str>) -> Vec<(String, [f64; 3], [f6
         .collect()
 }
 
-/// How far a hit's point a gate names in its gaps may sit from retail's,
+/// How far a hit's point the linked gun's gate leaves open may sit from retail's,
 /// units: what is left on a knockback's first frame, 2e-4 at most
 /// (`cod11-turrets.md` 13.6). Every other hit is retail's to the bit.
 const HIT_NEAR: f64 = 0.001;
@@ -2082,7 +2086,7 @@ const GUNGRID_NEAR: f64 = 0.0005;
 
 /// Every `probe_hitlog` hit at retail's time, on the same victim, location and
 /// damage, its point as `fine1` prints it. A row off it reads `[hit] <time>
-/// ...`, and `[hit-far]` past [`HIT_NEAR`], which no gap covers.
+/// ...`, and `[hit-far]` past [`HIT_NEAR`].
 fn hitfine_rows<'a>(
     theirs: impl Iterator<Item = &'a str>,
     mine: impl Iterator<Item = &'a str>,
@@ -2254,8 +2258,7 @@ fn gungrid_gate(
     tag: &str,
     fs: impl Fn() -> Option<Pk3Fs>,
     p: &'static Cod1Wire,
-    cvars: &'static [(&'static str, &'static str)],
-    gaps: &[(&str, &str)],
+    cvars: &[(&str, &str)],
 ) {
     if fs().is_none() {
         return;
@@ -2279,19 +2282,13 @@ fn gungrid_gate(
             .lines()
             .find_map(|l| l.split_once(&format!("PROBE models {n} ")).map(|(_, r)| r))
     });
-    let cvars: &'static [(&'static str, &'static str)] = match pinned {
-        Some(models) => {
-            let mut v: Vec<(&'static str, &'static str)> = cvars.to_vec();
-            for (i, m) in models.split_whitespace().enumerate() {
-                v.push((
-                    Box::leak(format!("probe_gunner_model{i}").into_boxed_str()),
-                    Box::leak(m.to_string().into_boxed_str()),
-                ));
-            }
-            Box::leak(v.into_boxed_slice())
-        }
-        None => cvars,
-    };
+    let mut cvars = owned(cvars);
+    let models = pinned.into_iter().flat_map(str::split_whitespace);
+    cvars.extend(
+        models
+            .enumerate()
+            .map(|(i, m)| (format!("probe_gunner_model{i}"), m.to_string())),
+    );
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
         cvars,
@@ -2311,27 +2308,22 @@ fn gungrid_gate(
         script.contains("PROBE gungrid ") && log.iter().any(|l| l.contains("PROBE gungrid ")),
         "no gunner grid on one side"
     );
-    finish(rows, gaps);
+    finish(rows);
 }
 
 #[test]
 fn the_spawn_capture_matches_retail_on_mp_carentan() {
-    spawn_gate("spawn", vcod_common::testing::game_fs_11, &PROTOCOL_V1, &[]);
+    spawn_gate("spawn", vcod_common::testing::game_fs_11, &PROTOCOL_V1);
 }
 
 #[test]
 fn the_spawn_capture_matches_15b_on_mp_carentan() {
-    spawn_gate(
-        "spawn-15",
-        vcod_common::testing::game_fs_15,
-        &PROTOCOL_V6,
-        &[],
-    );
+    spawn_gate("spawn-15", vcod_common::testing::game_fs_15, &PROTOCOL_V6);
 }
 
 #[test]
 fn the_spawn_capture_matches_uo_on_mp_carentan() {
-    spawn_gate("spawn-uo", vcod_common::testing::uo_fs, &PROTOCOL_V22, &[]);
+    spawn_gate("spawn-uo", vcod_common::testing::uo_fs, &PROTOCOL_V22);
 }
 
 /// The 1.1d hit-grid capture logs no `PROBE models` line: its head cells read
@@ -2369,7 +2361,6 @@ fn the_gunner_grid_capture_matches_uo_on_mp_carentan() {
         vcod_common::testing::uo_fs,
         &PROTOCOL_V22,
         GUNGRID_UO,
-        &[],
     );
 }
 
@@ -2382,7 +2373,6 @@ fn the_gunner_grid_capture_matches_retail_on_mp_carentan() {
         vcod_common::testing::game_fs_11,
         &PROTOCOL_V1,
         GUNGRID_11,
-        &[],
     );
 }
 
@@ -2393,7 +2383,6 @@ fn the_gunner_grid_capture_matches_15b_on_mp_carentan() {
         vcod_common::testing::game_fs_15,
         &PROTOCOL_V6,
         GUNGRID_15,
-        &[],
     );
 }
 
@@ -2427,7 +2416,7 @@ fn the_hitwho_capture_matches_uo_on_mp_carentan() {
     );
     assert_eq!(theirs.len(), 2, "retail's two hits");
     assert_eq!(ours, theirs, "the callback's inflictor and attacker");
-    finish(rows, &[]);
+    finish(rows);
 }
 
 #[test]
@@ -2437,7 +2426,6 @@ fn the_hitgrid_capture_matches_retail_on_mp_carentan() {
         vcod_common::testing::game_fs_11,
         &PROTOCOL_V1,
         HEAD_HITGRID,
-        &[],
     );
 }
 
@@ -2448,7 +2436,6 @@ fn the_hitgrid_capture_matches_15b_on_mp_carentan() {
         vcod_common::testing::game_fs_15,
         &PROTOCOL_V6,
         HITGRID,
-        &[],
     );
 }
 
@@ -2483,7 +2470,7 @@ fn the_linked_gun_hits_match_retail_on_mp_carentan() {
     );
     rows.extend(hits.into_iter().filter(|r| !r.starts_with("[hit] ")));
     rows.extend(hitbody_rows(script.lines(), log.iter().map(String::as_str)));
-    finish(rows, &[]);
+    finish(rows);
 }
 
 /// The wound and the knockback kill, every hit row and the struck body to the bit, off the
@@ -2505,7 +2492,7 @@ fn the_hitbody2_capture_matches_retail_on_mp_carentan() {
     };
     rows.extend(hitfine_rows(script.lines(), log.iter().map(String::as_str)));
     rows.extend(hitbody_rows(script.lines(), log.iter().map(String::as_str)));
-    finish(rows, &[]);
+    finish(rows);
 }
 
 /// The UO hit-grid recipe with the target placed on the ground instead of
@@ -2523,7 +2510,6 @@ fn the_grounded_hitgrid_capture_matches_uo_on_mp_carentan() {
         vcod_common::testing::uo_fs,
         &PROTOCOL_V22,
         HITGRID_GROUND,
-        &[],
     );
 }
 
@@ -2547,7 +2533,7 @@ fn the_cmdlog_hitgrid_capture_matches_uo_on_mp_carentan() {
     rows.extend(hitfine_rows(script.lines(), log.iter().map(String::as_str)));
     rows.extend(hitgrid_rows(script.lines(), log.iter().map(String::as_str)));
     rows.extend(hitbody_rows(script.lines(), log.iter().map(String::as_str)));
-    finish(rows, &[]);
+    finish(rows);
 }
 
 /// A `D;` or `K;` line's kind, teams, weapon, damage, means of death and hit
@@ -2584,18 +2570,10 @@ fn a_15_match_timeout_holds_the_gunner_where_he_stands() {
         ("g_timeoutRecovery", "500"),
         ("g_timeoutBank", "180000"),
     ];
-    let mut rig = build_on(
-        fs,
-        &PROTOCOL_V6,
-        &cvars,
-        "m1carbine_mp",
-        false,
-        None,
-        0,
-        None,
-        &[],
-        None,
-    )
+    let mut rig = build_on(RigSetup {
+        cvars: &cvars,
+        ..RigSetup::new(fs, &PROTOCOL_V6)
+    })
     .unwrap();
     rig.tap(BUTTON_USE);
     let placed = rig.hold(5);
@@ -2719,18 +2697,10 @@ fn a_gunner_never_meets_his_own_round() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
             return;
         };
-        let mut rig = build_on(
-            fs,
-            &PROTOCOL_V1,
-            &[],
-            "m1carbine_mp",
-            false,
-            Some(info),
-            0,
-            None,
-            &[],
-            None,
-        )
+        let mut rig = build_on(RigSetup {
+            gun_info: Some(info),
+            ..RigSetup::new(fs, &PROTOCOL_V1)
+        })
         .unwrap();
         rig.tap(BUTTON_USE);
         assert_eq!(
@@ -2776,18 +2746,11 @@ fn seatnext_read<'a>(mut log: impl Iterator<Item = &'a str>) -> Option<String> {
 /// release's teleport pair, and a frame later the script reads retail's `PROBE seatnext`.
 fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture: &str) {
     let Some(fs) = fs else { return };
-    let mut rig = build_on(
-        fs,
-        p,
-        &[("probe_respawn", "1")],
-        "m1carbine_mp",
-        true,
-        None,
-        0,
-        None,
-        &[],
-        None,
-    )
+    let mut rig = build_on(RigSetup {
+        cvars: &[("probe_respawn", "1")],
+        gunner_second: true,
+        ..RigSetup::new(fs, p)
+    })
     .unwrap();
     rig.tap(BUTTON_USE);
     assert_eq!(rig.hold(1).e_flags & 0xC000, 0xC000, "mounted");

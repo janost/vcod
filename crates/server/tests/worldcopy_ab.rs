@@ -193,114 +193,14 @@ struct Ours {
 
 fn ours() -> Option<&'static Ours> {
     static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours(MAP, "probe_worldcopy", PROBE, SERVER, false))
-        .as_ref()
-}
-
-fn ours2() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours(MAP, "probe_worldcopy2", PROBE2, SERVER2, true))
-        .as_ref()
-}
-
-fn ours3() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours(MAP, "probe_worldcopy3", PROBE3, SERVER3, true))
-        .as_ref()
-}
-
-fn ours_slab() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours("mp_harbor", "probe_turnedslab", PROBE_SLAB, SLAB, true))
-        .as_ref()
-}
-
-fn ours_tilt_ride() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours("mp_harbor", "probe_tiltslab", PROBE_TILT, TILT_RIDE, true))
-        .as_ref()
-}
-
-/// The capture on retail 1.5b, `None` unless `COD_DIR`'s `main/` is 1.5's
-/// (a UO install's is).
-fn ours_tilt_15() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        let (map, name) = ("mp_harbor", "probe_tiltslab");
-        run_ours_on(
-            vcod_common::testing::game_fs_15,
-            map,
-            name,
-            PROBE_TILT,
-            TILT_15,
-            true,
-        )
-    })
-    .as_ref()
-}
-
-/// The capture on retail United Offensive 1.51b, `None` off a UO install.
-fn ours_tilt_uo() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        let (map, name) = ("mp_harbor", "probe_tiltslab");
-        let paks = vcod_common::testing::uo_fs;
-        run_ours_on(paks, map, name, PROBE_TILT, TILT_UO, true)
-    })
-    .as_ref()
-}
-
-fn ours_roll() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours("mp_depot", "probe_rollramp", PROBE_ROLL, ROLL, true))
-        .as_ref()
-}
-
-/// `probe_rollramp` on retail 1.5b, `None` unless `COD_DIR`'s `main/` is 1.5's.
-fn ours_roll_15() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        let (map, name) = ("mp_depot", "probe_rollramp");
-        run_ours_on(
-            vcod_common::testing::game_fs_15,
-            map,
-            name,
-            PROBE_ROLL,
-            ROLL_15,
-            true,
-        )
-    })
-    .as_ref()
-}
-
-/// `probe_rollramp` on retail United Offensive 1.51b, `None` off a UO install.
-fn ours_roll_uo() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        let (map, name) = ("mp_depot", "probe_rollramp");
-        let paks = vcod_common::testing::uo_fs;
-        run_ours_on(paks, map, name, PROBE_ROLL, ROLL_UO, true)
-    })
-    .as_ref()
-}
-
-fn ours_crush() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours(MAP, "probe_sinecrush", PROBE_CRUSH, CRUSH, true))
+    RUN.get_or_init(|| run_ours(MAP, "probe_worldcopy", PROBE, SERVER))
         .as_ref()
 }
 
 /// [`run_once`] on 1.1's paks, the client's first snapshot on retail's: how long ours takes
 /// to join differs by map.
-fn run_ours(map: &str, name: &str, probe: &str, fixture: &str, probe_rate: bool) -> Option<Ours> {
-    run_ours_on(
-        vcod_common::testing::game_fs_11,
-        map,
-        name,
-        probe,
-        fixture,
-        probe_rate,
-    )
+fn run_ours(map: &str, name: &str, probe: &str, fixture: &str) -> Option<Ours> {
+    run_ours_on(vcod_common::testing::game_fs_11, map, name, probe, fixture)
 }
 
 /// [`run_ours`] on `fs`'s install, under its protocol.
@@ -310,21 +210,9 @@ fn run_ours_on(
     name: &str,
     probe: &str,
     fixture: &str,
-    probe_rate: bool,
 ) -> Option<Ours> {
     let fs = Rc::new(fs()?);
-    let run = |late, known: &_| {
-        run_once(
-            fs.clone(),
-            map,
-            name,
-            probe,
-            fixture,
-            probe_rate,
-            late,
-            known,
-        )
-    };
+    let run = |late, known: &_| run_once(fs.clone(), map, name, probe, fixture, late, known);
     let none = BTreeMap::new();
     // mp_harbor and mp_depot join 50 ms sooner than mp_carentan.
     let guess = common::join_guess(vcod_server::server::install_protocol(&fs))
@@ -340,8 +228,8 @@ fn run_ours_on(
 }
 
 /// Runs `probe` on `map` with one allied client, to `PROBE done` or the level's drop, on
-/// `fixture`'s cmds and pack lifts where it has them. `late_ms` starts the client earlier;
-/// `known` is a first pass's lift for each landing; `probe_rate` sends three cmds a frame.
+/// `fixture`'s cmds and its pack lifts where it has them. `late_ms` starts the client earlier;
+/// `known` is a first pass's lift for each landing.
 /// An `Err` is the `late_ms` that puts the first snapshot on the capture's.
 fn run_once(
     fs: Rc<Pk3Fs>,
@@ -349,7 +237,6 @@ fn run_once(
     name: &str,
     probe: &str,
     fixture: &str,
-    probe_rate: bool,
     late_ms: i64,
     known: &BTreeMap<i32, f32>,
 ) -> Result<Ours, i64> {
@@ -408,7 +295,7 @@ fn run_once(
         ..Default::default()
     };
     let want = hold.ran.first().map(|c| c.0);
-    let replay = want.is_some();
+    assert!(want.is_some(), "{fixture}: no CMDS line");
     if let Some(&(first, _)) = hold.ran.first() {
         while (sv.game_time_ms() as i64) < first as i64 - common::FIRST_SNAP_AFTER_JOIN_MS - late_ms
         {
@@ -436,17 +323,11 @@ fn run_once(
             .snapshots()
             .newest()
             .is_some_and(|s| matches!(s.ps.field_i32(p, "pm_type"), 0 | 1 | 6));
-        if replay && live {
+        if live {
             let cmds = hold.cmds(&cl, 0);
             cl.send_cmds(&cmds);
-        } else if replay {
-            if let Some(c) = cl.send_frame(&holding(&cl)) {
-                hold.last = c.server_time;
-            }
-        } else if probe_rate {
-            send_at_probe_rate(&mut cl);
-        } else {
-            cl.send_frame(&holding(&cl));
+        } else if let Some(c) = cl.send_frame(&holding(&cl)) {
+            hold.last = c.server_time;
         }
         for e in step_at(&mut sv, ADDR, &q, &mut cl, now) {
             match e {
@@ -518,29 +399,6 @@ fn run_once(
         landings: (landings, corrected),
         killed: sv.is_killed(),
     })
-}
-
-/// One frame of the probe client's cmds, one every 16 or 17 ms. A corpse's sink
-/// and a slide down a slope both start from a cmd that ends or begins just over
-/// the floor, which a 50 ms cmd rarely does (cod11-movers.md 21).
-fn send_at_probe_rate(cl: &mut NetClient<ClientEnd>) {
-    let now = cl.server_clock_ms();
-    let input = holding(cl);
-    let da = cl
-        .snapshots()
-        .newest()
-        .map(|s| vcod_common::net::msg::PsField::DELTA_ANGLES.map(|f| s.ps.get(cl.protocol(), f)));
-    let cmds = [now - 34, now - 17, now].map(|t| {
-        let mut c = input;
-        c.server_time = t;
-        if let Some(da) = da {
-            for (a, d) in c.angles.iter_mut().zip(da) {
-                *a = (*a - d) & 0xffff;
-            }
-        }
-        c
-    });
-    cl.send_cmds(&cmds);
 }
 
 fn diff(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -629,7 +487,7 @@ fn events<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
 
 #[test]
 fn a_turned_world_copy_clips_and_pushes_like_retail() {
-    let Some(Ours { log, lifts, .. }) = ours2() else {
+    let Some(Ours { log, lifts, .. }) = run_ours(MAP, "probe_worldcopy2", PROBE2, SERVER2) else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
@@ -637,7 +495,7 @@ fn a_turned_world_copy_clips_and_pushes_like_retail() {
         log.iter().any(|l| l.contains("PROBE done")),
         "the probe never finished on ours"
     );
-    for &(time, floor, lift) in lifts {
+    for &(time, floor, lift) in &lifts {
         assert!(
             (-0.01..=MAX_LIFT + 0.01).contains(&lift),
             "the pack landed at {time} at {floor}, {lift} under retail's rest"
@@ -666,7 +524,11 @@ fn a_turned_world_copy_clips_and_pushes_like_retail() {
 /// rounding and the frame the turned centre (`CM_TransformedBoxTrace`) blocks.
 #[test]
 fn a_pitched_copy_blocks_its_rider_like_retail() {
-    pitched_matches(SERVER3, ours3(), 0.0..=MAX_LIFT);
+    pitched_matches(
+        SERVER3,
+        run_ours(MAP, "probe_worldcopy3", PROBE3, SERVER3),
+        0.0..=MAX_LIFT,
+    );
 }
 
 /// `G_TryPushingEntity` stores each step of the carry there (cod11-movers.md
@@ -690,7 +552,7 @@ fn a_pitched_copy_blocks_its_rider_like_retail_on_uo() {
 }
 
 fn run3_on(fs: fn() -> Option<Pk3Fs>, fixture: &str) -> Option<Ours> {
-    run_ours_on(fs, MAP, "probe_worldcopy3", PROBE3, fixture, true)
+    run_ours_on(fs, MAP, "probe_worldcopy3", PROBE3, fixture)
 }
 
 /// `probe_worldcopy3`'s rows, every frame to the ten-thousandth, with
@@ -747,7 +609,7 @@ fn pitched_matches(
 /// the slab moves past the player, whom a box axial in the world's would reach.
 #[test]
 fn a_turned_submodel_tests_its_neighbour_like_retail() {
-    let Some(Ours { log, .. }) = ours_slab() else {
+    let Some(Ours { log, .. }) = run_ours("mp_harbor", "probe_turnedslab", PROBE_SLAB, SLAB) else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
@@ -802,7 +664,7 @@ fn tilt_rows<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<(String, [f32; 3],
 
 /// Every `probe_tiltslab` row of `fixture` against ours' run of it, to
 /// the print's ten-thousandth.
-fn tilt_matches(fixture: &str, ours: Option<&'static Ours>) {
+fn tilt_matches(fixture: &str, ours: Option<Ours>) {
     let Some(Ours { log, .. }) = ours else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
@@ -841,44 +703,87 @@ fn tilt_matches(fixture: &str, ours: Option<&'static Ours>) {
 /// leaves (movers doc 22).
 #[test]
 fn a_capsule_lands_on_a_tilted_submodel_like_retail() {
-    tilt_matches(TILT_RIDE, ours_tilt_ride());
+    tilt_matches(
+        TILT_RIDE,
+        run_ours("mp_harbor", "probe_tiltslab", PROBE_TILT, TILT_RIDE),
+    );
 }
 
 /// The turned sphere offset's `-l.z` sign picks the sphere (movers doc 22.2).
 #[test]
 fn a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail() {
-    tilt_matches(ROLL, ours_roll());
+    tilt_matches(
+        ROLL,
+        run_ours("mp_depot", "probe_rollramp", PROBE_ROLL, ROLL),
+    );
 }
 
 /// 1.5b's `AngleVectors` rounds the turn as 1.1d's does, and a trace the ramp
 /// cuts short ends where `SV_Trace` puts it (movers doc 22.2.1).
 #[test]
 fn a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail_on_1_5() {
-    tilt_matches(ROLL_15, ours_roll_15());
+    tilt_matches(
+        ROLL_15,
+        run_ours_on(
+            vcod_common::testing::game_fs_15,
+            "mp_depot",
+            "probe_rollramp",
+            PROBE_ROLL,
+            ROLL_15,
+        ),
+    );
 }
 
 /// And on United Offensive 1.51b.
 #[test]
 fn a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail_on_uo() {
-    tilt_matches(ROLL_UO, ours_roll_uo());
+    tilt_matches(
+        ROLL_UO,
+        run_ours_on(
+            vcod_common::testing::uo_fs,
+            "mp_depot",
+            "probe_rollramp",
+            PROBE_ROLL,
+            ROLL_UO,
+        ),
+    );
 }
 
 /// Its `Reached_ScriptMover` truncates the angles as 1.1d's does (movers doc
 /// 22).
 #[test]
 fn a_capsule_lands_on_a_tilted_submodel_like_retail_on_1_5() {
-    tilt_matches(TILT_15, ours_tilt_15());
+    tilt_matches(
+        TILT_15,
+        run_ours_on(
+            vcod_common::testing::game_fs_15,
+            "mp_harbor",
+            "probe_tiltslab",
+            PROBE_TILT,
+            TILT_15,
+        ),
+    );
 }
 
 /// And on United Offensive 1.51b.
 #[test]
 fn a_capsule_lands_on_a_tilted_submodel_like_retail_on_uo() {
-    tilt_matches(TILT_UO, ours_tilt_uo());
+    tilt_matches(
+        TILT_UO,
+        run_ours_on(
+            vcod_common::testing::uo_fs,
+            "mp_harbor",
+            "probe_tiltslab",
+            PROBE_TILT,
+            TILT_UO,
+        ),
+    );
 }
 
 #[test]
 fn a_sine_mover_crushes_what_it_cannot_push_like_retail() {
-    let Some(Ours { log, killed, .. }) = ours_crush() else {
+    let Some(Ours { log, killed, .. }) = run_ours(MAP, "probe_sinecrush", PROBE_CRUSH, CRUSH)
+    else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };

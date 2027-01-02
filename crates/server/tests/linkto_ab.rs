@@ -560,19 +560,12 @@ fn trigwait<'a>(lines: impl Iterator<Item = &'a str> + Clone) -> TrigWait {
 /// trigger_once) spends the trigger on its first touch, unless it took `enableLinkTo`.
 #[test]
 fn touch_multi_spends_a_trigger_like_retail() {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    let Some(run) = RUN
-        .get_or_init(|| {
-            run_ours_patched(
-                "probe_trigwait",
-                include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_trigwait.gsc"),
-                &[],
-                trigwait_bsp,
-            )
-        })
-        .as_ref()
-    else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
+    let Some(run) = run_ours_patched(
+        "probe_trigwait",
+        include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_trigwait.gsc"),
+        &[],
+        trigwait_bsp,
+    ) else {
         return;
     };
     let retail_text = std::fs::read_to_string(SERVER3).unwrap();

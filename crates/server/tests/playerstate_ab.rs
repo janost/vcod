@@ -11,10 +11,6 @@ use std::rc::Rc;
 use vcod_common::net::msg::PlayerState;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 
-/// Fields the server knowingly does not reproduce, each with the reason. One
-/// that starts matching fails.
-const GAPS: &[(&str, &str)] = &[];
-
 /// Fields that advance with the frame the capture was taken on. No guard: one
 /// matching by luck is no defect.
 const VOLATILE: &[(&str, &str)] = &[(
@@ -289,19 +285,11 @@ fn check(map: &str) {
     check_spawn_shape(&bsp.entities, &retail_ps, "retail", &mut shape);
     check_spawn_shape(&bsp.entities, &ours, "ours", &mut shape);
 
-    // A misspelt name in any of the three lists would silently cover nothing.
-    for name in SPAWN_SHAPE
-        .iter()
-        .chain(VOLATILE.iter().map(|(n, _)| n))
-        .chain(GAPS.iter().map(|(n, _)| n))
-    {
+    // A misspelt name in either list would silently cover nothing.
+    for name in SPAWN_SHAPE.iter().chain(VOLATILE.iter().map(|(n, _)| n)) {
         field_index(p, name);
     }
-    let skip = |name: &str| {
-        SPAWN_SHAPE.contains(&name)
-            || VOLATILE.iter().any(|(v, _)| *v == name)
-            || GAPS.iter().any(|(g, _)| *g == name)
-    };
+    let skip = |name: &str| SPAWN_SHAPE.contains(&name) || VOLATILE.iter().any(|(v, _)| *v == name);
     let mut diffs = Vec::new();
     for (i, f) in p.player_fields.iter().enumerate() {
         if skip(f.name) {
@@ -339,15 +327,6 @@ fn check(map: &str) {
         (100, 100),
         "{map}: a spawned player's health and max health"
     );
-
-    // A gap that starts matching is a gap that should have been deleted.
-    for (name, why) in GAPS {
-        let i = field_index(p, name);
-        assert_ne!(
-            capture.ps[i], ours.fields[i],
-            "{name} now matches retail; drop it from GAPS ({why})"
-        );
-    }
 }
 
 #[test]

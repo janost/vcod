@@ -60,23 +60,6 @@ const CMD_DRIVEN: &[&str] = &["aimSpreadScale", "fWeaponPosFrac"];
 /// event (player-model-anim-system.md, "The weapon channel").
 const ANIM_FIELDS: &[&str] = &["legsAnim", "torsoAnim"];
 
-/// Poses whose anim nothing derives yet, with the reason. An entry that starts
-/// matching fails.
-const ANIM_GAPS: &[(&str, &str)] = &[];
-
-/// `pm_flags` bits where the capture and the mover disagree: map, pose, bit and
-/// why. Every other bit is still compared, and an entry that starts matching
-/// fails.
-const PM_FLAG_GAPS: &[(&str, &str, i32, &str)] = &[];
-
-/// The bits of `name` not compared at `label` on `map`, from [`PM_FLAG_GAPS`].
-fn gap_mask(map: &str, label: &str, name: &str) -> i32 {
-    PM_FLAG_GAPS
-        .iter()
-        .filter(|(m, pose, ..)| *m == map && *pose == label && name == "pm_flags")
-        .fold(0, |mask, (.., bit, _)| mask | bit)
-}
-
 /// A prone one side took and the other refused. The body needs 54 units of
 /// clear space behind the facing (cod11-mantle.md, "Prone"), and the capture's
 /// spawn is not the replay's: such a pose is skipped.
@@ -137,28 +120,6 @@ fn movement_disagrees(pose: &Pose, ours: &PlayerState) -> bool {
 /// The least poses compared with the player moving. Both captures carry three
 /// or more.
 const MOVING_POSES_MIN: usize = 3;
-
-/// A `PM_FLAG_GAPS` entry whose bit stopped differing is an entry to delete,
-/// the same guard `playerstate_ab::GAPS` carries.
-fn check_pm_flag_gaps(map: &str, path: &str, poses: &[Pose], mine: &[PlayerState]) {
-    for (gap_map, label, bit, why) in PM_FLAG_GAPS {
-        if *gap_map != map {
-            continue;
-        }
-        let (pose, ps) = poses
-            .iter()
-            .zip(mine)
-            .find(|(pose, _)| pose.label == *label)
-            .unwrap_or_else(|| panic!("{path}: no pose {label} for the pm_flags gap"));
-        let retail = pose.fields["pm_flags"];
-        assert_ne!(
-            retail & bit,
-            ps.field_i32(&PROTOCOL_V1, "pm_flags") & bit,
-            "pm_flags {bit:#x} at {label} now matches retail; drop it from \
-             PM_FLAG_GAPS ({why})"
-        );
-    }
-}
 
 /// How long each pose is held, in server frames of 50 ms. The capture holds
 /// every pose at least 1.5 s, so this settles the same lerps.
@@ -378,8 +339,7 @@ fn check(map: &str, gametype: &str) {
             } else {
                 ps.field_i32(p, name)
             };
-            let compared = !gap_mask(map, &pose.label, name);
-            if retail & compared != ours & compared {
+            if retail != ours {
                 diffs.push(format!(
                     "{}: {name} retail {retail} ({}), ours {ours} ({})",
                     pose.label,
@@ -396,7 +356,6 @@ fn check(map: &str, gametype: &str) {
         "{path}: only {moving} moving poses compared; the capture pins a \
          standing player and little else"
     );
-    check_pm_flag_gaps(map, &path, &poses, &mine);
     assert!(
         diffs.is_empty(),
         "{} of {} pose/field pairs differ from retail on {map}:\n  {}",
@@ -435,11 +394,7 @@ fn check_anims(map: &str, gametype: &str) {
     let mut diffs = Vec::new();
     let mut moving = 0usize;
     for (pose, ps) in poses.iter().zip(&mine) {
-        if prone_disagrees(pose, ps)
-            || movement_disagrees(pose, ps)
-            || ground_disagrees(pose, ps)
-            || ANIM_GAPS.iter().any(|(g, _)| *g == pose.label)
-        {
+        if prone_disagrees(pose, ps) || movement_disagrees(pose, ps) || ground_disagrees(pose, ps) {
             continue;
         }
         moving += usize::from(capture_moving(pose));
@@ -466,20 +421,6 @@ fn check_anims(map: &str, gametype: &str) {
         "{path}: only {moving} moving poses compared; the gate pins the idles \
          and nothing that moves"
     );
-    // A gap that started matching is a gap that should have been deleted.
-    for (label, why) in ANIM_GAPS {
-        let (pose, ps) = poses
-            .iter()
-            .zip(&mine)
-            .find(|(pose, _)| pose.label == *label)
-            .unwrap_or_else(|| panic!("{path}: no pose {label} for the anim gap"));
-        let retail = pose.fields["legsAnim"] & 511;
-        assert_ne!(
-            retail,
-            ps.field_i32(p, "legsAnim") & 511,
-            "the anim at {label} now matches retail; drop it from ANIM_GAPS ({why})"
-        );
-    }
     assert!(
         diffs.is_empty(),
         "{} anim indices differ from retail on {map}:\n  {}",
