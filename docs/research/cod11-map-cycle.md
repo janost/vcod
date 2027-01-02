@@ -386,6 +386,12 @@ smaller: 326 of them the pak lists (environment), 77 the seven missing
 baselines. Test: `the_first_maps_baselines_match_retail`, against the
 committed fixture, every key and field.
 
+A temp entity still alive after the settle frames is linked, so it is baselined
+too. VERIFIED, retail UO 1.51b gamestates: the smoke a `loopfx` thread plays at
+50 ms is a baseline of its event `eType` (211) and its `eventParm` on
+mp_bocage (348), mp_neuville (359), mp_streets and mp_tigertown, in every game
+type.
+
 ---
 
 ## 4. `SV_MapRestart_f`
@@ -922,7 +928,7 @@ As implemented:
   second level by accident.
 - Every `vcod-server` test binary that restarts or changes map (killcam,
   killcam_ab, mapchange_ab, restart_first_snapshot, roundrestart_ab,
-  votes_ab, demos, gametypes_ab, configstrings_ab, configstrings_uo_ab,
+  votes_ab, demos, gametypes_ab, configstrings_ab,
   movers_ab, playsound_broadcast, push_ab, ride_ab, semantics_ents,
   turret_ab, two_clients, bots) passes at the 1.1 and UO installs, and again
   under a second seed stream (each step xored with a constant), and the 1.5

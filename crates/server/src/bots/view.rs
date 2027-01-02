@@ -195,15 +195,15 @@ pub struct BotView {
     /// wander heading keeps out of them; the graph already does.
     pub hazard_ahead: [bool; 8],
     /// Per octant as [`Self::hazard_ahead`], the depth of a drop deeper than a jump that way,
-    /// before a wall (`nav::drop_ahead`); all clear off the ground and on a tick the brain cannot
-    /// read it ([`Bot::reads_drops`]).
+    /// before a wall (`nav::drop_ahead`), from the floor under a hop too; all clear on a ladder, in a
+    /// fall and on a tick the brain cannot read it ([`Bot::reads_drops`]).
     pub drop_ahead: [Option<f32>; 8],
     /// Per octant, a drop that hurts within [`HAZARD_LOOK`], felt only with an enemy in view by a
     /// ladder's head that a walk leaves down onto a ledge (`NavGraph::by_ladder_ledge`): no key
     /// steps toward one, and a body moving at one brakes (`fight::keep_off_brink`).
     pub brink: [bool; 8],
     /// Per octant, a wall the standing body pins on at once (`nav::wall_ahead`), which the drop
-    /// probe reads as no drop; all clear off the ground and on a tick the brain cannot pick a
+    /// probe reads as no drop; clear where that one is, and on a tick the brain cannot pick a
     /// heading ([`Bot::reads_walls`]).
     pub wall_ahead: [bool; 8],
     /// Per octant, the same wall within [`WATCH_WALL`] of the standing
@@ -241,6 +241,9 @@ pub struct BotView {
     /// `linkTo` holds the body (a plant or defuse in progress); it cannot
     /// move, so it is not stuck.
     pub linked: bool,
+    /// CoD4's script holds the body (`freezeControls`), as before and after a match: no key goes
+    /// through, and retail's client turns no view.
+    pub frozen: bool,
     /// The graph knows no way out from here: a dead end (`nav::NavGraph::dead_end`), a pit
     /// (`nav::NavGraph::pit`), hemmed in by parked vehicles (`nav::Follower::penned`), or no walk
     /// or jump out to a node (`nav::Follower::boxed_in`).
@@ -655,9 +658,18 @@ pub struct SiteView {
 pub struct BombView {
     /// The defuse trigger's origin, which the script's 64-unit range reads.
     pub origin: [f32; 3],
-    /// The point the view has to rest on for `isLookingAt`: the middle of
-    /// the trigger's bounds.
+    /// The point the view has to rest on for `isLookingAt`:
+    /// [`Charge::aim`](crate::game::script::Charge::aim), or what `charge_look` finds for the bot.
     pub aim: [f32; 3],
+}
+
+impl From<crate::game::script::Charge> for BombView {
+    fn from(c: crate::game::script::Charge) -> Self {
+        BombView {
+            origin: c.origin,
+            aim: c.aim,
+        }
+    }
 }
 
 /// An objective gametype beyond S&D as the bot plays it: UO's `ctf`, `dom`, `hq` and `bas`, which

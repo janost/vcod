@@ -520,7 +520,7 @@ plant(zone, origin)
 "#;
         let Some(stand) = self
             .bot_sd()
-            .and_then(|(_, sd)| sd.sites.get(site).map(|s| s.stand))
+            .and_then(|(_, sd, _)| sd.sites.get(site).map(|s| s.stand))
         else {
             return false;
         };
@@ -543,7 +543,7 @@ plant(zone, origin)
     pub fn test_bomb_ways(&mut self, site: usize) -> Vec<[f32; 3]> {
         let Some(stand) = self
             .bot_sd()
-            .and_then(|(_, sd)| sd.sites.get(site).map(|s| s.stand))
+            .and_then(|(_, sd, _)| sd.sites.get(site).map(|s| s.stand))
         else {
             return Vec::new();
         };
@@ -676,7 +676,7 @@ plant(zone, origin)
             return;
         };
         if let Some(sim) = c.sim.as_mut() {
-            sim.become_spectator(origin, 0.0, [0; 3]);
+            sim.become_spectator(origin, 0.0, [0; 3], 0);
         }
     }
 
@@ -774,7 +774,7 @@ plant(zone, origin)
     /// ([`crate::bots::SdProbe`]). Fills the stand memo (`BotDriver::sites`) as
     /// the bots' own read does.
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
-        let (sides, sd) = self.bot_sd()?;
+        let (sides, sd, _) = self.bot_sd()?;
         let linked = (self.core.clients.iter().enumerate()).filter_map(|(slot, c)| {
             let sim = c.as_ref()?.sim.as_ref()?;
             let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;

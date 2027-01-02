@@ -525,8 +525,8 @@ script's `setOrigin` (cod11-combat.md 2.1.1.1).
   60, 1.5b's snapshot 13982 and UO's 14082 carry `vLadderVec` (0, -1, 0)
   with `pm_flags` 0x40000, a snapshot before the grab; 1.1d grabs on its
   first walking cmd. vcod: `check_ladder_move` stores the normal before
-  the second trace, and `ladder_ab::a_15_grab_waits_for_the_trace_along_the_normal`
-  replays all three to the bit, `vLadderVec` included (it needed the
+  the second trace, and `ladder_ab` replays all three grab
+  captures to the bit, `vLadderVec` included (it needed the
   ground trace's ladder gate too, cod11-mantle.md "Ladders"). The climb is
   1.1's: `mp_ship-dm-ladder-1.5.txt` and `-uo.txt` settle at 1.1's rates
   and `ladder_ab.rs` matches both under their rules (`cod11-mantle.md`,

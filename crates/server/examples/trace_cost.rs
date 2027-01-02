@@ -1,8 +1,7 @@
 //! What a bot's line-of-sight trace costs on one stock map a game: 2000
 //! `shot_trace` calls between seeded random nav nodes, as ns a trace and the
-//! share that ran clear. A timing, not a gate: run it alone, in release, with
-//! `cargo test -p vcod-server --features testing --release --test server trace_cost -- --ignored
-//! --nocapture`.
+//! share that ran clear. A timing: run it alone, in release, with the installs
+//! set, `cargo run --release -p vcod-server --features testing --example trace_cost`.
 
 use glam::Vec3;
 use std::hint::black_box;
@@ -84,9 +83,7 @@ fn cod1_family(fs: &vcod_common::pk3::Pk3Fs, family: &str, map: &str, rules: Mov
     time(family, map, &world.collision, &g.nodes);
 }
 
-#[test]
-#[ignore = "tool: times shot traces on one stock map per game family, builds each nav graph: run alone, in release, with the installs set"]
-fn trace_cost() {
+fn main() {
     if let Some(fs) = vcod_common::testing::stock_maps_fs() {
         cod1_family(&fs, "cod1", "mp_carentan", MoveRules::V1_1);
     } else if let Some(fs) = vcod_common::testing::uo_fs() {

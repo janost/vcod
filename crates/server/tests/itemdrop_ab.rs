@@ -70,9 +70,6 @@ struct Patch {
     /// `crandom()`'s sign: 1.1d's reads `2 * rand() * -2^-31 - 1`, (-3, -1];
     /// 1.5b's and UO's `2 * rand() / 2^31 - 1`, [-1, 1) (items doc 14.2).
     negative: bool,
-    /// How far apart two printings of one float may be: 0 where the
-    /// fixture printed the float itself.
-    printed: f32,
 }
 
 const V1: Patch = Patch {
@@ -81,7 +78,6 @@ const V1: Patch = Patch {
     proto: &PROTOCOL_V1,
     spawned_ms: 800,
     negative: true,
-    printed: 0.0,
 };
 const V15: Patch = Patch {
     fixture: "tests/fixtures/items/mp_carentan-dm-itemdrop-15.txt",
@@ -89,7 +85,6 @@ const V15: Patch = Patch {
     proto: &PROTOCOL_V6,
     spawned_ms: 1000,
     negative: false,
-    printed: 0.0,
 };
 const UO: Patch = Patch {
     fixture: "tests/fixtures/items/mp_carentan-dm-itemdrop-uo.txt",
@@ -97,7 +92,6 @@ const UO: Patch = Patch {
     proto: &PROTOCOL_V22,
     spawned_ms: 1150,
     negative: false,
-    printed: 0.0,
 };
 
 impl Patch {
@@ -839,7 +833,6 @@ fn compare_item(
         rows.push(format!("{tag}: retail's lines go {rk:?}, ours {ok:?}"));
         return;
     }
-    let close = |a: f32, b: f32| (a - b).abs() <= patch.printed;
     // How far a drop's start is off retail's (the hand's sway, items doc 13.4,
     // 14.1): its flight and rest may be half as far again off.
     let start_off = r.iter().zip(o).find_map(|(a, b)| match (a, b) {
@@ -881,7 +874,7 @@ fn compare_item(
             let d = b.pos.delta;
             if d.x != a.pos.delta.x
                 || d.y != a.pos.delta.y
-                || !close(d.z, a.pos.delta.z)
+                || d.z != a.pos.delta.z
                 || !patch.in_range(d.z - CLIMB.0 as f32, CLIMB.1)
             {
                 rows.push(format!("{tag}: launched at {d}, retail at {}", a.pos.delta));
@@ -893,7 +886,7 @@ fn compare_item(
         if a.apos.tr_type == TR_LINEAR {
             let s = b.apos.delta.to_array();
             let ra = a.apos.delta.to_array();
-            let spins = (0..3).all(|k| close(s[k], ra[k]) && patch.in_range(s[k], SPIN[k]));
+            let spins = (0..3).all(|k| s[k] == ra[k] && patch.in_range(s[k], SPIN[k]));
             if !spins || b.apos.base != a.apos.base {
                 rows.push(format!("{tag}: spins {:?}, retail {:?}", b.apos, a.apos));
             }

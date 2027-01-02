@@ -1513,6 +1513,7 @@ mod tests {
         let mut now = Instant::now();
         let mut placed = None;
         let mut manned = None;
+        let (mut frozen, mut looks) = (0, None);
         for tick in 0..1600 {
             now += Duration::from_millis(50);
             super::super::Cod4Game::drain_console(&mut sv);
@@ -1524,6 +1525,13 @@ mod tests {
                 && level
                     .pm_state(slot)
                     .is_some_and(|ps| ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0);
+            if let Some(ps) =
+                (level.pm_state(slot)).filter(|ps| ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN != 0)
+            {
+                frozen += 1;
+                let yaw = ps.view_angles[1];
+                assert_eq!(*looks.get_or_insert(yaw), yaw, "frozen, tick {tick}");
+            }
             if free && placed.is_none() {
                 // The ground floor's eye under the gun, 228 across from
                 // the spot and 189 under it.
@@ -1542,6 +1550,7 @@ mod tests {
                 }
             }
         }
+        assert!(frozen > 100, "{frozen} ticks of prematch");
         let placed = placed.expect("the bot spawned");
         let manned = manned.expect("the bot manned the gun");
         // About 2 s up the stairs and round: well inside the walk's limit.

@@ -811,7 +811,6 @@ mod tests {
     #[test]
     fn a_set_applies_once_and_a_scripts_write_outlives_later_loads() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let mut now = Instant::now();
@@ -857,7 +856,6 @@ mod tests {
     #[test]
     fn a_test_seed_reaches_the_scripts_draws() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -891,7 +889,6 @@ mod tests {
     fn a_set_after_the_map_outranks_the_scripts_load_time_write() {
         // 1.1's dm.gsc writes scr_allow_vote at load; UO's does not.
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR is not a 1.1 install: skipping");
             return;
         };
         let now = Instant::now();
@@ -929,7 +926,6 @@ mod tests {
     #[test]
     fn a_rotation_gametype_token_outranks_an_earlier_set() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -965,7 +961,6 @@ mod tests {
     #[test]
     fn a_rotation_a_script_set_drives_map_rotate() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR not at a 1.1 install: skipping");
             return;
         };
         let fs = Rc::new(fs);

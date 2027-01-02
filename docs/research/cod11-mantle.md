@@ -1158,7 +1158,7 @@ wall glue. VERIFIED, the
 -93.12555 with velocity y 0 (snapshot 14082); with the arm run on the rungs
 vcod's glue pushed it to -93.133 and velocity y -1 a cmd early. vcod:
 `ground_trace` computes `thrown_off` only off the rungs
-(`ladder_ab::a_15_grab_waits_for_the_trace_along_the_normal`).
+(`ladder_ab`'s grab captures).
 
 **Movement**, `PM_LadderMove` (exported, 0x33944):
 
@@ -1214,7 +1214,7 @@ vcod's glue pushed it to -93.133 and velocity y -1 a cmd early. vcod:
   down; a 400 ms strafe settles at 38 sideways and the release bleeds it to
   0 in under 300 ms; a release of the forward key stops the climb within a
   frame or two. `crates/server/tests/ladder_ab.rs` replays every cmd through
-  `pmove` and matches every snapshot's origin and velocity, free-running per
+  `cmd::player_step` and matches every snapshot's origin and velocity, free-running per
   phase. VERIFIED, the same gate: running `PM_Friction` with a 16 ladder
   term on the whole velocity before the accelerate (RTCW's shape) falls up
   to 191 units behind retail by the top of the free run, 32 units/s level.

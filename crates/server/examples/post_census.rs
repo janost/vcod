@@ -1,12 +1,15 @@
 //! How the guard posts cover the ways in, on the stock maps: per objective and
 //! way in, the posts that are hull down, corners, open and blind against it
-//! (`bots::posts::classify`). A census, not a gate. The objectives are those
-//! the bots asked posts for in a short round.
-//! `cargo test -p vcod-server --features testing --test server post_census -- --ignored --nocapture`.
+//! (`bots::posts::classify`). The objectives are those the bots asked posts
+//! for in a short round. `COD_DIR` at a 1.1 or a UO install:
+//! `cargo run --release -p vcod-server --features testing --example post_census`.
 
-use crate::common;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+#[allow(dead_code)]
+#[path = "../tests/common/boot.rs"]
+mod boot;
 
 const FRAME: Duration = Duration::from_millis(50);
 
@@ -73,12 +76,12 @@ fn census(
     let cfg = vcod_server::ServerConfig {
         bots: 4,
         bots_shoot: false,
-        ..common::cfg(map, gametype)
+        ..boot::cfg(map, gametype)
     };
-    let (mut sv, mut now): (vcod_server::Server, Instant) = common::Boot {
+    let (mut sv, mut now): (vcod_server::Server, Instant) = boot::Boot {
         proto: Some(proto),
         prep: Some(&|sv: &mut vcod_server::Server| sv.test_seed_rng(7)),
-        ..common::Boot::on(cfg)
+        ..boot::Boot::on(cfg)
     }
     .start(fs.clone());
     for _ in 0..TICKS {
@@ -129,11 +132,13 @@ fn report(lines: &[Line]) -> usize {
     lines.len()
 }
 
-#[test]
-#[ignore = "tool: builds a nav graph per stock map and gametype; run with --ignored and COD_DIR at a 1.1 install"]
+fn main() {
+    post_census();
+    post_census_uo();
+}
+
 fn post_census() {
     let Some(fs) = vcod_common::testing::stock_maps_fs().map(Rc::new) else {
-        eprintln!("COD_DIR unset, or a UO install: skipping");
         return;
     };
     let proto = &vcod_common::net::protocol::PROTOCOL_V1;
@@ -146,11 +151,8 @@ fn post_census() {
     assert!(report(&lines) > 0, "no objective counted");
 }
 
-#[test]
-#[ignore = "tool: builds a nav graph per UO map and gametype; run with --ignored and COD_DIR at a UO install"]
 fn post_census_uo() {
     let Some(fs) = vcod_common::testing::uo_fs().map(Rc::new) else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     let proto = &vcod_common::net::protocol::PROTOCOL_V22;

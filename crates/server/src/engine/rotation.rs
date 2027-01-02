@@ -3,6 +3,8 @@
 //! same on every game. The caller applies the gametype and the ending. UO's
 //! adds three words (coduo-diff.md 26.2.1).
 
+use vcod_common::text::MAX_TOKEN;
+
 /// How the walk reads a word: `NextToken` (cod_lnxded 0x8084014, cod2_lnxded 0x808c0d0), one
 /// `Com_Parse` with the rest written back from where the word ended, delimiter and all
 /// (cod11-map-cycle.md 5.1). The two engines' parsers differ only in a quoted word's escapes.
@@ -34,9 +36,6 @@ pub enum UoWord {
     /// `allow_jeeps` or `allow_tanks`: a forced `Cvar_Set` of this cvar.
     Set(&'static str, String),
 }
-
-/// `Com_Parse`'s token buffer holds 1023 characters.
-const MAX_TOKEN: usize = 0x3ff;
 
 impl Words {
     /// `NextToken`: the word, and `cur` set to what follows it; `None`, and

@@ -1,9 +1,9 @@
-//! The interpreter's microbenches, ignored. `spawn_wave` is CoD2's `getSpawnpoint_DM`
+//! The interpreter's microbenches. `spawn_wave` is CoD2's `getSpawnpoint_DM`
 //! (`maps/mp/gametypes/_spawnlogic.gsc`) cut to its loops, every spawn point weighed against every
 //! other player (cod4-server-frame.md 9.7); `string_joins` builds kill log lines. Each prints its
 //! best wall time and the result, which must not move.
 //!
-//! cargo test --release -p vcod-gsc --test gsc bench:: -- --ignored --nocapture
+//! cargo run --release -p vcod-gsc --example gsc_bench
 
 use vcod_gsc::{
     Atom, Cx, Dialect, EntId, ErrorKind, Host, Loader, ScriptSource, Target, Value, Vm, VmProfile,
@@ -246,18 +246,11 @@ fn best_of(script: &'static str) -> (f64, Value) {
     (best, result.expect("at least one run"))
 }
 
-#[test]
-#[ignore = "tool: a benchmark, run in release with --nocapture"]
-fn spawn_wave() {
+fn main() {
     let (best, result) = best_of(SCRIPT);
     println!(
         "bench spawn_wave: {PLAYERS} spawns x {SPAWNS} points x {PLAYERS} players: best {best:.2} ms, result {result:?}"
     );
-}
-
-#[test]
-#[ignore = "tool: a benchmark, run in release with --nocapture"]
-fn string_joins() {
     let (best, result) = best_of(JOINS);
     println!("bench string_joins: 100000 joins: best {best:.2} ms, result {result:?}");
 }

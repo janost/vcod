@@ -49,13 +49,13 @@ fn retail(tag: &str) -> Vec<Seen> {
 /// [`ours`] once for every gate in this file.
 fn ours_run() -> &'static [Seen] {
     static RUN: std::sync::OnceLock<Vec<Seen>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| ours(10.0, 12))
+    RUN.get_or_init(ours)
 }
 
-/// The probe boards as the driver, looks `pitch` degrees down, taps the main gun a second
+/// The probe boards as the driver, looks 10 degrees down, taps the main gun a second
 /// in, holds the coaxial MG from 2.5 s to 3 s, takes the gunner's seat at 4 s and fires its
-/// MG from 6 s to 6.5 s. Every event of `secs` seconds.
-fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
+/// MG from 6 s to 6.5 s. Every event of 12 seconds.
+fn ours() -> Vec<Seen> {
     let fs = vcod_common::testing::uo_fs().unwrap();
     let p: &'static Cod1Wire = &PROTOCOL_V22;
     let (mut sv, mut now) = common::Boot {
@@ -78,7 +78,7 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
     let mut seated_at: Option<i64> = None;
     let mut seat_yaw: Option<f32> = None;
     let mut last_sent = 0;
-    for i in 0..(secs * 1000 / common::FRAME_MS) {
+    for i in 0..(12_000 / common::FRAME_MS) {
         now += frame;
         let since = |at: Option<i64>| at.map(|a| (i - a) * common::FRAME_MS);
         // Retail's `PROBE activated` is 2050 past its `PROBE place`
@@ -101,7 +101,7 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
             let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
             let v = s.ps.viewangles(p);
             let want = match seat_yaw {
-                Some(y) => [pitch, y, 0.0],
+                Some(y) => [10.0, y, 0.0],
                 None => v,
             };
             let cmd = UserCmd {

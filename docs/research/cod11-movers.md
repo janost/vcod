@@ -579,6 +579,12 @@ reads the unsnapped write after every cmd.
 
 A client's link does not snap.
 
+The wire keeps the unsnapped write: `G_SetAngle` stores `apos.trBase` and
+`r.currentAngles`, and the link snaps the second alone. VERIFIED, UO's mp_cassino
+gamestate (`fixtures/net/gamestate-uo.bin`): two suspended panzerfausts keyed
+`"angles" "300 273 89.9996"` and `"300 143 89.9996"` send the roll as 16383
+65536ths, 89.99451, where the snapped 90 is 16384. vcod: `GEntity::apos_base`.
+
 ### 12.3 A blocked mover
 
 VERIFIED, both earlier ride captures (2026-10-05 and -06, since replaced;

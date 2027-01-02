@@ -71,7 +71,6 @@ pub fn check_probe(
     tag: &str,
 ) {
     if fs().is_none() {
-        eprintln!("COD_DIR unset or not the capture's install: skipping");
         return;
     }
     let text = std::fs::read_to_string(fixture).unwrap();

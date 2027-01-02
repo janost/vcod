@@ -809,11 +809,7 @@ fn the_tank_drive_replays_on_ours() {
     let Some(ours) = ours("mp_cassino", "panzeriv_mp", &[], &lines) else {
         return;
     };
-    tally(&lines, &ours).assert_within(&[Gap {
-        field: "veh apos.trBase[1]",
-        snaps: 286..=286,
-        why: "coduo-vehicles.md 14: the wire's hull yaw is a 65536th low beside a whole degree",
-    }]);
+    tally(&lines, &ours).assert_within(&[]);
     // The engine pairs ride the first two blends while the driver runs it: 187
     // for the idle, 188 for the engine.
     let driven = &ours[100];

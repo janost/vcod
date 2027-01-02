@@ -61,11 +61,6 @@ const FRAME_MS: u64 = 50;
 /// The probes ask for the scoreboard this often.
 const SCORE_PERIOD_MS: i64 = 2000;
 
-/// Views a run is known to differ from retail in, as `(gametype, role, view,
-/// why)`. An entry suppresses that view's comparison and asserts it still
-/// differs, so a gap that starts matching fails and has to be deleted.
-const GAPS: &[(&str, &str, &str, &str)] = &[];
-
 /// What `JoinProbe::menu_reply` in the client answers; `None` for bel's
 /// two-nation menu, which stays open on both.
 fn menu_reply(menu: &str, team: &str) -> Option<String> {
@@ -927,7 +922,7 @@ fn read_lines(path: &str) -> Vec<String> {
         .collect()
 }
 
-/// Compares every view of every role and the log, honouring [`GAPS`].
+/// Compares every view of every role and the log.
 fn compare(
     setup: &Setup,
     gametype: &str,
@@ -943,17 +938,10 @@ fn compare(
     ));
     let mut failures = Vec::new();
     let mut check = |role: &str, view: &str, retail: &[String], ours: &[String]| {
-        let gap = GAPS
-            .iter()
-            .find(|(g, r, v, _)| *g == gametype && *r == role && *v == view);
-        match (gap, retail == ours) {
-            (Some((.., why)), true) => failures.push(format!(
-                "{gametype} {role} {view} now matches retail; drop it from GAPS ({why})"
-            )),
-            (None, false) => failures.push(format!(
+        if retail != ours {
+            failures.push(format!(
                 "{gametype} {role} {view} differs:\n  retail {retail:#?}\n  ours   {ours:#?}"
-            )),
-            _ => {}
+            ));
         }
     };
     for (i, role) in roles.iter().enumerate() {
@@ -1009,7 +997,6 @@ fn retrieval_matches_retail() {
     let roles = ["attacker", "defender"];
     let Some((ours, log)) = run_ours(&V1, "probe_re", ["allies", "axis"], 130, &clock, roles)
     else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     compare(&V1, "re", roles, ours, log, 125_000);
@@ -1020,7 +1007,6 @@ fn behind_enemy_lines_matches_retail() {
     let clock = retail_clock(&V1, "bel", "first");
     let roles = ["first", "second"];
     let Some((ours, log)) = run_ours(&V1, "probe_bel", ["axis", "axis"], 130, &clock, roles) else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     compare(&V1, "bel", roles, ours, log, 125_000);
@@ -1033,7 +1019,6 @@ fn uo_gametype(setup: &Setup, gametype: &str, secs: u64, end_ms: i64) {
     let clock = retail_clock(setup, gametype, "attacker");
     let roles = ["attacker", "defender"];
     let Some((ours, log)) = run_ours(setup, &probe, ["allies", "axis"], secs, &clock, roles) else {
-        eprintln!("COD_DIR not at a UO install: skipping");
         return;
     };
     compare(setup, gametype, roles, ours, log, end_ms);

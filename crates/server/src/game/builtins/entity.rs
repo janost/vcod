@@ -166,20 +166,16 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
 fn set_cursor_hint(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let name = super::args::string(cx, args.first(), "setCursorHint takes a hint type")?;
-    let same = |n: &str| n.eq_ignore_ascii_case(&name);
     let used = host.triggers.get(id).map(|t| t.kind);
-    let hint = if used == Some(crate::game::trigger::TriggerKind::Use) && same("HINT_INHERIT") {
-        -1
-    } else {
-        let names = host.defs.proto.cursor_hints.names;
-        let at = names.iter().position(|n| same(n)).ok_or_else(|| {
-            let valid = names.join(", ");
+    let hints = &host.defs.proto.cursor_hints;
+    let hint = hints
+        .number(&name, used == Some(crate::game::trigger::TriggerKind::Use))
+        .ok_or_else(|| {
+            let valid = hints.names.join(", ");
             ErrorKind::Custom(format!(
                 "{name} is not a valid hint type. Valid ones: {valid}"
             ))
         })?;
-        at as i32 + 1
-    };
     if let Some(e) = host.ents.get_mut(id) {
         e.cursor_hint = hint;
     }
@@ -334,7 +330,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     host.set_field(cx, id, classname, player)?;
     // `ClientSpawn` runs a think before the builtin returns, so the thread reads the origin it
     // left. The sim moves in the frame's spawn pass; this is the same think on a fresh sim.
-    let (moved, view_yaw, sim, touched) = spawn_think(host, cx, slot, mode, origin, angles[1]);
+    let (moved, view_yaw, sim, touched) = spawn_think(host, cx, slot, mode, origin, angles);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
     let touch = cx.intern_exact("touch");
@@ -475,16 +471,21 @@ fn spawn_think(
     slot: usize,
     mode: SpawnMode,
     origin: [f32; 3],
-    yaw_deg: f32,
+    angles: [f32; 3],
 ) -> ([f32; 3], f32, crate::spectate::ClientSim, Vec<u32>) {
     let last = host.clients[slot].last_cmd;
+    let yaw_deg = angles[1];
     let mut sim = crate::spectate::ClientSim::spectator(origin, yaw_deg, last.angles);
     sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(host.defs.proto);
     match mode {
         SpawnMode::Player => sim.become_player(origin, yaw_deg, last.angles),
-        SpawnMode::Spectator => sim.become_spectator(origin, yaw_deg, last.angles),
+        SpawnMode::Spectator => {
+            let refused = host.clients[slot].no_spectate;
+            sim.become_spectator(origin, yaw_deg, last.angles, refused)
+        }
         SpawnMode::Intermission => return (origin, yaw_deg, sim, Vec::new()),
     }
+    sim.set_spawn_view(angles, last.angles);
     let bodies = host.move_bodies(cx, slot);
     // CoD4's level runs its own spawn think on its 1.7 pmove
     // (`game::cod4::level`): the script reads the spot.
@@ -804,9 +805,9 @@ pub fn place_spawnpoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[V
         log::warn!(
             "gsc: spawn point entity {} is in solid at ({}, {}, {})",
             id.0,
-            placed[0] as i32,
-            placed[1] as i32,
-            placed[2] as i32
+            origin[0] as i32,
+            origin[1] as i32,
+            origin[2] as i32
         );
     }
     host.set_field(cx, id, origin_field, Value::Vector(placed))?;

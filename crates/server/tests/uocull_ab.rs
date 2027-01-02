@@ -32,7 +32,6 @@ fn ours() -> common::snapcull::Run {
 #[test]
 fn the_uo_cull_matches_retail_step_for_step() {
     if vcod_common::testing::uo_fs().is_none() {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     }
     let (rs, rsn) = common::snapcull::retail_run(FIXTURE, &PROTOCOL_V22);
@@ -77,7 +76,6 @@ fn the_uo_cull_matches_retail_step_for_step() {
 #[test]
 fn the_uo_solid_eye_and_compass_match_retail() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     common::snapcull::matches(
@@ -92,7 +90,6 @@ fn the_uo_solid_eye_and_compass_match_retail() {
 #[test]
 fn the_11_solid_eye_and_compass_match_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR is not a 1.1 install: skipping");
         return;
     };
     common::snapcull::matches(
@@ -107,7 +104,6 @@ fn the_11_solid_eye_and_compass_match_retail() {
 #[test]
 fn the_11_cull_fog_keeps_a_never_sounded_subject_as_on_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR is not a 1.1 install: skipping");
         return;
     };
     common::snapcull::matches_with(

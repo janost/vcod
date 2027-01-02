@@ -4179,6 +4179,19 @@ the fix, the same probe pair against `vcod-server --gametype-script`:
 `pm_type` 0 and slot 1 in slot 0's snapshot until the `dead` write, then
 6 and gone on the same frame.
 
+#### 5.1.3 The traces of the killed callback
+
+Steps 9 to 13 wait for the killed callback to return or to reach its first
+`wait`. So its traces still meet the dying man, with `sessionstate` set to
+`dead` or not, and the next line after his `suicide()` passes him. VERIFIED live,
+2027-01-02, a scratch gametype with one `addTestClient` who stands in a spawn
+point and dies by `suicide()`: `bulletTrace` with `hitCharacters` across him gave
+the living man's fraction in the callback and the world's after it on 1.1d, 1.5b
+and UO 1.51b (mp_pavlov), and with `bulletTracePassed` and `sightTracePassed` the
+same on CoD4 1.7 (mp_crash). CoD2's is a kept capture (cod2-combat.md 6.2.1).
+vcod: `GameHost::die`, then `GameHost::player_died` once the callback has
+returned.
+
 ### 5.2 `G_SpawnPlayerClone` and the body queue
 
 VERIFIED: `G_SpawnPlayerClone` is `0x67888`. VERIFIED: the offsets,

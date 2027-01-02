@@ -723,7 +723,7 @@ are the engine's, non-PIC). Gentity offsets are UO's, 4 above 1.1's (UO's
 - Per file in list order, the seven alias keys (`lowIdleSnd` ..
   `impactSnd`, `info+0x174 + 0x40 i`) then `vehicle_hit_person` go through
   `G_SoundAliasIndex`, so the vehicles hold aliases 1..66 (CS 662..727) on
-  every map (INFERRED (decompile); VERIFIED capture, `configstrings_uo_ab`).
+  every map (INFERRED (decompile); VERIFIED capture, `configstrings_ab`).
 - vcod skips, with a warning, a file retail would load but whose numbers
   panic or hang its drive step: a number past 100000 or not finite, a
   negative `rotRate`, `rotAccel`, turret or gunner `RotRate`, `maxsX`,
@@ -3062,7 +3062,7 @@ the same:
   `doDamageMod`, `spawnDuplicate`, `linkIntoWorld`, `unlinkFromWorld`,
   `verifyPosition`, `clearVehiclePosition`). A tank shell is a
   `crate::game::missile` shell with the vehicle as its inflictor.
-- **`configstrings_uo_ab`.** The whole configstring table against
+- **`configstrings_ab`.** The whole configstring table against
   `gamestate-uo.bin` (vehicles included: models, aliases, effects, hint
   strings, configstring 8), and the dm tanks' baselines 176 and 181 field
   by field (VERIFIED).
@@ -3099,9 +3099,9 @@ the same:
     selects the idle for a linked player under 1.5's and UO's rules
     (VERIFIED, replay).
   - The clip brush bounces are included, and hull yaw, turret yaw, sway
-    bytes and track clock match bit for bit, but for one snapshot of the tank
-    drive (30350): retail's hull yaw 66.00037, ours 65.99487 on the wire. The
-    step alone read 66.00037 there too.
+    bytes and track clock match bit for bit. Trap: the link's snap of a yaw
+    beside a whole degree stays off the wire (cod11-movers.md 12.2): sent, it
+    puts snapshot 30350 of the tank drive a 65536th low.
   - Trap: a step anchored on each snapshot's wire pose needs the vertical
     velocity, the sway's velocities and a hit's lockout and bounce, which the
     wire does not carry; rebuilt off the snapshots' displacement they break

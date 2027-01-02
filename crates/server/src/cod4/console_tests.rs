@@ -408,6 +408,14 @@ fn cod4_file_commands_stay_under_the_home_path() {
         "Writing sub/ok.cfg.\n"
     );
     assert!(home.join("players/sub/ok.cfg").is_file());
+    std::fs::write(home.join("players/mine.cfg"), "set sv_hostname mine\n").unwrap();
+    assert_eq!(
+        console(&mut sv, "writeconfig mine"),
+        "Writing mine.cfg.\nCouldn't write mine.cfg.\n",
+        "a config the admin wrote"
+    );
+    let kept = std::fs::read_to_string(home.join("players/mine.cfg")).unwrap();
+    assert_eq!(kept, "set sv_hostname mine\n");
 }
 
 /// `setdvartotime` and `touchFile` print their usage.

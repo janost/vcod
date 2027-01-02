@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::text::latin1;
 
+use vcod_cod2::es;
 use vcod_cod2::net::oob::{self, Reply};
 use vcod_cod2::net::{Client, UserCmd2};
 
@@ -1039,6 +1040,32 @@ fn mp_toujane_ambient_fx_match_retail() {
     let bases = |gs: &Gamestate2| -> Vec<_> { gs.baselines.values().cloned().collect() };
     assert_eq!(looped_fx(&bases(gs)), looped_fx(&bases(rgs)));
     assert_eq!(looped_fx(&bases(rgs)), want);
+}
+
+/// A recording off retail's server (cod2-protocol.md 14): `playFx` at 0, 200 and 300 ms, the three
+/// frames before the baselines.
+#[test]
+fn an_effect_played_in_the_load_is_a_baseline_as_on_retail() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let mut cfg = cfg("mp_toujane");
+    cfg.gametype_script = Some((
+        "maps/mp/gametypes/dm".into(),
+        "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+         level.fx = loadfx(\"fx/dust/dust_wind_brown.efx\"); thread play(); }\n\
+         play() { for (i = 0; i < 9; i++) { playfx(level.fx, (100 * i, 200, 300)); wait 0.05; } }"
+            .into(),
+    ));
+    let mut sv = Cod2Server::new(cfg, 7, Instant::now());
+    sv.load(Some(Rc::new(fs))).unwrap();
+    let [x, y, _] = es!(3 "pos.trBase");
+    let (etype, parm) = (es!("eType"), es!("eventParm"));
+    let played: Vec<_> = (sv.game.baselines.values())
+        .filter(|e| f32::from_bits(e.f[y]) == 200.0)
+        .map(|e| (f32::from_bits(e.f[x]), e.f[etype], e.f[parm]))
+        .collect();
+    assert_eq!(played, [(0.0, 204, 1), (100.0, 204, 1), (200.0, 204, 1)]);
 }
 
 /// cod2-protocol.md 16.5: active and sending nothing, ping 999 in `status`. `start` has `level` as

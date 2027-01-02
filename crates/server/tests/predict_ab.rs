@@ -862,7 +862,7 @@ fn follow_state(run: &mut Run<'_>, w: &msg::PlayerState) -> bool {
             run.sim.end_frame(run.st);
         }
         PM_SPECTATOR if ours != PM_SPECTATOR => {
-            run.sim.become_spectator(origin, yaw, angles);
+            run.sim.become_spectator(origin, yaw, angles, 0);
             reseed(run);
         }
         PM_INTERMISSION if ours != PM_INTERMISSION => {

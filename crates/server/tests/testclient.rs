@@ -7,7 +7,6 @@ use crate::common;
 #[test]
 fn probe_testclient_matches_retail_on_a_server() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or not a 1.1 install: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot {
@@ -41,7 +40,6 @@ fn probe_testclient_matches_retail_on_a_server() {
 #[test]
 fn status_lists_test_clients_as_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or not a 1.1 install: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot {

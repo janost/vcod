@@ -517,7 +517,7 @@ impl Server {
     }
 
     /// `SV_CreateBaseline` (map-cycle doc, section 3 step 21): every entity
-    /// linked after the load, the `SVF_NOCLIENT` ones included (3.3).
+    /// linked after the load, the `SVF_NOCLIENT` ones and the live temp entities included (3.3).
     pub(super) fn rebuild_baselines(&mut self) {
         let proto = self.game.proto;
         let mut baselines: HashMap<u32, msg::EntityState> = self
@@ -526,7 +526,10 @@ impl Server {
             .script
             .as_mut()
             .map_or_else(HashMap::new, |rt| {
-                rt.baseline_entities(proto).into_iter().collect()
+                let mut all: HashMap<_, _> = rt.baseline_entities(proto).into_iter().collect();
+                let temps = rt.temp_entities();
+                all.extend(temps.map(|(n, te)| (n, super::temp_entity::build(te, n, proto))));
+                all
             });
         for es in baselines.values_mut() {
             crate::game::wire::entity_to_protocol(proto, es);
@@ -543,7 +546,6 @@ mod tests {
     #[test]
     fn a_restart_reuses_the_compiled_scripts_and_a_map_load_does_not() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -590,7 +592,6 @@ mod tests {
     #[test]
     fn a_zero_scale_static_model_refuses_the_map() {
         let Some(mut fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let path = fs.resolve_map("mp_brecourt").expect("map in the paks");
@@ -629,7 +630,6 @@ mod tests {
     #[test]
     fn the_first_maps_baselines_match_retail() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let p = &PROTOCOL_V1;
@@ -661,12 +661,11 @@ mod tests {
         }
     }
 
-    /// Its `origin` comes before `angles` in the lump: in that order the yaw
-    /// stays unsnapped and goes out as a sent 0 (object-model doc 7).
+    /// Entity 414's `origin` comes before `angles` in the lump: in that order the yaw stays
+    /// unsnapped and goes out as a sent 0 (object-model doc 7).
     #[test]
-    fn uo_cassinos_auto9_baseline_matches_retail() {
+    fn uo_cassinos_baselines_match_retail() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
-            eprintln!("COD_DIR is not a UO install: skipping");
             return;
         };
         let p = &PROTOCOL_V22;
@@ -696,14 +695,40 @@ mod tests {
             msg::write_delta_entity(&mut w, p, &null, Some(e));
             w.finish(&huff)
         };
-        assert_eq!(wire(&sv.game.baselines[&414]), wire(&retail[&414]));
+        let off: Vec<_> = (retail.iter())
+            .filter(|(n, e)| sv.game.baselines.get(n).map(wire) != Some(wire(e)))
+            .map(|(n, e)| {
+                (
+                    n,
+                    sv.game.baselines.get(n).map(|o| (o.origin(p), o.angles(p))),
+                    e.origin(p),
+                    e.angles(p),
+                )
+            })
+            .collect();
+        assert!(off.is_empty(), "{off:?}");
+    }
+
+    /// UO's mp_bocage baselines the smoke its `loopfx` thread played in the settle frames.
+    #[test]
+    fn a_live_effect_is_baselined() {
+        const FX: &str = r#"
+            main() { thread smoke(); }
+            smoke() { wait 0.05; playfx(2, (174, 6973, 21)); }"#;
+        let mut sv = Server::new(cfg(), Instant::now());
+        install_script(&mut sv, crate::game::script::ScriptRuntime::for_test(FX));
+        sv.settle_frames();
+        sv.rebuild_baselines();
+        let at: Vec<_> = (sv.game.baselines.values())
+            .map(|e| e.origin(sv.game.proto))
+            .collect();
+        assert_eq!(at, [[174.0, 6973.0, 21.0]]);
     }
 
     /// Map-cycle doc 4.8.1: the load `srand`s it with the level seed.
     #[test]
     fn the_engine_and_the_level_draw_one_glibc_stream() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR not at 1.1 install: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -735,7 +760,6 @@ mod tests {
     #[test]
     fn a_restart_reseeds_the_script_draws() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR not at 1.1 install: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -762,7 +786,6 @@ mod tests {
     #[test]
     fn a_gametype_change_escalates_a_restart_to_a_spawn() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -1218,7 +1241,6 @@ mod tests {
     #[test]
     fn a_new_g_password_drops_clients_at_the_next_restart_or_map() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let fs = Rc::new(fs);
@@ -1257,7 +1279,6 @@ mod tests {
     #[test]
     fn a_primed_client_is_not_re_entered_by_a_restart() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -1301,7 +1322,6 @@ mod tests {
     #[test]
     fn a_restart_sends_the_slots_the_incoming_level_changed() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let huff = Huffman::new();
@@ -1414,7 +1434,6 @@ mod tests {
     #[test]
     fn a_set_override_of_sv_maxclients_is_not_a_gametype_change() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();
@@ -1540,7 +1559,6 @@ mod tests {
     #[test]
     fn a_second_restart_in_one_frame_is_a_no_op() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();

@@ -587,7 +587,7 @@ stop, stop), hovers, turns 120 with `setTargetYaw` while the gun takes a
 point below, flies home under `setHoverParams(60, 20, 10)`,
 `setAirResistance(40)` and a slower `setSpeed`, deletes all three. No
 script random draw. Seed 1936999990 (the probe's challenge at draw 17,
-`wire_ab::recover_game_seed`). VERIFIED (the capture). Ours loads the same
+cod4-combat.md 10.9). VERIFIED (the capture). Ours loads the same
 file (`Cod4Server::set_script_overrides`) and compares every plane and
 helicopter word at the same time past spawn.
 

@@ -375,7 +375,6 @@ mod tests {
     #[test]
     fn a_spawn_re_syncs_the_table_the_broadcast_diffs_against() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let now = Instant::now();

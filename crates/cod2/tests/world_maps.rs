@@ -255,6 +255,8 @@ fn the_games_world_collides_and_sees_as_the_whole_one() {
         let whole = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         let game = vcod_cod2::world::game_world(&b);
         assert!(game.verts.is_empty() && game.lightmap_basis.is_empty());
+        let apart = game.leafs.iter().filter(|l| l.area > 0).count();
+        assert_eq!(apart, 0, "{map}: 1.3 has no area test");
         let eyes: Vec<Vec3> = (spawns(&whole.entities).iter())
             .map(|p| *p + Vec3::new(0.0, 0.0, 60.0))
             .collect();

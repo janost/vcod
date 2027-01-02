@@ -426,8 +426,14 @@ mod tests {
     }
 
     fn v6_rig() -> FollowRig {
+        const WATCH: &str = r#"
+            main() {}
+            at_spot(state) { self.sessionstate = state; self spawn((0, 0, 300), (-35, 45, 0)); }
+            watch() { at_spot("spectator"); }
+            park() { at_spot("intermission"); }
+            play() { at_spot("playing"); }"#;
         FollowRig::with_protocol(
-            crate::game::script::ScriptRuntime::for_test("main() {}"),
+            crate::game::script::ScriptRuntime::for_test(WATCH),
             &PROTOCOL_V6,
             &RAW_V6,
         )
@@ -449,10 +455,34 @@ mod tests {
         assert_eq!(ps_i32(&s, "speed"), 190);
     }
 
+    /// UO's mp_arnhem has its intermission spot at pitch -35, which retail sends as this delta.
+    #[test]
+    fn a_spawn_takes_the_spots_pitch() {
+        for state in ["watch", "park", "play"] {
+            let mut rig = v6_rig();
+            let rt = rig.script();
+            rt.host.clients[0].no_spectate = 0xf;
+            let me = rt.client_entity(0).unwrap();
+            rt.start_thread_for_test(me, state);
+            let s = rig.step(0);
+            let delta = [0, 1, 2].map(|i| ps_i32(&s, &format!("delta_angles[{i}]")));
+            assert_eq!(delta, [59165, 8192, 0], "{state}");
+        }
+    }
+
     /// `allowSpectateTeam("freelook", false)`: the sight edge no longer lets
-    /// go, and the follow loses 0x80000.
+    /// go, the follow loses 0x80000, and a spawn into the seat flies at 0.
     #[test]
     fn protocol_6_without_freelook_the_spectator_follows() {
+        for (mask, speed) in [(0xf, 400), (0x1f, 0)] {
+            let mut rig = v6_rig();
+            let rt = rig.script();
+            rt.host.clients[0].no_spectate = mask;
+            let me = rt.client_entity(0).unwrap();
+            rt.start_thread_for_test(me, "watch");
+            let s = rig.step(0);
+            assert_eq!(ps_i32(&s, "speed"), speed, "mask {mask:#x}");
+        }
         let mut rig = v6_rig();
         rig.script().host.clients[0].no_spectate = 0x10;
         let s = rig.step(0);
@@ -633,7 +663,7 @@ mod tests {
         let (eye, view) = (rig.sim(1).ps.view().eye, rig.sim(1).view_angles());
         rig.script().set_client_state_for_test(1, "spectator");
         rig.sim_mut(1)
-            .become_spectator([0.0, 0.0, 300.0], 0.0, [0; 3]);
+            .become_spectator([0.0, 0.0, 300.0], 0.0, [0; 3], 0);
         let s = rig.step(0);
         assert_eq!(ps_i32(&s, "clientNum"), 0);
         let (spot, _) = crate::follow::stop_spot(None, eye.into(), view);
@@ -1161,7 +1191,7 @@ mod tests {
         rig.step(0);
         rig.script().set_client_state_for_test(1, "spectator");
         rig.sim_mut(1)
-            .become_spectator([0.0, 0.0, 300.0], 0.0, [0; 3]);
+            .become_spectator([0.0, 0.0, 300.0], 0.0, [0; 3], 0);
         // This frame's cmd runs while the follow is still on; the stop is
         // the end frame's.
         let s = rig.step(0);

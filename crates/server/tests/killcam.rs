@@ -146,7 +146,6 @@ impl Rig {
 #[test]
 fn a_kill_replays_the_killer_from_nine_seconds_back_then_returns() {
     let Some(mut rig) = Rig::new() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -224,7 +223,6 @@ fn a_kill_replays_the_killer_from_nine_seconds_back_then_returns() {
 #[test]
 fn a_use_press_skips_the_killcam_straight_to_the_respawn() {
     let Some(mut rig) = Rig::new() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;

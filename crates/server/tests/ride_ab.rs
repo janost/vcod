@@ -195,7 +195,6 @@ fn run_once(
 #[test]
 fn every_snapshot_matches_retail() {
     let Some(Ours { wire: ours, .. }) = ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let retail = wire(&std::fs::read_to_string(WIRE).unwrap());
@@ -229,7 +228,6 @@ fn a_brush_model_mover_carries_and_pushes_players_like_retail() {
         ..
     }) = ours()
     else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(
@@ -423,7 +421,6 @@ fn slab_diff(retail: &SlabState, ours: &SlabState, shift: i32) -> Option<String>
 #[test]
 fn a_brush_model_mover_goes_on_the_wire_like_retail() {
     let Some(Ours { log, slab, .. }) = ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let text = [SERVER, WIRE].map(|f| std::fs::read_to_string(f).unwrap());
@@ -501,7 +498,6 @@ fn yaw_rows<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Vec<St
 #[test]
 fn a_rotated_brush_model_keeps_retails_quantized_angles() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot {
@@ -596,7 +592,6 @@ fn a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail() {
     // The probe's phases run off the player's spawn: the client joins by however far the first
     // run's lift missed retail's, so that the frames without a cmd fall on the same phase frames.
     let Some(fs) = vcod_common::testing::game_fs_11().map(Rc::new) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // Our lift starts 100 ms past retail's on an unshifted join.
@@ -644,7 +639,6 @@ const ANGLESNAP: &str = "tests/fixtures/movers/mp_carentan-dm-anglesnap.txt";
 #[test]
 fn every_link_snaps_angles_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot {
@@ -866,7 +860,6 @@ fn presence_changes(snaps: &BTreeMap<i32, bool>) -> Vec<(i32, bool)> {
 #[test]
 fn a_lifted_brush_model_leaves_and_reenters_the_snapshot_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let text = std::fs::read_to_string(CULL).unwrap();

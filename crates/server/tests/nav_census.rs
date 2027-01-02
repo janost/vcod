@@ -25,7 +25,6 @@ const FLOORS: [(&str, usize, usize); 12] = [
 #[ignore = "builds all 12 stock nav graphs, ~20 s in release; run with --ignored"]
 fn every_stock_maps_spawns_stay_in_one_component() {
     let Some(fs) = vcod_common::testing::stock_maps_fs() else {
-        eprintln!("COD_DIR unset, or a UO install: skipping");
         return;
     };
     let mut lost = Vec::new();
@@ -87,7 +86,6 @@ const BAS_MAPS: [&str; 5] = [
 #[ignore = "builds all 19 United Offensive nav graphs; run with --ignored and COD_DIR at a UO install"]
 fn every_uo_maps_spawns_reach_the_fight() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
         return;
     };
     let missing: Vec<&str> = (UO_FLOORS.iter().map(|m| m.0))

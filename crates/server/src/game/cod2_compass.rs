@@ -32,6 +32,7 @@ impl Cod2Level {
             .filter(|&(n, _)| on_side(n) && playing[n])
             .filter_map(|(n, body)| Some((n as u32, body?, false)));
         let mates = self.prepare_cull(mates, now);
+        let fog = self.fog_cull();
         for slot in (0..self.players.len()).filter(|&s| on_side(s)) {
             let Some(p) = &self.players[slot] else {
                 continue;
@@ -48,7 +49,7 @@ impl Cod2Level {
                 if n == slot || teams[n] != teams[slot] {
                     return None;
                 }
-                if link_in_view(vis, at, mate.link.as_ref()?, false, None) {
+                if link_in_view(vis, at, mate.link.as_ref()?, false, fog) {
                     return None;
                 }
                 let ps = &self.players[n].as_ref()?.ps;
@@ -72,6 +73,7 @@ impl Cod2Level {
 mod tests {
     use crate::game::script::TEAM_AXIS;
     use vcod_cod2::net::flags::{EF_FRIEND_PING, EF_PING};
+    use vcod_cod2::net::protocol::PROTOCOL_118;
     use vcod_cod2::ps;
 
     #[test]
@@ -81,30 +83,43 @@ mod tests {
         };
         f.join_side("axis");
         let spots = f.level.world.spawn_points.clone();
-        let mut met = [0; 2];
-        for (n, spot) in spots.into_iter().enumerate() {
-            f.level.players[1].as_mut().unwrap().ps.origin = spot.into();
-            let pinged = n % 2 == 0;
-            f.level.rt.host.clients[1].life.ping_until = if pinged { i32::MAX } else { 0 };
-            f.frame();
-            let world = f.level.world_entities(0);
-            let live = world.iter().map(|(n, (e, b))| (*n, e, *b));
-            let live = f.level.prepare_cull(live, f.level.level_time());
-            let w = f.level.wire_playerstate(0, TEAM_AXIS).unwrap();
-            let (sent, _) = f.level.snapshot_entities(&live, 0, &w);
-            let seen = sent.iter().find(|e| e.number == 1);
-            let info = w.f[ps!("iCompassFriendInfo")];
-            assert_eq!(info != 0, seen.is_none(), "at {spot:?}");
-            met[usize::from(seen.is_some())] += 1;
-            let flags = w.f[ps!("eFlags")] as i32;
-            assert_eq!(flags & EF_FRIEND_PING != 0, pinged && info != 0);
-            if let Some(e) = seen {
-                let flags = e.f[vcod_cod2::es!("eFlags")] as i32;
-                assert_eq!(flags & EF_PING != 0, pinged);
-                continue;
+        let eye = f.level.players[0].as_ref().unwrap().ps.origin;
+        // `setCullFog(0, 600, ...)`, and a fog that hides nobody.
+        for fog in ["0", "0 600 1 0.5 0.5 0.5 0"] {
+            f.level.rt.host.configstrings.set(PROTOCOL_118.cs.fog, fog);
+            let mut met = [0; 2];
+            for (n, &spot) in spots.iter().enumerate() {
+                f.level.players[1].as_mut().unwrap().ps.origin = spot.into();
+                let pinged = n % 2 == 0;
+                f.level.rt.host.clients[1].life.ping_until = if pinged { i32::MAX } else { 0 };
+                f.frame();
+                let world = f.level.world_entities(0);
+                let live = world.iter().map(|(n, (e, b))| (*n, e, *b));
+                let live = f.level.prepare_cull(live, f.level.level_time());
+                let w = f.level.wire_playerstate(0, TEAM_AXIS).unwrap();
+                let (sent, _) = f.level.snapshot_entities(&live, 0, &w);
+                let seen = sent.iter().find(|e| e.number == 1);
+                let info = w.f[ps!("iCompassFriendInfo")];
+                assert_eq!(info != 0, seen.is_none(), "at {spot:?}");
+                met[usize::from(seen.is_some())] += 1;
+                let past_fog = fog != "0" && eye.distance(spot.into()) > 700.0;
+                assert!(
+                    seen.is_none() || !past_fog,
+                    "past the fog's end at {spot:?}"
+                );
+                let flags = w.f[ps!("eFlags")] as i32;
+                assert_eq!(flags & EF_FRIEND_PING != 0, pinged && info != 0);
+                if let Some(e) = seen {
+                    let flags = e.f[vcod_cod2::es!("eFlags")] as i32;
+                    assert_eq!(flags & EF_PING != 0, pinged);
+                    continue;
+                }
+                assert_eq!(info & 0x3f, 1);
             }
-            assert_eq!(info & 0x3f, 1);
+            assert!(
+                met[0] > 3 && met[1] > 3,
+                "out of sight and in it, fog {fog}: {met:?}"
+            );
         }
-        assert!(met[0] > 3 && met[1] > 3, "out of sight and in it: {met:?}");
     }
 }

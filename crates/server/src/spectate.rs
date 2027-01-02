@@ -146,12 +146,8 @@ const NO_TEAMMATE: i32 = 63;
 /// `ANGLE2SHORT(spawn_angle) - cmd.angles`, RTCW's `SetClientViewAngle`
 /// (protocol-1.1.md, "View angles"). `cmd_angles` are the client's last ones:
 /// only a fresh connect's are zero.
-fn spawn_delta_angles(yaw_deg: f32, cmd_angles: [i32; 3]) -> [i32; 3] {
-    [
-        -cmd_angles[0],
-        (yaw_deg * ANGLE2SHORT) as i32 - cmd_angles[1],
-        -cmd_angles[2],
-    ]
+fn spawn_delta_angles(angles: [f32; 3], cmd_angles: [i32; 3]) -> [i32; 3] {
+    std::array::from_fn(|i| ((angles[i] * ANGLE2SHORT) as i32 & 0xffff) - cmd_angles[i])
 }
 
 /// The movement path a client is on, and with it the half of the wire
@@ -633,6 +629,15 @@ pub const ANIM_IDLE_SPEED: f32 = 10.0;
 /// player-model-anim-system.md, "How retail picks the movetype").
 pub const ANIM_STOP_SPEED: f32 = 120.0;
 
+/// What `SpectatorThink` stores in `ps.speed`: 0 where `allowSpectateTeam` refuses the free camera.
+fn free_flight_speed(no_spectate: u8) -> f32 {
+    if crate::follow::can_spectate(no_spectate, crate::follow::FREELOOK) {
+        pmove::SPEED_SPECTATOR
+    } else {
+        0.0
+    }
+}
+
 impl ClientSim {
     /// Alive in the world: `PM_NORMAL` and not dead.
     pub fn playing(&self) -> bool {
@@ -643,7 +648,8 @@ impl ClientSim {
     /// those of the cmd that brought it in (`SV_ClientEnterWorld`'s `cmds[0]`,
     /// else zero), so its view survives the entry.
     pub fn spectator(origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) -> Self {
-        let view = view_angles(cmd_angles, spawn_delta_angles(yaw_deg, cmd_angles));
+        let delta_angles = spawn_delta_angles([0.0, yaw_deg, 0.0], cmd_angles);
+        let view = view_angles(cmd_angles, delta_angles);
         let mut ps = pmove::PlayerState::spawn(Vec3::from(origin), yaw_deg);
         ps.speed = pmove::SPEED_SPECTATOR;
         ClientSim {
@@ -658,7 +664,7 @@ impl ClientSim {
             shellshock: [0; 3],
             assembly: Default::default(),
             pose: Default::default(),
-            delta_angles: spawn_delta_angles(yaw_deg, cmd_angles),
+            delta_angles,
             view_angles: view,
             aim_state: Default::default(),
             spawn_view: None,
@@ -761,11 +767,17 @@ impl ClientSim {
         self.spawn_think(None);
     }
 
-    /// The other half of the same builtin: `spawnSpectator()` parks a client
-    /// at an intermission point through the very same `self spawn(origin,
-    /// angles)`, so a spectator moves for exactly the reasons a player does.
-    pub fn become_spectator(&mut self, origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) {
+    /// The same builtin for a spectator (`spawnSpectator()`). `no_spectate` is
+    /// [`Self::spectator_think`]'s, which the spawn's think is.
+    pub fn become_spectator(
+        &mut self,
+        origin: [f32; 3],
+        yaw_deg: f32,
+        cmd_angles: [i32; 3],
+        no_spectate: u8,
+    ) {
         self.respawn(PmType::Spectator, origin, yaw_deg, cmd_angles);
+        self.ps.speed = free_flight_speed(no_spectate);
         self.spawn_think(None);
         // The spectator arm copies no health: a spectator reads 0 where its
         // entity still holds 100.
@@ -814,6 +826,15 @@ impl ClientSim {
         // `ClientSpawn` zeroes the `gclient_t`, and the intermission arm never copies the
         // health back.
         self.health = 0;
+    }
+
+    /// `ClientSpawn`'s `SetClientViewAngle` (0x429e2) with the spot's whole angles, where a spawn
+    /// above took the yaw alone. Ahead of [`Self::spawn_think_on`].
+    pub fn set_spawn_view(&mut self, angles: [f32; 3], cmd_angles: [i32; 3]) {
+        self.delta_angles = spawn_delta_angles(angles, cmd_angles);
+        self.spawn_view = Some(angles);
+        self.view_angles = cmd::apply_view(&mut self.ps, cmd_angles, self.delta_angles);
+        self.aim = [self.view_angles[0], self.view_angles[1]];
     }
 
     /// Whether the other clients are sent an entity for it: retail links no
@@ -1319,11 +1340,7 @@ impl ClientSim {
         collision: Option<&vcod_common::collision::CollisionWorld>,
     ) {
         let freelook = crate::follow::can_spectate(no_spectate, crate::follow::FREELOOK);
-        self.ps.speed = if freelook {
-            pmove::SPEED_SPECTATOR
-        } else {
-            0.0
-        };
+        self.ps.speed = free_flight_speed(no_spectate);
         if forced < 0
             && freelook
             && self.follow.target.is_some()
@@ -3213,7 +3230,7 @@ mod tests {
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         // The connect's own `spawnSpectator` is the first `EF_TELEPORT_BIT`
         // flip.
-        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles, 0);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.health = 100;
         sim.max_health = 100;
@@ -3312,7 +3329,7 @@ mod tests {
         let world = vcod_common::collision::test_world(&[]);
         let pm_flags = |sim: &ClientSim| sim.to_wire(p, 0, 0).field_i32(p, "pm_flags");
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles, 0);
         assert_eq!(pm_flags(&sim) & PMF_RESPAWNED, 0);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         assert_eq!(pm_flags(&sim), PMF_OWN_VIEW);
@@ -3879,7 +3896,7 @@ mod tests {
     fn wire_carries_the_pinned_constants_and_dynamic_fields() {
         let p = &PROTOCOL_V1;
         let mut sim = ClientSim::spectator([10.0, 20.0, 30.0], 90.0, NULL_USERCMD.angles);
-        sim.become_spectator([10.0, 20.0, 30.0], 90.0, NULL_USERCMD.angles);
+        sim.become_spectator([10.0, 20.0, 30.0], 90.0, NULL_USERCMD.angles, 0);
         let w = sim.to_wire(p, 3, 114_800);
         assert_eq!(w.field_i32(p, "pm_type"), 4);
         assert_eq!(w.field_i32(p, "speed"), 400);

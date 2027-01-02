@@ -3,7 +3,8 @@
 //! entity text. Nothing past a loader takes a format's own parse.
 
 use crate::asset_source::{Asset, AssetSource};
-use crate::clipmap::ClipMap;
+use crate::clipmap::trace::box_on_plane_side;
+use crate::clipmap::{CPlane, ClipMap, TraceFloats};
 use crate::game::Game;
 use anyhow::{Context, Result, anyhow, bail};
 use glam::Vec3;
@@ -579,6 +580,9 @@ pub struct MapWorld {
     pub planes: Vec<Plane>,
     pub nodes: Vec<Node>,
     pub leafs: Vec<Leaf>,
+    /// Whose `BoxOnPlaneSide` links an entity (docs/protocol-1.1.md, "The clusters a link keeps").
+    /// CoD1's servers have the rule of 1.7's client; 1.7's server culls nothing by place.
+    pub link_floats: TraceFloats,
     /// `None` when the map ships no PVS.
     pub pvs: Option<Pvs>,
 
@@ -628,9 +632,12 @@ impl MapWorld {
     /// keeping the whole map: the lightmaps alone are megabytes.
     pub fn visibility(&self) -> Visibility {
         Visibility {
-            planes: self.planes.clone(),
+            planes: (self.planes.iter())
+                .map(|p| CPlane::new(p.normal.into(), p.dist))
+                .collect(),
             nodes: self.nodes.clone(),
             leafs: self.leafs.clone(),
+            link_floats: self.link_floats,
             pvs: self.pvs.as_ref().map(Pvs::clone_rows),
             models: self.models.iter().map(Model::clip_bounds).collect(),
             portals: AreaPortals::new(&self.leafs),
@@ -665,9 +672,10 @@ pub fn find(src: &dyn AssetSource, name: &str) -> Result<MapWorld> {
 /// is sent").
 #[derive(Debug)]
 pub struct Visibility {
-    planes: Vec<Plane>,
+    planes: Vec<CPlane>,
     nodes: Vec<Node>,
     leafs: Vec<Leaf>,
+    link_floats: TraceFloats,
     pvs: Option<Pvs>,
     /// Each inline model's clip bounds ([`Model::clip_bounds`]), what a
     /// brush model entity links with.
@@ -769,6 +777,7 @@ impl Visibility {
             planes: Vec::new(),
             nodes: Vec::new(),
             leafs: Vec::new(),
+            link_floats: TraceFloats::default(),
             pvs: None,
             models: Vec::new(),
             portals: AreaPortals::default(),
@@ -780,10 +789,7 @@ impl Visibility {
     #[doc(hidden)]
     pub fn single_cluster() -> Self {
         Visibility {
-            planes: vec![Plane {
-                normal: [0.0, 0.0, 1.0],
-                dist: 0.0,
-            }],
+            planes: vec![CPlane::new(Vec3::Z, 0.0)],
             nodes: vec![Node {
                 plane: 0,
                 children: [-1, -1],
@@ -795,6 +801,7 @@ impl Visibility {
                 area: 0,
                 cell: 0,
             }],
+            link_floats: TraceFloats::default(),
             pvs: None,
             models: Vec::new(),
             portals: AreaPortals::default(),
@@ -811,10 +818,7 @@ impl Visibility {
             cell: 0,
         });
         Visibility {
-            planes: vec![Plane {
-                normal: [1.0, 0.0, 0.0],
-                dist: 0.0,
-            }],
+            planes: vec![CPlane::new(Vec3::X, 0.0)],
             nodes: vec![Node {
                 plane: 0,
                 children: [-1, -2],
@@ -823,6 +827,7 @@ impl Visibility {
             }],
             portals: AreaPortals::new(&leafs),
             leafs: leafs.to_vec(),
+            link_floats: TraceFloats::default(),
             pvs: None,
             models: Vec::new(),
         }
@@ -833,9 +838,8 @@ impl Visibility {
         self.models.get(n).copied()
     }
 
-    /// The leaf a point falls in; one on a plane takes the back child, as the client's camera cell
-    /// does (`0x4e2be0`). The server's own tie rule is not measured
-    /// ([`crate::leafwalk::LeafWalk::leaf_at`] takes Q3's front child).
+    /// The leaf a point falls in (`CM_PointLeafnum`, UO 0x8057184): one on a plane takes the front
+    /// child (bsp-ibsp59-format.md, "A point on a node's plane").
     pub fn leaf_at(&self, p: [f32; 3]) -> Option<&Leaf> {
         if self.nodes.is_empty() {
             return self.leafs.first();
@@ -849,11 +853,7 @@ impl Visibility {
             let n = self.nodes.get(i as usize)?;
             let pl = self.planes.get(n.plane as usize)?;
             let d = p[0] * pl.normal[0] + p[1] * pl.normal[1] + p[2] * pl.normal[2] - pl.dist;
-            i = if d > 0.0 {
-                n.children[0]
-            } else {
-                n.children[1]
-            };
+            i = n.children[usize::from(d < 0.0)];
         }
         None
     }
@@ -972,11 +972,11 @@ impl Visibility {
         let Some(pl) = self.planes.get(n.plane as usize) else {
             return;
         };
-        let (front, back) = box_on_plane_side(pl, mins, maxs);
-        if front {
+        let side = box_on_plane_side(mins.into(), maxs.into(), pl, self.link_floats);
+        if side & 1 != 0 {
             self.box_leafs(n.children[0], mins, maxs, walk, depth + 1);
         }
-        if back {
+        if side & 2 != 0 {
             self.box_leafs(n.children[1], mins, maxs, walk, depth + 1);
         }
     }
@@ -1008,50 +1008,34 @@ struct LeafWalk {
     last_leaf: usize,
 }
 
-/// `BoxOnPlaneSide` as (front, back) (`cod_lnxded` 0x80c8634, `coduo_lnxded` 0x80cb294, sign bits
-/// 0x8067204; protocol-1.1.md, "The clusters a link keeps"). No axial case: a box whose high side
-/// lies on an axial plane is on both sides. The sums run on the x87 stack.
-fn box_on_plane_side(pl: &Plane, mins: [f32; 3], maxs: [f32; 3]) -> (bool, bool) {
-    let (mut near, mut far) = (0.0f64, 0.0f64);
-    for axis in 0..3 {
-        let c = f64::from(pl.normal[axis]);
-        let (lo, hi) = (f64::from(mins[axis]), f64::from(maxs[axis]));
-        if pl.normal[axis] < 0.0 {
-            near += c * hi;
-            far += c * lo;
-        } else {
-            near += c * lo;
-            far += c * hi;
-        }
-    }
-    let dist = f64::from(pl.dist);
-    (far >= dist, near < dist)
-}
-
 #[cfg(test)]
 mod pvs_tests {
     use super::*;
     use crate::bsp::{parse, parse_pvs};
 
-    /// `cod_lnxded` 0x80c8634.
+    /// `cod_lnxded` 0x80c8634 and `cod2_lnxded` 0x80aa17e: CoD2's alone has an axial case.
     #[test]
-    fn a_box_touching_an_axial_plane_from_behind_is_on_both_sides() {
-        let x = Plane {
-            normal: [1.0, 0.0, 0.0],
-            dist: 100.0,
-        };
-        let side = |lo: f32, hi: f32| box_on_plane_side(&x, [lo, -1.0, -1.0], [hi, 1.0, 1.0]);
-        assert_eq!(side(90.0, 100.0), (true, true));
-        assert_eq!(side(100.0, 110.0), (true, false));
-        assert_eq!(side(80.0, 90.0), (false, true));
-        assert_eq!(side(100.0, 100.0), (true, false));
-        let back = Plane {
-            normal: [-1.0, 0.0, 0.0],
-            dist: -100.0,
-        };
-        let side = |lo: f32, hi: f32| box_on_plane_side(&back, [lo, -1.0, -1.0], [hi, 1.0, 1.0]);
-        assert_eq!(side(100.0, 110.0), (true, true));
-        assert_eq!(side(90.0, 100.0), (true, false));
+    fn a_box_touching_a_plane_from_behind_is_on_both_sides_except_an_axial_one_on_cod2() {
+        let cod1 = TraceFloats::Cod4Client;
+        for (floats, normal, lo, hi, want) in [
+            (cod1, Vec3::X, -10.0, 0.0, vec![0, 1]),
+            (TraceFloats::Cod2, Vec3::X, -10.0, 0.0, vec![1]),
+            (cod1, Vec3::X, 0.0, 10.0, vec![0]),
+            (TraceFloats::Cod2, Vec3::X, 0.0, 10.0, vec![0]),
+            (cod1, Vec3::X, 0.0, 0.0, vec![0]),
+            (TraceFloats::Cod2, Vec3::X, 0.0, 0.0, vec![0]),
+            (cod1, Vec3::NEG_X, 0.0, 10.0, vec![0, 1]),
+            (TraceFloats::Cod2, Vec3::NEG_X, 0.0, 10.0, vec![0, 1]),
+            (cod1, Vec3::NEG_X, -10.0, 0.0, vec![0]),
+        ] {
+            let vis = Visibility {
+                planes: vec![CPlane::new(normal, 0.0)],
+                link_floats: floats,
+                ..Visibility::two_halves()
+            };
+            let link = vis.link_clusters([lo, -1.0, -1.0], [hi, 1.0, 1.0]);
+            assert_eq!(link.clusters, want, "{floats:?} {normal} {lo}..{hi}");
+        }
     }
 
     fn lump(cluster_count: i32, row_bytes: i32, rows: &[u8]) -> Vec<u8> {
@@ -1091,10 +1075,7 @@ mod pvs_tests {
     fn leaf_row(sees: &[usize]) -> (Visibility, LinkClusters) {
         let n = 20usize;
         let planes = (0..n)
-            .map(|i| Plane {
-                normal: [1.0, 0.0, 0.0],
-                dist: 10.0 * (i + 1) as f32,
-            })
+            .map(|i| CPlane::new(Vec3::X, 10.0 * (i + 1) as f32))
             .collect();
         // Node i's plane has leaf i in front and node i + 1 behind; the last one's back is leaf 20.
         let nodes = (0..n)
@@ -1128,6 +1109,7 @@ mod pvs_tests {
             planes,
             nodes,
             leafs,
+            link_floats: TraceFloats::default(),
             pvs: Some(Pvs {
                 cluster_count: count,
                 row_bytes,
@@ -1213,10 +1195,7 @@ mod pvs_tests {
     /// A solid leaf's -1 counts for neither (coduo_lnxded 0x8099dee).
     #[test]
     fn a_link_keeps_its_first_area_and_its_last_other() {
-        let plane = |dist| Plane {
-            normal: [1.0, 0.0, 0.0],
-            dist,
-        };
+        let plane = |dist| CPlane::new(Vec3::X, dist);
         let node = |plane, children| Node {
             plane,
             children,
@@ -1235,6 +1214,7 @@ mod pvs_tests {
             nodes: vec![node(0, [1, -1]), node(1, [2, -2]), node(2, [-4, -3])],
             portals: AreaPortals::new(&leafs),
             leafs,
+            link_floats: TraceFloats::default(),
             pvs: None,
             models: Vec::new(),
         };
@@ -1249,6 +1229,7 @@ mod pvs_tests {
         vis.adjust_area_portal([0, 1], false);
         assert!(!vis.link_in_area(&link, 0));
         assert_eq!(vis.area_at([-5.0, 0.0, 0.0]), 2);
+        assert_eq!(vis.area_at([0.0; 3]), 0, "on the plane: the front child");
         assert_eq!(vis.area_at([25.0, 0.0, 0.0]), -1);
         let solid = vis.link_clusters([21.0, -1.0, -1.0], [25.0, 1.0, 1.0]);
         assert_eq!((solid.areas, solid.clusters.len()), ([-1, -1], 0));

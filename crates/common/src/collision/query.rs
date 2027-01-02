@@ -469,10 +469,10 @@ impl CollisionWorld {
         model.map_or(Pusher::Copy(entity), Pusher::Model)
     }
 
-    /// `G_RunItem`'s and `G_BounceItem`'s sweep: the item's box as a capsule (`eFlags` 0x10 picks
-    /// `trap_TraceCapsule`), with the static models (docs/research/cod11-items.md, section 8).
+    /// `G_RunItem`'s, `G_BounceItem`'s and `FinishSpawningItem`'s sweep: the item's box as a capsule
+    /// (`trap_TraceCapsule`), past the static models (docs/research/cod11-items.md, 14.11).
     pub fn item_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
-        self.trace_with_mask(start, end, mins, maxs, mask, true, None)
+        self.trace_with_mask(start, end, mins, maxs, mask, false, None)
     }
 
     /// `trap_Trace`'s box sweep, passing through `skip`'s clip: brushes take the box, terrain and

@@ -33,7 +33,6 @@ fn a_planting_client_is_linked_and_the_abort_releases_it() {
     let p = &PROTOCOL_V1;
     let mut now = Instant::now();
     let Some(mut sv) = server() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
@@ -133,7 +132,6 @@ fn a_client_linked_on_the_move_keeps_its_velocity() {
     let p = &PROTOCOL_V1;
     let mut now = Instant::now();
     let Some(mut sv) = server() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
@@ -229,7 +227,6 @@ fn a_client_linked_on_the_move_keeps_its_velocity() {
 fn set_origin_moves_a_player_a_unit_up_and_flips_the_teleport_bit() {
     let p = &PROTOCOL_V1;
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot {

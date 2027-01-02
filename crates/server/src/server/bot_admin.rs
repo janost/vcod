@@ -675,7 +675,6 @@ mod tests {
     #[test]
     fn a_bel_bot_lands_where_the_script_puts_it() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let cfg = ServerConfig {
