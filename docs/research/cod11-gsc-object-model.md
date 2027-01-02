@@ -1222,6 +1222,13 @@ fourth spawn 220. After `wait 0.5` the next spawn was 217 and the one after
   3519-3530, `BaseAssault_base_think` 4029-4037); without the notify the write
   lands on a dead entity, a script error (seen on mp_foy bas with four
   shooting bots, seed 11).
+- An item deleted in the air stays on the wire until that free. `G_RunItem` links it
+  again on each frame its `trType` is neither 0 nor 8, ahead of the think (1.1d 0x4eb18
+  with the link at 0x4ec19, 1.5b 0x4d63d and 0x4d7c4, UO 0x56876 and 0x569fd). One at
+  rest only thinks, so it leaves at once. VERIFIED (the instructions). VERIFIED (retail
+  1.1d, `mp_carentan-dm-linkto2-wire.txt`): an `item_health` deleted at 30650 is in the
+  snapshots of 30650 and 30700. Its touch and use functions are gone with the delete
+  (0x5da86, 0x5da90), so nobody picks it up. vcod: `item::run_item`.
 
 `ObjectTable::schedule`/`run_thinks` (`crates/server/src/game/entity.rs`)
 reproduce the think pass. A think is an absolute `nextthink` in `level.time`

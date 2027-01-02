@@ -30,6 +30,8 @@ pub struct ItemState {
     pub dropped: bool,
     /// `svFlags & 1` after a pickup: off every snapshot, out of both passes.
     pub taken: bool,
+    /// `delete()` took its touch and use functions (0x5da86, 0x5da90), 100 ms ahead of the free.
+    pub deleted: bool,
     /// `s.groundEntityNum`: what the landing came to rest on, `ENTITYNUM_NONE`
     /// for a script spawn still to fall, 0 for a drop in the air and for a
     /// swap's drop, which never lands (docs/research/cod11-items.md 12.6).
@@ -192,6 +194,7 @@ pub fn attach(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) {
             owner: None,
             dropped: false,
             taken: false,
+            deleted: false,
             ground: ENTITYNUM_WORLD as i32,
             hangs: false,
             pos: None,
@@ -478,6 +481,13 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
                 )
             };
             let _ = host.set_field(cx, id, origin_atom, Value::Vector(origin.into()));
+            // `G_RunItem` links whatever still flies (1.1d 0x4ec19, 1.5b 0x4d7c4), so one deleted in
+            // the air stays on the wire until its free.
+            if host.ents.get(id).is_some_and(|e| e.unlinked)
+                && let Some(e) = host.ents.get_mut(id)
+            {
+                e.unlinked = false;
+            }
             match ran {
                 Ran::Flew | Ran::Nudged => st.pos = Some(pos),
                 Ran::Landed { ground, normal } => {
@@ -552,7 +562,7 @@ pub fn use_item(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<bool> {
     host.ents
         .get(id)
         .and_then(|e| e.item)
-        .filter(|i| !i.dropped)?;
+        .filter(|i| !i.dropped && !i.deleted)?;
     Some(respawn_item(host, cx, id))
 }
 
@@ -747,6 +757,7 @@ pub(crate) fn launch(
             owner,
             dropped: true,
             taken: false,
+            deleted: false,
             ground: 0,
             hangs: false,
             pos: Some(Trajectory {
@@ -1241,7 +1252,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     let Some(state) = host.ents.get(id).and_then(|e| e.item) else {
         return;
     };
-    if state.taken {
+    if state.taken || state.deleted {
         return;
     }
     let count_atom = cx.intern_folded("count");
@@ -1739,6 +1750,36 @@ mod tests {
                 _ => panic!("{name} is not a vector"),
             }
         })
+    }
+
+    /// `delete()` takes the touch function either way; `linkto_ab` has retail's rows of the one in
+    /// the air.
+    #[test]
+    fn an_item_deleted_at_rest_leaves_the_wire_and_one_in_the_air_stays() {
+        for lands in [false, true] {
+            let (mut vm, mut host) = floor_host(vcod_common::collision::test_world(&[]));
+            let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
+            let id = vm.with_cx(|cx| {
+                host.ents.spawn_client(cx, 0, None).unwrap();
+                let at = Vec3::new(0.0, 0.0, 200.0);
+                launch(&mut host, cx, index, at, Vec3::ZERO, None).unwrap()
+            });
+            let now = if lands {
+                fly(&mut vm, &mut host, id, 0)
+            } else {
+                0
+            };
+            let p = &vcod_common::net::protocol::PROTOCOL_V1;
+            let sent = vm.with_cx(|cx| {
+                crate::game::builtins::entity::unlink_and_free(&mut host, id);
+                host.level_time_ms = now + 50;
+                run_items(&mut host, cx, now + 50);
+                touch(&mut host, cx, id, 0, true);
+                crate::game::wire::packet_entities(&mut host, cx, p).contains_key(&id.0)
+            });
+            assert_eq!(sent, !lands, "lands: {lands}");
+            assert!(!host.ents.get(id).unwrap().item.unwrap().taken);
+        }
     }
 
     #[test]
