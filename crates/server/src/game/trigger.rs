@@ -95,6 +95,14 @@ pub struct Trigger {
     pub require_look_at: bool,
 }
 
+impl Trigger {
+    /// A `trigger_lookat` with no `model`: a look meets it where it meets a copy of the world at
+    /// its origin (movers doc 19.1).
+    pub fn is_world_lookat(&self) -> bool {
+        self.kind == TriggerKind::LookAt && self.shape.model == Some(0)
+    }
+}
+
 /// CoD2's round triggers (`SP_trigger_radius` 0x811c6e0, `SP_trigger_disk` 0x811c880;
 /// cod2-gsc-diff.md 5.2): a vertical cylinder.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -764,6 +772,16 @@ pub fn segment_enters_hulls(
         .min_by(|a, b| a.total_cmp(b))
 }
 
+/// The unit vector along a `[pitch, yaw]` in wire degrees.
+pub(crate) fn look_dir(aim: [f32; 2]) -> Vec3 {
+    let (yaw, pitch) = crate::game::combat::aim_radians(aim);
+    Vec3::new(
+        pitch.cos() * yaw.cos(),
+        pitch.cos() * yaw.sin(),
+        pitch.sin(),
+    )
+}
+
 /// The first lookat on the aim ray, if no world, script model, vehicle or live body but `pass`
 /// stops it sooner (object model doc 23.1). `aim` is `[pitch, yaw]` in wire degrees. Every other
 /// trigger kind is skipped.
@@ -778,13 +796,7 @@ pub fn aim_trace(
 ) -> Option<EntId> {
     // `CalcMuzzlePoints` truncates the muzzle point toward zero (23.1).
     let start = Vec3::from(eye).trunc();
-    let (yaw, pitch) = crate::game::combat::aim_radians(aim);
-    let forward = Vec3::new(
-        pitch.cos() * yaw.cos(),
-        pitch.cos() * yaw.sin(),
-        pitch.sin(),
-    );
-    let end = start + forward * AIM_TRACE_RANGE;
+    let end = start + look_dir(aim) * AIM_TRACE_RANGE;
     let (lookat_f, id) = lookat_on(host, cx, start, end)?;
     // The second trace's mask less the lookat bit and BODY, which no brush
     // carries; it holds every world bit the first one does.
