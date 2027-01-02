@@ -1137,8 +1137,11 @@ Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
   0x8102276) under 0x802891, which holds 0x2000 too. So a fresh corpse covers
   what lies behind it from a blast. INFERRED (no live blast over one).
 - Inside the killed callback the dying man still stops a `hitCharacters` trace
-  and `sightTracePassed`, and no more once `suicide()` returns. VERIFIED (a run
-  of the same probe, not kept). vcod's traces pass him from the blow on.
+  and `sightTracePassed`, over his own clone too, and no more once `suicide()`
+  returns. VERIFIED (the capture, its `dying` and `cloned` rows). `player_die`
+  stores the contents (0x8101a45), the top of 30 (0x8101ab3) and the relink
+  (0x8101ac4) behind the callback and the follower walk. VERIFIED (the
+  instructions). The other games are alike (cod11-combat.md 5.1.3).
 - vcod: `builtins::cod2::corpse_hit` over `BodyQueue::fresh_corpses`, which
   CoD4's script traces read too.
 

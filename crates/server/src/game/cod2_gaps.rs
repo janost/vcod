@@ -947,7 +947,7 @@ fn script_traces_stop_on_a_fresh_corpse_as_retails() {
         .filter(|l| rows(l))
         .collect();
     let retail: Vec<&str> = TAKE.lines().filter(|l| rows(l)).collect();
-    assert_eq!((ours.len(), retail.len()), (73, 73));
+    assert_eq!((ours.len(), retail.len()), (81, 81));
     let off = ours.iter().zip(&retail).filter(|(a, r)| a != r);
     let off: Vec<String> = off.map(|(a, r)| format!("ours {a}\nretail {r}")).collect();
     assert!(off.is_empty(), "{} off:\n{}", off.len(), off.join("\n"));
