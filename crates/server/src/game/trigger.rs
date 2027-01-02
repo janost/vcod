@@ -78,7 +78,7 @@ pub struct Trigger {
     /// `EV_SOUND_ALIAS`'s parm is; 0 on every other kind.
     pub sound: i32,
     /// A `trigger_use`'s hint-string slot (`ent+0xd8`) as `serverCursorHintString` carries
-    /// it, -1 for none (retail's 0xff). Written by `setHintString`.
+    /// it, -1 for none (retail's 0xff).
     pub hint_string: i32,
     /// A `trigger_damage`'s keys; `None` on every other kind.
     pub spec: Option<DamageSpec>,

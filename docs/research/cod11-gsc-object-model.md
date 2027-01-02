@@ -3310,6 +3310,40 @@ The number sits in the entity state (`dmgFlags`; CoD4 sends no such field).
 named hint each retail client draws; the first name draws no icon, on CoD4
 its text alone (cod11-hud-protocol.md "Cursor hint", cod4-hud.md 20).
 
+#### 23.9.1 The `cursorhint` and `hintstring` keys
+
+Read by the spawn function of `trigger_use`, on CoD2 and CoD4 of
+`trigger_use_touch` too, through `G_SpawnString`: the first copy of the key,
+with case. VERIFIED (the instructions):
+
+| | 1.1d | 1.5b | UO | CoD2 | CoD4 |
+|---|---|---|---|---|---|
+| spawn function | 0x5742c | 0x5a432 | 0x64f76 | 0x810fe50 | 0x8098902 |
+| hint with no `cursorhint` | 2 | 2 | 2 | 2 | 1 |
+| slots compared | 1 to 10 | 1 to 10 | 1 to 11 | 1 to 5 | 1 to 4 |
+| names in the table | 9 | 9 | 10 | 4 | 4 |
+| `hintstring` slots | 32 from 1212 | 32 from 1212 | 32 from 1365 | 32 from 1278 | 32 from 277 |
+
+- `HINT_INHERIT` is compared first and stores -1; the names are compared
+  without case.
+- An unknown name leaves the default on CoD4. Every other build's loop goes
+  one slot past its names, a null pointer, and its compare reads that address
+  without a test (1.1d 0x6b625, 1.5b 0x70c49, CoD2 `I_strnicmp`). INFERRED:
+  the server faults at the map's load.
+- The `hintstring` takes the slot that holds the same text, else the first
+  empty one, as `setHintString` does. The text goes in as it is, not through
+  `Scr_ConstructMessageString`. With all 32 taken the spawn function calls
+  `Com_Error(1, "Too many different hintstring values. ...")`.
+- Both values are at most 1023 characters: `Com_Parse`, which reads the
+  entity lump, drops the rest of a longer token (1.1d `cod_lnxded`
+  0x808170c). That holds for every key of the lump.
+
+No stock multiplayer map has either key. VERIFIED (the entity lumps of CoD1,
+UO and CoD2). Single-player ones do.
+
+vcod (`spawn::use_trigger_keys`) keeps the default for an unknown name on
+every build, and gives a 33rd text no slot where retail ends the level.
+
 ### 23.10 The rest of the tables
 
 What no stock script calls and 23.8 leaves out. VERIFIED (the

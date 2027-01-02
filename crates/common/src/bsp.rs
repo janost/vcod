@@ -3,6 +3,7 @@
 
 use crate::bytes::{f32_at, i32_at, u16_at, u32_at, vec3_at};
 use crate::fguard;
+use crate::text::{MAX_TOKEN, byte_slice};
 use anyhow::{Result, anyhow, ensure};
 
 /// The IBSP 59 records are the [`MapWorld`]'s; they stay reachable here.
@@ -480,7 +481,8 @@ pub fn color_normalize(c: [f32; 3]) -> ([f32; 3], f32) {
     (c.map(|v| v / max), max)
 }
 
-/// A line's quoted key and value; a value without its closing quote runs to the line's end.
+/// A line's quoted key and value, cut as a token; a value without its closing quote runs to the
+/// line's end.
 fn entity_pair(line: &str) -> Option<(&str, &str)> {
     let mut quotes = (line.bytes().enumerate()).filter_map(|(i, b)| (b == b'"').then_some(i));
     let (key, end, value) = (quotes.next()? + 1, quotes.next()?, quotes.next()? + 1);
@@ -488,7 +490,7 @@ fn entity_pair(line: &str) -> Option<(&str, &str)> {
         Some(end) => &line[value..end],
         None => line[value..].trim_end(),
     };
-    Some((&line[key..end], value))
+    Some((&line[key..end], byte_slice(value, 0, MAX_TOKEN)))
 }
 
 /// Every block in lump order, each parsed as it is asked for.
