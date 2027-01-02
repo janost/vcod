@@ -308,7 +308,8 @@ fn a_retail_cp_verifies_and_the_obituary_reads() {
 /// gamestate's feed.
 #[test]
 fn iwd_checksums_match_the_server() {
-    use vcod_cod4::net::pure::{loaded_iwds, pure_command};
+    use vcod_cod4::net::pure::pure_command;
+    use vcod_common::net::download::checksum_list;
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
@@ -317,7 +318,7 @@ fn iwd_checksums_match_the_server() {
         let w = walk(name);
         let gs = w.client.gamestate.as_ref().unwrap();
         let si = vcod_common::text::latin1(gs.configstring(1));
-        assert_eq!(loaded_iwds(&si).len(), 14);
+        assert_eq!(checksum_list(&si, "sv_iwds").len(), 14);
         let cp = pure_command(&main, &si, gs.checksum_feed);
         assert_eq!(cp.split_whitespace().count(), 2 + 14 + 1, "{cp}");
         if name.contains("shooter") {

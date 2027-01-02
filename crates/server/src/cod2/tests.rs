@@ -454,7 +454,7 @@ fn a_cod2_spectator_flies_a_minute_over_mp_toujane() {
     let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
     sv.load(Some(fs.clone())).unwrap();
     let si = sv.configstring(1).to_string();
-    let sums = vcod_cod2::net::pure::loaded_iwds(&si).expect("a pure server lists its iwds");
+    let sums = vcod_common::net::download::checksum_list(&si, "sv_iwds");
     assert_eq!(sums.len(), 16, "{si}");
     assert!(
         vcod_common::net::info_value_for_key(&si, "sv_referencedIwdNames")
