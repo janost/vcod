@@ -741,21 +741,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_still_unleaned_eye_sits_at_the_view_height() {
-        let ps = PlayerState {
-            origin: Vec3::new(10.0, 20.0, 30.0),
-            view_height_current: 60.0,
-            ..PlayerState::default()
-        };
-        assert_eq!(
-            view_origin(&ps, &Bob::default(), 0),
-            Vec3::new(10.0, 20.0, 90.0)
-        );
-    }
-
-    #[test]
     fn a_full_lean_right_moves_the_eye_twenty_units_less_the_roll() {
         let ps = PlayerState {
+            origin: Vec3::new(10.0, 20.0, 30.0),
             view_height_current: 60.0,
             leanf: 1.0,
             ..PlayerState::default()
@@ -763,8 +751,8 @@ mod tests {
         // Facing +x, the right is -y; rolled 16 degrees it dips.
         let o = view_origin(&ps, &Bob::default(), 0);
         let r = 16f32.to_radians();
-        assert!((o.y + 20.0 * r.cos()).abs() < 1e-3, "{o}");
-        assert!((o.z - (60.0 - 20.0 * r.sin())).abs() < 1e-3, "{o}");
+        let want = Vec3::new(10.0, 20.0 - 20.0 * r.cos(), 90.0 - 20.0 * r.sin());
+        assert!(o.abs_diff_eq(want, 1e-3), "{o}");
     }
 
     #[test]

@@ -66,6 +66,23 @@ impl Clip {
     }
 }
 
+/// A clip as a trace tape's header keeps it: its ms, then [`RootClip::taped`].
+#[cfg(any(test, feature = "testing"))]
+impl Clip {
+    pub fn taped(&self) -> String {
+        let root = self.root.as_ref().expect("a mantle clip has a root");
+        format!("{} {}", self.length_ms, root.taped())
+    }
+
+    pub fn of_tape(line: &str) -> Clip {
+        let (ms, root) = line.split_once(' ').unwrap();
+        Clip {
+            length_ms: ms.parse().unwrap(),
+            root: Some(RootClip::of_tape(root)),
+        }
+    }
+}
+
 impl vcod_common::mantle::Clip for Clip {
     fn length_ms(&self) -> i32 {
         self.length_ms
