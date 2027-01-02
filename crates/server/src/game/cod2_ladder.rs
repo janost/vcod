@@ -3,59 +3,20 @@
 
 use std::rc::Rc;
 
-use vcod_cod2::net::delta::field_index;
-use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
 use vcod_cod2::net::{PlayerState2, UserCmd2};
 use vcod_cod2::pmove::weapon::{ev, state};
 use vcod_cod2::pmove::{PlayerState, button, pmf};
 
 use crate::game::cod2::Cod2Level;
+use crate::game::cod2_replay::parse;
 use crate::game::script::MenuRef;
 
 const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/moves/ladder.txt");
 
-/// The capture's cmds and its snapshots' playerstates (each a full state:
-/// the logged words are deltas).
-fn parse() -> (Vec<UserCmd2>, Vec<PlayerState2>) {
-    let mut cmds = Vec::new();
-    let mut snaps = Vec::new();
-    let mut ps = PlayerState2::default();
-    for line in CAPTURE.lines() {
-        let mut w = line.split_whitespace();
-        match w.next() {
-            Some("c") => {
-                let n: Vec<i64> = w
-                    .enumerate()
-                    .map(|(k, t)| {
-                        if k == 1 {
-                            i64::from_str_radix(t, 16).unwrap()
-                        } else {
-                            t.parse().unwrap()
-                        }
-                    })
-                    .collect();
-                cmds.push(UserCmd2 {
-                    server_time: n[0] as i32,
-                    buttons: n[1] as i32,
-                    weapon: n[2] as u8,
-                    off_hand_index: n[3] as u8,
-                    angles: [n[4] as i32, n[5] as i32, n[6] as i32],
-                    forward_move: n[7] as i8,
-                    right_move: n[8] as i8,
-                });
-            }
-            Some("s") => {
-                for kv in w.skip(2) {
-                    let (k, v) = kv.split_once('=').unwrap();
-                    ps.f[field_index(&PLAYER_STATE_FIELDS, k)] =
-                        u32::from_str_radix(v, 16).unwrap();
-                }
-                snaps.push(ps.clone());
-            }
-            _ => {}
-        }
-    }
-    (cmds, snaps)
+/// The capture's cmds and its snapshots' playerstates.
+fn capture() -> (Vec<UserCmd2>, Vec<PlayerState2>) {
+    let side = parse(CAPTURE).side;
+    (side.cmds, side.snaps.into_iter().map(|s| s.ps).collect())
 }
 
 /// A `dm` level on mp_toujane with one spawned client, his body set down
@@ -121,7 +82,7 @@ fn spawned(cmds: &[UserCmd2], snaps: &[PlayerState2]) -> Option<(Cod2Level, i32,
 
 #[test]
 fn retail_ladder_climb_replays_on_the_cod2_server() {
-    let (cmds, snaps) = parse();
+    let (cmds, snaps) = capture();
     let Some((mut level, mut now, start, mut ci)) = spawned(&cmds, &snaps) else {
         return;
     };
@@ -172,7 +133,7 @@ struct Armed {
 /// The climb with the cmds' weapon byte our spawn rifle's, the attack held
 /// on every cmd that starts on the rungs when `attack`.
 fn climb_armed(attack: bool) -> Option<Armed> {
-    let (cmds, snaps) = parse();
+    let (cmds, snaps) = capture();
     let (mut level, mut now, _, ci) = spawned(&cmds, &snaps)?;
     // The spawn's rifle: the held weapon that is not a grenade.
     let held = level.rt.host.clients[0].weapons.held;
