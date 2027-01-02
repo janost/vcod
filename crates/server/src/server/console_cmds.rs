@@ -124,7 +124,7 @@ impl ConsoleGame for Cod1Game {
                 Some(c) => Ping::Ms(c.link.ping),
             },
             last_packet_ms: c.link.last_packet_ms,
-            addr: c.bot_port.map_or(Adr::Ip(c.link.addr), Adr::Bot),
+            addr: c.bot.map_or(Adr::Ip(c.link.addr), Adr::Bot),
             qport: c.link.netchan.qport,
             rate: c.rate(e.game.dedicated),
             guid: Self::guid(c.link.addr, ""),

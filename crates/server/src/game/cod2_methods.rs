@@ -4,7 +4,8 @@
 use vcod_cod2::net::EntityState2;
 use vcod_cod2::pmove::{pm_type, pmf, weapon::wpf};
 
-use super::cod2_fight::{Fight, fight};
+use super::cod2_fight::fight;
+use super::cod2_replay::Drive;
 use super::player_methods::Want::{By, Is, Moves};
 use super::player_methods::{Players, Row, answer, assert_covered, off_body, rows, run, sent};
 use super::script::ScriptRuntime;
@@ -28,7 +29,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("playrumble stoprumble", "empty on retail's PC build"),
 ];
 
-impl Players for Fight {
+impl Players for Drive {
     fn rt(&mut self) -> &mut ScriptRuntime {
         &mut self.level.rt
     }
@@ -37,20 +38,20 @@ impl Players for Fight {
         // The view stays where the level left it.
         let view = self.level.players[0].as_ref().unwrap().ps.view_angles;
         (self.buttons[0], self.aim[0]) = (keys, [view[0], view[1]]);
-        Fight::frame(self);
+        Drive::frame(self);
     }
 }
 
-fn ps(f: &mut Fight, name: &str) -> i32 {
+fn ps(f: &mut Drive, name: &str) -> i32 {
     f.level.wire_playerstate(0, 0).unwrap().i32(name)
 }
 
-fn stat(f: &mut Fight, k: usize) -> i32 {
+fn stat(f: &mut Drive, k: usize) -> i32 {
     f.level.wire_playerstate(0, 0).unwrap().stats[k]
 }
 
 /// What client 1's snapshot holds.
-fn seen(f: &mut Fight) -> Vec<EntityState2> {
+fn seen(f: &mut Drive) -> Vec<EntityState2> {
     let world = f.level.world_entities(f.now);
     let ps = f.level.wire_playerstate(1, 0).unwrap();
     let world = world.iter().map(|(n, (e, b))| (*n, e, *b));
@@ -59,13 +60,13 @@ fn seen(f: &mut Fight) -> Vec<EntityState2> {
 }
 
 /// A word of client 0's body in client 1's snapshot.
-fn body(f: &mut Fight, name: &str) -> i32 {
+fn body(f: &mut Drive, name: &str) -> i32 {
     let seen = seen(f);
     seen.iter().find(|e| e.number == 0).unwrap().i32(name)
 }
 
 /// The temp entities of `event` in client 1's snapshot at client 0's feet.
-fn heard(f: &mut Fight, event: i32) -> i32 {
+fn heard(f: &mut Drive, event: i32) -> i32 {
     let at = f.level.players[0].as_ref().unwrap().ps.origin;
     let near =
         |e: &EntityState2| (0..3).all(|k| (e.f32(&format!("pos.trBase[{k}]")) - at[k]).abs() < 2.0);
@@ -76,18 +77,18 @@ fn heard(f: &mut Fight, event: i32) -> i32 {
 }
 
 /// Whether client 1 sees client 0's body.
-fn shown(f: &mut Fight) -> i32 {
+fn shown(f: &mut Drive) -> i32 {
     i32::from(seen(f).iter().any(|e| e.number == 0))
 }
 
 /// Whether client 0's playerstate ring holds `EV_PLAY_FX_ON_TAG`.
-fn fx_on_him(f: &mut Fight) -> i32 {
+fn fx_on_him(f: &mut Drive) -> i32 {
     let event = vcod_cod2::net::events::EV_PLAY_FX_ON_TAG;
     i32::from((0..4).any(|k| ps(f, &format!("events[{k}]")) == event))
 }
 
 /// How far past the last frame, one after the row's, the ambient configstring's fade ends.
-fn ambient_ends(f: &mut Fight) -> i32 {
+fn ambient_ends(f: &mut Drive) -> i32 {
     let host = &f.level.rt.host;
     let slot = host.profile.spawn.ambient_slot;
     let end = host.configstrings[slot].strip_prefix("t\\");
@@ -95,7 +96,7 @@ fn ambient_ends(f: &mut Fight) -> i32 {
 }
 
 /// Whether `level.hud` reads as a new element of client 0's.
-fn fresh_hud(f: &mut Fight) -> i32 {
+fn fresh_hud(f: &mut Drive) -> i32 {
     let vcod_gsc::Value::Entity(hud) = f.level.rt.level_field("hud") else {
         return -1;
     };
@@ -110,14 +111,14 @@ fn fresh_hud(f: &mut Fight) -> i32 {
 }
 
 /// The weapons client 0 holds.
-fn guns(f: &mut Fight) -> i32 {
+fn guns(f: &mut Drive) -> i32 {
     (0..2)
         .map(|k| ps(f, &format!("weapons[{k}]")).count_ones() as i32)
         .sum()
 }
 
 /// The reserve and the clip of the weapon in client 0's hands.
-fn rounds(f: &mut Fight) -> (i32, i32) {
+fn rounds(f: &mut Drive) -> (i32, i32) {
     let held = usize::from(f.level.rt.host.clients[0].weapons.current);
     let def = f.level.rt.host.weapons.get(held).unwrap();
     let (a, c) = (def.ammo_index, def.clip_index);
@@ -126,19 +127,19 @@ fn rounds(f: &mut Fight) -> (i32, i32) {
 }
 
 /// A word of client 0's row in the snapshot's roster.
-fn roster(f: &mut Fight, name: &str) -> i32 {
+fn roster(f: &mut Drive, name: &str) -> i32 {
     use vcod_cod2::net::{delta::field_index, fields::CLIENT_STATE_FIELDS};
     f.level.client_state(0).f[field_index(&CLIENT_STATE_FIELDS, name)] as i32
 }
 
-fn attached(f: &mut Fight) -> i32 {
+fn attached(f: &mut Drive) -> i32 {
     (0..6)
         .filter(|k| roster(f, &format!("attachModelIndex[{k}]")) != 0)
         .count() as i32
 }
 
 /// Whether the newest corpse lies in one of client 0's death anims.
-fn fell(f: &mut Fight) -> i32 {
+fn fell(f: &mut Drive) -> i32 {
     let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
     let deaths = super::builtins::cod2::death_choices(&f.level.rt.host, 0);
     let bodies = f.level.rt.host.bodies.entities();
@@ -147,24 +148,24 @@ fn fell(f: &mut Fight) -> i32 {
 }
 
 /// Whether `level.<name>` names the weapon `word` numbers.
-fn named(f: &mut Fight, name: &str, word: &str) -> i32 {
+fn named(f: &mut Drive, name: &str, word: &str) -> i32 {
     let index = ps(f, word) as usize;
     let weapon = f.level.rt.host.weapon_name(index);
     i32::from(weapon == Some(f.level.rt.level_field_str(name)))
 }
 
 /// Whether the vote's four configstrings read `want`.
-fn vote(f: &mut Fight, want: &str) -> i32 {
+fn vote(f: &mut Drive, want: &str) -> i32 {
     i32::from(f.level.rt.host.configstrings[15..=18].join("|") == want)
 }
 
-fn winner(f: &mut Fight) -> i32 {
+fn winner(f: &mut Drive) -> i32 {
     let text = f.level.rt.host.configstrings[22].strip_prefix("\\winner\\");
     text.unwrap().parse().unwrap()
 }
 
 /// How many entities on the wire hold `eFlags` 0x800.
-fn aim_assisted(f: &mut Fight) -> i32 {
+fn aim_assisted(f: &mut Drive) -> i32 {
     let world = f.level.world_entities(f.now);
     let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
     let flags = world.values().map(|(e, _)| e.field_i32(p, "eFlags"));
@@ -172,7 +173,7 @@ fn aim_assisted(f: &mut Fight) -> i32 {
 }
 
 /// The arcs of `level.mg`: down, up, left and right, a byte each.
-fn arcs(f: &mut Fight) -> i32 {
+fn arcs(f: &mut Drive) -> i32 {
     let vcod_gsc::Value::Entity(gun) = f.level.rt.level_field("mg") else {
         return -1;
     };
@@ -185,7 +186,7 @@ fn arcs(f: &mut Fight) -> i32 {
 
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
-const ROWS: &[Row<Fight>] = rows! {
+const ROWS: &[Row<Drive>] = rows! {
     getentitynumber: "level.r = self getEntityNumber();" => answer, Is(0);
     getguid: "level.r = self getGuid();" => answer, Is(0);
     getorigin: "level.r = distance(self getOrigin(), self.origin) < 1;" => answer, Is(1);
@@ -392,23 +393,23 @@ const ROWS: &[Row<Fight>] = rows! {
 };
 
 /// How far the view stands off the prone body ([`off_body`]).
-fn prone_view(f: &mut Fight) -> i32 {
+fn prone_view(f: &mut Drive) -> i32 {
     let script = f.level.rt.level_field("view");
     let ps = &f.level.players[0].as_ref().unwrap().ps;
     let body = [ps.prone_torso_pitch, ps.prone_direction];
     off_body(script, ps.view_angles, body)
 }
 
-fn frozen(f: &mut Fight) -> i32 {
+fn frozen(f: &mut Drive) -> i32 {
     ps(f, "pm_flags") & pmf::FROZEN as i32
 }
 
-fn disabled(f: &mut Fight) -> i32 {
+fn disabled(f: &mut Drive) -> i32 {
     ps(f, "pm_flags") & wpf::DISABLED as i32
 }
 
 /// Everything a script did to him that ends with his life.
-fn held_down(f: &mut Fight) -> i32 {
+fn held_down(f: &mut Drive) -> i32 {
     let flash = ps(f, "eFlags") & vcod_cod2::net::flags::EF_PING;
     frozen(f) | disabled(f) | flash | ps(f, "shellshockDuration")
 }
@@ -429,7 +430,7 @@ fn every_method_the_stock_scripts_call_reaches_the_player() {
     run(&mut f, SETUP, ROWS);
 }
 
-fn thread(f: &mut Fight, name: &str) {
+fn thread(f: &mut Drive, name: &str) {
     let me = f.level.rt.client_entity(0).unwrap();
     f.level.rt.start_thread_for_test(me, name);
 }
@@ -440,12 +441,12 @@ fn a_planter_s_rifle_stays_down_until_enabled() {
     let Some(mut f) = fight() else {
         return;
     };
-    let fired = |f: &Fight| {
+    let fired = |f: &Drive| {
         let p = f.level.players[0].as_ref().unwrap();
         let rounds: i32 = p.ws.clip.iter().sum();
         (rounds, f.level.combat.missiles.len())
     };
-    let gun = |f: &Fight| f.level.players[0].as_ref().unwrap().ws.weapon;
+    let gun = |f: &Drive| f.level.players[0].as_ref().unwrap().ws.weapon;
     let (rifle, before) = (gun(&f), fired(&f));
     let src = "down() { self disableWeapon(); } up() { self enableWeapon(); }\n";
     f.level.rt.install_for_test(src);

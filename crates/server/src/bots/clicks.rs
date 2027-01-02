@@ -638,7 +638,6 @@ mod tests {
             hostname: "mod".into(),
             max_clients: 8,
             gametype: "kits".into(),
-            test_entities: 0,
             trace: false,
             bots: 0,
             bots_shoot: false,

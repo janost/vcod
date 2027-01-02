@@ -911,9 +911,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   prediction counters; `cycle_cull` cycles culling on, locked (the visible set
   frozen) and off.
 - Server: `--trace` logs every snapshot per client and a per-second tick
-  summary; `--test-entities <n>` adds up to 32 invisible moving entities
-  (numbers 32 to 63, so `--max-clients` 32 or fewer) to exercise the
-  entity encoding; `--client-log <file>` (CoD1 and UO) writes every human
+  summary; `--client-log <file>` (CoD1 and UO) writes every human
   client's usercmds, client commands, the events its cmds raised and the
   snapshots it was sent, a line each
   ([retail.md](dev/retail.md#retail-client-captures)).

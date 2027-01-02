@@ -417,32 +417,6 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     assert!(sv.quit_requested());
 }
 
-/// A pure server refuses a client that never sent `cp`.
-#[test]
-fn a_cod2_server_refuses_an_unpure_client() {
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    let mut cl = connect(&mut sv, now);
-    sv.handle_packet(addr(), &cl.build_packets(&[]).unwrap().concat(), now);
-    for (_, p) in sv.take_outgoing() {
-        cl.receive(&p).unwrap();
-    }
-    assert!(cl.parser.gamestate.is_some());
-    let cmd = cl.idle_cmd(100);
-    sv.handle_packet(addr(), &cl.build_packets(&[cmd]).unwrap().concat(), now);
-    assert_eq!(sv.client_count(), 0);
-    // The zombie's next message carries the reason (cod2-protocol.md 17.3).
-    sv.tick_frames(now + Duration::from_millis(50), 1);
-    let mut why = None;
-    for (_, p) in sv.take_outgoing() {
-        if let Some(parsed) = cl.receive(&p).unwrap() {
-            why = parsed.commands.last().map(|(_, t)| latin1(t));
-        }
-    }
-    assert_eq!(why.as_deref(), Some("w \"EXE_CANNOTVALIDATEPURECLIENT\""));
-}
-
 /// The `cp` the pure server checks too.
 #[test]
 fn a_cod2_spectator_flies_a_minute_over_mp_toujane() {
@@ -1344,7 +1318,7 @@ fn a_cod2_command_flood_runs_a_command_a_frame() {
                 .link
                 .last_client_command
                 + 1;
-            assert!(sv.client_command(0, seq, text.into()));
+            assert!(sv.client_command(0, seq, text.into(), false));
         }
     };
     let built = crate::game::scoreboard::built;
@@ -1515,7 +1489,7 @@ fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
     let ents = &sv.game.level.as_ref().unwrap().rt.host.ents;
     assert_eq!(ents.get(id).unwrap().broadcast_time, 0);
     let from = SocketAddr::from(([192, 0, 2, 1], 1));
-    sv.core.clients[0] = Some(sv.new_client(0, from, 0, 0, "\\name\\a"));
+    sv.core.clients[0] = Some(sv.new_spectator(0, from, 0, 0, "\\name\\a"));
     assert_ne!(archived(&mut sv), 0);
 }
 
@@ -1566,7 +1540,7 @@ fn a_cod2_spent_string_budget_stays_with_its_address() {
     let mr = |sv: &mut Cod2Server, text: &str| {
         let c = sv.core.clients[0].as_ref().unwrap();
         let (seq, sid) = (c.link.last_client_command + 1, sv.game.server_id);
-        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}")));
+        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}"), false));
         let level = sv.game.level.as_ref().unwrap();
         level.rt.interned_for_test(text)
     };

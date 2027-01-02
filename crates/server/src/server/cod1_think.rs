@@ -301,7 +301,7 @@ impl Cod1Module {
     fn inactive(&mut self, eng: &Lend<'_>, slot: usize, cmd: &UserCmd) -> bool {
         let active = [cmd.forward, cmd.right, cmd.up] != [0; 3]
             || cmd.buttons & vcod_common::net::msg::BUTTON_ATTACK != 0;
-        eng.clients[slot].as_ref().is_some_and(|c| !c.is_bot)
+        eng.clients[slot].as_ref().is_some_and(|c| !c.is_bot())
             && (self.script.as_mut()).is_some_and(|rt| rt.inactivity_timer(slot, active))
     }
 

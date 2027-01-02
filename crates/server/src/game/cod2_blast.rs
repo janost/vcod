@@ -47,8 +47,8 @@ pub fn passed(
     clip.is_none_or(|c| c.trace(a, b, Vec3::ZERO, Vec3::ZERO, TENTH_MASK).fraction >= 1.0)
 }
 
-/// `G_LocationalTracePassed` (0x810a622) under a `mask` without bodies. Every trace passes on a
-/// host with no clip map.
+/// `G_LocationalTracePassed` (0x810a622) under a bullet or blast `mask` without living bodies. Every
+/// trace passes on a host with no clip map.
 pub fn trace_passed(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -71,6 +71,7 @@ pub fn trace_passed(
     }
     super::builtins::combat::script_model_hit(host, cx, (a, b), mask, ignore.as_slice(), 1.0)
         .is_none()
+        && super::builtins::cod2::corpse_hit(host, a, b, ignore, 1.0).is_none()
 }
 
 /// `CanDamage`'s side offset (rodata 0x3264c4, 0x326534: 15 and -15).

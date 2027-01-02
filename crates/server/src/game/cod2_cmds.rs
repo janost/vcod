@@ -708,6 +708,7 @@ impl Cod2Level {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::cod2_replay::Drive;
 
     fn argv(line: &str) -> Vec<String> {
         vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, line)
@@ -720,39 +721,12 @@ mod tests {
     /// mp_toujane `dm` with client 0 spawned on allies and client 1 left a
     /// spectator. `None` without `COD2_DIR`.
     fn level() -> Option<(Cod2Level, i32)> {
-        use crate::game::script::MenuRef;
         let fs = vcod_common::testing::cod2_fs()?;
-        let mut level = Cod2Level::load(
-            std::rc::Rc::new(fs),
-            "mp_toujane",
-            "dm",
-            crate::cvars::Cvars::new(),
-            0,
-        )
-        .expect("mp_toujane dm");
-        let mut now = 0;
-        level.connect(0, "a");
-        level.connect(1, "b");
-        for step in 0..12 {
-            now += 50;
-            for slot in 0..2 {
-                let cmd = vcod_cod2::net::UserCmd2 {
-                    server_time: now,
-                    ..Default::default()
-                };
-                level.client_think(slot, &cmd);
-            }
-            level.run_frame(now);
-            match step {
-                0 => {
-                    level.begin(0);
-                    level.begin(1);
-                }
-                1 => level.menu_response(0, &MenuRef::Name("team_britishgerman".into()), "allies"),
-                5 => level.menu_response(0, &MenuRef::Name("weapon_british".into()), "enfield_mp"),
-                _ => {}
-            }
-        }
+        let mut d = Drive::load(std::rc::Rc::new(fs), "mp_toujane", "dm", &[]);
+        d.turning = false;
+        d.join(&[("a", Some("allies")), ("b", None)]);
+        d.frames(2);
+        let (level, now) = (d.level, d.now);
         assert!(level.playing(0), "client 0 spawned");
         assert!(!level.playing(1), "client 1 spectates");
         Some((level, now))
@@ -998,7 +972,9 @@ mod tests {
         let (height, [pm, target, offhand, hands]) = sent(&level);
         assert_eq!((height, pm, target), (60.0, 0, 60), "alive");
         assert!(offhand != 0 && hands != 0, "alive: {offhand} {hands}");
-        level.menu_response(0, &MenuRef::Name("team_britishgerman".into()), "spectator");
+        level
+            .rt
+            .menu_response(0, &MenuRef::Name("team_britishgerman".into()), "spectator");
         level.run_frame(now + 50);
         assert_eq!(sent(&level), (0.0, [4, 0, 0, 0]), "a spectator");
         level.rt.set_client_state_for_test(0, "intermission");

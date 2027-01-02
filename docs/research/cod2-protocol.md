@@ -1509,7 +1509,7 @@ above), and `0x1000` off `fWeaponPosFrac`. VERIFIED for the stores and the
   skipped, up to 5 s of moves. INFERRED (the loop above). Retail's copy
   makes the first move's stamp the last thought, so the new level's cmds
   run from there against either client. VERIFIED (the instructions above).
-- vcod: `Cod2Server::user_move` takes a primed client's first cmd as its
+- vcod: `Engine::take_move` takes a primed client's first cmd as its
   `last_cmd_time` before `Cod2Level::begin`; a restart's and an old-id
   message's enter-world keep it. Before this section a map change kept the
   old level's time. `a_primed_cod2_clients_first_cmd_is_its_last_thought`.
@@ -3779,7 +3779,11 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   `apos.trBase` reads it first.
 - `stats[5]` counts spawns: `ClientSpawn` (0x80f910e) keeps playerstate word
   0x50 across its memset and stores it plus one. VERIFIED. Live, 1 for the
-  spectator and 2 once the joiner spawned.
+  spectator and 2 once the joiner spawned. A follower's playerstate is the
+  followed player's, this word too, so his next spawn counts on from there:
+  a player at 3 or 4 who followed one at 3 came back at 4, in six respawns of
+  two recordings (`hq`, mp_toujane). VERIFIED live. vcod counts on from his
+  own.
 - Ammo and clip slots follow `clip_indices` over configstring 7
   (cod2-weapons.md): `defaultweapon_mp`'s `enfield` clip takes 1, a weapon
   with no clip name shares slot 0. Live, mp_carentan's axis rifleman holds

@@ -1,8 +1,8 @@
 //! Retail's stance capture (`vcod-cod2`'s `stance/toujane-poses.txt`, cod2-combat.md 7.1) replayed
 //! through `Cod2Level`: what meets a standing, a crouched and a prone player's linked box.
 
-use crate::game::cod2_combat_ab::{eword, parse};
 use crate::game::cod2_movers_ab::{joined, probe, replay};
+use crate::game::cod2_replay::{eword, parse};
 
 const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/stance/toujane-poses.txt");
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/stance/probe_stance.gsc");

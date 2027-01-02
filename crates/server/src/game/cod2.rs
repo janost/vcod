@@ -18,7 +18,7 @@ use vcod_common::pmove::{MoveRules, ProneCone};
 use crate::follow::SessionState;
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
-use crate::game::script::{MenuRef, PakScripts, PassStop, ScriptRuntime};
+use crate::game::script::{PakScripts, PassStop, ScriptRuntime};
 use crate::push::Rider;
 
 /// What CoD2's builtins read of a client that the shared host has no field
@@ -873,12 +873,6 @@ impl Cod2Level {
         self.rt.host.clients[slot].buttons = buttons;
     }
 
-    /// `Cmd_Score_f`: the `b` scoreboard for the asking client
-    /// (`DeathmatchScoreboardMessage`, cod2-protocol.md 3.4).
-    pub fn scoreboard(&mut self) -> String {
-        self.rt.scoreboard()
-    }
-
     /// `ClientDisconnect`: the `menuresponse` ("-1", "disconnect") notify,
     /// the disconnect callback and the entity's free.
     pub fn disconnect(&mut self, slot: usize) {
@@ -897,11 +891,6 @@ impl Cod2Level {
                 m.owner = None;
             }
         }
-    }
-
-    /// The `mr` client command.
-    pub fn menu_response(&mut self, slot: usize, menu: &MenuRef, response: &str) {
-        self.rt.menu_response(slot, menu, response);
     }
 
     /// `SV_ClientThink`, `ClientThink_real` and `ClientEvents` for one cmd. What the script reads
@@ -1946,6 +1935,7 @@ fn angle_to_short(deg: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::cod2_replay::load_probe;
 
     /// cod2-protocol.md 16: retail's client logs each one that reaches another client.
     #[test]
@@ -2075,27 +2065,15 @@ mod tests {
             "/../cod2/tests/fixtures/turret/probe_turret.gsc"
         ))
         .unwrap();
-        let mut cvars = crate::cvars::Cvars::new();
-        for (k, v) in [
+        let sets = [
             ("probe_x", "-299"),
             ("probe_y", "1080"),
             ("probe_z", "43"),
             ("probe_yaw", "90"),
             ("probe_gun", "mg42_bipod_prone_mp"),
             ("probe_back", "56"),
-        ] {
-            cvars.set(k, v);
-        }
-        let script = ("maps/mp/gametypes/probe_turret".to_string(), gsc);
-        let mut level = Cod2Level::load_with_script(
-            Rc::new(fs),
-            "mp_toujane",
-            "probe_turret",
-            script,
-            cvars,
-            0,
-        )
-        .unwrap();
+        ];
+        let mut level = load_probe(Rc::new(fs), "mp_toujane", "probe_turret", gsc, &sets, 0);
         level.connect(0, "walker");
         let mut now = 0;
         let mut frame = |level: &mut Cod2Level, walk: bool| {
@@ -2154,19 +2132,13 @@ mod tests {
             "/../cod2/tests/fixtures/moves/probe_moves.gsc"
         ))
         .unwrap();
-        let mut cvars = crate::cvars::Cvars::new();
-        for (k, v) in [
+        let sets = [
             ("probe_x", "-299"),
             ("probe_y", "997"),
             ("probe_z", "43"),
             ("probe_yaw", "90"),
-        ] {
-            cvars.set(k, v);
-        }
-        let script = ("maps/mp/gametypes/probe_moves".to_string(), gsc);
-        let mut level =
-            Cod2Level::load_with_script(Rc::new(fs), "mp_toujane", "probe_moves", script, cvars, 0)
-                .unwrap();
+        ];
+        let mut level = load_probe(Rc::new(fs), "mp_toujane", "probe_moves", gsc, &sets, 0);
         level.connect(0, "runner");
         let mut now = 0;
         let mut frame = |level: &mut Cod2Level, times: &dyn Fn(i32) -> Vec<i32>, walk: bool| {
@@ -2234,16 +2206,8 @@ mod tests {
             "/../cod2/tests/fixtures/moves/probe_moves.gsc"
         ))
         .unwrap();
-        let script = ("maps/mp/gametypes/probe_moves".to_string(), gsc);
-        let mut level = Cod2Level::load_with_script(
-            Rc::new(fs),
-            "mp_toujane",
-            "probe_moves",
-            script,
-            crate::cvars::Cvars::new(),
-            0,
-        )
-        .unwrap();
+        let sets: &[(&str, &str)] = &[];
+        let mut level = load_probe(Rc::new(fs), "mp_toujane", "probe_moves", gsc, sets, 0);
         level.connect(0, "thrower");
         level.connect(1, "bystander");
         let at = Vec3::new(0.0, 1000.0, 100.0);

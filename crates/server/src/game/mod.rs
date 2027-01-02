@@ -45,6 +45,8 @@ pub mod cod2_objectives;
 #[cfg(test)]
 mod cod2_pickup_ab;
 #[cfg(test)]
+mod cod2_replay;
+#[cfg(test)]
 mod cod2_scriptmodel_ab;
 #[cfg(test)]
 mod cod2_stance_ab;

@@ -11,7 +11,7 @@ const PROBE: &str = "probe_blast() { radiusDamage(level.probe_at, 300, 60, 20); 
     probe_ignored() { setPlayerIgnoreRadiusDamage(true); probe_blast(); }\n";
 
 /// The row of a side's frag.
-fn frag(f: &mut super::cod2_fight::Fight) -> u8 {
+fn frag(f: &mut super::cod2_replay::Drive) -> u8 {
     f.level.rt.with_host(|h, _| {
         let all = ["frag_grenade_german_mp", "frag_grenade_british_mp"];
         let held = all.iter().find_map(|n| h.weapon_index(n));
@@ -232,7 +232,7 @@ fn a_script_trace_stops_at_a_player_s_capsule() {
          past() { ask(true, getEntArray(\"player\", \"classname\")[1]); }\n",
     );
     let ent = f.level.rt.client_entity(0).unwrap();
-    let ask = |f: &mut super::cod2_fight::Fight, call: &str| {
+    let ask = |f: &mut super::cod2_replay::Drive, call: &str| {
         f.level.rt.start_thread_for_test(ent, call);
         f.frame();
         f.level.rt.level_field_str("log")
@@ -382,7 +382,7 @@ fn radius_damage_stops_on_a_static_model() {
 const ADS: i32 = vcod_cod2::pmove::button::ADS;
 
 /// The shooter down the sight, then one round.
-fn fire_once(f: &mut super::cod2_fight::Fight) {
+fn fire_once(f: &mut super::cod2_replay::Drive) {
     f.buttons[0] = ADS;
     f.frames(20);
     f.buttons[0] = ADS | 1;
@@ -457,7 +457,7 @@ fn a_look_fires_a_trigger_lookat_and_backs_islookingat() {
     );
     f.level.rt.start_thread_for_test(zone, "probe_zone");
     let me = f.level.rt.client_entity(0).unwrap();
-    let look = |f: &mut crate::game::cod2_fight::Fight, case: &str| {
+    let look = |f: &mut crate::game::cod2_replay::Drive, case: &str| {
         // The last look's fire is still queued.
         f.frame();
         f.level.rt.set_level_field_for_test("fires", Value::Int(0));
@@ -529,7 +529,7 @@ fn a_jump_goes_as_high_as_the_dvar_says() {
     let mut rise = |height: &str| {
         f.level.rt.host.cvars.set("jump_height", height);
         f.frames(30);
-        let z = |f: &super::cod2_fight::Fight| f.level.players[0].as_ref().unwrap().ps.origin.z;
+        let z = |f: &super::cod2_replay::Drive| f.level.players[0].as_ref().unwrap().ps.origin.z;
         let from = z(&f);
         f.buttons[0] = vcod_cod2::pmove::button::JUMP;
         f.frame();
@@ -601,7 +601,7 @@ fn a_corpse_falls_and_rests() {
     f.frame();
     f.level.kill(1);
     f.frame();
-    let body = |f: &mut super::cod2_fight::Fight| {
+    let body = |f: &mut super::cod2_replay::Drive| {
         f.level
             .rt
             .host
@@ -679,7 +679,7 @@ fn a_death_icon_sits_over_the_corpse() {
 }
 
 /// The live weapon items: entity, row, `count`, clip, origin.
-fn items(f: &mut super::cod2_fight::Fight) -> Vec<(vcod_gsc::EntId, u8, Vec3)> {
+fn items(f: &mut super::cod2_replay::Drive) -> Vec<(vcod_gsc::EntId, u8, Vec3)> {
     f.level.rt.with_host(|h, cx| {
         let ids: Vec<_> = h
             .ents
@@ -722,7 +722,7 @@ fn a_dead_players_weapon_drops_and_is_swapped_up() {
     f.frames(2);
     assert_eq!(f.field(1, "sessionstate"), "dead");
     // The weapon in hand, and the offhand grenades (`dropOffhand`).
-    let weapon_item = |f: &mut super::cod2_fight::Fight| {
+    let weapon_item = |f: &mut super::cod2_replay::Drive| {
         items(f)
             .into_iter()
             .find(|i| i.1 == victim_weapon)
@@ -899,5 +899,36 @@ fn a_hudelem_names_a_player_a_map_and_a_gametype() {
     assert_eq!(names, [(3, 1.0), (4, 0.0), (5, 20.0), (2, 3.0)]);
     assert_eq!(host.configstrings[19], "mp_carentan");
     assert_eq!(host.configstrings[20], "sd");
+    assert_no_script_errors(&mut f);
+}
+
+/// Retail's `toujane-corpse-trace.txt` (cod2-combat.md 6.2.1).
+#[test]
+fn script_traces_stop_on_a_fresh_corpse_as_retails() {
+    const GSC: &str = include_str!("../../../cod2/tests/fixtures/bodies/probe_corpse_trace.gsc");
+    const TAKE: &str = include_str!("../../../cod2/tests/fixtures/bodies/toujane-corpse-trace.txt");
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.level.rt.install_for_test(&format!(
+        "{}\nstands() {{ self setOrigin((-440, 1840, 146.125)); wait 0.5; self probe(); }}\n",
+        // Past the gametype's own functions, which `dm` has too.
+        &GSC[GSC.find("probe()\n{").unwrap()..]
+    ));
+    let ent = f.level.rt.client_entity(0).unwrap();
+    f.level.rt.start_thread_for_test(ent, "stands");
+    f.frames(140);
+    let rows = |l: &str| l.starts_with("PROBE");
+    let log = f.level.rt.script_log();
+    let ours: Vec<&str> = log
+        .iter()
+        .map(|l| l.trim_end())
+        .filter(|l| rows(l))
+        .collect();
+    let retail: Vec<&str> = TAKE.lines().filter(|l| rows(l)).collect();
+    assert_eq!((ours.len(), retail.len()), (73, 73));
+    let off = ours.iter().zip(&retail).filter(|(a, r)| a != r);
+    let off: Vec<String> = off.map(|(a, r)| format!("ours {a}\nretail {r}")).collect();
+    assert!(off.is_empty(), "{} off:\n{}", off.len(), off.join("\n"));
     assert_no_script_errors(&mut f);
 }

@@ -9,7 +9,7 @@ use glam::Vec3;
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::pmove::PlayerState;
 
-use super::cod2_combat_ab::{parse, weapon_from_wire, word};
+use super::cod2_replay::{load_probe, parse, take_snapshot, vectors, word};
 use crate::game::cod2::Cod2Level;
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
@@ -32,34 +32,13 @@ struct Round {
     bones: Vec<Mat>,
 }
 
-fn vectors(line: &str) -> Vec<Vec3> {
-    line.split('(')
-        .skip(1)
-        .map(|v| {
-            let n: Vec<f32> = v
-                .split(')')
-                .next()
-                .unwrap()
-                .split(',')
-                .map(|x| x.trim().parse().unwrap())
-                .collect();
-            Vec3::new(n[0], n[1], n[2])
-        })
-        .collect()
-}
-
 /// The capture `name` (and `<name>-b`, the target's) replayed.
 fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
     let read = |n: &str| std::fs::read_to_string(format!("{FIXTURES}/{n}.txt")).unwrap();
     let shooter = parse(&read(name));
     let target = parse(&read(&format!("{name}-b")));
     let gsc = std::fs::read_to_string(format!("{FIXTURES}/probe_antilag.gsc")).unwrap();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    for (k, v) in &shooter.cvars {
-        cvars.set(k, v);
-    }
-    let playing = |s: &super::cod2_combat_ab::Snap| word(&s.ps, "pm_type") == 0;
+    let playing = |s: &super::cod2_replay::Snap| word(&s.ps, "pm_type") == 0;
     let start = target
         .side
         .snaps
@@ -67,18 +46,14 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
         .find(|s| playing(s))
         .map(|s| s.time)
         .expect("the target never plays");
-    let mut level = Cod2Level::load_with_script(
+    let mut level = load_probe(
         fs.clone(),
         &shooter.map,
         "probe_antilag",
-        (
-            "maps/mp/gametypes/probe_antilag".to_string(),
-            gsc.to_string(),
-        ),
-        cvars,
+        gsc,
+        &shooter.cvars,
         start - 2000,
-    )
-    .expect("load probe_antilag");
+    );
     assert!(level.rt.host.archive_on, "the probe turns the archive on");
     level.connect(0, "target");
     level.run_frame(start - 1950);
@@ -124,21 +99,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
         let Some(snap) = target.side.ran_at(t) else {
             continue;
         };
-        let mut done = {
-            let p = level.players[0].as_mut().expect("connected");
-            p.ps = PlayerState::from_wire(&snap.ps);
-            weapon_from_wire(p, &snap.ps);
-            if let Some(c) = target
-                .side
-                .cmds
-                .iter()
-                .rev()
-                .find(|c| c.server_time <= p.ps.command_time)
-            {
-                p.oldcmd = *c;
-            }
-            p.ps.command_time
-        };
+        let mut done = take_snapshot(&mut level, 0, &target.side, snap);
         level.run_frame(t);
         // The shooter's look-at, which the replay leaves out of the level,
         // builds the target once a frame (cod2-combat.md 9.5).
@@ -183,7 +144,7 @@ fn round_line(eye: Vec3, point: Vec3) -> (Vec3, Vec3) {
 
 /// Where the shooter's rounds of the frame at `t` leave from: his eye on
 /// the playerstate retail's snapshot of that frame has.
-fn shooter_eye(side: &super::cod2_combat_ab::Side, t: i32) -> Vec3 {
+fn shooter_eye(side: &super::cod2_replay::Side, t: i32) -> Vec3 {
     let s = side.ran_at(t).expect("the shooter's snapshot");
     Cod2Level::player_view_origin(&PlayerState::from_wire(&s.ps), &Default::default(), t)
 }

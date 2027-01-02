@@ -236,6 +236,16 @@ impl BodyQueue {
         live.filter_map(|(i, b)| Some((BODY_FIRST + i as u32, b.as_ref()?.moving.as_ref()?)))
     }
 
+    /// The [`Self::corpses`] whose think has not run: what leaves their `eFlags` bit leaves the
+    /// `r.contents` bit the bullet masks share (`BodyEnd`; cod2-combat.md 6.2, cod4-combat.md 5.3).
+    pub fn fresh_corpses(&self) -> impl Iterator<Item = (u32, &BodyMove)> + '_ {
+        let fresh = |n| {
+            let b = self.body(n)?;
+            b.fresh.filter(|&(i, bit, _)| b.state.fields[i] & bit != 0)
+        };
+        self.corpses().filter(move |&(n, _)| fresh(n).is_some())
+    }
+
     /// Every live body, in slot order.
     pub fn bodies_mut(&mut self) -> impl Iterator<Item = &mut Body> {
         self.slots.iter_mut().flatten()

@@ -2524,7 +2524,10 @@ milliseconds and draws the checksum feed (0x8174afd), then `G_InitGame`
 seeds it again with `Sys_MillisecondsRaw()` (0x81d67ac, `tv_sec * 1000 +
 tv_usec / 1000` in 32 bits) passed by `SV_InitGameProgs` (0x817bfad,
 0x80b56ee). VERIFIED (the disassembly). Every level draw comes after that
-second seed.
+second seed. The same number goes to the scripts' own generator (0x80b56f6,
+into 0x8272078). VERIFIED (the disassembly). vcod: the server program's
+`Cod4Server::start` and every later load seed the scripts anew. A plain
+`load`, which the tests and `bot_match` use, keeps one fixed seed for them.
 
 Callers, VERIFIED by a traced rerun of each capture's recipe (gdb logging
 every `rand@plt` with its return address, its caller's and `svs.time`,

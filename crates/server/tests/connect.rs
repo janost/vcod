@@ -8,21 +8,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::net::connectionless::info_value_for_key;
-use vcod_common::net::msg::{EntityState, NULL_USERCMD};
+use vcod_common::net::msg::NULL_USERCMD;
 use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::net::{NetClient, NetEvent, NetState};
 use vcod_server::{Server, ServerConfig};
 
 fn server() -> Server {
-    server_with_entities(0)
-}
-
-fn server_with_entities(test_entities: usize) -> Server {
     Server::new(
         ServerConfig {
             hostname: "loop".into(),
             max_clients: 2,
-            test_entities,
             ..common::cfg("mp_carentan", "dm")
         },
         Instant::now(),
@@ -163,74 +158,6 @@ fn frames_delta_against_the_acked_base_and_fall_back_when_acks_stop() {
     assert!(
         seen_delta_after_recovery,
         "deltas never resumed once acks came back"
-    );
-    assert_eq!(
-        cl.snapshots().missing_base,
-        0,
-        "client failed to resolve a delta base"
-    );
-}
-
-/// Entity 32's trajectory restarts between two acked frames (a delta), and the
-/// cycling entity goes (the removal bit) and returns through its baseline.
-#[test]
-fn scripted_entities_move_cycle_out_and_return() {
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut sv = server_with_entities(2);
-    let mut now = Instant::now();
-    let mut cl = connect(&mut sv, &q, &mut now);
-    // The loop's first usercmd puts the client in the world; only a client in
-    // the world is sent snapshots.
-
-    let p = &PROTOCOL_V1;
-    let time_idx = EntityState::field_index(p, "pos.trTime").unwrap();
-
-    let mut saw_both_entities = false;
-    let mut first_time_at_32: Option<i32> = None;
-    let mut saw_time_change = false;
-    let mut saw_gone = false;
-    let mut saw_return_after_gone = false;
-
-    // 50 ms/tick (sv_fps 20); 260 ticks span 13 s, past a full 8 s cycle of
-    // the entity that vanishes for 2 s of every cycle, with room to spare.
-    for _ in 0..260 {
-        now += Duration::from_millis(50);
-        cl.send_frame(&NULL_USERCMD);
-        step(&mut sv, &q, &mut cl, now);
-
-        let Some(s) = cl.snapshots().newest() else {
-            continue;
-        };
-        if s.entities.contains_key(&32) && s.entities.contains_key(&33) {
-            saw_both_entities = true;
-        }
-        if let Some(e32) = s.entities.get(&32) {
-            let t = e32.fields[time_idx];
-            match first_time_at_32 {
-                None => first_time_at_32 = Some(t),
-                Some(first) if t != first => saw_time_change = true,
-                _ => {}
-            }
-        }
-        if !s.entities.contains_key(&33) {
-            saw_gone = true;
-        } else if saw_gone {
-            saw_return_after_gone = true;
-        }
-    }
-
-    assert!(
-        saw_both_entities,
-        "the scripted entities never appeared at 32 and 33"
-    );
-    assert!(
-        saw_time_change,
-        "entity 32's trajectory never re-encoded against its base"
-    );
-    assert!(saw_gone, "the cycling entity never disappeared");
-    assert!(
-        saw_return_after_gone,
-        "the cycling entity never returned after cycling out"
     );
     assert_eq!(
         cl.snapshots().missing_base,

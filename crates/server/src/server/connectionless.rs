@@ -454,7 +454,7 @@ impl Server {
         let qport = qport as u16;
         // A bot's loopback port and qport are made up; no socket owns them.
         let same_peer = |c: &Client| {
-            !c.is_bot
+            !c.is_bot()
                 && c.link.addr.ip() == from.ip()
                 && (c.link.netchan.qport == qport || c.link.addr.port() == from.port())
         };
@@ -598,7 +598,7 @@ impl Server {
         use crate::engine::link;
         let cap = self.live_cvar(link::PER_IP_CVAR, link::PER_IP_DEFAULT);
         let held = |slots: &[Option<Client>], zombie| {
-            let humans = slots.iter().flatten().filter(|c| !c.is_bot);
+            let humans = slots.iter().flatten().filter(|c| !c.is_bot());
             let held = humans.map(|c| link::HeldSlot {
                 addr: c.link.addr,
                 zombie,
@@ -946,7 +946,7 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         let mut bot = Client::new(addr(65535), 0x7000, 1, "\\name\\bot".into(), now);
-        bot.is_bot = true;
+        bot.bot = Some(1);
         sv.core.clients[0] = Some(bot);
         let later = now + Duration::from_secs(10);
         let challenge = challenge_for(&mut sv, addr(65535), later);
@@ -956,7 +956,7 @@ mod tests {
             later,
         );
         assert_eq!(sv.client_count(), 2);
-        assert!(sv.core.clients[0].as_ref().is_some_and(|c| c.is_bot));
+        assert!(sv.core.clients[0].as_ref().is_some_and(|c| c.is_bot()));
     }
 
     /// 1.1's reconnect zeroes the held player's entity without an unlink: the

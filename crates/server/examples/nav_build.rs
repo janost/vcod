@@ -11,6 +11,7 @@
 
 use std::time::Instant;
 use vcod_common::bsp::entity_blocks;
+use vcod_common::collision::CollisionWorld;
 use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V22};
 use vcod_common::pmove::MoveRules;
 use vcod_server::nav::{NavGraph, spawn_points};
@@ -78,21 +79,7 @@ fn main() {
         }
         let g = NavGraph::build(&world, rules);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
-        let (reach, leave) = g.spawn_census(&world.collision, &seeds);
-        println!(
-            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, digest {:016x}",
-            g.spacing,
-            g.len(),
-            g.edge_count(),
-            on,
-            seeds.len(),
-            g.edges_where(|k| k.leap).count(),
-            g.edges_where(|k| k.crouched).count(),
-            g.edges_where(|k| k.jump && k.aim.is_some()).count(),
-            g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
-            digest(&g),
-        );
+        report(&map, &world.collision, &seeds, &g, ms);
         if std::env::var("CROUCH").is_ok_and(|v| v == "1") {
             for (a, b) in g.edges_where(|k| k.crouched) {
                 println!(
@@ -125,6 +112,25 @@ fn main() {
         }
         inspect(&g);
     }
+}
+
+fn report(map: &str, world: &CollisionWorld, seeds: &[[f32; 3]], g: &NavGraph, ms: f64) {
+    let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
+    let (reach, leave) = g.spawn_census(world, seeds);
+    println!(
+        "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, {} mantles, digest {:016x}",
+        g.spacing,
+        g.len(),
+        g.edge_count(),
+        on,
+        seeds.len(),
+        g.edges_where(|k| k.leap).count(),
+        g.edges_where(|k| k.crouched).count(),
+        g.edges_where(|k| k.jump && k.aim.is_some()).count(),
+        g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
+        g.edges_where(|k| k.mantle).count(),
+        digest(g),
+    );
 }
 
 fn inspect(g: &NavGraph) {
@@ -262,22 +268,7 @@ fn cod4_main() {
             )
         });
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
-        let (reach, leave) = g.spawn_census(&world.collision, &seeds);
-        println!(
-            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, {} mantles, digest {:016x}",
-            g.spacing,
-            g.len(),
-            g.edge_count(),
-            on,
-            seeds.len(),
-            g.edges_where(|k| k.leap).count(),
-            g.edges_where(|k| k.crouched).count(),
-            g.edges_where(|k| k.jump && k.aim.is_some()).count(),
-            g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
-            g.edges_where(|k| k.mantle).count(),
-            digest(&g),
-        );
+        report(&map, &world.collision, &seeds, &g, ms);
         inspect(&g);
     }
 }
@@ -334,22 +325,7 @@ fn cod2_main() {
             cod2::LIP,
         );
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        let on = seeds.iter().filter(|s| g.nearest(**s).is_some()).count();
-        let (reach, leave) = g.spawn_census(&collision, &seeds);
-        println!(
-            "{map}: spacing {}, {} nodes, {} edges, {ms:.0} ms, spawns {}/{} on graph, {reach} in one component, {leave} reach it, {} leaps, {} crouched jumps, {} aimed jumps, {} aimed walks, {} mantles, digest {:016x}",
-            g.spacing,
-            g.len(),
-            g.edge_count(),
-            on,
-            seeds.len(),
-            g.edges_where(|k| k.leap).count(),
-            g.edges_where(|k| k.crouched).count(),
-            g.edges_where(|k| k.jump && k.aim.is_some()).count(),
-            g.edges_where(|k| !k.jump && k.aim.is_some()).count(),
-            g.edges_where(|k| k.mantle).count(),
-            digest(&g),
-        );
+        report(&map, &collision, &seeds, &g, ms);
         inspect(&g);
     }
 }

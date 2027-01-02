@@ -1,15 +1,6 @@
 //! CoD2 1.3's half of the voice relay (docs/research/cod2-voice.md 3,
 //! `crate::voice`): who wants voice.
 
-use crate::voice::ClientVoice;
-
-/// A fresh slot's voice: `sendVoice` off the userinfo and the rate
-/// `SV_UserinfoChanged` settled on (0x80907cc: a LAN client's 99999, else
-/// the userinfo's clamped to 1000..90000, 5000 when it has none).
-pub(super) fn client_voice(userinfo: &str, rate: i32) -> ClientVoice {
-    ClientVoice::new(crate::voice::wants(userinfo, rate))
-}
-
 #[cfg(test)]
 mod tests {
     use std::net::SocketAddr;

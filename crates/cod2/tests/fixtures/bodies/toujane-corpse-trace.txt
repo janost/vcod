@@ -1,0 +1,75 @@
+# map mp_toujane
+# made by: tools/run_probe_cod2_gsc.sh crates/cod2/tests/fixtures/bodies/probe_corpse_trace.gsc mp_toujane (retail cod2_lnxded 1.3, no client), 2027-01-02
+PROBE living down | 0.833333 none default (0, 0, 1) 0 0 | 0.248958 him default (0, 0, 1) 0 0 | 0.833333
+PROBE living down_14 | 0.833333 none default (0, 0, 1) 0 0 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.833333
+PROBE living down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE living corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE living side_5 | 1 none none (1, 0, 0) 1 1 | 0.405774 him default (-0.986394, 0, -0.164399) 0 0 | 1
+PROBE living side_35 | 1 none none (1, 0, 0) 1 1 | 0.373958 him default (-1, 0, 0) 0 0 | 1
+PROBE living side_65 | 1 none none (1, 0, 0) 1 1 | 0.405774 him default (-0.986394, 0, 0.164399) 0 0 | 1
+PROBE living side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE cloned down | 0.248958 him default (0, 0, 1) 0 0 | 0.833333
+PROBE cloned down_14 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.833333
+PROBE cloned down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE cloned corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE cloned side_5 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 1
+PROBE cloned side_35 | 0.373958 him default (-1, 0, 0) 0 1 | 1
+PROBE cloned side_65 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 1
+PROBE cloned side_75 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE after down | 0.248958 him default (0, 0, 1) 0 0 | 0.248958 him default (0, 0, 1) 0 0 | 0.833333
+PROBE after down_14 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.833333
+PROBE after down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE after corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE after side_5 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 1
+PROBE after side_35 | 0.373958 him default (-1, 0, 0) 0 1 | 0.373958 him default (-1, 0, 0) 0 1 | 1
+PROBE after side_65 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 1
+PROBE after side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE frame down | 0.248958 him default (0, 0, 1) 0 0 | 0.248958 him default (0, 0, 1) 0 0 | 0.833333
+PROBE frame down_14 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.833333
+PROBE frame down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE frame corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE frame side_5 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 1
+PROBE frame side_35 | 0.373958 him default (-1, 0, 0) 0 1 | 0.373958 him default (-1, 0, 0) 0 1 | 1
+PROBE frame side_65 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 1
+PROBE frame side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end0 down | 0.248958 him default (0, 0, 1) 0 0 | 0.248958 him default (0, 0, 1) 0 0 | 0.833333
+PROBE end0 down_14 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.833333
+PROBE end0 down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end0 corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end0 side_5 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 1
+PROBE end0 side_35 | 0.373958 him default (-1, 0, 0) 0 1 | 0.373958 him default (-1, 0, 0) 0 1 | 1
+PROBE end0 side_65 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 1
+PROBE end0 side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end1 down | 0.248958 him default (0, 0, 1) 0 0 | 0.248958 him default (0, 0, 1) 0 0 | 0.833333
+PROBE end1 down_14 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.329033 him default (0.297067, 0, 0.954857) 0 0 | 0.833333
+PROBE end1 down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end1 corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end1 side_5 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 0.405774 him default (-0.986394, 0, -0.164399) 0 1 | 1
+PROBE end1 side_35 | 0.373958 him default (-1, 0, 0) 0 1 | 0.373958 him default (-1, 0, 0) 0 1 | 1
+PROBE end1 side_65 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 0.405774 him default (-0.986394, 0, 0.164399) 0 1 | 1
+PROBE end1 side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end2 down | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end2 down_14 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end2 down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end2 corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end2 side_5 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end2 side_35 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end2 side_65 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end2 side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end3 down | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end3 down_14 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end3 down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end3 corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE end3 side_5 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end3 side_35 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end3 side_65 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE end3 side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE late down | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE late down_14 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE late down_16 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE late corner | 0.833333 none default (0, 0, 1) 0 0 | 0.833333 none default (0, 0, 1) 0 0 | 0.833333
+PROBE late side_5 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE late side_35 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE late side_65 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE late side_75 | 1 none none (1, 0, 0) 1 1 | 1 none none (1, 0, 0) 1 1 | 1
+PROBE corpse done

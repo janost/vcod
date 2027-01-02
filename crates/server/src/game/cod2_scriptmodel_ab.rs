@@ -12,6 +12,7 @@ use vcod_gsc::Value;
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_combat::entity_hit;
+use crate::game::cod2_replay::load_probe;
 
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/scriptmodel/probe_scriptmodel.gsc");
 const RETAIL: &str = include_str!("../../../cod2/tests/fixtures/scriptmodel/sherman.txt");
@@ -81,11 +82,8 @@ const IDLE: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks
 pub(super) fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
     let fs = vcod_common::testing::cod2_fs()?;
     vcod_cod2::model::register();
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    let script = (format!("maps/mp/gametypes/{name}"), gsc.to_string());
-    let level = Cod2Level::load_with_script(Rc::new(fs), map, name, script, cvars, 0);
-    Some(level.unwrap_or_else(|e| panic!("load {name}: {e}")))
+    let sets: &[(&str, &str)] = &[];
+    Some(load_probe(Rc::new(fs), map, name, gsc, sets, 0))
 }
 
 /// Retail's script traces, `hitCharacters` false, over 1729 and 1688 segments
