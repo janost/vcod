@@ -2632,27 +2632,30 @@ impl Cod2Level {
         if self.rt.host.cod2().clients[slot].flags & crate::game::cod2_cmds::FL_GODMODE != 0 {
             return;
         }
-        let ps = &mut p.ps;
-        ps.damage_timer = ((ps.damage_timer as f32 + damage as f32 * 100.0) as i32).min(750);
-        ps.damage_duration = ps.damage_timer;
-        // `P_DamageFeedback`'s input (`gclient+0x27e0..`).
-        let from_world = dir == Vec3::ZERO;
-        let from = if from_world { ps.origin } else { dir };
-        // Two truncations and an int subtraction (0x80fb170; cod2-combat.md 9.2). The Mac build
-        // subtracts in float.
-        let flinch = if dir == Vec3::ZERO {
-            0
-        } else {
-            vcod_common::pmove::vectoyaw(dir) as i32
-        };
-        let mut view = ps.view_angles[1];
-        if view < 0.0 {
-            view += 360.0;
+        // A suicide is `player_die` alone: no points, no direction.
+        if damage > 0 {
+            let ps = &mut p.ps;
+            ps.damage_timer = ((ps.damage_timer as f32 + damage as f32 * 100.0) as i32).min(750);
+            ps.damage_duration = ps.damage_timer;
+            // `P_DamageFeedback`'s input (`gclient+0x27e0..`).
+            let from_world = dir == Vec3::ZERO;
+            let from = if from_world { ps.origin } else { dir };
+            // Two truncations and an int subtraction (0x80fb170; cod2-combat.md 9.2). The Mac build
+            // subtracts in float.
+            let flinch = if dir == Vec3::ZERO {
+                0
+            } else {
+                vcod_common::pmove::vectoyaw(dir) as i32
+            };
+            let mut view = ps.view_angles[1];
+            if view < 0.0 {
+                view += 360.0;
+            }
+            ps.flinch_yaw = flinch - view as i32;
+            p.damage_blood += damage;
+            p.damage_from_world = from_world;
+            p.damage_from = from;
         }
-        ps.flinch_yaw = flinch - view as i32;
-        p.damage_blood += damage;
-        p.damage_from_world = from_world;
-        p.damage_from = from;
         if !fatal {
             return;
         }

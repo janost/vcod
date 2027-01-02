@@ -86,6 +86,13 @@ fn float(t: &mut Two, w: usize) -> f32 {
     f32::from_bits(word(t, w) as u32)
 }
 
+/// The speed scale in hundredths, then the perks of his client state and of his playerstate.
+fn kept(t: &mut Two) -> i32 {
+    let scale = (float(t, ps!("moveSpeedScaleMultiplier")) * 100.0) as i32;
+    let cs = t.level.client_state(0).0[vcod_cod4::net::delta::cs_word("perks")] as i32;
+    scale * 100 + cs * 10 + word(t, ps!("perks"))
+}
+
 fn guid(t: &Two) -> String {
     t.level.rt.host.cod4().clients[0].guid.clone()
 }
@@ -526,6 +533,9 @@ const ROWS: &[Row<Two>] = rows! {
          self setOrigin(level.at + (0, 0, 90)); self linkTo(level.hold);" => stands, Is(911_231);
     unlink: "self unlink(); level.hold delete();"
         => |t| word(t, ps!("pm_type")), Is(pm_type::NORMAL);
+    // The session keeps the speed scale and the client state's perks.
+    spawn: "self setPerk(\"specialty_fastreload\"); self setMoveSpeedScale(0.25); \
+         self spawn(self.origin, self.angles);" => kept, Is(2540);
     // `r.clientMask` is the entity's, which a spawn leaves alone.
     hide: "self hide(); self spawn(self.origin, self.angles);" => shown, Is(0);
     show: "self show();" => shown, Is(1);
