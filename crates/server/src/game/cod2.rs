@@ -938,6 +938,13 @@ impl Cod2Level {
             set_bit(&mut p.ps.pm_flags, vcod_cod2::pmove::pmf::FROZEN, frozen);
         }
         self.mirror_buttons(slot);
+        // `ClientThink_real` leaves at the intermission with the buttons alone (0x80f5e1b).
+        if let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut)
+            && p.ps.pm_type == pm_type::INTERMISSION
+        {
+            p.oldcmd = *cmd;
+            return;
+        }
         // `SpectatorThink` (Mac 0x1a2a08): the follow buttons, and no move
         // while the view rides another client.
         let spectator = self
@@ -1647,6 +1654,10 @@ impl Cod2Level {
         ps.pm_type = pm;
         if pm == pm_type::SPECTATOR {
             set_spectator(&mut ps);
+        }
+        // Only the playing arms of the end frame and the think write these (cod2-protocol.md 15.6).
+        if pm == pm_type::INTERMISSION {
+            (ps.gravity, ps.ground_entity_num) = (0, 0);
         }
         // The spawn's angles go into `delta_angles`, pitch included, so the view starts on them
         // (`SetClientViewAngle` 0x80f940e).
