@@ -1452,16 +1452,23 @@ VERIFIED live:
 | 40 under the floor | gone within a frame |
 | `item_health_small` not registered at the start | `game tried to register the item 'Small Health' after initialization finished` |
 
-A map's own `weapon_*` entity takes the same lookup (0x811aa7a) and drops to
-the floor 100 ms into the level (`FinishSpawningItem`, 0x8106a90). VERIFIED
-(the instructions). No stock map has one. VERIFIED (the entity strings).
+A map's own `weapon_*` or `item_health_*` entity takes the same lookup
+(0x811aa7a). While the level's entities spawn `G_SpawnItem` sets its angles and
+a think 100 ms on, and links nothing (0x81074ca..0x81074fe). The think is
+`FinishSpawningItem` (0x8106a90), CoD1's (`cod11-items.md` 14.9) but for the
+trace: with `spawnflags` 1 the item is linked where it stands, its ground the 0
+of `G_Spawn` (0x8106aad..0x8106ac6); else its box is swept 4096 down
+(0x815a42c) under its `clipmask` or 0x491 (0x810847a), again from 15 lower
+(0x815a430) when that starts solid, and it is printed and freed when that does
+too (0x8106ce4). VERIFIED (the instructions). No stock map has one. VERIFIED
+(the entity strings).
 `Touch_Item` (0x8105cac) frees any item that was taken, a placed one too, on
 the spot (`G_FreeEntity` at 0x8105feb). VERIFIED (the instructions).
 
 vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
-map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
-once. The health items' rows are registered, refused past the start and named
-in configstring 8; taking one is 6.3.3. Gates `game::cod2_movers_ab` (the gun's rows from its
+map's entity, `item::spawn_in_place` the rest for a script's and
+`spawn::finish_spawning_item` for a map's. The health items' rows are registered,
+refused past the start and named in configstring 8; taking one is 6.3.3. Gates `game::cod2_movers_ab` (the gun's rows from its
 fall to the end), `game::cod2_pickup_ab` (hung with flags 1, taken with the
 use key) and `game::cod2_gaps` (the names and the errors).
 
