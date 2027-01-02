@@ -415,8 +415,7 @@ impl DownloadMsg {
         DownloadMsg::Block { block, size, data }
     }
 
-    /// Writes it with its `op` (cod_lnxded 0x8086290, cod2_lnxded 0x808fd64, cod4_lnxded
-    /// 0x816f774). The refusal's block 0 is a short on CoD4 too (0x816f5f2).
+    /// Writes it with its `op` (cod2_lnxded 0x808fd64, cod4_lnxded 0x816f774). The refusal's block 0 is a short on CoD4 too (0x816f5f2).
     pub fn write(&self, w: &mut MsgWriter, op: u8, long_block: bool) {
         w.write_byte(op);
         let number = |w: &mut MsgWriter, n: i32| match long_block {
