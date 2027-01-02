@@ -370,7 +370,7 @@ enum Lay {
     /// An `OrientedParticle`: flat across this normal.
     Across(Vec3),
     /// A CoD4 oriented sprite: along its frame's axes 1 and 2 (iw3mp.exe 0x497c10).
-    In(PoseFrame),
+    In([Vec3; 3]),
     /// A `Cylinder`: a ring round this axis at each end of its length.
     Round(Vec3),
 }
@@ -381,7 +381,7 @@ impl Lay {
             Lay::View => Lay::View,
             Lay::To(p) => Lay::To(point(p)),
             Lay::Across(n) => Lay::Across(dir(n)),
-            Lay::In(f) => Lay::In(PoseFrame::Axes(f.axes(dir))),
+            Lay::In(axes) => Lay::In(axes.map(dir)),
             Lay::Round(n) => Lay::Round(dir(n)),
         }
     }
@@ -675,9 +675,9 @@ impl Particle {
         self.bolt = None;
         self.map(|p| pose.point(p), |d| pose.rotate(d));
         // its frame, which `map` leaves alone
-        let out = |f: PoseFrame| PoseFrame::Axes(f.axes(|v| pose.rotate(v)));
-        if let Lay::In(f) = &mut self.lay {
-            *f = out(*f);
+        let out = |axes: [Vec3; 3]| axes.map(|v| pose.rotate(v));
+        if let Lay::In(axes) = &mut self.lay {
+            *axes = out(*axes);
         }
         if let Some(c) = self.debris.as_mut().and_then(|d| d.cod4.as_mut()) {
             c.frame = out(c.frame);
@@ -783,30 +783,11 @@ struct Cod4Pose {
     /// ms.
     angles: Vec3,
     rate: Vec3,
-    frame: PoseFrame,
+    /// Bolt-local on a bolted one.
+    frame: [Vec3; 3],
     /// `atRestFraction`: the 255ths of its life at which it came to rest,
     /// 255 while it moves.
     at_rest: u8,
-}
-
-/// A CoD4 element's frame, bolt-local on a bolted one.
-#[derive(Clone, Copy)]
-enum PoseFrame {
-    Axes([Vec3; 3]),
-    /// Run bits 0xc0: built each draw on the spawn offset's direction.
-    Offset {
-        dir: Vec3,
-        sphere: bool,
-    },
-}
-
-impl PoseFrame {
-    fn axes(self, rotate: impl Fn(Vec3) -> Vec3) -> [Vec3; 3] {
-        match self {
-            PoseFrame::Axes(a) => a.map(rotate),
-            PoseFrame::Offset { dir, sphere } => offset_frame(rotate(dir), sphere),
-        }
-    }
 }
 
 /// The ms 0x497c40 turns a CoD4 model element's angles by: its elapsed
@@ -1435,18 +1416,13 @@ fn draw_particle(
     if em.flags & attr::ABSOLUTE_VEL2 == 0 {
         accel = turned(accel);
     }
-    let pose = em.cod4_frame.map(|run| match run {
-        efx::Cod4Frame::World => PoseFrame::Axes(WORLD_AXES),
-        // a bolted element turns with the tag as it stands
-        efx::Cod4Frame::Effect => PoseFrame::Axes(match ridden {
-            None => frame,
-            Some(_) => WORLD_AXES,
-        }),
-        efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
-            dir: ridden.map_or(pos - center, |f| f.unrotate(pos - center)),
-            sphere,
-        },
+    let run_frame = em.cod4_frame.map(|run| match run {
+        efx::Cod4Frame::World => WORLD_AXES,
+        efx::Cod4Frame::Effect => frame,
+        efx::Cod4Frame::Offset { sphere } => offset_frame(pos - center, sphere),
     });
+    // a bolted element turns with the tag as it stands
+    let pose = run_frame.map(|f| ridden.map_or(f, |_| WORLD_AXES));
     let lay = match em.kind {
         // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
         Kind::Line => {
@@ -1581,11 +1557,7 @@ fn draw_particle(
     // A CoD2 element moves on its curves from here, on the effect's axis or, under
     // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
     let cod2 = em.cod2.as_ref().map(|el| {
-        let axis = spread.unwrap_or_else(|| match em.cod4_frame {
-            Some(efx::Cod4Frame::World) => WORLD_AXES,
-            Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(pos - center, sphere),
-            _ => frame,
-        });
+        let axis = spread.or(run_frame).unwrap_or(frame);
         let from = (pos, axis);
         let l = cod2::Live::spawn(
             el.clone(),
@@ -1666,7 +1638,7 @@ fn draw_particle(
 fn draw_debris(
     rng: &mut Rng,
     em: &Emitter,
-    pose: Option<PoseFrame>,
+    pose: Option<[Vec3; 3]>,
     forward: Option<Vec3>,
 ) -> Debris {
     // The models list turns `useModel` on (0x49cae0).
@@ -2455,10 +2427,7 @@ fn push_quads<'a>(
                     let [_, left, up] = tangent_basis(normal);
                     (-left, up)
                 }
-                Lay::In(f) => {
-                    let [_, left, up] = f.axes(|v| v);
-                    (left, up)
-                }
+                Lay::In([_, left, up]) => (left, up),
                 _ => (cam_right, cam_up),
             };
             let (rx, ry) = rotate2(right, up, rad);
@@ -3238,7 +3207,7 @@ impl FxSystem {
                         let life = p.life * 1000.0;
                         let ms = spin_msec((p.age(now) * 1000.0).min(life), life, c.at_rest);
                         let local = angles_to_axis_msvc((c.angles + c.rate * ms).to_array());
-                        let f = c.frame.axes(|v| frame.map_or(v, |f| f.rotate(v)));
+                        let f = c.frame.map(|v| frame.map_or(v, |f| f.rotate(v)));
                         // 0x4a62f0: each axis is the angles' in the frame's
                         local.map(|a| (a[0] * f[0] + a[1] * f[1] + a[2] * f[2]) * scale)
                     }

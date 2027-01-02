@@ -82,8 +82,9 @@ right it flies 1275 to 1710 units up. VERIFIED (the zone; the gate
 the turned frame). That it looks as retail's is pending a human's look.
 
 Other flags, INFERRED: 0x4 frustum-culled spawn; 0x30 the spawn
-offset (0x10 sphere, 0x20 cylinder); 0xc0 what the element moves with
-(0 world, 0x40 its spawn, 0x80 the effect, 0xc0 the effect's offset);
+offset (0x10 sphere, 0x20 cylinder); 0xc0 the frame the element moves in
+(0 the world's, 0x40 the effect's at its play, 0x80 the effect's now, 0xc0 one
+on the spawn offset at the play; 9.1);
 0x100 collides and 0x200 dies on touch (2.1); 0x1000000 / 0x2000000 the local /
 world velocity graph moves it; 0x4000000 gravity; 0x10000000 a second
 size of its own.
@@ -241,8 +242,8 @@ negative or past the amplitude, only when the amplitude is set
   units a ms and drifting 0.375 along -y (VERIFIED, the zone), so it leans 7
   to 14 degrees.
 - Gravity becomes CoD2's `gravity` range at -800 times CoD4's.
-- An element running relative to the effect (flags 0xc0 at 0x80 or
-  above) rides the effect's tag (`relative`).
+- An element running relative to the effect (run bits 0x80, and no other:
+  section 10) rides the effect's tag (`relative`).
 - A looping element's `(intervalMsec, count)` is `count` spawns in all,
   0x7fffffff for ever: every effect's `msecLoopingLife` is its looping
   elements' longest `interval * (count - 1)`, or 0x7fffffff when one
@@ -932,11 +933,19 @@ one-shot 0x40 elements (9.1.1.4).
   under run bits 0 or 0x40 does not go along with the tag while it waits, as
   CoD1's does (CoDMP.exe 0x493f40). VERIFIED (the instructions). vcod:
   `SpawnCx::held_on`.
+- **What stays at the play.** An element under run bits 0xc0 does not ride: its
+  frame is built off +0x28, as one's under 0x40 (9.1). A looping spawn under
+  either starts there as well, wherever the tag is by then: 0x4a2220 reads the
+  frame that `FX_SpawnElem` is handed (9.1.1.5) under run bits 0 and 0x80 only. A
+  runner, a decal and a sound never reach 0x4a2220 and start in the handed frame
+  (0x4a2670, 0x4a26b9, 0x4a26d4). VERIFIED (the instructions, and a film of the
+  RPG's `muzzleflashes/at4_flash` on a tag at 500 units a second: its three
+  looping smokes stay at the shot). vcod: `LoopSpec::at_play`.
 - A flash or eject rides its tag while it plays: `cod4_fx` keys it in
   the fx system's `TagBolt` by the entity and a slot (`cod4_fx::slot`,
   the view's on the drawn client), `Cod4Effects::set_tags` hands the
   frame's tag poses on each frame, and the elements that move with the
-  effect (flags 0xc0 at 0x80 or above, section 2) follow the pose. That
+  effect (run bits 0x80, section 2) follow the pose. That
   retail bolts the effect to the tag is INFERRED (the flash step's
   `FX_PlayBoltedEffect`). In `muzzleflashes/m16_flash_wv_a` the omni
   light (18 units forward, flags 0x1000042) stays where it spawned and
