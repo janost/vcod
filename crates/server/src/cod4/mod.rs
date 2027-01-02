@@ -418,6 +418,23 @@ impl conn::ConnGame for Cod4Game {
         c.link.next_reliable_ms = svs.wrapping_add(crate::engine::commands::FLOOD_WINDOW_MS);
         ok
     }
+    /// `e "\x15<name>^7 \x14<reason>"` (no `\x14` for a reason the server's strings lack) and
+    /// `K <slot>`, then the client's `w` or, still loading, an OOB `disconnect`.
+    fn tell_dropped(e: &mut Cod4Server, slot: usize, was: State, name: &str, reason: &str) {
+        let shown = if reason.eq_ignore_ascii_case("EXE_DISCONNECTED") {
+            "EXE_LEFTGAME"
+        } else {
+            reason
+        };
+        let mark = if e.code_string(shown) { "\u{14}" } else { "" };
+        e.send_to_all(&format!("e \"\u{15}{name}^7 {mark}{shown}\""));
+        e.send_to_all(&format!("K {slot}"));
+        if was == State::Active {
+            e.send_server_command(slot, &format!("w \"{reason}\""));
+        } else {
+            e.send_oob_client(slot, &format!("disconnect {reason}"));
+        }
+    }
     fn game_command(e: &mut Cod4Server, slot: usize, args: &[String], text: &str) {
         e.game_command(slot, args, text);
     }
@@ -1230,45 +1247,6 @@ impl Cod4Server {
         log::info!("cod4: client {slot} entered the world");
         if let Some(level) = self.game.level.as_mut() {
             level.begin(slot);
-        }
-    }
-
-    /// `SV_DropClient` (0x817096e; cod4-handshake.md 2): the slot turns `CS_ZOMBIE`, everyone else
-    /// reads `e "\x15<name>^7 \x14<reason>"` (no `\x14` for a reason the server's strings lack)
-    /// and `K <slot>`, the client his `w` or, still loading, an OOB `disconnect`.
-    fn drop_client(&mut self, slot: usize, reason: &str) {
-        let Some(c) = self.core.clients[slot].as_mut() else {
-            return;
-        };
-        if c.state == State::Zombie {
-            return;
-        }
-        let was = c.state;
-        c.state = State::Zombie;
-        c.download.close();
-        let name = c.name.clone();
-        log::info!("{slot}:{name} {reason}");
-        self.core.challenges.release(c.link.addr);
-        if let Some(level) = self.game.level.as_mut() {
-            level.disconnect(slot);
-        }
-        self.flush_game_commands();
-        let shown = if reason.eq_ignore_ascii_case("EXE_DISCONNECTED") {
-            "EXE_LEFTGAME"
-        } else {
-            reason
-        };
-        let mark = if self.code_string(shown) {
-            "\u{14}"
-        } else {
-            ""
-        };
-        self.send_to_all(&format!("e \"\u{15}{name}^7 {mark}{shown}\""));
-        self.send_to_all(&format!("K {slot}"));
-        if was == State::Active {
-            self.send_server_command(slot, &format!("w \"{reason}\""));
-        } else {
-            self.send_oob_client(slot, &format!("disconnect {reason}"));
         }
     }
 

@@ -66,6 +66,9 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     fn flood_ok(c: &mut Conn<Self>, protect: i32, svs: i32, exempt: bool) -> bool;
     /// `donedl` closes the transfer too (CoD4 0x816fd00).
     const DONEDL_CLOSES: bool = false;
+    /// What a drop says: to everyone the reason and the slot's letter, to the client his `w`.
+    /// `was` is the state he was dropped from.
+    fn tell_dropped(e: &mut Engine<Self>, slot: usize, was: State, name: &str, reason: &str);
     /// `ClientCommand`: a command the engine has no handler for.
     fn game_command(e: &mut Engine<Self>, slot: usize, args: &[String], text: &str);
     /// The gamestate `slot` loads, its last server command `sequence`.
@@ -455,7 +458,7 @@ impl<G: ConnGame> Engine<G> {
             return CommandSeq::Old;
         }
         if seq > c.link.last_client_command.wrapping_add(1) {
-            G::drop_client(self, slot, "EXE_LOSTRELIABLECOMMANDS");
+            self.drop_client(slot, "EXE_LOSTRELIABLECOMMANDS");
             return CommandSeq::Lost;
         }
         c.link.last_client_command = seq;
@@ -498,7 +501,7 @@ impl<G: ConnGame> Engine<G> {
                 log::debug!("client {slot} cp {}", if ok { "ok" } else { "bad" });
                 self.core.clients[slot].as_mut().unwrap().pure = Some(ok);
             }
-            "disconnect" => G::drop_client(self, slot, "EXE_DISCONNECTED"),
+            "disconnect" => self.drop_client(slot, "EXE_DISCONNECTED"),
             // `SV_UpdateUserinfo_f` (CoD2 0x8090a04, CoD4 0x8170536).
             "userinfo" => {
                 c.set_userinfo(arg);
@@ -526,6 +529,26 @@ impl<G: ConnGame> Engine<G> {
         self.core.clients[slot]
             .as_ref()
             .is_some_and(|c| c.state != State::Zombie)
+    }
+
+    /// `SV_DropClient` (CoD2 0x808f02e, cod2-protocol.md 17.3; CoD4 0x817096e, cod4-handshake.md
+    /// 2): the slot turns `CS_ZOMBIE` and carries the client's reason.
+    pub(crate) fn drop_client(&mut self, slot: usize, reason: &str) {
+        let c = self.core.clients.get_mut(slot).and_then(Option::as_mut);
+        let Some(c) = c.filter(|c| c.state != State::Zombie) else {
+            return;
+        };
+        let was = std::mem::replace(&mut c.state, State::Zombie);
+        c.download.close();
+        let name = c.name.clone();
+        log::info!("{slot}:{name} {reason}");
+        // The first slot with the client's address; a bot has none.
+        if !c.bot {
+            self.core.challenges.release(c.link.addr);
+        }
+        G::free_level_slot(self, slot);
+        self.flush_game_commands();
+        G::tell_dropped(self, slot, was, &name, reason);
     }
 
     /// `SV_UserinfoChanged` (CoD2 0x80907cc, CoD4 0x8170320), then the game's
@@ -557,7 +580,7 @@ impl<G: ConnGame> Engine<G> {
             "download" => c.download.begin(arg),
             "nextdl" => {
                 if !c.download.next_dl(atoi(arg), svs) {
-                    G::drop_client(self, slot, "broken download");
+                    self.drop_client(slot, "broken download");
                 }
             }
             "stopdl" => {
@@ -583,7 +606,7 @@ impl<G: ConnGame> Engine<G> {
                 Www::None => {}
                 Www::Gamestate if gamestate_last(c) => {}
                 Www::Gamestate => self.send_gamestate(slot),
-                Www::Drop(why) => G::drop_client(self, slot, why),
+                Www::Drop(why) => self.drop_client(slot, why),
             },
         }
     }
@@ -608,7 +631,7 @@ impl<G: ConnGame> Engine<G> {
             text,
             !G::ignorable(text),
         ) {
-            G::drop_client(self, slot, "EXE_SERVERCOMMANDOVERFLOW");
+            self.drop_client(slot, "EXE_SERVERCOMMANDOVERFLOW");
         }
     }
 
@@ -780,7 +803,7 @@ impl<G: ConnGame> Engine<G> {
     /// challenge free.
     pub(crate) fn final_messages(&mut self, reason: &str) {
         for slot in 0..self.core.clients.len() {
-            G::drop_client(self, slot, reason);
+            self.drop_client(slot, reason);
         }
         for slot in 0..self.core.clients.len() {
             if self.core.clients[slot].as_ref().is_some_and(|c| !c.bot) {

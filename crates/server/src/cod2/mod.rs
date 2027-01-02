@@ -387,6 +387,33 @@ impl conn::ConnGame for Cod2Game {
         }
         exempt || !held
     }
+    /// The reason as `e` (a localized one behind `\x14`, a plain disconnect not at all) and the
+    /// slot's `J`, then the client's `w`. A bot's slot is free at once.
+    fn tell_dropped(e: &mut Cod2Server, slot: usize, _: State, name: &str, reason: &str) {
+        if e.core.clients[slot].as_ref().is_some_and(|c| c.bot) {
+            e.core.clients[slot] = None;
+            if let Some(b) = e.game.bots.as_mut() {
+                b.remove(slot);
+            }
+        }
+        let localized = ["EXE_", "GAME_", "PC_PATCH_"]
+            .iter()
+            .any(|p| reason.starts_with(p));
+        if !reason.eq_ignore_ascii_case("EXE_DISCONNECTED") {
+            let mark = if localized { "\u{14}" } else { "" };
+            e.send_to_all(&format!("e \"\u{15}{name}^7 {mark}{reason}\""));
+        }
+        e.send_to_all(&format!("J {slot}"));
+        let w = if localized {
+            format!("w \"{reason}\"")
+        } else {
+            format!("w \"{name}^7 {reason}\" PB")
+        };
+        e.send_server_command(slot, &w);
+        if e.client_count() == 0 {
+            e.core.masters.force();
+        }
+    }
     fn game_command(e: &mut Cod2Server, slot: usize, args: &[String], text: &str) {
         e.game_command(slot, args, text);
     }
@@ -1040,59 +1067,6 @@ impl Cod2Server {
                 // A bare server: the cmds advance the clock and nothing else.
                 None => c.extra.ps.command_time = c.extra.ps.command_time.max(cmd.server_time),
             }
-        }
-        self.flush_game_commands();
-    }
-
-    /// `SV_DropClient` (0x808f02e; cod2-protocol.md 17.3): the slot turns `CS_ZOMBIE` and carries
-    /// the client's `w`; everyone else reads the reason as `e` (a localized one behind `\x14`, a
-    /// plain disconnect not at all) and the slot's `J`. A bot's slot is free at once.
-    fn drop_client(&mut self, slot: usize, reason: &str) {
-        let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
-            return;
-        };
-        if c.state == State::Zombie {
-            return;
-        }
-        log::info!("cod2: client {slot} dropped: {reason}");
-        c.state = State::Zombie;
-        c.download.close();
-        let bot = c.bot;
-        let name = c.name.clone();
-        let addr = c.link.addr;
-        // The first slot with the client's address (`SV_DropClient`
-        // 0x808f02e), skipped for a bot.
-        if !bot {
-            self.core.challenges.release(addr);
-        }
-        if let Some(level) = self.game.level.as_mut() {
-            level.disconnect(slot);
-        }
-        self.flush_game_commands();
-        if bot {
-            self.core.clients[slot] = None;
-            if let Some(b) = self.game.bots.as_mut() {
-                b.remove(slot);
-            }
-        }
-        let localized = ["EXE_", "GAME_", "PC_PATCH_"]
-            .iter()
-            .any(|p| reason.starts_with(p));
-        if !reason.eq_ignore_ascii_case("EXE_DISCONNECTED") {
-            let mark = if localized { "\u{14}" } else { "" };
-            self.send_to_all(&format!("e \"\u{15}{name}^7 {mark}{reason}\""));
-        }
-        self.send_to_all(&format!("J {slot}"));
-        if self.core.clients[slot].is_some() {
-            let w = if localized {
-                format!("w \"{reason}\"")
-            } else {
-                format!("w \"{name}^7 {reason}\" PB")
-            };
-            self.send_server_command(slot, &w);
-        }
-        if self.client_count() == 0 {
-            self.core.masters.force();
         }
         self.flush_game_commands();
     }
