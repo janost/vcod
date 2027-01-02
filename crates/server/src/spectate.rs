@@ -381,10 +381,10 @@ pub struct ClientSim {
     pain_after_ms: i32,
     /// The aim block's state between cmds (`pmove::aim`, combat doc 15).
     aim_state: pmove::aim::AimState,
-    /// `ps.viewangles` as `ClientSpawn`'s `SetClientViewAngle` leaves them
-    /// for its think's aim block: the spawn's yaw as given, not quantized
-    /// (180 stays 180 where a cmd's view reads -180).
-    spawn_view: [f32; 3],
+    /// `ps.viewangles` as `ClientSpawn`'s `SetClientViewAngle` leaves them for its think's aim block,
+    /// not quantized (180 stays 180 where a cmd's view reads -180), until the client's own next cmd
+    /// ([`Self::looks_along`]).
+    spawn_view: Option<[f32; 3]>,
     /// The last damage's kick, which the aim block plays out
     /// (`P_DamageFeedback` step 6, combat doc 6).
     kick: pmove::aim::DamageKick,
@@ -657,7 +657,7 @@ impl ClientSim {
             delta_angles: spawn_delta_angles(yaw_deg, cmd_angles),
             view_angles: view,
             aim_state: Default::default(),
-            spawn_view: [0.0; 3],
+            spawn_view: None,
             kick: Default::default(),
             gun_kick: Default::default(),
             aim: [view[0], view[1]],
@@ -905,7 +905,7 @@ impl ClientSim {
             ps,
             pm_type: mode,
             // `SetClientViewAngle`'s view for the think's aim block.
-            spawn_view: [0.0, yaw_deg, 0.0],
+            spawn_view: Some([0.0, yaw_deg, 0.0]),
             spawn_count: old.spawn_count.wrapping_add(1),
             // Every spawn flips it, a spectator's and the intermission camera's
             // included (map-cycle doc 8.2).
@@ -1067,7 +1067,7 @@ impl ClientSim {
         if self.pm_type == PmType::Intermission || self.pm_dead {
             return Vec::new();
         }
-        let own = self.last_cmd_angles;
+        let own = (self.last_cmd_angles, self.spawn_view);
         let start = cmd.server_time.wrapping_sub(SPAWN_THINK_MS as i32);
         let pm = vcod_common::movetrace::Pm::default();
         let world = world.in_pmove(&pm);
@@ -1075,7 +1075,7 @@ impl ClientSim {
             self.step(step, dt, Some(world), &[]);
             self.ps.jump_latched
         });
-        self.last_cmd_angles = own;
+        (self.last_cmd_angles, self.spawn_view) = own;
         if self.pm_type == PmType::Normal {
             pm.touched()
         } else {
@@ -1095,7 +1095,8 @@ impl ClientSim {
         let think = self.spawn_cmd(last, now_ms);
         // The think's aim block runs ahead of its `Pmove`, on the spawn's own
         // view and weapon 0 (combat doc 15.3, "The spawn's view").
-        self.aim_on(self.spawn_view, SPAWN_THINK_MS as i32, now_ms, &[]);
+        let view = self.spawn_view.unwrap_or(self.view_angles);
+        self.aim_on(view, SPAWN_THINK_MS as i32, now_ms, &[]);
         let touched = world.map_or_else(Vec::new, |w| self.spawn_move(w, &think));
         (think, touched)
     }
@@ -1475,6 +1476,7 @@ impl ClientSim {
     ) -> Vec<PmEvent> {
         // `pers.cmd` takes every cmd, ahead of the dead and intermission returns.
         self.last_cmd_angles = cmd.angles;
+        self.spawn_view = None;
         // Pmove's per-cmd torso requests: a cmd that runs no pmove (dead,
         // intermission) raises none, whatever the last live one left.
         self.ps.prone_flip_clears_torso = false;
@@ -2410,6 +2412,13 @@ impl ClientSim {
     /// `ps.viewangles`, degrees, wire convention (pitch positive down).
     pub fn view_angles(&self) -> [f32; 3] {
         self.view_angles
+    }
+
+    /// The view the client itself has: [`Self::view_angles`], but the spawn's while 1.1's zeroed
+    /// [`Self::spawn_cmd`] is the last one that ran.
+    pub fn looks_along(&self) -> [f32; 3] {
+        let spawn = self.spawn_view.filter(|_| !self.ps.rules.v15());
+        spawn.unwrap_or(self.view_angles)
     }
 
     /// `ClientThink_real`'s aim block (`pmove::aim`), once per cmd ahead of its
@@ -4963,7 +4972,7 @@ mod tests {
             dead_yaw: 34,
             pain_after_ms: 35,
             aim_state,
-            spawn_view: [7.0; 3],
+            spawn_view: Some([7.0; 3]),
             kick: pmove::aim::DamageKick {
                 time_ms: 36,
                 pitch: 1.0,
@@ -5265,7 +5274,7 @@ mod tests {
             want.on_ground = marked.ps.rules.v15();
             assert_eq!(ps, want, "ps ({mode:?})");
             assert_eq!(pm_type, mode);
-            assert_eq!(spawn_view, [0.0, yaw, 0.0]);
+            assert_eq!(spawn_view, Some([0.0, yaw, 0.0]));
             assert_eq!(spawn_count, marked.spawn_count.wrapping_add(1));
             assert_eq!(teleport_bit, !marked.teleport_bit);
             assert!(respawned);
