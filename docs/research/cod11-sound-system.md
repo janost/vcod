@@ -1469,6 +1469,9 @@ heights. VERIFIED (the instructions, `game.mp.i386.so`
 `0x40477`..`0x40493`): `ClientThink_real` stores 1 in it when `pm_flags` has 2
 (ducked), else 0. VERIFIED, live (a second retail client that watched the first):
 1 while he crouches, 0 standing and prone.
+VERIFIED (the instructions): 1.5b (`0x3994b`..`0x39967`) and UO
+(`0x41aa5`..`0x41ac1`, its field at `+0xe4`) store the same. vcod-server sends
+it on all three.
 
 VERIFIED (the decompilation): the test's two callers build the client's own copy
 of a snapshot's entities: `FUN_00415350 @ 0x415350` (single entity, called for
