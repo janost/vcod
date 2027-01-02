@@ -592,6 +592,10 @@ impl conn::ConnGame for Cod4Game {
         raw.map(|t| (t, " from fastfile"))
             .or_else(|| Some((e.read_disk(name)?, " from disk")))
     }
+    fn config_dir(_: &Cod4Server) -> &str {
+        "players"
+    }
+    const CONFIG_TAIL: &str = oob::CONFIG_CHANNELS;
     fn no_config(name: &str, typed: &str) -> String {
         if name.eq_ignore_ascii_case("config_mp.cfg") {
             return String::new();

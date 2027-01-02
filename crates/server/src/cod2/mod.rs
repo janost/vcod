@@ -572,7 +572,8 @@ impl Cod2Server {
         {
             use crate::cvars::flag;
             cvars.clear_flags(
-                flag::ROM
+                flag::ARCHIVE
+                    | flag::ROM
                     | flag::INIT
                     | flag::LATCH
                     | flag::CHEAT

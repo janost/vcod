@@ -2,9 +2,9 @@
 // stands in the open on mp_toujane and dies by `suicide`. Each row traces from a
 // to b about him or his corpse: `bulletTrace`'s fraction, whom it met, surface
 // and normal, `bulletTracePassed`, `sightTracePassed`, with `hitCharacters` 0,
-// then 1. Last `bulletTrace` passing `who`. `cloned` runs in the
-// killed callback, where the dying man himself still stops `hitCharacters` 1,
-// so it leaves those out. `end` starts a frame ahead of `deathAnimDuration`.
+// then 1. Last `bulletTrace` passing `who`. `dying` and `cloned` run in the
+// killed callback, where the dying man himself still stops `hitCharacters` 1
+// (`other` in `cloned`'s). `end` starts a frame ahead of `deathAnimDuration`.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -76,9 +76,10 @@ probe()
 playerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc, timeOffset, deathAnimDuration)
 {
 	self.sessionstate = "dead";
+	rows("dying", self, 1);
 	level.ends = getTime() + deathAnimDuration;
 	level.corpse = self clonePlayer(deathAnimDuration);
-	rows("cloned", level.corpse, 0);
+	rows("cloned", level.corpse, 1);
 }
 
 rows(when, who, chars)

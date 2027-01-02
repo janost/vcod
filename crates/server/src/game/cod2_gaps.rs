@@ -487,6 +487,27 @@ fn a_look_fires_a_trigger_lookat_and_backs_islookingat() {
         h.set_field(cx, zone, origin, at).unwrap();
     });
     assert_eq!(look(&mut f, "behind him"), ([0, 0, 1], 0x20_0000));
+    // Past his rifle's `enemyCrosshairRange`, inside a gun's 4000.
+    let held = usize::from(f.level.players[0].as_ref().unwrap().ws.weapon);
+    f.level.combat.weapons[held]
+        .as_mut()
+        .unwrap()
+        .enemy_crosshair_range = 50.0;
+    assert_eq!(look(&mut f, "past the rifle's range"), ([0, 0, 0], 0));
+    f.level.rt.install_for_test(&format!(
+        "probe_gun() {{ level.gun = spawnTurret(\"misc_turret\", self.origin, \
+         \"mg42_bipod_stand_mp\"); level.gun.angles = (0, {yaw}, 0); \
+         level.gun setModel(\"xmodel/weapon_mg42\"); }}"
+    ));
+    f.level.rt.start_thread_for_test(me, "probe_gun");
+    f.frame();
+    let Value::Entity(gun) = f.level.rt.level_field("gun") else {
+        panic!("no gun");
+    };
+    f.level.mount_turret(0, gun);
+    assert_eq!(look(&mut f, "the same on a gun"), ([0, 0, 1], 0x20_0000));
+    assert_eq!(f.level.manned_gun(0), Some(gun));
+    f.level.stop_using_turret(gun);
     // Past `g_friendlyfireDist` 256, inside `g_friendlyNameDist` 15000.
     for slot in 0..2 {
         f.level.rt.set_client_team_for_test(slot, "allies");
@@ -926,7 +947,7 @@ fn script_traces_stop_on_a_fresh_corpse_as_retails() {
         .filter(|l| rows(l))
         .collect();
     let retail: Vec<&str> = TAKE.lines().filter(|l| rows(l)).collect();
-    assert_eq!((ours.len(), retail.len()), (73, 73));
+    assert_eq!((ours.len(), retail.len()), (81, 81));
     let off = ours.iter().zip(&retail).filter(|(a, r)| a != r);
     let off: Vec<String> = off.map(|(a, r)| format!("ours {a}\nretail {r}")).collect();
     assert!(off.is_empty(), "{} off:\n{}", off.len(), off.join("\n"));
