@@ -214,7 +214,7 @@ pub(super) struct ShotCorpse {
 }
 
 /// `clonePlayer`'s fresh corpse bit, which `BodyEnd` clears.
-const EF_FRESH: i32 = 0x8_0000;
+pub(crate) const EF_FRESH: i32 = 0x8_0000;
 
 /// What a corpse's anims and hit boxes read off it: `r.currentOrigin`, its
 /// angles, its two anims, `eFlags` and the client it was.
