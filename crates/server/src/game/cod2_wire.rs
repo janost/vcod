@@ -298,6 +298,12 @@ impl Cod2Level {
         } else {
             eflags &= !0x40000;
         }
+        // A gunner names his gun (0x80dfe91), and nobody from his release on (0x810b9a4).
+        if ps.e_flags & vcod_cod2::net::flags::EF_TURRET_STANCE as u32 != 0 {
+            seti(es!("otherEntityNum"), player.gunner.viewlocked_ent as i32);
+        } else if player.gunner.let_go == Some(self.level_time()) {
+            eflags |= vcod_cod2::net::flags::EF_TURRET_STANCE;
+        }
         seti(es!("eFlags"), eflags);
         seti(es!("solid"), player.solid);
         seti(es!("clientNum"), slot as i32);
