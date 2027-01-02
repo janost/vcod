@@ -892,7 +892,7 @@ fn serve<S: Game>(
                 heap_mb()
             );
             jemalloc_dump();
-            let gametype = S::Module::cvar(&sv, "g_gametype").to_string();
+            let gametype = sv.game.dvars().get("g_gametype").to_string();
             // A level logs its load before it is seen here: those lines are its own. The
             // closing load's are the first level's, the same map and gametype.
             let next = if levels > gametypes.len() {

@@ -1247,8 +1247,20 @@ but where marked:
   (`cod4_trace::locational4`), the same rows.
   `bullet_trace_meets_a_script_model_and_a_written_brush_model_as_retail`
   runs the probe and reads retail's lines; the ones past the seven are a
-  written brush model's (cod11-movers.md 9.1). VERIFIED (the run, ours). The
-  owner tests on entities that have an owner are 3.4.1.3's.
+  written brush model's (cod11-movers.md 9.1), `load` and the last five the
+  next bullet's. VERIFIED (the run, ours). The owner tests on entities that have
+  an owner are 3.4.1.3's.
+- A trace in the same frame follows `solid`, `notSolid` and `delete` on a
+  brush model. Straight down through `missile06`'s middle: fraction 1 after
+  `notSolid()` and on the next frame, 0.974687 after `solid()` and after
+  `hide()`, 1 after `delete()`. A script that runs at the map load meets it
+  at 0.974687 before the first frame. VERIFIED (the same run, 2027-01-02).
+  `notSolid` (0x8099fd2) also ORs `eFlags` 1 (0x809a066), `solid`
+  (0x809a0ac) clears it, both only off a script model, then each links
+  (0x817e3f0). The client's solid list skips a brush model with that bit
+  (cod4-client-view.md). CoD2 has the same two writes (0x811a1e6, 0x811a0e4);
+  1.1, 1.5 and UO write contents alone (0x61378, 1.5 0x65118, UO 0x71252).
+  VERIFIED (the instructions).
 
 #### 3.4.1.3 Grenades and the pass entity's owner
 

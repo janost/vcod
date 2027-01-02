@@ -15,6 +15,8 @@ pub(super) struct Objective {
     /// Ticks the use key has been held at the objective; nonzero means the
     /// plant or defuse is in progress and nothing else may break it off.
     held: u32,
+    /// The pitch the planter came with, once he looks up for his press.
+    came_with: Option<f32>,
     /// Ticks the view has rested on the bomb.
     settled: u32,
     /// Ticks before another try after one that ran out.
@@ -229,9 +231,9 @@ const RETRY_TICKS: u32 = 10;
 /// rests on the bomb this many ticks before the press.
 const SETTLE_TICKS: u32 = 2;
 const SETTLE_DEG: f32 = 1.0;
-/// The planter's view pitch, wire convention (up). An item on the floor
-/// inside 128 units sits more than 30 degrees below level, and
-/// `G_GetActivateEnt`'s cone is 40 either side of the view.
+/// The highest a planter looks to get a weapon out of the use key's pick
+/// (wire convention, up): one on the floor in reach sits 30 degrees or more
+/// below level, and `G_GetActivateEnt`'s cone is 40 either side of the view.
 const PLANT_PITCH: f32 = -60.0;
 /// `level.zradioradius` (`hq.gsc` 186): how far up or down of a radio a
 /// body still counts; the bot stands this far inside both reaches.
@@ -1007,10 +1009,22 @@ impl Bot {
                     self.obj.pick = self.obj.pick.wrapping_add(1);
                     return None;
                 }
+                // The press's rising edge also takes the weapon the view picks (`Cmd_Activate_f`);
+                // a held key takes nothing.
+                if self.obj.held == 0
+                    && view.use_takes_weapon
+                    && (cur[0] - PLANT_PITCH).abs() >= SETTLE_DEG
+                {
+                    self.obj.came_with.get_or_insert(cur[0]);
+                    let aim = self.turn_toward(view, [PLANT_PITCH, cur[1]]);
+                    let mut cmd = self.hold_use(view, cmd, aim);
+                    cmd.buttons = 0;
+                    return Some(cmd);
+                }
+                let back = self.obj.came_with.filter(|_| self.obj.held > 0);
                 self.obj.held += 1;
-                // Looking up: the press's rising edge also takes the item or turret the view picks
-                // (`Cmd_Activate_f`), and a dropped weapon sits on the floor.
-                Some(self.hold_use(view, cmd, [PLANT_PITCH, cur[1]]))
+                let aim = self.turn_toward(view, [back.unwrap_or(cur[0]), cur[1]]);
+                Some(self.hold_use(view, cmd, aim))
             }
             Some(ObjTarget::Defuse {
                 bomb: b,
@@ -1142,6 +1156,7 @@ impl Bot {
             }
             _ => {
                 self.obj.held = 0;
+                self.obj.came_with = None;
                 self.obj.settled = 0;
                 self.obj.idle = 0;
                 None
@@ -1557,11 +1572,12 @@ mod tests {
     fn an_attacker_at_a_site_holds_use_still_until_the_zones_go() {
         let mut bot = attacker();
         let mut v = sd_view(ObjRole::Attack);
+        v.view = [12.0, 30.0, 0.0];
         for tick in 0..100 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons, BUTTON_USE, "tick {tick}");
-            let pitch = deg_short(PLANT_PITCH);
-            assert_eq!(cmd.angles[0], pitch, "tick {tick}: pressed looking down");
+            let came = cmd_angles(&v, [12.0, 30.0]);
+            assert_eq!(cmd.angles, came, "tick {tick}: the view he came with");
             assert_eq!((cmd.forward, cmd.right, cmd.up), (0, 0, 0), "tick {tick}");
             assert_eq!(cmd.weapon, 10, "the cmd carries the held weapon byte");
             assert_eq!(bot.goal(&v), Goal::Hold);
@@ -1576,18 +1592,41 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Roam, "the planter stays on its bomb");
     }
 
+    /// With a weapon under the crosshair (CoD1, UO) the press waits until the view is off it.
     #[test]
     fn a_planting_bot_holds_use_through_an_enemy_and_a_stall() {
-        let mut bot = attacker();
-        let mut v = sd_view(ObjRole::Attack);
-        bot.think(&v);
-        v.linked = true;
-        v.enemy = Some(enemy(3, [300.0, 0.0, 104.0]));
-        for tick in 0..90 {
-            let cmd = bot.think(&v);
-            assert_eq!(cmd.buttons, BUTTON_USE, "tick {tick}: let go to fight");
-            assert_eq!((cmd.forward, cmd.right), (0, 0), "tick {tick}");
-            assert_eq!(bot.goal(&v), Goal::Hold);
+        for weapon_to in [None, Some(-20.0), Some(-90.0)] {
+            let mut bot = attacker();
+            let mut v = sd_view(ObjRole::Attack);
+            v.view = [12.0, 30.0, 0.0];
+            let mut pressed = None;
+            for tick in 0..90 {
+                v.use_takes_weapon = weapon_to.is_some_and(|up| v.view[0] > up);
+                let cmd = bot.think(&v);
+                let case = format!("weapon to {weapon_to:?}, tick {tick}");
+                let down = cmd.buttons == BUTTON_USE;
+                assert!(down || pressed.is_none(), "{case}: let go to fight");
+                assert_eq!((cmd.forward, cmd.right), (0, 0), "{case}");
+                assert_eq!(bot.goal(&v), Goal::Hold, "{case}");
+                let pitch = cmd.angles[0] as f32 / ANGLE2SHORT;
+                let turn = yaw_diff(pitch, v.view[0]).abs();
+                assert!(turn <= bot.skill.turn_deg + 0.01, "{case}: turned {turn}");
+                if down && pressed.is_none() {
+                    pressed = Some(tick);
+                    assert!(turn < 0.01, "{case}: pressed on the turn");
+                    assert!(!v.use_takes_weapon || v.view[0] < -59.0, "{case}: takes it");
+                }
+                v.view[0] = yaw_diff(pitch, 0.0);
+                v.linked = pressed.is_some();
+                v.enemy = pressed.map(|_| enemy(3, [300.0, 0.0, 104.0]));
+            }
+            // 32 degrees up at 15 a tick, or the 72 to the top.
+            let at = weapon_to.map_or(0, |up| if up < -60.0 { 5 } else { 3 });
+            assert_eq!(pressed, Some(at), "weapon to {weapon_to:?}");
+            assert!(
+                (v.view[0] - 12.0).abs() < 0.1,
+                "back to the view he came with"
+            );
         }
     }
 

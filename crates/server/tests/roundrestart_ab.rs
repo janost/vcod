@@ -401,7 +401,7 @@ fn an_sd_round_restart_matches_retail() {
         ] {
             let mut id = first;
             for x in rs.iter() {
-                id = vcod_server::console::next_restart_id(id);
+                id = vcod_server::engine::conn::restart_server_id(id);
                 assert_eq!(
                     x.server_id,
                     i32::from(id),

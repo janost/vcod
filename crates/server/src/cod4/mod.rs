@@ -30,6 +30,7 @@ use vcod_cod4::net::wire::{Cod4Wire, EOF, Frame4, PROTOCOL_17};
 use vcod_cod4::ps_word;
 use vcod_cod4::walk::Keep;
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::connectionless::Info;
 use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
 use vcod_common::pk3::GameDir;
 use vcod_common::text::latin1_bytes;
@@ -148,9 +149,6 @@ pub struct Cod4Game {
     script_overrides: Option<std::path::PathBuf>,
     /// vcod's bots (`bots.rs`), once one is added.
     bots: Option<crate::bots::cod4::Cod4Bots>,
-    /// `level.logFile`: `games_mp.log` while a level runs with `g_log` set
-    /// (`gamelog`).
-    log: gamelog::LevelLog,
     /// `killserver` ran: no level, no packet answered (VERIFIED live:
     /// retail answers neither rcon nor `getinfo` after it).
     killed: bool,
@@ -251,7 +249,6 @@ impl crate::engine::GameModule for Cod4Game {
     }
     fn configstrings_head(e: &mut Cod4Server) {
         e.refresh_info_configstrings();
-        e.broadcast_configstrings();
     }
     fn bots(e: &mut Cod4Server) {
         e.step_bots();
@@ -336,7 +333,7 @@ impl crate::engine::GameModule for Cod4Game {
             }
         }
         e.final_messages(reason);
-        e.shutdown_game_log();
+        e.shutdown_game_log(gamelog::SHUTDOWN);
         e.heartbeat(true);
         e.core.run.temp_bans = Default::default();
         if let Some(mut old) = e.game.level.take() {
@@ -371,14 +368,24 @@ impl conn::ConnGame for Cod4Game {
     type Frame = (i32, Frame4);
     type Extra = Cod4Client;
 
-    fn cvar<'a>(e: &'a Cod4Server, name: &str) -> &'a str {
-        e.game.cvars().get(name)
+    fn dvars(&self) -> &crate::cvars::Cvars {
+        self.cvars()
     }
-    fn dvars(e: &Cod4Server) -> &crate::cvars::Cvars {
-        e.game.cvars()
+    fn dvars_mut(&mut self) -> &mut crate::cvars::Cvars {
+        self.cvars_mut()
     }
-    fn dvars_mut(e: &mut Cod4Server) -> &mut crate::cvars::Cvars {
-        e.game.cvars_mut()
+    const HEARTBEAT_GAME: &'static str = "COD-4";
+    /// `\fs_game\\` last with `fs_game` empty (0x817417b; VERIFIED live on
+    /// all four captures).
+    fn configstring_1(e: &Cod4Server) -> String {
+        let mut s = e.systeminfo();
+        if e.game.cvars().get("fs_game").is_empty() {
+            s.push_str("\\fs_game\\\\");
+        }
+        s
+    }
+    fn mirror_writes(e: &Cod4Server) -> Result<Vec<(usize, String)>, &'static str> {
+        mirror::writes(e.game.cvars().mirrored(), &e.core.configstrings)
     }
     fn set_dvar(e: &mut Cod4Server, name: &str, value: &str) {
         e.set_cvar(name, value);
@@ -582,7 +589,6 @@ impl Cod4Server {
                 game_seed: None,
                 script_overrides: None,
                 bots: None,
-                log: Default::default(),
                 killed: false,
                 hold: vcod_common::rng::HoldRand(seed as u32),
                 #[cfg(any(test, feature = "testing"))]
@@ -591,7 +597,6 @@ impl Cod4Server {
         };
         s.core.checksum_feed = s.rand();
         s.write_engine_configstrings();
-        s.core.sent_configstrings = s.core.configstrings.clone();
         s
     }
 
@@ -647,7 +652,7 @@ impl Cod4Server {
     ) -> anyhow::Result<()> {
         use anyhow::Context;
         self.game.killed = false;
-        self.shutdown_game_log();
+        self.shutdown_game_log(gamelog::SHUTDOWN);
         // The last level hands the one cvar table back.
         if let Some(mut old) = self.game.level.take() {
             self.game.cvars = std::mem::take(&mut old.rt.host.cvars);
@@ -665,7 +670,7 @@ impl Cod4Server {
         self.game.cfg.max_clients = self.change_max_clients(|_| true);
         self.game.cvars.clear_modified("sv_maxclients");
         self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
-        self.game.server_id = conn::spawn_server_id(self.game.server_id);
+        self.game.server_id = conn::spawn_server_id(self.game.server_id as u8).into();
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
         self.game.zones4 = None;
         let server_id = self.game.server_id.to_string();
@@ -680,7 +685,6 @@ impl Cod4Server {
             // `SV_SpawnServer`'s frames ahead of the baselines.
             self.core.sv_time_ms += SPAWN_FRAMES * SPAWN_FRAME_MS;
             self.write_engine_configstrings();
-            self.core.sent_configstrings = self.core.configstrings.clone();
             return Ok(());
         };
         let t0 = Instant::now();
@@ -737,8 +741,7 @@ impl Cod4Server {
             FALLBACK.to_string()
         };
         let now = self.core.sv_time_ms;
-        let info = self.game.cvars().serverinfo().to_string();
-        self.init_game_log(&info, now);
+        self.init_game_log();
         // A level owns the one cvar table while it runs; a failed load
         // hands it back.
         let cvars = self.game.cvars.clone();
@@ -773,11 +776,6 @@ impl Cod4Server {
             .into_iter()
             .map(|(n, e)| (n, e.sent()))
             .collect();
-        for (i, v) in level.rt.configstrings().iter().enumerate().skip(2) {
-            if let Some(slot) = self.core.configstrings.get_mut(i) {
-                slot.clone_from(v);
-            }
-        }
         self.game.level = Some(level);
         (self.core.loads).up(&self.game.cfg.map, &self.game.cfg.gametype);
         self.game.fastfiles = referenced_fastfiles(install, lang, &self.game.cfg.map);
@@ -786,7 +784,6 @@ impl Cod4Server {
             self.game.iwds.referenced = referenced_iwds(z.source.iwds(), g, &self.game.cfg.map);
         }
         self.write_engine_configstrings();
-        self.core.sent_configstrings = self.core.configstrings.clone();
         log::info!(
             "cod4: {} {} up in {:.0} ms, {} iwds, {} baselines, intermission at {:?}",
             self.game.cfg.map,
@@ -851,184 +848,48 @@ impl Cod4Server {
         self.int("sv_pure") != 0
     }
 
-    /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275), written at a
-    /// spawn, which clears their modified bits (0x8174fe4..0x8175033). The spawn emptied
-    /// every slot first (0x8174ba1..0x8174bce), so the block comes out sorted.
+    /// A spawn's engine configstrings. It emptied every slot first
+    /// (0x8174ba1..0x8174bce), so the mirror's block comes out sorted.
     fn write_engine_configstrings(&mut self) {
-        use crate::cvars::flag;
-        self.core.configstrings[0] = self.game.cvars().serverinfo().to_string();
-        self.core.configstrings[1] = self.systeminfo();
+        self.spawn_configstrings();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
-        for i in PROTOCOL_17.cs.cvar_mirror() {
-            self.core.configstrings[i].clear();
-        }
-        match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
-            Ok(w) => {
-                for (i, v) in w {
-                    self.core.configstrings[i] = v;
-                }
-            }
-            Err(e) => log::warn!("cod4: {e}"),
-        }
-        self.game
-            .cvars_mut()
-            .take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
     }
 
-    /// `SV_PreFrame`'s configstrings (0x8176f5d..0x8176fd4): 0 and 1 and the mirror again
-    /// when a write changed a dvar flagged 4 (or a script's 0x400), 8 or mirrored since the
-    /// last frame, only where it changed (cod4-handshake.md 2.1, 2.1.1).
-    fn refresh_info_configstrings(&mut self) {
-        use crate::cvars::flag;
-        if self
-            .game
-            .cvars_mut()
-            .take_modified_flags(flag::ANY_SERVERINFO)
-        {
-            let info = self.game.cvars().serverinfo().to_string();
-            self.set_configstring(0, info);
-        }
-        if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
-            let info = self.systeminfo();
-            self.set_configstring(1, info);
-        }
-        if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
-            match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
-                Ok(w) => {
-                    for (i, v) in w {
-                        self.set_configstring(i, v);
-                    }
-                }
-                Err(e) => log::warn!("cod4: {e}"),
-            }
-        }
-    }
-
-    /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to
-    /// disk.`, else the file takes the separator and `InitGame: <serverinfo>` at `now`, the
-    /// new `level.time`. With no home path nothing is written.
-    fn init_game_log(&mut self, info: &str, now: i32) {
-        let cv = match &self.game.level {
-            Some(l) => &l.rt.host.cvars,
-            None => &self.game.cvars,
-        };
-        self.game.log.init(cv, cv.get("fs_game"), info, now);
-    }
-
-    /// The level's `G_LogPrintf` lines since the last call into the file;
-    /// without one they are dropped, as retail's `G_LogPrintf` returns.
-    fn drain_game_log(&mut self) {
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        let lines = std::mem::take(&mut level.rt.host.game_log);
-        let _p = crate::tick_profile::phase("game log");
-        self.game.log.write(lines);
-    }
-
-    /// `G_ShutdownGame` (0x80b5ce8): `ShutdownGame:` and the separator at
-    /// the level's last `level.time`, then the file closed (VERIFIED live).
-    fn shutdown_game_log(&mut self) {
-        let (lines, at) = match self.game.level.as_mut() {
-            Some(l) => (
-                std::mem::take(&mut l.rt.host.game_log),
-                l.rt.host.level_time_ms,
-            ),
-            None => (Vec::new(), self.core.sv_time_ms),
-        };
-        self.game.log.shutdown(lines, at, gamelog::SHUTDOWN);
-    }
-
-    /// Configstring 1: [`Self::systeminfo_dvars`], and `\fs_game\\` last
-    /// with `fs_game` empty (0x817417b; VERIFIED live on all four
-    /// captures).
-    fn systeminfo(&self) -> String {
-        let mut s = self.systeminfo_dvars();
-        if self.game.cvars().get("fs_game").is_empty() {
-            s.push_str("\\fs_game\\\\");
-        }
-        s
+    /// `G_InitGame`'s log (0x80b5782..0x80b5ac7), at the new `level.time`.
+    fn init_game_log(&mut self) {
+        let cv = self.game.cvars();
+        let (info, now) = (cv.serverinfo().to_string(), self.core.sv_time_ms);
+        (self.core.game_log).init(cv, cv.get("fs_game"), &info, now);
     }
 
     /// `Dvar_InfoString(8)`: the systeminfo dvars, the pure lists (none off
     /// pure), the fastfiles, `sv_serverid` and a set `fs_game`, the
     /// console's `systeminfo`.
-    fn systeminfo_dvars(&self) -> String {
-        let mut pairs: Vec<(String, String)> = oob::SYSTEMINFO
-            .iter()
-            .map(|n| (n.to_string(), self.game.cvars().get(n).to_string()))
+    fn systeminfo(&self) -> String {
+        let (live, iwds) = (self.game.cvars(), &self.game.iwds);
+        let sum = |s: &i32| format!("{s} ");
+        let mut pairs: Vec<(&str, String)> = (oob::SYSTEMINFO.iter())
+            .map(|n| (*n, live.get(n).to_string()))
             .collect();
         if self.pure() {
-            pairs.push((
-                "sv_iwds".into(),
-                self.game
-                    .iwds
-                    .sums
-                    .iter()
-                    .map(|s| format!("{s} "))
-                    .collect(),
-            ));
-            pairs.push(("sv_iwdNames".into(), self.game.iwds.names.join(" ")));
+            pairs.push(("sv_iwds", iwds.sums.iter().map(sum).collect()));
+            pairs.push(("sv_iwdNames", iwds.names.join(" ")));
         }
-        pairs.push((
-            "sv_referencedFFCheckSums".into(),
-            self.game
-                .fastfiles
-                .iter()
-                .map(|(_, s)| s.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ));
-        pairs.push((
-            "sv_referencedFFNames".into(),
-            self.game
-                .fastfiles
-                .iter()
-                .map(|(n, _)| n.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ));
-        let refs = &self.game.iwds.referenced;
-        pairs.push((
-            "sv_referencedIwdNames".into(),
-            refs.iter()
-                .map(|(n, _)| n.as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
-        ));
-        pairs.push((
-            "sv_referencedIwds".into(),
-            refs.iter().map(|(_, s)| format!("{s} ")).collect(),
-        ));
-        pairs.push(("sv_serverid".into(), self.game.server_id.to_string()));
-        pairs.push(("sv_pure".into(), u8::from(self.pure()).to_string()));
-        // A set `fs_game` sorts with the rest; an empty one trails
-        // (VERIFIED live, cod4-fastfile.md 13).
-        let fs_game = self.game.cvars().get("fs_game");
-        if !fs_game.is_empty() {
-            pairs.push(("fs_game".into(), fs_game.to_string()));
-        }
-        info_sorted(pairs.into_iter())
-    }
-
-    /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only, every 180 s
-    /// (cod4-server-frame.md 5), to `sv_master1..5`, with `master.cod.pm` while
-    /// `sv_master1` is empty. `flatline` is `SV_Shutdown`'s, past the timer (0x817847a).
-    fn heartbeat(&mut self, flatline: bool) {
-        let cvars = self.game.cvars();
-        self.core
-            .masters
-            .sync_cvars(vcod_common::net::master::COD4_MASTER.host, |n| cvars.get(n));
-        let dedicated = self.int("dedicated");
-        let (masters, now) = (&mut self.core.masters, self.core.sv_time_ms);
-        let beats = if flatline {
-            masters.shutdown(dedicated, now)
-        } else {
-            let text = crate::master::HEARTBEAT_GAME_COD4;
-            masters.heartbeat(dedicated, now, text, self.core.resolver)
-        };
-        self.core.outbox.extend(beats);
+        let files = self.game.fastfiles.iter();
+        let names: Vec<&str> = files.clone().map(|(n, _)| n.as_str()).collect();
+        let sums: Vec<&str> = files.map(|(_, s)| s.as_str()).collect();
+        pairs.push(("sv_referencedFFCheckSums", sums.join(" ")));
+        pairs.push(("sv_referencedFFNames", names.join(" ")));
+        let refs = iwds.referenced.iter();
+        let names: Vec<&str> = refs.clone().map(|(n, _)| n.as_str()).collect();
+        pairs.push(("sv_referencedIwdNames", names.join(" ")));
+        pairs.push(("sv_referencedIwds", refs.map(|(_, s)| sum(s)).collect()));
+        pairs.push(("sv_serverid", self.game.server_id.to_string()));
+        pairs.push(("sv_pure", u8::from(self.pure()).to_string()));
+        // Sorted with the rest (VERIFIED live, cod4-fastfile.md 13).
+        pairs.push(("fs_game", live.get("fs_game").to_string()));
+        Info::from_pairs_sorted(pairs).to_string()
     }
 
     /// A netchan packet: its slot by address and qport, the netchan, then
@@ -1946,22 +1807,6 @@ fn pure_lists_in(main: &Path, feed: i32, out: &mut Iwds) -> anyhow::Result<()> {
         out.names.push(n.trim_end_matches(".iwd").to_string());
     }
     Ok(())
-}
-
-/// An info string in `Dvar`'s case-folded order; empty values left out.
-fn info_sorted(pairs: impl Iterator<Item = (String, String)>) -> String {
-    let mut pairs: Vec<(String, String)> = pairs.collect();
-    // By the folded key, compared without building it.
-    pairs.sort_by(|(a, _), (b, _)| {
-        a.bytes()
-            .map(|c| c.to_ascii_lowercase())
-            .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
-    });
-    let mut info = vcod_common::net::connectionless::Info::new();
-    for (k, v) in &pairs {
-        info.set(k, v);
-    }
-    info.to_string()
 }
 
 /// The commands [`flood_check`] never counts.

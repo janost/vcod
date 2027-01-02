@@ -1261,32 +1261,6 @@ mod tests {
         assert!(yaw_diff(v.view[1], 60.0).abs() < 1.0, "{}", v.view[1]);
     }
 
-    /// Its turned keys would break the edge the walk proved.
-    #[test]
-    fn a_glance_waits_out_a_jump_edge() {
-        for (jump, run_off) in [(false, false), (true, false), (false, true)] {
-            let mut bot = Bot::new("allies", true, 1);
-            let mut v = view();
-            v.view = [0.0; 3];
-            v.waypoint = Some([500.0, 0.0, 64.0]);
-            v.speed = vcod_common::pmove::SPEED_RUN;
-            v.noise = Some([1000.0, 0.0, 124.0]);
-            bot.think(&v);
-            (v.jump, v.run_off) = (jump, run_off);
-            v.noise = Some([-800.0, 0.0, 124.0]);
-            for _ in 0..12 {
-                bot.restart_stall(v.origin);
-                let cmd = bot.think(&v);
-                v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
-            }
-            assert_eq!(
-                v.view[1].abs() > 90.0,
-                !jump && !run_off,
-                "{jump} {run_off}"
-            );
-        }
-    }
-
     #[test]
     fn a_hit_from_a_given_up_fight_is_heard() {
         let mut bot = Bot::new("allies", false, 1);

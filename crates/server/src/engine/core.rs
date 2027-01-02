@@ -37,10 +37,6 @@ pub struct EngineCore<C> {
     pub checksum_feed: i32,
     /// The configstring table: the game's writes as the engine sends them.
     pub configstrings: Vec<String>,
-    /// The table as the clients last heard it, which is what a mid-level
-    /// change is diffed against. Re-synced wherever a client is handed the
-    /// whole table again.
-    pub sent_configstrings: Vec<String>,
     /// The client slots, `sv_maxclients` of them; `None` is `CS_FREE`.
     pub clients: Vec<Option<C>>,
     /// Console lines waiting for `Cbuf_Execute`, drained by each server's
@@ -67,6 +63,8 @@ pub struct EngineCore<C> {
     pub resolver: crate::master::Resolver,
     /// `rconPassword`'s attempts limiter.
     pub rcon: crate::rcon::Rcon,
+    /// `games_mp.log` while a level runs with `g_log` set.
+    pub game_log: super::gamelog::LevelLog,
     /// The game clock, `level.time` and every snapshot's `serverTime`. CoD1
     /// 1.1 and CoD2 step it one frame a tick; 1.5 advances it by
     /// `timescale` and keeps `svs.time` apart (`Server::svs_time_ms`).
@@ -162,7 +160,6 @@ impl<C> EngineCore<C> {
             rng: LibcRand::xorshift(seed),
             checksum_feed: 0,
             configstrings: Vec::new(),
-            sent_configstrings: Vec::new(),
             clients: (0..max_clients).map(|_| None).collect(),
             console: VecDeque::new(),
             argv1: String::new(),
@@ -175,6 +172,7 @@ impl<C> EngineCore<C> {
             masters,
             resolver: crate::master::resolve,
             rcon: Default::default(),
+            game_log: Default::default(),
             sv_time_ms: 0,
             run: Default::default(),
             quit: false,

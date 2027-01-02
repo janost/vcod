@@ -881,10 +881,10 @@ snapshot, and compares every later snapshot's pmove words (origin,
 velocity, `pm_flags`, `pm_time`, `delta_angles`, `groundEntityNum`, the
 jump's time and height, `movementDir`, `leanf`, the eye's target, height and
 lerp, `bobCycle`, `proneDirection`, the sprint state, and `eFlags`' crouch,
-prone and talk bits) bit for bit. The free run never looks back at retail;
-the resynced run restarts each row from the snapshot. `MOVES_REPORT=1`
-prints every wrong row, `MOVES_TRACE=<capture>:<free|resync>:<row>` one
-row's cmds.
+prone and talk bits) bit for bit. The free run never looks back at retail,
+and a wrong row in it fails the gate; the resynced run restarts each row
+from the snapshot. `MOVES_REPORT=1` prints every wrong row,
+`MOVES_TRACE=<capture>:<free|resync>:<row>` one row's cmds.
 
 ### 13.1 Results
 
@@ -892,9 +892,9 @@ row's cmds.
 |---|---|---|---|---|---|
 | walk | 787 | 1223 | 787 | 787 | 0.000 units |
 | fly | 438 | 1303 | 438 | 438 | 0.000 units |
-| mantle | 297 | 882 | 297 | 297 | 0.000 units |
-| lunge | 147 | 441 | 147 | 147 | 0.000 units |
-| sprint | 534 | 3169 | 534 | 534 | 0.000 units |
+| mantle | 235 | 696 | 235 | 235 | 0.000 units |
+| lunge | 74 | 222 | 74 | 74 | 0.000 units |
+| sprint | 452 | 2680 | 452 | 452 | 0.000 units |
 | sprintend | 285 | 1685 | 285 | 285 | 0.000 units |
 
 VERIFIED (the gate's output). The walk's free run matches retail bit for
@@ -1618,7 +1618,7 @@ charge yaw and distance with the timer still 0 (the update runs before
 `PM_Weapon` in the frame); the next 430 units/s along +y (489.9 less one
 50 ms frame of friction) and the timer 358; the charge clears at 52700,
 the swing having killed the target at 52450, the attacker 133 units on.
-VERIFIED live. `cod4_moves_ab`'s `lunge` row replays it armed: 147
+VERIFIED live. `cod4_moves_ab`'s `lunge` row replays it armed: 74
 snapshots from 51250, every row exact free and resynced (largest origin
 error 0.000), with the server's writes on the hit's row: `EV_MELEE_BLOOD`
 on the attacker and the ammo off the victim's dropped rifle
