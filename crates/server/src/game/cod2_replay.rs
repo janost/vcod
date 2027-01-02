@@ -364,6 +364,14 @@ pub(crate) struct Drive {
     pub slots: usize,
     /// Each slot's forward move.
     pub forward: [i8; 2],
+    /// Slots turn slowly, so that two run different ways; else each holds its `aim`.
+    pub turning: bool,
+    /// Each slot's view (pitch, yaw) in degrees.
+    pub aim: [[f32; 2]; 2],
+    pub buttons: [i32; 2],
+    /// The weapon each client asks for: the last he had up, which stays his
+    /// pick while the gun is away.
+    pick: [u8; 2],
 }
 
 impl Drive {
@@ -373,6 +381,10 @@ impl Drive {
             now: 0,
             slots: 0,
             forward: [0; 2],
+            turning: true,
+            aim: [[0.0; 2]; 2],
+            buttons: [0; 2],
+            pick: [0; 2],
         }
     }
 
@@ -391,10 +403,29 @@ impl Drive {
     pub fn frame(&mut self) {
         self.now += 50;
         for slot in 0..self.slots {
+            let Some(p) = self.level.players[slot].as_ref() else {
+                continue;
+            };
+            let mut angles = [0; 3];
+            if self.turning {
+                angles[1] = (self.now * 8 + slot as i32 * 20000) & 0xffff;
+            } else {
+                for (k, a) in angles.iter_mut().take(2).enumerate() {
+                    let short = ((self.aim[slot][k] * 65536.0 / 360.0) as i32) & 0xffff;
+                    *a = (short - p.ps.delta_angles[k]) & 0xffff;
+                }
+            }
+            let up = self.level.rt.host.clients[slot].weapons.current;
+            if up != 0 {
+                self.pick[slot] = up;
+            }
             let cmd = UserCmd2 {
                 server_time: self.now,
+                buttons: self.buttons[slot],
+                weapon: self.pick[slot],
+                off_hand_index: self.level.rt.host.cod2().clients[slot].offhand,
+                angles,
                 forward_move: self.forward[slot],
-                angles: [0, (self.now * 8 + slot as i32 * 20000) & 0xffff, 0],
                 ..Default::default()
             };
             self.level.client_think(slot, &cmd);
