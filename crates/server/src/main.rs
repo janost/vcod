@@ -213,7 +213,7 @@ fn main() -> Result<()> {
     }
     args.after_map = sets_after_map(&matches, &args.set);
     let tty = tty_console_wanted(&args, game);
-    init_log(tty);
+    let _log = init_log(tty);
     let _console = vcod_common::os::no_quick_edit();
     let sock = bind(last_set(&args.set, "net_ip"), args.port)?;
     log::info!(
@@ -242,6 +242,10 @@ fn main() -> Result<()> {
                 log::error!("{who}{info}\n{}", vcod_common::contain::stack());
             }
             return;
+        }
+        // The tty console's thread may hold the lock the log writer waits for.
+        if on_main {
+            vcod_server::log_writer::wait();
         }
         #[cfg(unix)]
         vcod_server::tty_console::restore();
@@ -290,9 +294,9 @@ fn ends_console(catching: bool, on_main: bool, thread: Option<&str>) -> bool {
     !catching && (on_main || thread == Some(vcod_server::tty_console::THREAD))
 }
 
-/// Ctrl-C, SIGTERM, the console window's X on Windows: before the frame
-/// loop one restores the terminal and exits; in it the first runs `quit`,
-/// for the masters' flatline, and a second exits at once.
+/// Ctrl-C, SIGTERM, the console window's X on Windows: in the frame loop the first runs `quit`,
+/// for the masters' flatline. Before it, or as the second, one restores the terminal and exits;
+/// a log that cannot be written holds that for a second.
 struct Interrupt {
     hit: std::sync::Arc<std::sync::atomic::AtomicBool>,
     serving: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -306,6 +310,7 @@ impl Interrupt {
         let (h, s) = (hit.clone(), serving.clone());
         let on_signal = move || {
             if !s.load(Ordering::Relaxed) || h.swap(true, Ordering::Relaxed) {
+                vcod_server::log_writer::wait_at_most(Duration::from_secs(1));
                 #[cfg(unix)]
                 vcod_server::tty_console::restore();
                 vcod_common::os::exit(130);
@@ -576,23 +581,46 @@ fn tty_console_wanted(args: &Args, game: vcod_common::game::Game) -> bool {
     }
 }
 
-/// The log on stderr, control characters escaped. Under the tty console it goes
-/// through the writer that takes the typed line down around each record.
-fn init_log(tty: bool) {
+/// The log on stderr, control characters escaped, written on the log writer's
+/// thread. Under the tty console it goes through the writer that takes the typed
+/// line down around each record.
+fn init_log(tty: bool) -> LogEnd {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
     vcod_server::logfmt::escape_controls(&mut b);
+    let mut out = env_logger::Builder::new();
+    let style = std::env::var("RUST_LOG_STYLE").ok();
+    if let Some(style) = &style {
+        out.parse_write_style(style);
+    }
     #[cfg(unix)]
     if tty {
         use std::io::IsTerminal;
-        b.target(env_logger::Target::Pipe(Box::new(
+        out.target(env_logger::Target::Pipe(Box::new(
             vcod_server::tty_console::LogStderr,
         )));
-        if std::env::var_os("RUST_LOG_STYLE").is_none() && std::io::stderr().is_terminal() {
-            b.write_style(env_logger::WriteStyle::Always);
+        if style.is_none() && std::io::stderr().is_terminal() {
+            out.write_style(env_logger::WriteStyle::Always);
         }
     }
     let _ = tty;
+    vcod_server::logfmt::write_through(&mut b, out);
     b.init();
+    LogEnd
+}
+
+/// Waits for the log's last line, however `main` ends.
+struct LogEnd;
+
+impl Drop for LogEnd {
+    fn drop(&mut self) {
+        vcod_server::log_writer::wait();
+    }
+}
+
+/// Ends the process after the log's last line.
+fn exit(code: i32) -> ! {
+    vcod_server::log_writer::wait();
+    vcod_common::os::exit(code)
 }
 
 /// The stdin console: the tty editor when [`tty_console_wanted`], else
@@ -707,7 +735,7 @@ fn cod1_server(mut args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     // and reads as a protocol bug.
     if let Err(e) = server.load_scripts(fs.clone()) {
         log::error!("loading the map and gametype scripts: {e:#}");
-        vcod_common::os::exit(1);
+        exit(1);
     }
     add_config_flags(&mut server, &args);
     let net = finish(&mut server, &args, "", sock)?;
@@ -1141,7 +1169,7 @@ fn serve<G: GameModule>(
             let traced = vcod_server::tick_trace::finish().context("writing VCOD_TICK_TRACE");
             if let Some(e) = fatal {
                 log::error!("{e:#}");
-                vcod_common::os::exit(1);
+                exit(1);
             }
             return traced;
         }

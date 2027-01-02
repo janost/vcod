@@ -261,6 +261,10 @@ UO, `<home>/<fs_game>/` under a mod), `<home>` being the home folder, else
 
 Set `g_logSync 1` when another program follows the file.
 
+A disk that another program keeps busy does not hold the game: a thread of
+its own writes this file and the log on stderr. Only when 1 MiB of lines
+waits for the disk does the game wait too; no line is dropped.
+
 ### Master server
 
 At `dedicated 2` the server sends a heartbeat to `master.cod.pm` every
