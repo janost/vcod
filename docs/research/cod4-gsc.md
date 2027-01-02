@@ -4205,7 +4205,8 @@ matches every playerstate word and every entity but its `GAPS`. VERIFIED
   but before 0x80b791d clears 0x300, then zeroes its `otherEntityNum`
   (0x80b794e): the watcher reads `eFlags` 0x204, `trType` 1 and the
   crouched box (`solid` 0x52010f, the last link's) on the release frame.
-  VERIFIED (the instructions, the capture).
+  VERIFIED (the instructions, the capture). The gun's own `otherEntityNum`
+  stays the gunner's number. VERIFIED live.
 - `turret_clientaim`'s `AngleDelta` (0x80b7aed..0x80b7b3c) subtracts the
   gun's angle from the view on the x87 stack, stores only the floor and
   clamps the unstored fraction. VERIFIED (the instructions). vcod's

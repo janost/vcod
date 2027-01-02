@@ -385,10 +385,10 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
 /// (0x80a7cc9); a freed gun lets its gunner go in the call (0x80b8b8c).
 #[test]
 fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
-    let Some(mut run) = Run::backlot(1) else {
+    let Some(mut run) = Run::backlot(2) else {
         return;
     };
-    let slot = run.slots[0];
+    let slot = run.slots[1];
     let mount = |run: &mut Run| {
         run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
         run.tick();
@@ -415,6 +415,9 @@ fn a_gunner_lets_go_at_his_respawn_and_when_a_script_deletes_the_gun() {
     run.tick();
     let level = run.level();
     assert_eq!(level.manned_gun(slot), None);
+    let named =
+        level.entities()[&gun.0].0[vcod_cod4::es_word!(super::turret::ET_MG42, "otherEntityNum")];
+    assert_eq!(named, slot as u32, "the gun names its last gunner");
     let ps = level.pm_state(slot).unwrap();
     assert_eq!(ps.e_flags & vcod_cod4::pmove::ef::TURRET, 0);
     let spot = Vec3::new(-770.0, 68.0, 259.125);
