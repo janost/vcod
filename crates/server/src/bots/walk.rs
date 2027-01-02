@@ -478,7 +478,7 @@ impl Bot {
                     path_need = true;
                     (0.0, self.heading, 127)
                 } else {
-                    let (forward, right, yaw) = self.walk_turn(view, self.heading);
+                    let (forward, right, yaw) = self.walk_turn(view, self.heading, 127);
                     cmd.right = right;
                     (self.pitch_turn(view, 0.0), yaw, forward)
                 }
@@ -490,8 +490,8 @@ impl Bot {
             self.restart_stall(view.origin);
         }
         let careful = self.careful(view).filter(|_| steering);
-        // The looks' gate: only where `walk_turn` would turn the view this tick, at a run (turned
-        // keys slide a slow body along a wall) and off narrow footing, where they drift it.
+        // The looks' gate: only on a plain run, as `plain_run` has it below, at a run (turned keys
+        // slide a slow body along a wall) and off narrow footing, where they drift it.
         let turn_free = steering
             && !view.narrow
             && view.speed >= RECALL_PACE
@@ -854,8 +854,8 @@ impl Bot {
             }
             _ => self.unpin = None,
         }
-        // The view comes round to the path at `walk_turn_deg` a tick, the keys on it meanwhile. An
-        // edge with its own view, a sprint leg and narrow footing take it at once.
+        // On a run, in the air and onto a stop the view comes round to the path at `walk_turn_deg` a
+        // tick, the keys on it meanwhile. Other edges, a sprint leg and narrow footing take it at once.
         self.handing_back |= self.view_owned;
         // A plain run behind a teammate just ahead eases to a walk (`Bot::spaced`), or a team in
         // single file falls to one burst. A patrol's hop is walked while no enemy is known.
@@ -893,28 +893,56 @@ impl Bot {
                 },
             );
         let path_now = self.handing_back && (view.mantle || sprint_ready || view.narrow);
-        let plain_run = steering
-            && view.on_ground
+        let level = steering
             && !view.on_ladder
             && pitch == 0.0
-            && forward == 127
             && cmd.right == 0
+            && self.pushed_off.is_none()
+            && self.unpin.is_none()
+            && !self.creep.creeping();
+        let plain_run = level
+            && view.on_ground
+            && forward == 127
             && cmd.up == 0
             && foot.is_none()
             && !view.stop
             && !view.jump
+            && !view.run_off;
+        // Not on a mantle edge, whose climb wants the wall ahead, nor just off the rungs, which a
+        // view still on them grabs again.
+        let aloft = level
+            && !view.on_ground
+            && forward == 127
+            && !recall_look
+            && !view.mantle
+            && self.rungs_ago > RUNG_GRACE;
+        let stopping = level
+            && view.on_ground
+            && foot.is_some()
+            && !recall_look
+            && !view.jump
             && !view.run_off
-            && self.pushed_off.is_none()
-            && self.unpin.is_none()
-            && !self.creep.creeping();
+            && !view.mantle;
         if watched {
             // The watch turned the view at its own rate and keyed the path.
-        } else if plain_run && !path_now {
+        } else if (plain_run || aloft || stopping) && !path_now {
+            // Let go to rest on its stop, it has no way to turn to.
+            if forward == 0 {
+                yaw = view.view[1];
+            }
             let want = [pitch, yaw];
-            (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
+            let pace = forward;
+            // Whole keys run the path itself only from an octant off it, and the air leaves no time
+            // to make up for a turn between two.
+            let to = if view.whole_keys && aloft {
+                eyes::octant_look(yaw, view.view[1])
+            } else {
+                yaw
+            };
+            (forward, cmd.right, yaw) = self.walk_turn(view, to, pace);
             // A hand-back on a whole-key game keeps the path: rekeyed, a key of -4 goes out as a
             // full strafe.
-            if view.whole_keys && self.handing_back {
+            if view.whole_keys && pace != 0 && (self.handing_back || !plain_run) {
                 (forward, cmd.right) = eyes::whole_keys(want[1], yaw);
             }
             pitch = self.pitch_turn(view, pitch);
@@ -1268,19 +1296,19 @@ impl Bot {
 
     /// The walking view one tick on toward the path's heading `want`, at most
     /// [`Skill::walk_turn_deg`], and the (forward, right) keys that run the body along `want` from
-    /// it, the larger at 127: `PM_CmdScale` then gives full speed.
-    fn walk_turn(&self, view: &BotView, want: f32) -> (i8, i8, f32) {
+    /// it, the larger at `pace`: `PM_CmdScale` then gives 127 full speed.
+    fn walk_turn(&self, view: &BotView, want: f32, pace: i8) -> (i8, i8, f32) {
         let cur = view.view[1];
         let d = yaw_diff(want, cur);
         let most = self.skill.walk_turn_deg;
         if d.abs() <= most {
-            return (127, 0, want);
+            return (pace, 0, want);
         }
         let look = cur + fguard::clamp(d, -most, most);
         let off = yaw_diff(want, look).to_radians();
         let (f, r) = (off.cos(), -off.sin());
         let m = f.abs().max(r.abs());
-        let key = |k: f32| fguard::clamp((k / m * 127.0).round(), -127.0, 127.0) as i8;
+        let key = |k: f32| fguard::clamp((k / m * f32::from(pace)).round(), -127.0, 127.0) as i8;
         (key(f), key(r), look)
     }
 
@@ -2021,34 +2049,54 @@ mod tests {
         assert_eq!(cmd.angles, [0, deg_short(90.0), 0], "level, facing +y");
     }
 
-    /// At `walk_turn_deg` a tick.
+    /// At `walk_turn_deg` a tick, on a run, in the air and onto a stop 24 off.
     #[test]
     fn the_walking_view_comes_round_while_the_keys_keep_the_path() {
+        let cases: [(Edge, f32, i8); 3] = [
+            (("on a run", |_| {}), 100.0, 127),
+            (("in the air", |v| v.on_ground = false), 100.0, 127),
+            (("onto a stop", |v| v.stop = true), 24.0, 63),
+        ];
+        for ((case, set), far, pace) in cases {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            v.waypoint = Some([far, 0.0, 64.0]);
+            set(&mut v);
+            let most = bot.skill.walk_turn_deg;
+            let mut ticks = 0;
+            loop {
+                let cmd = bot.think(&v);
+                let (yaw, way) = look_and_way(&cmd);
+                let turn = yaw_diff(yaw, v.view[1]);
+                assert!(turn.abs() <= most + 0.01, "{case}: turned {turn}");
+                assert!(yaw_diff(way, 0.0).abs() < 1.0, "{case}: keys run at {way}");
+                let key = cmd.forward.unsigned_abs().max(cmd.right.unsigned_abs());
+                assert_eq!(key, pace.unsigned_abs(), "{case}");
+                v.view[1] = yaw;
+                ticks += 1;
+                if yaw_diff(yaw, 0.0).abs() < 0.01 {
+                    assert_eq!((cmd.forward, cmd.right), (pace, 0), "{case}");
+                    break;
+                }
+                assert!(ticks < 10, "{case}");
+            }
+            assert_eq!(ticks, (90.0 / most).ceil() as i32, "{case}");
+        }
+    }
+
+    /// 100 off its path it turns the 10 to the next octant and stays there till it lands.
+    #[test]
+    fn a_whole_key_view_in_the_air_holds_where_the_keys_run_the_path() {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = view();
+        (v.whole_keys, v.on_ground) = (true, false);
+        v.view[1] = 100.0;
         v.waypoint = Some([100.0, 0.0, 64.0]);
-        let most = bot.skill.walk_turn_deg;
-        let mut ticks = 0;
-        loop {
+        for _ in 0..5 {
             let cmd = bot.think(&v);
-            let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
-            let turn = yaw_diff(yaw, v.view[1]);
-            assert!(turn.abs() <= most + 0.01, "turned {turn}");
-            let way = yaw + (-(cmd.right as f32)).atan2(cmd.forward as f32).to_degrees();
-            assert!(yaw_diff(way, 0.0).abs() < 1.0, "keys run at {way}");
-            assert_eq!(
-                cmd.forward.unsigned_abs().max(cmd.right.unsigned_abs()),
-                127
-            );
-            v.view[1] = yaw;
-            ticks += 1;
-            if yaw_diff(yaw, 0.0).abs() < 0.01 {
-                assert_eq!((cmd.forward, cmd.right), (127, 0));
-                break;
-            }
-            assert!(ticks < 10);
+            assert_eq!(look_and_way(&cmd), (90.0, 0.0));
+            v.view[1] = 90.0;
         }
-        assert_eq!(ticks, (90.0 / most).ceil() as i32);
     }
 
     /// A shooting bot that fought an enemy east with its waypoint north,
@@ -2597,17 +2645,18 @@ mod tests {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = view();
         v.stop = true;
+        v.view[1] = 0.0;
         v.waypoint = Some([4.0, 0.0, 64.0]);
         assert_eq!(bot.think(&v).forward, 0, "a leap's foot");
         v.stop_on = true;
         assert_eq!(bot.think(&v).forward, FOOT_KEY as i8);
-        v.waypoint = Some([0.5, 0.0, 64.0]);
-        assert_eq!(bot.think(&v).forward, 0, "on the node");
-        v.waypoint = Some(v.origin);
         v.view[1] = 135.0;
-        let cmd = bot.think(&v);
-        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
-        assert_eq!((yaw, cmd.forward), (135.0, 0), "at its own place");
+        for (x, case) in [(0.5, "on the node"), (0.0, "at its own place")] {
+            v.waypoint = Some([x, 0.0, 64.0]);
+            let cmd = bot.think(&v);
+            let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+            assert_eq!((yaw, cmd.forward, cmd.right), (135.0, 0, 0), "{case}");
+        }
     }
 
     #[test]
@@ -2615,6 +2664,7 @@ mod tests {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = view();
         v.stop = true;
+        v.view[1] = 0.0;
         v.waypoint = Some([100.0, 0.0, 64.0]);
         assert_eq!(bot.think(&v).forward, 127);
         v.waypoint = Some([24.0, 0.0, 64.0]);

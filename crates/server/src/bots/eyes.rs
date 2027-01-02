@@ -265,7 +265,7 @@ pub(crate) fn side_deg(slot: usize) -> f32 {
 
 /// A walker's watch on the openings beside its path ([`Openings::update`]).
 /// The driver casts the side rays ([`super::BotView::sides`]); the brain
-/// turns the view under `walk_turn`'s gate, within [`glance_cap`].
+/// turns the view on the walk's plain run, within [`glance_cap`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Openings {
     last: Option<Probe>,
