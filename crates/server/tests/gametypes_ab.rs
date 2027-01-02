@@ -997,7 +997,6 @@ fn retrieval_matches_retail() {
     let roles = ["attacker", "defender"];
     let Some((ours, log)) = run_ours(&V1, "probe_re", ["allies", "axis"], 130, &clock, roles)
     else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     compare(&V1, "re", roles, ours, log, 125_000);
@@ -1008,7 +1007,6 @@ fn behind_enemy_lines_matches_retail() {
     let clock = retail_clock(&V1, "bel", "first");
     let roles = ["first", "second"];
     let Some((ours, log)) = run_ours(&V1, "probe_bel", ["axis", "axis"], 130, &clock, roles) else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     compare(&V1, "bel", roles, ours, log, 125_000);
@@ -1021,7 +1019,6 @@ fn uo_gametype(setup: &Setup, gametype: &str, secs: u64, end_ms: i64) {
     let clock = retail_clock(setup, gametype, "attacker");
     let roles = ["attacker", "defender"];
     let Some((ours, log)) = run_ours(setup, &probe, ["allies", "axis"], secs, &clock, roles) else {
-        eprintln!("COD_DIR not at a UO install: skipping");
         return;
     };
     compare(setup, gametype, roles, ours, log, end_ms);

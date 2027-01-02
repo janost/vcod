@@ -103,7 +103,6 @@ fn record_mid_level_gets_a_full_frame_without_a_restart() {
 #[test]
 fn a_recorded_demo_plays_back_the_frames_the_client_parsed() {
     let Some((fs, p)) = setup() else {
-        eprintln!("COD_DIR unset: skipping");
         return;
     };
     let fs = Rc::new(fs);

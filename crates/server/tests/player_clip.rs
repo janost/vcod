@@ -142,7 +142,6 @@ fn run_b_at_a(l: &mut Lobby, a_spot: [f32; 3], yaw: f32, far: [f32; 3], frames: 
 #[test]
 fn a_walk_into_a_standing_player_stops_at_thirty_units() {
     let Some(mut r) = joined() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let spot = origin(&r.peers[A]);
@@ -158,7 +157,6 @@ fn a_walk_into_a_standing_player_stops_at_thirty_units() {
 #[test]
 fn dead_and_spectator_do_not_block() {
     let Some(mut r) = joined() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let spot = origin(&r.peers[A]);
@@ -190,7 +188,6 @@ fn dead_and_spectator_do_not_block() {
 #[test]
 fn crouched_and_prone_solid_on_the_wire() {
     let Some(mut r) = joined() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let spot = origin(&r.peers[A]);
@@ -222,7 +219,6 @@ fn crouched_and_prone_solid_on_the_wire() {
 #[test]
 fn stuck_player_solid_reads_zero_after_its_next_cmd() {
     let Some(mut r) = joined() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let spot = origin(&r.peers[A]);
@@ -250,7 +246,6 @@ fn stuck_player_solid_reads_zero_after_its_next_cmd() {
 #[test]
 fn overlapping_pair_pushes_apart() {
     let Some(mut r) = joined() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let spot = origin(&r.peers[A]);
@@ -277,7 +272,6 @@ fn overlapping_pair_pushes_apart() {
 #[test]
 fn a_spectator_anywhere_disables_the_push() {
     let Some(mut l) = server() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // Connects alone first, so it is the only client the slot table has ever

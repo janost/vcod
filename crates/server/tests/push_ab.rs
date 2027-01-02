@@ -104,7 +104,6 @@ fn run_ours() -> Option<Ours> {
 #[test]
 fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
     let Some(ours) = run_ours() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     assert!(

@@ -74,7 +74,6 @@ fn two_joined() -> Option<(EntityState, EntityState, [f32; 3], [f32; 3])> {
 #[test]
 fn two_clients_are_sent_each_other_as_players() {
     let Some((of_a, of_b, origin_a, origin_b)) = two_joined() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -106,7 +105,6 @@ fn two_clients_are_sent_each_other_as_players() {
 #[test]
 fn the_scripts_can_find_both_players_by_classname() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -173,7 +171,6 @@ fn a_player_entity_carries_the_fields_retail_sets() {
     );
 
     let Some(ours) = a_moving_player() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     // Which families we carry in any sample: any axis set covers the family.
@@ -264,7 +261,6 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
 #[test]
 fn a_joined_client_carries_a_body_model_in_the_roster() {
     let Some((sa, nb)) = a_roster_view() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -283,7 +279,6 @@ fn a_joined_client_carries_a_body_model_in_the_roster() {
 #[test]
 fn a_player_entity_carries_the_animation_it_is_playing() {
     let Some(e) = a_moving_player().map(|s| s[0].clone()) else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -294,7 +289,6 @@ fn a_player_entity_carries_the_animation_it_is_playing() {
 #[test]
 fn a_spectator_is_sent_to_nobody() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -332,7 +326,6 @@ fn a_roster_view() -> Option<(Snapshot, u32)> {
 #[test]
 fn a_joined_client_carries_its_head_and_helmet_as_attachments() {
     let Some((sa, nb)) = a_roster_view() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let p = &PROTOCOL_V1;
@@ -356,7 +349,6 @@ fn opposite_teams_carry_different_roster_team_values() {
     use vcod_common::net::flags::{TEAM_ALLIES, TEAM_AXIS};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -398,7 +390,6 @@ fn opposite_teams_carry_different_roster_team_values() {
 #[test]
 fn a_client_is_told_where_the_other_is_this_frame() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let mut l = pinned_pair(fs);
@@ -442,7 +433,6 @@ fn a_weapon_switch_off_the_usercmd_byte_happens_once() {
     const EV_PUTAWAY_WEAPON: i32 = 156;
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
@@ -525,7 +515,6 @@ fn a_client_out_of_grenades_gets_its_rifle_back() {
     const EV_FIRE_WEAPON: i32 = 159;
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let (mut sv, mut now) = common::Boot {
@@ -656,7 +645,6 @@ fn a_client_out_of_grenades_gets_its_rifle_back() {
 #[test]
 fn a_body_reaches_both_the_dead_client_and_the_other_one() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -695,7 +683,6 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
     use vcod_server::game::temp_entity::{Scope, TempEntity};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -756,7 +743,6 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
 fn a_map_command_reloads_the_level_on_the_live_netchan() {
     const NEXT: &str = "mp_brecourt";
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -905,7 +891,6 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
 #[test]
 fn map_restart_re_inits_the_level_without_a_gamestate() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -1057,7 +1042,6 @@ fn the_score_limit_sends_both_clients_to_intermission() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, UserCmd};
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -1158,7 +1142,6 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
     use vcod_common::net::NetEvent;
 
     let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
 
@@ -1274,7 +1257,6 @@ fn an_attachments_tag_reaches_the_client_before_its_snapshot() {
     } else if let Some(fs) = vcod_common::testing::game_fs_11() {
         (fs, &PROTOCOL_V1, MAP, "xmodel/helmet_british_airborne")
     } else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let probe = format!(

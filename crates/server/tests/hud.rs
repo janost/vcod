@@ -39,7 +39,6 @@ fn server_with(gametype: &str) -> Option<vcod_server::Server> {
 fn the_round_clock_reaches_a_fresh_client() {
     let mut now = Instant::now();
     let Some(mut sv) = server() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -85,7 +84,6 @@ fn only_the_killed_client_is_sent_the_respawn_text() {
 
     let mut now = Instant::now();
     let Some(mut sv) = server() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     common::pin_carentan_pair(&mut sv);
@@ -262,7 +260,6 @@ fn a_disconnect_frees_the_clients_own_elements() {
 
     let mut now = Instant::now();
     let Some(mut sv) = server() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let qa = Rc::new(RefCell::new(Queues::default()));
@@ -343,7 +340,6 @@ fn a_disconnect_frees_the_clients_own_elements() {
 fn two_sd_clients_are_sent_both_bombzone_objectives() {
     let mut now = Instant::now();
     let Some(mut sv) = server_with("sd") else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
     let qa = Rc::new(RefCell::new(Queues::default()));

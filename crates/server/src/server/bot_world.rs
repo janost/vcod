@@ -2048,7 +2048,6 @@ mod tests {
     #[test]
     fn a_lob_goes_off_by_its_target_and_spares_a_teammate_beside_it() {
         let Some(mut sv) = tdm_pair() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
         let slots: Vec<usize> = sv.game.module.driver.bots.keys().copied().collect();
