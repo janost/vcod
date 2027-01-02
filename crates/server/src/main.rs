@@ -62,10 +62,6 @@ struct Args {
     /// CoD4: a directory of loose .gsc files that replace the game's own
     #[arg(long, value_name = "DIR")]
     script_dir: Option<std::path::PathBuf>,
-    /// CoD1: scripted entities that exercise the packet-entity wire path.
-    /// 0 is off.
-    #[arg(long, default_value_t = 0, help_heading = "Developer")]
-    test_entities: usize,
     /// Bots to add at start. Each takes a client slot; 0 is off. They fight
     /// unless --bots-peaceful (docs/bots.md).
     #[arg(long, default_value_t = 0)]
@@ -336,12 +332,11 @@ fn from_command_line(matches: &ArgMatches, id: &str) -> bool {
 }
 
 /// The flags only some games read, by clap id, and those games.
-const GAME_FLAGS: [(&str, &[Game]); 6] = [
+const GAME_FLAGS: [(&str, &[Game]); 5] = [
     ("vanilla", &[Game::Cod1]),
     ("client_log", &[Game::Cod1]),
     ("mod_dir", &[Game::Cod1, Game::Cod2]),
     ("gametype_script", &[Game::Cod1, Game::Cod2]),
-    ("test_entities", &[Game::Cod1]),
     ("script_dir", &[Game::Cod4]),
 ];
 
@@ -559,19 +554,6 @@ fn check_args(args: &Args) -> Result<()> {
             args.max_clients
         );
     }
-    if args.test_entities > vcod_server::world::MAX_TEST_ENTITIES {
-        bail!(
-            "--test-entities {} exceeds {}, the most that fits below the map's entities",
-            args.test_entities,
-            vcod_server::world::MAX_TEST_ENTITIES
-        );
-    }
-    let first_test = vcod_server::world::FIRST_TEST_ENT as usize;
-    if args.test_entities > 0 && args.max_clients > first_test {
-        bail!(
-            "--test-entities needs --max-clients {first_test} or fewer: its entities start at {first_test}"
-        );
-    }
     Ok(())
 }
 
@@ -698,7 +680,6 @@ fn cod1_server(mut args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
             hostname: args.hostname.clone(),
             max_clients: args.max_clients,
             gametype,
-            test_entities: args.test_entities,
             bots: args.bots,
             bots_shoot: true,
             trace: args.trace,
@@ -1905,7 +1886,6 @@ mod tests {
             hostname: "vcod test".into(),
             max_clients: 4,
             gametype: "dm".into(),
-            test_entities: 0,
             trace: false,
             bots: 0,
             bots_shoot: false,

@@ -91,7 +91,6 @@ impl Bare for Cod1Player {
             hostname: "bare".into(),
             max_clients: slots,
             gametype: "dm".into(),
-            test_entities: 0,
             trace: false,
             bots: 0,
             bots_shoot: false,

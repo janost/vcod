@@ -27,7 +27,6 @@ fn main() {
         hostname: "watch".into(),
         max_clients: 8,
         gametype,
-        test_entities: 0,
         trace: false,
         bots,
         bots_shoot: env("SHOOT", "0") == "1",

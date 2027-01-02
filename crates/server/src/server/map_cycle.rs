@@ -523,9 +523,6 @@ impl Server {
             .map_or_else(HashMap::new, |rt| {
                 rt.baseline_entities(proto).into_iter().collect()
             });
-        if let Some(te) = self.game.module.test_entities.as_ref() {
-            baselines.extend(te.baselines(proto));
-        }
         for es in baselines.values_mut() {
             crate::game::wire::entity_to_protocol(proto, es);
         }
