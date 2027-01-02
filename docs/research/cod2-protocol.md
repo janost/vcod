@@ -1509,7 +1509,7 @@ above), and `0x1000` off `fWeaponPosFrac`. VERIFIED for the stores and the
   skipped, up to 5 s of moves. INFERRED (the loop above). Retail's copy
   makes the first move's stamp the last thought, so the new level's cmds
   run from there against either client. VERIFIED (the instructions above).
-- vcod: `Cod2Server::user_move` takes a primed client's first cmd as its
+- vcod: `Engine::take_move` takes a primed client's first cmd as its
   `last_cmd_time` before `Cod2Level::begin`; a restart's and an old-id
   message's enter-world keep it. Before this section a map change kept the
   old level's time. `a_primed_cod2_clients_first_cmd_is_its_last_thought`.

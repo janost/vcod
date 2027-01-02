@@ -1,6 +1,5 @@
 //! CoD2 server housekeeping (docs/research/cod2-protocol.md 17): the
-//! timeouts and the UDP download with its www redirect. The rate, pacing,
-//! ping and LAN test both servers share are `crate::engine::link`.
+//! timeouts' defaults and the UDP download with its www redirect.
 
 use vcod_cod2::net::download::DownloadMsg;
 use vcod_common::net::codec::MsgWriter;
