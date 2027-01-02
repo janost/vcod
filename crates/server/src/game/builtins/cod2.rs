@@ -468,13 +468,14 @@ fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
 /// A trace's contact: the fraction, the normal, the entity and the surface flags.
 type Hit = Option<(f32, Vec3, Option<EntId>, u32)>;
 
-/// The player a script's trace meets before `limit`. One in noclip or ufo, or killed this frame,
-/// has no contents.
+/// The player a script's trace meets before `limit`. One in noclip or ufo, or whose killed callback
+/// has returned, has no contents.
 fn player_hit(host: &GameHost, start: Vec3, end: Vec3, ignore: Option<EntId>, limit: f32) -> Hit {
     let clients = host.cod2().clients.iter().enumerate();
     let players = clients.filter_map(|(slot, c)| {
         let b = c.body.filter(|_| !c.noclip && !c.ufo)?;
-        (!host.clients[slot].vitals.dead).then_some((slot as u32, b.origin, b.mins, b.maxs))
+        host.body_linked(slot)
+            .then_some((slot as u32, b.origin, b.mins, b.maxs))
     });
     capsule_hit(host, players, start, end, ignore, limit)
 }

@@ -212,12 +212,13 @@ pub mod dvar_flag {
     pub const ROM: u16 = 0x40;
     pub const CHEAT: u16 = 0x80;
 
-    /// `flags`' four bits above and the serverinfo (4) and systeminfo (8)
+    /// `flags`' four bits above and the archive (1), serverinfo (4) and systeminfo (8)
     /// bits as [`super::flag`]'s, the same ones but for the cheat bit (0x200
     /// there).
     pub fn to_cvar(flags: u16) -> u16 {
         use super::flag;
         [
+            (flag::ARCHIVE, flag::ARCHIVE),
             (flag::SERVERINFO, flag::SERVERINFO),
             (flag::SYSTEMINFO, flag::SYSTEMINFO),
             (WRITE_PROTECTED, flag::INIT),
@@ -811,7 +812,7 @@ impl Cvars {
 
     /// Every cvar carrying `bit` as `(name, value)`, case-folded order,
     /// a latched value in place of the live one, empty values kept: what
-    /// CoD4's `writeconfig` archives (cod4-handshake.md 14.1).
+    /// `writeconfig` archives (cod4-handshake.md 14.1, cod2-protocol.md 17.9).
     pub fn flagged(&self, bit: u16) -> impl Iterator<Item = (&str, &str)> {
         self.vars
             .values()
@@ -862,13 +863,13 @@ impl Cvars {
     }
 
     /// Another game's registration of a row 1.1's table may already hold:
-    /// `set`, and `value` the default too, which the console query prints
+    /// `set`, `name` its spelling and `value` the default too, which the console query prints
     /// and a CoD2 read-only or cheat registration resets to.
     pub fn reregister(&mut self, name: &str, value: &str) {
         self.register(name, value);
         self.set(name, value);
         let c = self.var_mut(name).expect("registered");
-        c.default = value.to_string();
+        (c.name, c.default) = (name.to_string(), value.to_string());
     }
 
     /// Applies a config's `set`, `seta`, `sets` and `setu` lines as `Cvar_Set`
