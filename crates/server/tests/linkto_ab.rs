@@ -487,8 +487,8 @@ fn the_linked_turret_and_item_go_out_like_retail() {
                 bad.push(format!("{name} {st}: retail {line}\nours {pos:?} {apos:?}"));
             }
         }
-        let holes = common::holes(&seen, &missed);
-        assert!(holes.is_empty(), "{name}: no snapshot of ours at {holes:?}");
+        assert!(!seen.is_empty(), "{name}: on neither side");
+        assert!(missed.is_empty(), "{name}: not on our wire at {missed:?}");
     }
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
 }

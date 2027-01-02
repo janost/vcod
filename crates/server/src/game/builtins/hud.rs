@@ -258,11 +258,12 @@ pub fn destroy(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) ->
 /// is drawn for.
 pub fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
+    let game = host.profile.game;
     with_hud(host, id, |h| {
         *h = HudState {
             owner: h.owner,
             team: h.team,
-            ..HudState::default()
+            ..h.renewed(game)
         }
     })?;
     if let Some(e) = host.ents.get_mut(id) {
@@ -732,6 +733,23 @@ pub(crate) mod tests {
                 s.from_color,
                 crate::game::wire::hud_field_i32(&host, id, "color")
             );
+
+            let white = Value::String(cx.intern_exact("white"));
+            set_shader(&mut host, cx, recv, &[white]).unwrap();
+            reset(&mut host, cx, recv, &[]).unwrap();
+            let after_reset = host.ents.get(id).unwrap().hud.unwrap();
+            destroy(&mut host, cx, recv, &[]).unwrap();
+            let next = ent(new_hud_elem(&mut host, cx, None, &[]).unwrap());
+            assert_eq!(next.0, id.0, "the same record");
+            for s in [after_reset, host.ents.get(next).unwrap().hud.unwrap()] {
+                assert_eq!((s.fade_start, s.shader), (0, 0), "cleared");
+                assert_eq!(
+                    (s.move_start, s.move_ms, s.from_x, s.from_y),
+                    (1_000, 250, 320, 385),
+                    "the move stays in the record"
+                );
+                assert_eq!((s.scoord, s.tcoord), (1.0, 1.0), "and the coordinates");
+            }
         });
     }
 

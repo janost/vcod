@@ -228,7 +228,9 @@ VERIFIED: the server side is the GSC `obituary()` builtin at `.so` `0x5a750` (th
 (`0x5a7aa`), and stores argument 1 at `+0x78` only when its type is 7
 (entity) with subtype `0xd` (player) (`0x5a7bd`, `0x5a7cf`, `0x5a7e0`);
 else `+0x78` gets `0x3fe`, `ENTITYNUM_WORLD` = 1022 (`0x5a7e5`). It sets
-`r.svFlags` (`+0xf4`) to `8`, `SVF_BROADCAST` (`0x5a7ec`).
+`r.svFlags` (`+0xf4`) to `8`, `SVF_BROADCAST` (`0x5a7ec`). VERIFIED, the
+instructions of 1.1d (`0x5a792`), 1.5b (`0x5ecb9`) and UO (`0x6a819`): the
+event's place is `vec3_origin`, not the victim's, on all three.
 
 So:
 

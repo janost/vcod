@@ -1173,6 +1173,13 @@ Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
     item (`G_SetOrigin`, the angles turned onto the face with the weapon's
     90 of roll, 0x810773a, the ground entity); otherwise, or in
     `CONTENTS_NODROP`, it frees it.
+- A flying item is linked on each frame (`SV_LinkEntity` 0x809c63a, called at
+  0x810812b), as on 1.1. But none deleted in the air comes back on the wire:
+  `Scr_Delete` (0x8111ea2) calls `G_FreeEntity` itself (0x8111f0a), which
+  unlinks the item (0x809c596, called at 0x811ee88) and clears its whole
+  record, touch and use included (`memset` of 0x230 bytes, 0x811ef1c). CoD1
+  frees it 100 ms later (cod11-gsc-object-model.md 14). VERIFIED (the
+  instructions).
 - vcod: `game::item::run_ahead`, the step CoD2 and CoD4 share. CoD2
   stores the lerp's end, the slide's `1 - dot` and the move before the
   times 20; 1.7 keeps them on the stack (cod4-combat.md 6.1).

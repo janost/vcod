@@ -2510,6 +2510,9 @@ impl GameHost {
         let registered = self.profile.weapons == WeaponNumbering::Registered;
         match classname.strip_prefix("weapon_").filter(|_| registered) {
             Some(name) => self.weapon_index(name),
+            // An empty name equals the first `radiantName` no file gives (1.1d 0x6163c).
+            None if classname.is_empty() && !registered => (1..self.weapons.defs().len())
+                .find(|&i| (self.weapons.get(i)).is_some_and(|d| d.radiant_name.is_empty())),
             None => crate::items::classname_index(&self.weapons, classname),
         }
     }
