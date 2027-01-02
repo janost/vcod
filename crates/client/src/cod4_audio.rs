@@ -1617,8 +1617,9 @@ mod tests {
         );
         assert_eq!(second, ["breathin", "heartbeat", "breathgasp"], "held out");
         let ms: Vec<i32> = sounds.iter().map(|h| h.0).collect();
+        // His clock slews to the server's, up to a server frame off the rig's.
         assert!(
-            (7500..7600).contains(&ms[5]),
+            (7450..7600).contains(&ms[5]),
             "the server's hold time: {ms:?}"
         );
         let at = |ms: i32| volumes.iter().find(|v| v.0 >= ms).unwrap().1;

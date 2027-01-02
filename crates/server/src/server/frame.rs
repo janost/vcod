@@ -49,10 +49,11 @@ impl Server {
         c.sim = Some(sim);
         // The entering cmd is not simulated. Its clock is held as every cmd's
         // is; with none, one frame back, so that the first dt is 50 ms.
-        c.last_processed_st = entering.map_or(self.core.sv_time_ms.wrapping_sub(FRAME_MS), |c| {
-            crate::game::hold_cmd_time(c.server_time, self.core.sv_time_ms)
-        });
-        c.last_usercmd_st = entering.map_or(c.last_processed_st, |c| c.server_time);
+        c.level.last_processed_st = entering
+            .map_or(self.core.sv_time_ms.wrapping_sub(FRAME_MS), |c| {
+                crate::game::hold_cmd_time(c.server_time, self.core.sv_time_ms)
+            });
+        c.level.last_usercmd_st = entering.map_or(c.level.last_processed_st, |c| c.server_time);
         log::info!("client {slot} {:?} begin (spectator)", c.name);
         // `ClientBegin` releases the connect callback's `waittill("begin")`: queued, so
         // that it is drained after the `Connect` that armed the wait.
@@ -479,7 +480,7 @@ mod tests {
         sim.ps.weapon = frag as u8;
         sim.ps.ammoclip[def.clip_index] = 1;
         sim.ps.ammo[def.ammo_index] = 0;
-        let st = c.last_processed_st;
+        let st = c.level.last_processed_st;
         Some((sv, st, frag))
     }
 
@@ -507,6 +508,7 @@ mod tests {
             sv.core.clients[0]
                 .as_mut()
                 .unwrap()
+                .level
                 .pending
                 .push(cmd.into());
             // The frame's clock keeps up with the cmds, which `replay_moves`
@@ -539,6 +541,7 @@ mod tests {
             sv.core.clients[0]
                 .as_mut()
                 .unwrap()
+                .level
                 .pending
                 .push(cmd.into());
             sv.tick(now);
@@ -557,8 +560,8 @@ mod tests {
             ..release
         };
         let c = sv.core.clients[0].as_mut().unwrap();
-        c.pending.push(release.into());
-        c.pending.push(run.into());
+        c.level.pending.push(release.into());
+        c.level.pending.push(run.into());
         sv.tick(now);
         let ran = sv.core.clients[0]
             .as_ref()
@@ -621,6 +624,7 @@ mod tests {
             sv.core.clients[0]
                 .as_mut()
                 .unwrap()
+                .level
                 .pending
                 .push(cook(i).into());
             sv.replay_moves();
@@ -641,6 +645,7 @@ mod tests {
         sv.core.clients[0]
             .as_mut()
             .unwrap()
+            .level
             .pending
             .push(cook(i).into());
         sv.replay_moves();
@@ -710,11 +715,11 @@ mod tests {
             for i in 1..=40 {
                 let c = sv.core.clients[0].as_mut().unwrap();
                 let cmd = UserCmd {
-                    server_time: c.last_processed_st + 50,
+                    server_time: c.level.last_processed_st + 50,
                     wbuttons,
                     ..NULL_USERCMD
                 };
-                c.pending.push(cmd.into());
+                c.level.pending.push(cmd.into());
                 if i == 40 {
                     let rt = sv.game.module.script.as_mut().unwrap();
                     let victim = rt.client_entity(0).unwrap();
@@ -753,7 +758,7 @@ mod tests {
                 ..NULL_USERCMD
             };
             let c = sv.core.clients[0].as_mut().unwrap();
-            c.pending.push(cook.into());
+            c.level.pending.push(cook.into());
             sv.replay_moves();
             let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();
             sim.ps.grenade_time_left_ms
@@ -810,6 +815,7 @@ mod tests {
         sv.core.clients[0]
             .as_mut()
             .unwrap()
+            .level
             .pending
             .push(cmd.into());
         sv.replay_moves();
@@ -883,6 +889,7 @@ mod tests {
             sv.core.clients[0]
                 .as_mut()
                 .unwrap()
+                .level
                 .pending
                 .push(cmd.into());
             sv.tick(now);
@@ -958,12 +965,12 @@ mod tests {
         }
         // One cmd long enough for the colt's putaway to end inside it.
         let cmd = UserCmd {
-            server_time: c.last_processed_st + 1000,
+            server_time: c.level.last_processed_st + 1000,
             weapon: thompson as u8,
             buttons: BUTTON_USE,
             ..NULL_USERCMD
         };
-        c.pending.push(cmd.into());
+        c.level.pending.push(cmd.into());
         sv.core.sv_time_ms = cmd.server_time;
         sv.replay_moves();
         let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();
@@ -1015,14 +1022,14 @@ mod tests {
         sv.tick(now + Duration::from_millis(50));
         let c = sv.core.clients[0].as_mut().unwrap();
         assert_eq!(c.sim.as_ref().unwrap().ps.speed, 250.0);
-        let st = c.last_processed_st;
+        let st = c.level.last_processed_st;
         for i in 1..=20 {
             let cmd = UserCmd {
                 server_time: st + 50 * i,
                 forward: 127,
                 ..NULL_USERCMD
             };
-            c.pending.push(cmd.into());
+            c.level.pending.push(cmd.into());
         }
         sv.replay_moves();
         let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();
@@ -1077,11 +1084,11 @@ mod tests {
                 ticks += 1;
                 let c = sv.core.clients[0].as_mut().unwrap();
                 let cmd = UserCmd {
-                    server_time: c.last_processed_st + 50,
+                    server_time: c.level.last_processed_st + 50,
                     forward: 127,
                     ..NULL_USERCMD
                 };
-                c.pending.push(cmd.into());
+                c.level.pending.push(cmd.into());
                 sv.tick(now + Duration::from_millis(50 * ticks));
             }
             let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();
@@ -1107,7 +1114,7 @@ mod tests {
             let now = Instant::now();
             let mut sv = playing_on_a_floor(now);
             sv.tick(now + Duration::from_millis(50));
-            let st = sv.core.clients[0].as_ref().unwrap().last_processed_st;
+            let st = sv.core.clients[0].as_ref().unwrap().level.last_processed_st;
             let start = sv.core.clients[0]
                 .as_ref()
                 .unwrap()
@@ -1126,12 +1133,12 @@ mod tests {
                         forward: 127,
                         ..NULL_USERCMD
                     };
-                    c.pending.push(cmd.into());
+                    c.level.pending.push(cmd.into());
                 }
                 sv.tick(now + Duration::from_millis(50 + 50 * tick as u64));
                 let c = sv.core.clients[0].as_ref().unwrap();
                 assert_eq!(
-                    c.last_processed_st, newest,
+                    c.level.last_processed_st, newest,
                     "{per_tick} a tick, tick {tick}"
                 );
             }
@@ -1160,10 +1167,10 @@ mod tests {
                 .cvars
                 .set("g_gravity", gravity);
             sv.tick(now + Duration::from_millis(50));
-            let st = sv.core.clients[0].as_ref().unwrap().last_processed_st;
+            let st = sv.core.clients[0].as_ref().unwrap().level.last_processed_st;
             let mut top = 0.0f32;
             for i in 1..=60 {
-                sv.core.clients[0].as_mut().unwrap().pending.push(
+                sv.core.clients[0].as_mut().unwrap().level.pending.push(
                     UserCmd {
                         server_time: st + 50 * i,
                         up: if i == 1 { 127 } else { 0 },
@@ -1233,7 +1240,7 @@ mod tests {
         sim.ps.weapon = carbine as u8;
         sim.ps.ammoclip[def.clip_index] = def.clip_size as _;
         sim.ps.ammo[def.ammo_index] = 10;
-        let st = c.last_processed_st;
+        let st = c.level.last_processed_st;
         for (i, buttons) in [0, BUTTON_ATTACK].into_iter().enumerate() {
             let cmd = UserCmd {
                 server_time: st + 50 * (i as i32 + 1),
@@ -1241,7 +1248,7 @@ mod tests {
                 buttons,
                 ..NULL_USERCMD
             };
-            c.pending.push(cmd.into());
+            c.level.pending.push(cmd.into());
         }
         sv.replay_moves();
         let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();

@@ -62,7 +62,6 @@ impl Cod4Server {
             };
             c.state = State::Connected;
             c.extra.stat_packets = 0;
-            c.pure = None;
             let (name, guid, bot) = (c.link.raw_name().to_string(), c.extra.guid.clone(), c.bot);
             let spot = self.game.spot;
             if let Some(level) = self.game.level.as_mut() {

@@ -1110,8 +1110,10 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   (0x8172857) and copies the packet's first cmd (eight words from the
   cmds at `ebp-0x430`) over the client's +0x20e68 (0x817288e..0x81728a2)
   before 0x80a7700 (`ClientBegin`, 0x81728ad); its loop then skips each
-  cmd at or before +0x20e68 (`jle` at 0x817281f, section 14). VERIFIED
-  (the instructions and the string). That +0x20e68 is `lastUsercmd` is
+  cmd at or before +0x20e68 (`jle` at 0x817281f, section 14). On the way it
+  stores -1 at +8 (0x817287c) and `svs.time` at +0x21464 (0x8172888),
+  `nextSnapshotTime` (cod4-server-frame.md 4), so his first snapshot is due
+  at once. VERIFIED (the instructions and the string). That +0x20e68 is `lastUsercmd` is
   INFERRED (Q3's `SV_ClientEnterWorld(cl, &cmds[0])`).
 - **Who else writes it.** The listing names +0x20e68 five times:
   `SV_ClientThink` (0x816deca) copies each cmd it takes (0x816deec), the
@@ -1193,7 +1195,7 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   0x780 reach, so a base held still for long enough is refused even
   inside the 28 messages. VERIFIED (the instructions above). vcod:
   `engine::conn::write_snapshot` makes the state and age tests and
-  `Conn::gamestate_message`'s. vcod's frames keep their own lists, so it
+  `SentGamestate::message`'s. vcod's frames keep their own lists, so it
   has no server ring to test. INFERRED (the code). The sweep's refusals
   were such a held base: cod4-map-sweep.md 7.
 

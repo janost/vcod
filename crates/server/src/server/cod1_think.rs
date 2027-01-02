@@ -161,7 +161,7 @@ impl Cod1Module {
             };
             if c.sim.is_none() {
                 // A primed client's menu answer still reaches the game.
-                for (_, command) in c.commands_at.drain(..) {
+                for (_, command) in c.level.commands_at.drain(..) {
                     if let PacketCommand::MenuResponse(menu, response) = command
                         && let Some(rt) = self.script.as_mut()
                     {
@@ -170,8 +170,8 @@ impl Cod1Module {
                 }
                 continue;
             }
-            let kill = c.commands_at.front().map(|(p, _)| (*p, false));
-            let cmd = c.pending.first().map(|q| (q.packet, true));
+            let kill = c.level.commands_at.front().map(|(p, _)| (*p, false));
+            let cmd = c.level.pending.first().map(|q| (q.packet, true));
             if let Some(item) = kill.into_iter().chain(cmd).min()
                 && next.is_none_or(|(p, is_cmd, _)| item < (p, is_cmd))
             {
@@ -186,6 +186,7 @@ impl Cod1Module {
         let (_, command) = eng.clients[slot]
             .as_mut()
             .unwrap()
+            .level
             .commands_at
             .pop_front()
             .unwrap();
@@ -215,8 +216,8 @@ impl Cod1Module {
         if self.inactive(eng, slot, &cmd) {
             // A zombie's later packets run nothing.
             let c = eng.clients[slot].as_mut().unwrap();
-            c.pending.clear();
-            c.commands_at.clear();
+            c.level.pending.clear();
+            c.level.commands_at.clear();
             tick.inactive.push(slot);
             return;
         }
@@ -491,7 +492,7 @@ impl Cod1Module {
             let sim = c.sim.as_ref().unwrap();
             // The ammo among it is what the item pass reads; the pass
             // itself moves the host's copy as it grabs.
-            mirror_for_callback(rt, sim, proto, t.slot, c.last_processed_st);
+            mirror_for_callback(rt, sim, proto, t.slot, c.level.last_processed_st);
             // `r.currentOrigin` is the snapped `s.pos.trBase` through
             // `ClientEvents` and `G_TouchTriggers` (combat doc 2.1, 5.5).
             rt.set_client_origin(t.slot, glam::Vec3::from(t.origin).trunc().into());
@@ -590,7 +591,7 @@ impl Cod1Module {
         }
         let st = eng.clients[slot]
             .as_ref()
-            .map_or(0, |c| c.last_processed_st);
+            .map_or(0, |c| c.level.last_processed_st);
         let mut landed = died;
         if let (Some(rt), Some(sim)) = (
             self.script.as_mut(),
@@ -623,7 +624,7 @@ impl Cod1Module {
             for (slot, c) in eng.clients.iter().enumerate() {
                 let sim = c
                     .as_ref()
-                    .and_then(|c| Some((c.sim.as_ref()?, c.last_processed_st)));
+                    .and_then(|c| Some((c.sim.as_ref()?, c.level.last_processed_st)));
                 let mirror = &mut rt.host.clients[slot];
                 mirror.entity_state = sim.map(|(s, st)| s.to_entity(proto, slot, st));
                 // Both kill paths run later in this tick and read it.
@@ -737,8 +738,10 @@ impl Cod1Module {
         let Some(c) = eng.clients[slot].as_mut() else {
             return;
         };
-        let st = c.last_processed_st;
-        let Some(sim) = c.sim.as_mut() else { return };
+        let st = c.level.last_processed_st;
+        let Some(sim) = c.sim.as_mut() else {
+            return;
+        };
         let Some(prepared) = prepare(rt, sim) else {
             return;
         };
@@ -781,8 +784,10 @@ impl Cod1Module {
             let Some(c) = eng.clients[slot].as_mut() else {
                 continue;
             };
-            let st = c.last_processed_st;
-            let Some(sim) = c.sim.as_mut() else { continue };
+            let st = c.level.last_processed_st;
+            let Some(sim) = c.sim.as_mut() else {
+                continue;
+            };
             apply_callback_ops(
                 rt,
                 sim,
@@ -1284,25 +1289,25 @@ fn take_cmd(
     if m.processed >= MAX_CMDS_PER_TICK && !tick.capped[slot] {
         // vcod's own bound: only the newest cmd runs on, and its chop covers
         // the dropped span once.
-        c.pending.drain(..c.pending.len() - 1);
+        c.level.pending.drain(..c.level.pending.len() - 1);
         tick.capped[slot] = true;
         return None;
     }
-    let mut cmd = c.pending.remove(0).cmd;
+    let mut cmd = c.level.pending.remove(0).cmd;
     crate::tick_trace::step!(
         "ClientThink slot {slot} packet {packet} cmd {}",
         cmd.server_time
     );
-    let fresh = cmd.server_time > c.last_usercmd_st;
+    let fresh = cmd.server_time > c.level.last_usercmd_st;
     if fresh {
-        c.last_usercmd_st = cmd.server_time;
+        c.level.last_usercmd_st = cmd.server_time;
     }
     // Held within 1000 ms behind and 200 ms ahead of the last frame's
     // `level.time` (player-clip doc 8.12).
     cmd.server_time = crate::game::hold_cmd_time(cmd.server_time, tick.level_ms);
     // Stale cmds (dt <= 0) are skipped whole; a long one is chopped
     // rather than clamped away.
-    let dt_ms = cmd.server_time.wrapping_sub(c.last_processed_st);
+    let dt_ms = cmd.server_time.wrapping_sub(c.level.last_processed_st);
     if dt_ms <= 0 {
         if let Some(sim) = c.sim.as_mut().filter(|_| fresh) {
             sim.stale_cmd(&cmd);
@@ -1363,7 +1368,7 @@ fn pmove(
     };
     // A hitching client's gap is simulated, not discarded: see
     // `cmd::chop`.
-    vcod_common::pmove::cmd::chop(c.last_processed_st, cmd, |step, dt| {
+    vcod_common::pmove::cmd::chop(c.level.last_processed_st, cmd, |step, dt| {
         let events = sim.step(
             step,
             dt,
@@ -1466,7 +1471,7 @@ fn end_move(
     // `ClientThink_real`'s `BG_PlayerStateToEntityState`, past the
     // move and ahead of the use key.
     sim.write_entity();
-    c.last_processed_st = cmd.server_time;
+    c.level.last_processed_st = cmd.server_time;
     m.first_cmd_st.get_or_insert(cmd.server_time);
     m.last_cmd_st = Some(cmd.server_time);
     m.last_buttons = Some(cmd.buttons);
