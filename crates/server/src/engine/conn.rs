@@ -30,11 +30,13 @@ pub trait ConnGame:
     /// The game's half of a slot.
     type Extra;
 
-    /// An engine dvar's value.
-    fn cvar<'a>(e: &'a Engine<Self>, name: &str) -> &'a str;
     /// The one dvar table, the level's while one runs.
-    fn dvars(e: &Engine<Self>) -> &Cvars;
-    fn dvars_mut(e: &mut Engine<Self>) -> &mut Cvars;
+    fn dvars(&self) -> &Cvars;
+    fn dvars_mut(&mut self) -> &mut Cvars;
+    /// `SV_MasterHeartbeat`'s text.
+    const HEARTBEAT_GAME: &'static str;
+    /// Whether an `SVC_Status` goes to the masters too, each 600 s.
+    const PUSHES_STATUS: bool = false;
     /// Configstring 1, which is what the console's `systeminfo` prints but on CoD4.
     fn configstring_1(e: &Engine<Self>) -> String {
         Self::systeminfo(e)
@@ -348,7 +350,7 @@ pub fn write_pending_commands<G: ConnGame>(w: &mut MsgWriter, c: &mut G::Client)
 impl<G: ConnGame> Engine<G> {
     /// An engine dvar as `atoi` reads it.
     pub(crate) fn int(&self, name: &str) -> i32 {
-        crate::game::builtins::cvar::atoi(G::cvar(self, name))
+        crate::game::builtins::cvar::atoi(self.game.dvars().get(name))
     }
 
     /// The slots past `sv_privateClients`.
@@ -759,7 +761,7 @@ impl<G: ConnGame> Engine<G> {
     /// cod4-handshake.md 14.5), unless refused ([`Cvars::dvar_refusal`]), as a file root
     /// ([`crate::cvars::FILE_ROOTS`]) always is. A latched value waits for the next load.
     pub(crate) fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) {
-        if let Some(msg) = G::dvars(self).dvar_refusal(name, value) {
+        if let Some(msg) = self.game.dvars().dvar_refusal(name, value) {
             out.print(&msg);
             return;
         }
@@ -767,7 +769,7 @@ impl<G: ConnGame> Engine<G> {
             out.print(&format!("{name} is write protected.\n"));
             return;
         }
-        match G::dvars_mut(self).dvar_latch(name, value) {
+        match self.game.dvars_mut().dvar_latch(name, value) {
             Some(msg) => out.print(&msg.unwrap_or_default()),
             None => G::set_dvar(self, name, value),
         }
@@ -784,7 +786,7 @@ impl<G: ConnGame> Engine<G> {
             .rposition(|c| c.as_ref().is_some_and(&held))
             .map_or(1, |i| i + 1);
         let atoi = vcod_common::text::atoi;
-        let dvars = G::dvars_mut(self);
+        let dvars = self.game.dvars_mut();
         let old = atoi(dvars.get("sv_maxclients"));
         dvars.apply_latched_of(&["sv_maxclients"]);
         dvars.clear_modified("sv_maxclients");
@@ -831,10 +833,10 @@ impl<G: ConnGame> Engine<G> {
         };
         set_on(&mut i, "minPing", self.int("sv_minPing"));
         set_on(&mut i, "maxPing", self.int("sv_maxPing"));
-        i.set("game", G::cvar(self, "fs_game"));
+        i.set("game", self.game.dvars().get("fs_game"));
         set_on(&mut i, "sv_allowAnonymous", self.int("sv_allowAnonymous"));
         set_on(&mut i, "con_disabled", self.int("sv_disableClientConsole"));
-        if !G::cvar(self, "g_password").is_empty() {
+        if !self.game.dvars().get("g_password").is_empty() {
             i.set("pswrd", 1);
         }
         set_on(&mut i, "ff", self.int(G::FF_KC[0]));
@@ -852,7 +854,7 @@ impl<G: ConnGame> Engine<G> {
     pub(crate) fn svc_status(&mut self, challenge: &str) -> String {
         let mut info = G::serverinfo(self);
         info.set_value_for_key("challenge", challenge);
-        let password = !G::cvar(self, "g_password").is_empty();
+        let password = !self.game.dvars().get("g_password").is_empty();
         info.set_value_for_key("pswrd", u8::from(password));
         info.set_value_for_key("mod", u8::from(G::modded(self)));
         let mut text = format!("statusResponse\n{info}\n");
@@ -872,7 +874,7 @@ impl<G: ConnGame> Engine<G> {
     /// `rcon_password`, 1.1's 500 ms window, the log line, 1.7's refusals, the
     /// output back as `print` packets.
     pub(crate) fn remote_command(&mut self, from: SocketAddr, args: &[String], now: Instant) {
-        let password = G::cvar(self, "rcon_password").to_string();
+        let password = self.game.dvars().get("rcon_password").to_string();
         let mut out = Redirect::default();
         let verdict = self.core.rcon.check(&password, args, from.ip(), now);
         if let Some(line) = crate::rcon::log_line(&verdict, from, args) {
@@ -982,7 +984,7 @@ impl<G: ConnGame> Engine<G> {
                     return None;
                 }
                 // `strcmp`, so an empty one matches an empty one.
-                let start = if key("password") == G::cvar(self, "sv_privatePassword") {
+                let start = if key("password") == self.game.dvars().get("sv_privatePassword") {
                     0
                 } else {
                     self.public_slots().start

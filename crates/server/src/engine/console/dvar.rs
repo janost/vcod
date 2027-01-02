@@ -195,7 +195,7 @@ impl<G: ConnGame> Engine<G> {
         query: Option<String>,
         out: &mut Redirect,
     ) -> bool {
-        let Some((name, ..)) = G::dvars(self).lookup(&args[0]) else {
+        let Some((name, ..)) = self.game.dvars().lookup(&args[0]) else {
             return false;
         };
         match &args[1..] {
@@ -231,7 +231,9 @@ impl<G: ConnGame> Engine<G> {
                 return;
             }
         };
-        G::dvars_mut(self).register_domain(name, default, domain, 0);
+        self.game
+            .dvars_mut()
+            .register_domain(name, default, domain, 0);
     }
 
     /// `Cmd_Exec_f` (CoD2 0x806006a, CoD4 0x81121a2): the lines of a config
@@ -271,11 +273,11 @@ impl<G: ConnGame> Engine<G> {
     pub(crate) fn read_disk(&self, name: &str) -> Option<Vec<u8>> {
         let mut roots: Vec<&str> = ["fs_homepath", "fs_basepath"]
             .iter()
-            .map(|d| G::cvar(self, d))
+            .map(|d| self.game.dvars().get(d))
             .filter(|d| !d.is_empty())
             .collect();
         roots.dedup();
-        let games: Vec<&str> = match G::cvar(self, "fs_game") {
+        let games: Vec<&str> = match self.game.dvars().get("fs_game") {
             "" => vec!["main"],
             g => vec![g, "main"],
         };

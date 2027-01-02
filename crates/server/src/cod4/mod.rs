@@ -368,15 +368,13 @@ impl conn::ConnGame for Cod4Game {
     type Frame = (i32, Frame4);
     type Extra = Cod4Client;
 
-    fn cvar<'a>(e: &'a Cod4Server, name: &str) -> &'a str {
-        e.game.cvars().get(name)
+    fn dvars(&self) -> &crate::cvars::Cvars {
+        self.cvars()
     }
-    fn dvars(e: &Cod4Server) -> &crate::cvars::Cvars {
-        e.game.cvars()
+    fn dvars_mut(&mut self) -> &mut crate::cvars::Cvars {
+        self.cvars_mut()
     }
-    fn dvars_mut(e: &mut Cod4Server) -> &mut crate::cvars::Cvars {
-        e.game.cvars_mut()
-    }
+    const HEARTBEAT_GAME: &'static str = "COD-4";
     /// `\fs_game\\` last with `fs_game` empty (0x817417b; VERIFIED live on
     /// all four captures).
     fn configstring_1(e: &Cod4Server) -> String {
@@ -892,25 +890,6 @@ impl Cod4Server {
         // Sorted with the rest (VERIFIED live, cod4-fastfile.md 13).
         pairs.push(("fs_game", live.get("fs_game").to_string()));
         Info::from_pairs_sorted(pairs).to_string()
-    }
-
-    /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only, every 180 s
-    /// (cod4-server-frame.md 5), to `sv_master1..5`, with `master.cod.pm` while
-    /// `sv_master1` is empty. `flatline` is `SV_Shutdown`'s, past the timer (0x817847a).
-    fn heartbeat(&mut self, flatline: bool) {
-        let cvars = self.game.cvars();
-        self.core
-            .masters
-            .sync_cvars(vcod_common::net::master::COD4_MASTER.host, |n| cvars.get(n));
-        let dedicated = self.int("dedicated");
-        let (masters, now) = (&mut self.core.masters, self.core.sv_time_ms);
-        let beats = if flatline {
-            masters.shutdown(dedicated, now)
-        } else {
-            let text = crate::master::HEARTBEAT_GAME_COD4;
-            masters.heartbeat(dedicated, now, text, self.core.resolver)
-        };
-        self.core.outbox.extend(beats);
     }
 
     /// A netchan packet: its slot by address and qport, the netchan, then

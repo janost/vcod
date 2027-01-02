@@ -343,15 +343,14 @@ impl conn::ConnGame for Cod2Game {
     type Frame = (i32, Frame2);
     type Extra = Cod2Client;
 
-    fn cvar<'a>(e: &'a Cod2Server, name: &str) -> &'a str {
-        e.game.cvars().get(name)
+    fn dvars(&self) -> &crate::cvars::Cvars {
+        self.cvars()
     }
-    fn dvars(e: &Cod2Server) -> &crate::cvars::Cvars {
-        e.game.cvars()
+    fn dvars_mut(&mut self) -> &mut crate::cvars::Cvars {
+        self.cvars_mut()
     }
-    fn dvars_mut(e: &mut Cod2Server) -> &mut crate::cvars::Cvars {
-        e.game.cvars_mut()
-    }
+    const HEARTBEAT_GAME: &'static str = "COD-2";
+    const PUSHES_STATUS: bool = true;
     /// None on a bare server.
     fn mirror_writes(e: &Cod2Server) -> Result<Vec<(usize, String)>, &'static str> {
         match &e.game.level {
@@ -697,33 +696,6 @@ impl Cod2Server {
         match self.game.game_seed {
             Some(s) => s,
             None => self.rand() as u32,
-        }
-    }
-
-    /// `SV_MasterHeartbeat(text)` at `dedicated 2`; the flatline ignores
-    /// the timer.
-    fn heartbeat(&mut self, flatline: bool) {
-        let dedicated = self.int("dedicated");
-        let cvars = self.game.cvars();
-        self.core
-            .masters
-            .sync_cvars(vcod_common::net::master::COD2_MASTER.host, |n| cvars.get(n));
-        let beats = if flatline {
-            self.core.masters.shutdown(dedicated, self.core.sv_time_ms)
-        } else {
-            self.core.masters.heartbeat(
-                dedicated,
-                self.core.sv_time_ms,
-                crate::master::HEARTBEAT_GAME_COD2,
-                self.core.resolver,
-            )
-        };
-        self.core.outbox.extend(beats);
-        if !flatline {
-            let argv1 = self.core.argv1.clone();
-            for to in self.core.masters.status(dedicated, self.core.sv_time_ms) {
-                crate::engine::answer_status(self, to, crate::engine::StatusQuery::Status, &argv1);
-            }
         }
     }
 
