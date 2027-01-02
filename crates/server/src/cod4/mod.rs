@@ -33,7 +33,7 @@ use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::connectionless::Info;
 use vcod_common::net::netchan::{NetchanParams, ServerNetchan};
 use vcod_common::pk3::GameDir;
-use vcod_common::text::latin1_bytes;
+use vcod_common::text::{latin1, latin1_bytes};
 
 use crate::engine::{conn, link};
 
@@ -90,7 +90,7 @@ pub struct Cod4Client {
     /// 0..=8); see [`Cod4Server::transmit`].
     stall_exp: u32,
     /// `SV_ClientCommand`'s flood count (slot +0x21458): game commands
-    /// still let through inside the 800 ms window ([`flood_check`]).
+    /// still let through inside the 800 ms window (`flood_ok`).
     flood_count: i32,
 }
 
@@ -388,6 +388,39 @@ impl conn::ConnGame for Cod4Game {
         ignorable(text)
     }
     const DONEDL_CLOSES: bool = true;
+    fn keyed_iwds(e: &Cod4Server) -> &[i32] {
+        &e.game.iwds.keyed
+    }
+    /// Never the LAN rate: `SV_UserinfoChanged` gives it only below `dedicated 2` (0x817038f),
+    /// which cod4_lnxded never is (cod4-handshake.md 15).
+    fn rates(_: &Cod4Server, userinfo: &str, _: bool) -> (link::Rates, bool) {
+        let rates = link::Rates::of(userinfo, false, 1);
+        (rates, voice::wants_voice(userinfo))
+    }
+    fn flood_exempt(text: &str, _: &[String]) -> bool {
+        [&b"team "[..], b"score", b"mr "]
+            .iter()
+            .any(|p| text.as_bytes().starts_with(p))
+    }
+    /// 0x8170c97..0x8170f97, cod4-handshake.md 16: each counted command, refused or not, opens a
+    /// new 800 ms window.
+    fn flood_ok(c: &mut Client, protect: i32, svs: i32, exempt: bool) -> bool {
+        if protect == 0 || c.state != State::Active || exempt {
+            return true;
+        }
+        let open = svs >= c.link.next_reliable_ms;
+        let ok = c.extra.flood_count != 0 || open;
+        c.extra.flood_count = if open {
+            protect.saturating_sub(1)
+        } else {
+            (c.extra.flood_count - 1).max(0)
+        };
+        c.link.next_reliable_ms = svs.wrapping_add(crate::engine::commands::FLOOD_WINDOW_MS);
+        ok
+    }
+    fn game_command(e: &mut Cod4Server, slot: usize, args: &[String], text: &str) {
+        e.game_command(slot, args, text);
+    }
     /// The configstrings by the default rule.
     fn write_gamestate(e: &Cod4Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
         let gs = Gamestate::from_table(
@@ -997,7 +1030,7 @@ impl Cod4Server {
             // acknowledged past the last one (VERIFIED live).
             for op in ops {
                 if let ClOp::Command { sequence, text } = op
-                    && !self.client_command(slot, sequence, &text, true)
+                    && !self.client_command(slot, sequence, latin1(&text), true)
                 {
                     return;
                 }
@@ -1010,7 +1043,7 @@ impl Cod4Server {
         for op in ops {
             match op {
                 ClOp::Command { sequence, text } => {
-                    if !self.client_command(slot, sequence, &text, false) {
+                    if !self.client_command(slot, sequence, latin1(&text), false) {
                         return;
                     }
                 }
@@ -1028,80 +1061,6 @@ impl Cod4Server {
                 ClOp::Eof => return,
             }
         }
-    }
-
-    /// One `clc_clientCommand`; false when the client was dropped. One from the
-    /// last level (`from_old`) runs only `disconnect` and `userinfo` (Q3's
-    /// rule, not measured).
-    fn client_command(&mut self, slot: usize, seq: i32, text: &[u8], from_old: bool) -> bool {
-        let text: String = text.iter().map(|&b| char::from(b)).collect();
-        match self.take_client_command(slot, seq, &text) {
-            conn::CommandSeq::Old => return true,
-            conn::CommandSeq::Lost => return false,
-            conn::CommandSeq::Next => {}
-        }
-        let floodprotect = self.int("sv_floodprotect");
-        let svs = self.core.sv_time_ms;
-        let c = self.core.clients[slot].as_mut().unwrap();
-        log::debug!("cod4: client {slot} command {seq} {text:?}");
-        let game_ok = flood_check(c, floodprotect, svs, &text) && !from_old;
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
-        match args.first().map(String::as_str) {
-            Some(c) if from_old && c != "disconnect" && c != "userinfo" => {}
-            Some("cp") => {
-                let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-                let ok = vcod_cod4::net::pure::verify_cp(
-                    &argv,
-                    &self.game.iwds.keyed,
-                    self.core.checksum_feed,
-                );
-                log::debug!("cod4: client {slot} cp {}", if ok { "ok" } else { "bad" });
-                c.pure = Some(ok);
-            }
-            Some("disconnect") => {
-                self.drop_client(slot, "EXE_DISCONNECTED");
-                return false;
-            }
-            Some("vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl") => {
-                self.download_command(slot, &args);
-            }
-            Some(m @ ("muteplayer" | "unmuteplayer")) => {
-                let mute = m == "muteplayer";
-                c.voice
-                    .mute_command(args.get(1).map_or("", String::as_str), mute);
-            }
-            // `SV_UpdateUserinfo_f` (0x8170536): the engine's copy, then
-            // `ClientUserinfoChanged` (0x80a8068) for the game's name.
-            Some("userinfo") => {
-                c.set_userinfo(args.get(1).map_or("", String::as_str));
-                // Never the LAN rate: `SV_UserinfoChanged` gives it only below `dedicated
-                // 2` (0x817038f), which cod4_lnxded never is (cod4-handshake.md 15).
-                c.rates = link::Rates::of(&c.link.userinfo, false, 1);
-                c.voice.send = voice::wants_voice(&c.link.userinfo);
-                if let Some(level) = self.game.level.as_mut() {
-                    level.rt.host.clients[slot].addr = Some(c.link.addr.ip());
-                    level.rt.userinfo_changed(slot, c.link.raw_name());
-                }
-            }
-            Some(cmd) => {
-                // vcod's limits, a loading client's window included.
-                let loading = c.state != State::Active && floodprotect != 0 && !flood_exempt(&text);
-                let limits = &mut c.link.game_commands;
-                let ok = game_ok
-                    && (c.bot
-                        || (!loading || limits.take_loading(svs, floodprotect))
-                            && limits.take(svs, cmd.eq_ignore_ascii_case("score")));
-                if ok {
-                    self.game_command(slot, &args, &text);
-                } else {
-                    log::debug!("client text ignored for {slot}: {text}");
-                }
-            }
-            None => {}
-        }
-        self.core.clients[slot]
-            .as_ref()
-            .is_some_and(|c| c.state != State::Zombie)
     }
 
     /// `ClientCommand` for what the engine leaves to the game: `mr <serverId>
@@ -1483,12 +1442,13 @@ impl Cod4Server {
         // `Sys_IsLANAddress` with the subnet table (0x81d59c8); only the
         // challenge takes the subnet-blind test (cod4-handshake.md 15).
         let lan = link::Lan::Cod2.is_lan(from.ip());
+        let (rates, voice) = <Cod4Game as conn::ConnGame>::rates(self, userinfo, lan);
         self.core.clients[slot] = Some(Client::connected(
             link,
             svs,
-            link::Rates::of(userinfo, false, 1),
+            rates,
             lan,
-            voice::client_voice(userinfo),
+            crate::voice::ClientVoice::new(voice),
             Cod4Client {
                 command_time: svs,
                 predicted: ([0.0; 3], 0),
@@ -1738,30 +1698,6 @@ fn pure_lists_in(main: &Path, feed: i32, out: &mut Iwds) -> anyhow::Result<()> {
         out.names.push(n.trim_end_matches(".iwd").to_string());
     }
     Ok(())
-}
-
-/// The commands [`flood_check`] never counts.
-fn flood_exempt(text: &str) -> bool {
-    [&b"team "[..], b"score", b"mr "]
-        .iter()
-        .any(|p| text.as_bytes().starts_with(p))
-}
-
-/// `SV_ClientCommand`'s flood rule (0x8170c97..0x8170f97, cod4-handshake.md 16): whether
-/// `text` may reach the game. `team `, `score` and `mr ` never count; each counted command,
-/// refused or not, opens a new 800 ms window. The engine's own run either way.
-fn flood_check(c: &mut Client, floodprotect: i32, svs: i32, text: &str) -> bool {
-    if floodprotect == 0 || c.state != State::Active || flood_exempt(text) {
-        return true;
-    }
-    let ok = c.extra.flood_count != 0 || svs >= c.link.next_reliable_ms;
-    c.extra.flood_count = if svs >= c.link.next_reliable_ms {
-        floodprotect.saturating_sub(1)
-    } else {
-        (c.extra.flood_count - 1).max(0)
-    };
-    c.link.next_reliable_ms = svs.wrapping_add(crate::engine::commands::FLOOD_WINDOW_MS);
-    ok
 }
 
 #[cfg(test)]

@@ -531,7 +531,7 @@ impl BotWorld for Cod2Server {
         else {
             return;
         };
-        self.client_command(slot, seq, text);
+        self.client_command(slot, seq, text, false);
     }
 
     /// Off the table `openMenu` precached into, as it looks menus up.
@@ -824,7 +824,7 @@ mod tests {
             .link
             .last_client_command
             + 1;
-        assert!(sv.client_command(human, seq, "callvote typemap tdm mp_toujane".into()));
+        assert!(sv.client_command(human, seq, "callvote typemap tdm mp_toujane".into(), false));
         frames(&mut sv, 2);
         let c = sv.core.clients[human].as_ref().unwrap();
         let sent: Vec<&str> = (from + 1..=c.link.netchan.reliable_sequence)

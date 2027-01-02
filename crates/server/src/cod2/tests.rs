@@ -1318,7 +1318,7 @@ fn a_cod2_command_flood_runs_a_command_a_frame() {
                 .link
                 .last_client_command
                 + 1;
-            assert!(sv.client_command(0, seq, text.into()));
+            assert!(sv.client_command(0, seq, text.into(), false));
         }
     };
     let built = crate::game::scoreboard::built;
@@ -1540,7 +1540,7 @@ fn a_cod2_spent_string_budget_stays_with_its_address() {
     let mr = |sv: &mut Cod2Server, text: &str| {
         let c = sv.core.clients[0].as_ref().unwrap();
         let (seq, sid) = (c.link.last_client_command + 1, sv.game.server_id);
-        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}")));
+        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}"), false));
         let level = sv.game.level.as_ref().unwrap();
         level.rt.interned_for_test(text)
     };

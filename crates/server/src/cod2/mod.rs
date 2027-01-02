@@ -364,6 +364,32 @@ impl conn::ConnGame for Cod2Game {
     fn takes_commands(c: &Client) -> bool {
         !c.extra.test
     }
+    fn keyed_iwds(e: &Cod2Server) -> &[i32] {
+        &e.game.iwds.keyed
+    }
+    fn rates(e: &Cod2Server, userinfo: &str, lan: bool) -> (link::Rates, bool) {
+        let rates = link::Rates::of(userinfo, lan, e.int("dedicated"));
+        (rates, crate::voice::wants(userinfo, rates.rate))
+    }
+    fn flood_exempt(text: &str, args: &[String]) -> bool {
+        args.is_empty()
+            || ["team ", "score ", "mr "].iter().any(|p| {
+                let head = text.as_bytes().get(..p.len());
+                head.is_some_and(|h| h.eq_ignore_ascii_case(p.as_bytes()))
+            })
+    }
+    /// 0x8090bac: inside 800 ms of the last one no command reaches the game, and each pushes the
+    /// window on.
+    fn flood_ok(c: &mut Client, protect: i32, svs: i32, exempt: bool) -> bool {
+        let held = c.state == State::Active && protect != 0 && svs < c.link.next_reliable_ms;
+        if !exempt {
+            c.link.next_reliable_ms = svs + crate::engine::commands::FLOOD_WINDOW_MS;
+        }
+        exempt || !held
+    }
+    fn game_command(e: &mut Cod2Server, slot: usize, args: &[String], text: &str) {
+        e.game_command(slot, args, text);
+    }
     fn write_gamestate(e: &Cod2Server, w: &mut MsgWriter, slot: usize, sequence: i32) {
         let strings = e.core.configstrings.iter().enumerate();
         let gs = Gamestate2 {
@@ -782,7 +808,7 @@ impl Cod2Server {
                 x if x == Clc::ClientCommand as i32 => {
                     let seq = r.read_long();
                     let text = latin1(&r.read_string_bytes());
-                    if !self.client_command(slot, seq, text) {
+                    if !self.client_command(slot, seq, text, false) {
                         return;
                     }
                 }
@@ -865,98 +891,6 @@ impl Cod2Server {
         match level.and_then(|l| l.cmd_source(slot)) {
             Some(source) => source.usercmd(),
             None => default_usercmd(&spectator_wire(&c.extra.ps, slot)),
-        }
-    }
-
-    /// One `clc_clientCommand`. False when the client was dropped.
-    fn client_command(&mut self, slot: usize, seq: i32, text: String) -> bool {
-        match self.take_client_command(slot, seq, &text) {
-            conn::CommandSeq::Old => return true,
-            conn::CommandSeq::Lost => return false,
-            conn::CommandSeq::Next => {}
-        }
-        log::debug!("cod2: client {slot} command {seq} {text:?}");
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
-        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
-        let Some(cmd) = args.first() else {
-            return true;
-        };
-        // `SV_ClientCommand`'s flood rule (0x8090bac): inside 800 ms of the last one a command
-        // other than `team `, `score ` and `mr ` reaches no game, and each pushes the window on.
-        let now = self.core.sv_time_ms;
-        let flood = self.game.cvars().get("sv_floodProtect") != "0";
-        let c = self.core.clients[slot].as_mut().unwrap();
-        let exempt = ["team ", "score ", "mr "].iter().any(|p| {
-            text.len() >= p.len() && text.as_bytes()[..p.len()].eq_ignore_ascii_case(p.as_bytes())
-        });
-        let game_ok =
-            !(c.state == State::Active && flood && now < c.link.next_reliable_ms && !exempt);
-        if !exempt {
-            c.link.next_reliable_ms = now + crate::engine::commands::FLOOD_WINDOW_MS;
-        }
-        // `SV_ExecuteClientCommand` (0x8090b14): the engine's `ucmds`
-        // (0x817d9e0), matched case for case, then the game's `ClientCommand`.
-        match cmd.as_str() {
-            "cp" => {
-                let argv: Vec<&str> = args.iter().map(String::as_str).collect();
-                let ok = vcod_cod2::net::pure::verify_cp(
-                    &argv,
-                    &self.game.iwds.keyed,
-                    self.core.checksum_feed,
-                );
-                log::debug!("cod2: client {slot} cp {}", if ok { "ok" } else { "bad" });
-                c.pure = Some(ok);
-            }
-            "disconnect" => {
-                self.drop_client(slot, "EXE_DISCONNECTED");
-                return false;
-            }
-            // `SV_UpdateUserinfo_f` (0x8090a04): the engine's copy, then
-            // `ClientUserinfoChanged` (0x80f8c5e) for the game's name.
-            "userinfo" => {
-                c.set_userinfo(args.get(1).map_or("", String::as_str));
-                self.userinfo_changed(slot);
-            }
-            "vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl" => {
-                self.download_command(slot, &args)
-            }
-            // `SV_MutePlayer_f` (0x8090a5a), `SV_UnmutePlayer_f` (0x8090aaa).
-            m @ ("muteplayer" | "unmuteplayer") => {
-                let arg = args.get(1).map_or("", String::as_str);
-                c.voice.mute_command(arg, m == "muteplayer");
-            }
-            _ => {
-                // vcod's limits, a loading client's window included.
-                let loading = c.state != State::Active && flood && !exempt;
-                let limits = &mut c.link.game_commands;
-                let ok = game_ok
-                    && (c.bot
-                        || (!loading || limits.take_loading(now, 1))
-                            && limits.take(now, cmd.eq_ignore_ascii_case("score")));
-                if ok {
-                    self.game_command(slot, &args, &text);
-                } else {
-                    log::debug!("cod2: client {slot}: text ignored: {cmd}");
-                }
-            }
-        }
-        self.core.clients[slot]
-            .as_ref()
-            .is_some_and(|c| c.state != State::Zombie)
-    }
-
-    /// `SV_UserinfoChanged` (0x80907cc): the rate, the snapshot interval,
-    /// `sendVoice` off the rate and `cl_voice`, the www flag, then the
-    /// game's `ClientUserinfoChanged`.
-    fn userinfo_changed(&mut self, slot: usize) {
-        let dedicated = self.int("dedicated");
-        if let Some(c) = self.core.clients[slot].as_mut() {
-            c.rates = link::Rates::of(&c.link.userinfo, c.lan, dedicated);
-            c.voice.send = crate::voice::wants(&c.link.userinfo, c.rates.rate);
-            if let Some(level) = self.game.level.as_mut() {
-                level.rt.host.clients[slot].addr = Some(c.link.addr.ip());
-                level.rt.userinfo_changed(slot, c.link.raw_name());
-            }
         }
     }
 
@@ -1447,7 +1381,7 @@ impl Cod2Server {
         ps.client_num = slot as u32;
         let svs = self.core.sv_time_ms;
         let lan = Lan::Cod2.is_lan(from.ip());
-        let rates = link::Rates::of(userinfo, lan, self.int("dedicated"));
+        let (rates, voice) = <Cod2Game as conn::ConnGame>::rates(self, userinfo, lan);
         let mut link = crate::engine::slot::Link::new(
             from,
             ServerNetchan::with_params(qport, challenge, NetchanParams::COD2),
@@ -1460,7 +1394,7 @@ impl Cod2Server {
             svs,
             rates,
             lan,
-            voice::client_voice(userinfo, rates.rate),
+            crate::voice::ClientVoice::new(voice),
             Cod2Client { ps, test: false },
         )
     }

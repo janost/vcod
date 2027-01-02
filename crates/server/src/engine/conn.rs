@@ -55,8 +55,19 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     fn configstring_piece(_i: usize) -> usize {
         PIECE
     }
+    /// The iwd sums `SV_VerifyIwds_f` accepts, keyed with the feed.
+    fn keyed_iwds(e: &Engine<Self>) -> &[i32];
+    /// What `SV_UserinfoChanged` takes out of a userinfo, and `sendVoice`; `lan` of an address.
+    fn rates(e: &Engine<Self>, userinfo: &str, lan: bool) -> (link::Rates, bool);
+    /// Whether the flood rule leaves the command alone. `args` are none for a blank one.
+    fn flood_exempt(text: &str, args: &[String]) -> bool;
+    /// `SV_ClientCommand`'s flood rule at `protect`, its dvar: whether the command may reach
+    /// the game.
+    fn flood_ok(c: &mut Conn<Self>, protect: i32, svs: i32, exempt: bool) -> bool;
     /// `donedl` closes the transfer too (CoD4 0x816fd00).
     const DONEDL_CLOSES: bool = false;
+    /// `ClientCommand`: a command the engine has no handler for.
+    fn game_command(e: &mut Engine<Self>, slot: usize, args: &[String], text: &str);
     /// The gamestate `slot` loads, its last server command `sequence`.
     fn write_gamestate(e: &Engine<Self>, w: &mut MsgWriter, slot: usize, sequence: i32);
     /// After [`Engine::flush_game_commands`] took the level's.
@@ -450,6 +461,85 @@ impl<G: ConnGame> Engine<G> {
         c.link.last_client_command = seq;
         c.link.netchan.last_client_command_string = text.to_string();
         CommandSeq::Next
+    }
+
+    /// One `clc_clientCommand`: the engine's own, matched case for case (CoD2's `ucmds` 0x817d9e0,
+    /// CoD4's 0x826d398), then the game's. False when the client was dropped. One from the last
+    /// level (`from_old`) runs only `disconnect` and `userinfo` (Q3's rule, not measured).
+    pub(crate) fn client_command(
+        &mut self,
+        slot: usize,
+        seq: i32,
+        text: String,
+        from_old: bool,
+    ) -> bool {
+        match self.take_client_command(slot, seq, &text) {
+            CommandSeq::Old => return true,
+            CommandSeq::Lost => return false,
+            CommandSeq::Next => {}
+        }
+        log::debug!("client {slot} command {seq} {text:?}");
+        let args = vcod_common::text::cmd_tokenize(G::wire(self).id().game, &text);
+        self.core.argv1 = args.get(1).cloned().unwrap_or_default();
+        let (protect, svs) = (self.int("sv_floodProtect"), self.core.sv_time_ms);
+        let exempt = G::flood_exempt(&text, &args);
+        let c = self.core.clients[slot].as_mut().unwrap();
+        let game_ok = G::flood_ok(c, protect, svs, exempt) && !from_old;
+        let Some(cmd) = args.first() else {
+            return true;
+        };
+        let arg = args.get(1).map_or("", String::as_str);
+        match cmd.as_str() {
+            cmd if from_old && cmd != "disconnect" && cmd != "userinfo" => {}
+            "cp" => {
+                let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+                let (keyed, feed) = (G::keyed_iwds(self), self.core.checksum_feed);
+                let ok = vcod_common::pak_checksum::verify_iwd_cp(&argv, keyed, feed);
+                log::debug!("client {slot} cp {}", if ok { "ok" } else { "bad" });
+                self.core.clients[slot].as_mut().unwrap().pure = Some(ok);
+            }
+            "disconnect" => G::drop_client(self, slot, "EXE_DISCONNECTED"),
+            // `SV_UpdateUserinfo_f` (CoD2 0x8090a04, CoD4 0x8170536).
+            "userinfo" => {
+                c.set_userinfo(arg);
+                self.userinfo_changed(slot);
+            }
+            "vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl" => {
+                self.download_command(slot, &args)
+            }
+            m @ ("muteplayer" | "unmuteplayer") => c.voice.mute_command(arg, m == "muteplayer"),
+            cmd => {
+                // vcod's limits, a loading client's window included.
+                let loading = c.state != State::Active && protect != 0 && !exempt;
+                let limits = &mut c.link.game_commands;
+                let ok = game_ok
+                    && (c.bot
+                        || (!loading || limits.take_loading(svs, protect))
+                            && limits.take(svs, cmd.eq_ignore_ascii_case("score")));
+                if ok {
+                    G::game_command(self, slot, &args, &text);
+                } else {
+                    log::debug!("client text ignored for {slot}: {text}");
+                }
+            }
+        }
+        self.core.clients[slot]
+            .as_ref()
+            .is_some_and(|c| c.state != State::Zombie)
+    }
+
+    /// `SV_UserinfoChanged` (CoD2 0x80907cc, CoD4 0x8170320), then the game's
+    /// `ClientUserinfoChanged` (CoD2 0x80f8c5e, CoD4 0x80a8068).
+    fn userinfo_changed(&mut self, slot: usize) {
+        let c = self.core.clients[slot].as_ref().unwrap();
+        let (rates, voice) = G::rates(self, &c.link.userinfo, c.lan);
+        let c = self.core.clients[slot].as_mut().unwrap();
+        (c.rates, c.voice.send) = (rates, voice);
+        let (ip, name) = (c.link.addr.ip(), c.link.raw_name().to_string());
+        if let Some(rt) = G::script(self) {
+            rt.host.clients[slot].addr = Some(ip);
+            rt.userinfo_changed(slot, &name);
+        }
     }
 
     /// The engine's `vdr` and download commands (CoD2 0x817d9e0, cod2-protocol.md 17.5; CoD4
