@@ -28,15 +28,15 @@ pub fn build_connect(userinfo: &str) -> Vec<u8> {
     v
 }
 
-/// `MSG_ReadStringLine` (cod_lnxded 0x807f3fc): to a NUL, a newline or 1023 bytes, 0x92 as `'`, `%`
-/// and every other byte past 127 as `.`.
-pub fn string_line(body: &[u8]) -> String {
+/// `MSG_ReadStringLine` (cod_lnxded 0x807f3fc, cod4_lnxded 0x8130f72): to a NUL, a newline or 1023
+/// bytes, a char a byte, 0x92 as `'`. CoD1's reads `%` and every other byte past 127 as `.` (`dots`).
+pub fn string_line(body: &[u8], dots: bool) -> String {
     body.iter()
         .take_while(|&&b| b != 0 && b != b'\n')
         .take(1023)
         .map(|&b| match b {
             0x92 => '\'',
-            b'%' | 128.. => '.',
+            b'%' | 128.. if dots => '.',
             _ => char::from(b),
         })
         .collect()
@@ -51,7 +51,7 @@ pub fn parse_connect(packet: &[u8]) -> anyhow::Result<String> {
     );
     let mut body = packet.to_vec();
     super::huffman::decompress(&mut body, start);
-    let line = string_line(&body[start..]);
+    let line = string_line(&body[start..], true);
     let info = line.strip_prefix('"').unwrap_or(&line);
     let info = info.split('"').next().unwrap_or("");
     anyhow::ensure!(!info.is_empty(), "empty userinfo");

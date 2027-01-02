@@ -8,7 +8,7 @@ use vcod_common::net::connectionless::string_line;
 fn oob_argv(raw: &[u8], n: usize) -> String {
     vcod_common::text::cmd_tokenize(
         vcod_common::game::Game::Cod1,
-        &string_line(raw.get(4..).unwrap_or_default()),
+        &string_line(raw.get(4..).unwrap_or_default(), true),
     )
     .into_iter()
     .nth(n)
@@ -347,7 +347,7 @@ impl Server {
         use crate::rcon::Verdict;
         let args = vcod_common::text::cmd_tokenize(
             vcod_common::game::Game::Cod1,
-            &string_line(raw.get(4..).unwrap_or_default()),
+            &string_line(raw.get(4..).unwrap_or_default(), true),
         );
         let password =
             (self.level_cvar("rconPassword")).unwrap_or_else(|| self.game.rcon_password.clone());

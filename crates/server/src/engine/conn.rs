@@ -166,18 +166,6 @@ pub fn seat<'a, G: ConnGame>(c: &'a G::Client, hex: &str) -> Seat<'a> {
     }
 }
 
-/// The line `SV_ConnectionlessPacket` tokenizes (`MSG_ReadStringLine`,
-/// cod4_lnxded 0x8130f72): up to a NUL or newline, one char per byte, 0x92
-/// as `'`.
-pub fn oob_line(payload: &[u8]) -> String {
-    payload
-        .iter()
-        .take_while(|&&b| b != 0 && b != b'\n')
-        .take(commands::CLIENT_STRING)
-        .map(|&b| if b == 0x92 { '\'' } else { char::from(b) })
-        .collect()
-}
-
 /// A client's userinfo as the server keeps it: retail's 1024 bytes (CoD4
 /// 0x8170536), and no quote or control character, with which a name could
 /// forge a line of games_mp.log. 0x80 to 0x9f are letters.
