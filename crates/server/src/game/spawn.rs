@@ -2,12 +2,16 @@
 //! and `G_ParseField` (docs/research/cod11-gsc-object-model.md section 7).
 
 use crate::configstrings::CsRange;
-use crate::game::builtins::cvar::{atof, atoi};
+use crate::game::builtins::{
+    self,
+    cvar::{atof, atoi},
+};
 use crate::game::entity::ENTITYNUM_WORLD;
 use crate::game::fields::{FieldType, Route};
 use crate::game::host::GameHost;
 use vcod_common::bsp::{field_value, spawn_string};
 use vcod_common::contents::{CONTENTS_GLASS, CONTENTS_SKY, CONTENTS_SOLID};
+use vcod_common::game::Game;
 use vcod_common::x87::angles_to_axis;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
@@ -532,13 +536,8 @@ pub(crate) fn is_weapon_row(defs: &crate::defs::Defs, row: usize) -> bool {
 /// Where an unmanned barrel comes to rest: `turret_think_init` (0x5268c) swings the stock down by 3
 /// degrees until it meets the world (protocol-1.1.md, "A turret's `angles2[0]` is where its barrel
 /// came to rest"). The mask is 0x11, on CoD2 and CoD4 0x811 (cod2-turrets.md 2).
-fn settle_turret_pitch(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    id: EntId,
-    bones: Option<&[vcod_common::model::Bone]>,
-) -> f32 {
-    let (Some(world), Some(bones)) = (host.world.clone(), bones) else {
+pub(crate) fn settle_turret_pitch(host: &mut GameHost, cx: &mut Cx, id: EntId) -> f32 {
+    let (Some(world), Some(bones)) = (host.world.clone(), turret_bones(host, cx, id)) else {
         return DEFAULT_TURRET_PITCH;
     };
     let (origin_at, angles_at) = (cx.intern_folded("origin"), cx.intern_folded("angles"));
@@ -554,10 +553,16 @@ fn settle_turret_pitch(
         return DEFAULT_TURRET_PITCH;
     };
     let mask = match host.profile.game {
-        vcod_common::game::Game::Cod1 => CONTENTS_SOLID | CONTENTS_GLASS,
+        Game::Cod1 => CONTENTS_SOLID | CONTENTS_GLASS,
         _ => CONTENTS_SOLID | CONTENTS_GLASS | CONTENTS_SKY,
     };
-    sweep_rest_pitch(&world.collision, mask, origin, angles, aim, butt)
+    sweep_rest_pitch(origin, angles, aim, butt, |start, end| {
+        if host.profile.game == Game::Cod4 {
+            let hit = builtins::cod4_trace::locational4(host, cx, start, end, id.0, mask);
+            return hit.map_or(1.0, |t| t.fraction);
+        }
+        (world.collision.point_trace(start, end, mask, true)).fraction
+    })
 }
 
 /// A turret's `model` as a model name. The key is the pak path, which UO's mp_foy spells
@@ -613,14 +618,13 @@ const DEFAULT_TURRET_PITCH: f32 = -90.0;
 
 /// The sweep itself, geometry only: the first of 31 steps of -3 degrees whose
 /// segment from `tag_aim` to the swung `tag_butt`, both taken into the
-/// turret's frame, meets the world.
+/// turret's frame, `trace` stops.
 fn sweep_rest_pitch(
-    collision: &vcod_common::collision::CollisionWorld,
-    mask: u32,
     origin: [f32; 3],
     angles: [f32; 3],
     aim: glam::Vec3,
     butt: glam::Vec3,
+    mut trace: impl FnMut(glam::Vec3, glam::Vec3) -> f32,
 ) -> f32 {
     const STEP: f32 = -3.0;
     const STEPS: i32 = 30;
@@ -636,7 +640,7 @@ fn sweep_rest_pitch(
                 &angles_to_axis(glam::Vec3::new(pitch, 0.0, 0.0)),
             );
         let end = to_world(swung);
-        if collision.point_trace(start, end, mask, true).fraction < 1.0 {
+        if trace(start, end) < 1.0 {
             return pitch;
         }
     }
@@ -918,7 +922,8 @@ pub(crate) fn spawn_turret(
         log::error!("G_SpawnTurret: max number of turrets ({MAX_TURRETS}) exceeded");
         return Ok(());
     }
-    let mut rec = crate::game::turret::TurretRecord::new(weaponinfo, def, *keys, 0.0);
+    let mut rec =
+        crate::game::turret::TurretRecord::new(weaponinfo, def, *keys, DEFAULT_TURRET_PITCH);
     // `G_SpawnTurret` zeroes `angles2` and thinks `turret_think_init` 100 ms
     // on (0x52fd2).
     rec.angles2 = [0.0; 3];
@@ -937,17 +942,13 @@ pub(crate) fn spawn_turret(
     Ok(())
 }
 
-/// A turret's tags, gun and rest pitch off its model, at the spawn and on a `setModel`
+/// A turret's tags and gun off its model, at the spawn and on a `setModel`
 /// (`G_DObjUpdate`): a `spawnTurret` gun has no model until then.
 pub(crate) fn turret_model_changed(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     if !host.turrets.contains_key(&id) {
         return;
     }
     let bones = turret_bones(host, cx, id);
-    // `turret_think_init` sweeps the rest pitch off the DObj a frame after
-    // the spawn, so a model set before then still settles it.
-    let pending = host.turrets.get(&id).is_some_and(|r| r.init_at.is_some());
-    let rest = pending.then(|| settle_turret_pitch(host, cx, id, bones.as_deref()));
     let tags = bones
         .as_deref()
         .and_then(crate::game::turret::TurretTags::from_bones);
@@ -961,9 +962,6 @@ pub(crate) fn turret_model_changed(host: &mut GameHost, cx: &mut Cx, id: EntId) 
         rec.tags = tags;
         rec.gun = gun;
         rec.model = model;
-        if let Some(rest) = rest {
-            rec.rest_pitch = rest;
-        }
     }
 }
 
@@ -997,7 +995,9 @@ mod tests {
         let butt = glam::Vec3::new(-40.0, 0.0, 16.0);
         for yaw in [0.0, 90.0, 229.0] {
             assert_eq!(
-                super::sweep_rest_pitch(&world, 0x11, [0.0, 0.0, 0.0], [0.0, yaw, 0.0], aim, butt),
+                super::sweep_rest_pitch([0.0; 3], [0.0, yaw, 0.0], aim, butt, |a, b| {
+                    world.point_trace(a, b, 0x11, true).fraction
+                }),
                 -24.0,
                 "yaw {yaw} turns the turret, it does not change how far the stock has to fall"
             );
@@ -1010,7 +1010,9 @@ mod tests {
         let aim = glam::Vec3::new(0.0, 0.0, 16.0);
         let butt = glam::Vec3::new(-40.0, 0.0, 16.0);
         assert_eq!(
-            super::sweep_rest_pitch(&world, 0x11, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
+            super::sweep_rest_pitch([0.0, 0.0, 4096.0], [0.0; 3], aim, butt, |a, b| {
+                world.point_trace(a, b, 0x11, true).fraction
+            }),
             super::DEFAULT_TURRET_PITCH,
         );
     }
@@ -1042,12 +1044,11 @@ mod tests {
                 .map(|e| {
                     let v = |k: &str| vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap();
                     super::sweep_rest_pitch(
-                        &world,
-                        0x811,
                         v("origin"),
                         v("angles"),
                         tag("tag_aim"),
                         tag("tag_butt"),
+                        |a, b| world.point_trace(a, b, 0x811, true).fraction,
                     )
                 })
                 .collect();
