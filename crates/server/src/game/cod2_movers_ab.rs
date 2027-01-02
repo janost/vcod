@@ -8,7 +8,7 @@ use glam::Vec3;
 use vcod_cod2::net::PlayerState2;
 
 use crate::game::cod2::Cod2Level;
-use crate::game::cod2_replay::{Capture, Snap, eword, parse, word};
+use crate::game::cod2_replay::{Capture, Snap, eword, load_probe, parse, word};
 
 const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/movers/toujane-slab.txt");
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/movers/probe_movers.gsc");
@@ -42,13 +42,7 @@ pub(super) fn joined(
     begun: i32,
 ) -> Option<(Cod2Level, i32)> {
     let fs = Rc::new(vcod_common::testing::cod2_fs()?);
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("developer", "1");
-    for (k, v) in &cap.cvars {
-        cvars.set(k, v);
-    }
-    let script = (format!("maps/mp/gametypes/{name}"), gsc.to_string());
-    let mut level = Cod2Level::load_with_script(fs, &cap.map, name, script, cvars, 0).unwrap();
+    let mut level = load_probe(fs, &cap.map, name, gsc, &cap.cvars, 0);
     let mut now = begun % 50;
     while now < begun - 50 {
         now += 50;
