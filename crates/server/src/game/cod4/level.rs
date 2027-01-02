@@ -2161,7 +2161,15 @@ impl Cod4Level {
         for (e, _) in self.temp_entities4() {
             out.insert(e.number(), e);
         }
-        // `spawnFx` and `playLoopedFx`'s effects while their entity lives.
+        self.fx_entities(&mut out);
+        self.vehicle_entities(&mut out);
+        self.turret_entities(&mut out);
+        self.light_entities(&mut out);
+        out
+    }
+
+    /// `spawnFx` and `playLoopedFx`'s effects while their entity lives.
+    fn fx_entities(&mut self, out: &mut BTreeMap<u32, EntityState>) {
         let host = &mut self.rt.host;
         let dead: Vec<_> = host
             .cod4()
@@ -2176,10 +2184,6 @@ impl Cod4Level {
         for (id, fx) in &self.rt.host.cod4().fx {
             out.insert(id.0, fx.entity(id.0));
         }
-        self.vehicle_entities(&mut out);
-        self.turret_entities(&mut out);
-        self.light_entities(&mut out);
-        out
     }
 
     /// The entities every snapshot of a round is taken from, the angles as 1.7's writer rounds
@@ -2254,15 +2258,17 @@ impl Cod4Level {
         sent
     }
 
-    /// `SV_CreateBaseline`: every entity as the load left it.
+    /// `SV_CreateBaseline`: every entity as the load left it, a temp entity too (cod4-gsc.md 7.5).
     pub fn baselines(&mut self) -> BTreeMap<u32, EntityState> {
-        let mut out = self
+        let mut out: BTreeMap<u32, EntityState> = self
             .rt
             .baseline_entities(&super::COD4_HOST_PROTO)
             .values()
             .filter_map(super::wire::ent4)
             .map(|e| (e.number(), self.with_parts(e)))
             .collect();
+        out.extend((self.temp_entities4().iter()).map(|(e, _)| (e.number(), *e)));
+        self.fx_entities(&mut out);
         self.turret_entities(&mut out);
         self.light_entities(&mut out);
         out
