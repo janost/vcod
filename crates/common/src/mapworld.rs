@@ -833,9 +833,8 @@ impl Visibility {
         self.models.get(n).copied()
     }
 
-    /// The leaf a point falls in; one on a plane takes the back child, as the client's camera cell
-    /// does (`0x4e2be0`). The server's own tie rule is not measured
-    /// ([`crate::leafwalk::LeafWalk::leaf_at`] takes Q3's front child).
+    /// The leaf a point falls in (`CM_PointLeafnum`, UO 0x8057184): one on a plane takes the front
+    /// child (bsp-ibsp59-format.md, "A point on a node's plane").
     pub fn leaf_at(&self, p: [f32; 3]) -> Option<&Leaf> {
         if self.nodes.is_empty() {
             return self.leafs.first();
@@ -849,11 +848,7 @@ impl Visibility {
             let n = self.nodes.get(i as usize)?;
             let pl = self.planes.get(n.plane as usize)?;
             let d = p[0] * pl.normal[0] + p[1] * pl.normal[1] + p[2] * pl.normal[2] - pl.dist;
-            i = if d > 0.0 {
-                n.children[0]
-            } else {
-                n.children[1]
-            };
+            i = n.children[usize::from(d < 0.0)];
         }
         None
     }
@@ -1249,6 +1244,7 @@ mod pvs_tests {
         vis.adjust_area_portal([0, 1], false);
         assert!(!vis.link_in_area(&link, 0));
         assert_eq!(vis.area_at([-5.0, 0.0, 0.0]), 2);
+        assert_eq!(vis.area_at([0.0; 3]), 0, "on the plane: the front child");
         assert_eq!(vis.area_at([25.0, 0.0, 0.0]), -1);
         let solid = vis.link_clusters([21.0, -1.0, -1.0], [25.0, 1.0, 1.0]);
         assert_eq!((solid.areas, solid.clusters.len()), ([-1, -1], 0));
