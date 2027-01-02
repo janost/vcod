@@ -61,7 +61,7 @@ impl Cod2Server {
         let new_map = self.game.cfg.map != map;
         self.game.cfg.map = map.to_string();
         self.game.cvars_mut().set("mapname", map);
-        self.shutdown_game_log();
+        self.shutdown_game_log(super::SHUTDOWN);
         let p = crate::tick_profile::phase("load/drop level");
         self.game.retire_level();
         drop(p);
@@ -120,9 +120,10 @@ impl Cod2Server {
         let rigs = level.carried_rigs(self.game.fs.as_ref());
         let parts = Some(level.carried_parts());
         let configstrings = level.rt.configstrings().to_vec();
-        self.set_server_id(crate::engine::conn::restart_server_id(self.game.server_id));
+        let id = crate::engine::conn::restart_server_id(self.game.server_id as u8);
+        self.set_server_id(id);
         self.game.snap_flags ^= 4;
-        self.shutdown_game_log();
+        self.shutdown_game_log(super::SHUTDOWN);
         self.game.retire_level();
         let fs = self.game.fs.clone();
         self.load_level(
@@ -371,7 +372,7 @@ impl Cod2Server {
             .boot_cvars
             .clear_flags_from("sv_cheats", crate::cvars::flag::SCRIPT_SERVERINFO);
         let info = self.game.cvars().serverinfo().to_string();
-        self.game
+        self.core
             .game_log
             .init(&self.game.boot_cvars, &game, &info, self.core.sv_time_ms);
         // `G_InitGame`'s `srand` and the script's generator share one seed:

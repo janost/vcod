@@ -44,7 +44,7 @@ impl Server {
     /// given: each changed slot at its last place in `order`, the rest after.
     fn broadcast_changes_in(&mut self, order: &[usize]) {
         let mut changed: Vec<usize> = (0..self.core.configstrings.len())
-            .filter(|&i| self.core.sent_configstrings.get(i) != self.core.configstrings.get(i))
+            .filter(|&i| self.game.sent_configstrings.get(i) != self.core.configstrings.get(i))
             .collect();
         changed.sort_by_key(|&i| order.iter().rposition(|w| *w == i).unwrap_or(usize::MAX));
         if changed.is_empty() {
@@ -87,7 +87,7 @@ impl Server {
                 .rev()
                 .find(|w| w.1 == i)
                 .map(|w| w.2.clone())
-                .or_else(|| self.core.sent_configstrings.get(i).cloned())
+                .or_else(|| self.game.sent_configstrings.get(i).cloned())
                 .unwrap_or_default();
             finals.push((
                 i,
@@ -118,10 +118,10 @@ impl Server {
         if i < 2 || i >= self.core.configstrings.len() {
             return;
         }
-        if self.core.sent_configstrings.get(i).is_some_and(|s| s == v) {
+        if self.game.sent_configstrings.get(i).is_some_and(|s| s == v) {
             return;
         }
-        if let Some(s) = self.core.sent_configstrings.get_mut(i) {
+        if let Some(s) = self.game.sent_configstrings.get_mut(i) {
             v.clone_into(s);
         }
         let cmds = configstring_commands(i, v, PIECE);
@@ -140,7 +140,7 @@ impl Server {
     /// Marks the whole table as known to every client: a map change hands it
     /// over in the gamestate, a restart in its burst (map-cycle doc 4.3).
     pub(super) fn sync_sent_configstrings(&mut self) {
-        self.core.sent_configstrings = self.core.configstrings.clone();
+        self.game.sent_configstrings = self.core.configstrings.clone();
     }
 }
 
@@ -416,9 +416,9 @@ mod tests {
                 .collect()
         };
         assert!(
-            stale(&sv.core.sent_configstrings).is_empty(),
+            stale(&sv.game.sent_configstrings).is_empty(),
             "the spawn left slots {:?} for the diff to send",
-            stale(&sv.core.sent_configstrings)
+            stale(&sv.game.sent_configstrings)
         );
         assert!(
             stale(&sv.core.configstrings).is_empty(),

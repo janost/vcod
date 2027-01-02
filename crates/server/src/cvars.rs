@@ -1009,7 +1009,7 @@ impl Cvars {
     /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe; cod2-protocol.md
     /// 15.4.1.7): each mirrored cvar to the slot holding its name (case folded), else to the first
     /// empty one, name first, then the value; unchanged writes too.
-    pub fn mirror_writes(&self, cs: &[String]) -> Result<Vec<(usize, String)>, ErrorKind> {
+    pub fn mirror_writes(&self, cs: &[String]) -> Result<Vec<(usize, String)>, &'static str> {
         let (first, last) = self.mirror.cvar_names;
         let values = self.mirror.cvar_values;
         let mut names: Vec<&str> = cs[first..=last].iter().map(String::as_str).collect();
@@ -1018,7 +1018,7 @@ impl Cvars {
             let Some(n) =
                 (names.iter()).position(|s| s.is_empty() || s.eq_ignore_ascii_case(&c.name))
             else {
-                return Err(ErrorKind::BadType("cvar mirror range exhausted"));
+                return Err("cvar mirror range exhausted");
             };
             if names[n].is_empty() {
                 names[n] = &c.name;

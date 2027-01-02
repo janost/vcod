@@ -2544,6 +2544,8 @@ impl ClientSim {
         }
         set(EsField::EventParm, self.body_parm);
         set(EsField::GroundEntityNum, self.ps.ground_entity_num() as i32);
+        // `ClientThink_real` past `Pmove` (1.1d 0x40477, 1.5b 0x3994b, UO 0x41aa5): `pm_flags` 2.
+        set(EsField::AnimMovetype, i32::from(self.ps.ducked));
         // The same -1..1 the playerstate carries.
         set(EsField::Leanf, self.ps.lean.to_bits() as i32);
         // How the prone body bends over the ground (mantle doc, "The ground
@@ -4538,12 +4540,22 @@ mod tests {
     #[test]
     fn the_entity_carries_the_stance_bits_and_the_sight_flag() {
         let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
-        sim.become_player([0.0; 3], 0.0, [0; 3]);
-        sim.ps.stance = pmove::Stance::Crouch;
+        let w = vcod_common::collision::test_world(&[]);
+        let mut sim = standing_sim();
+        let stands = sim.to_entity(p, 3, 0);
+        assert_eq!(stands.field_i32(p, "animMovetype"), 0);
+        let crouch = UserCmd {
+            server_time: 50,
+            wbuttons: msg::WBUTTON_CROUCH,
+            up: -127,
+            ..NULL_USERCMD
+        };
+        sim.step(&crouch, 0.05, Some(MoveWorld::bare(&w)), &[]);
         sim.ps.ads_active = true;
-        let e = sim.to_entity(p, 3, 0).field_i32(p, "eFlags");
-        assert_eq!(e & (EF_CROUCH | vcod_common::playerpose::EF_ADS), 0x220);
+        let e = sim.to_entity(p, 3, 0);
+        assert_eq!(e.field_i32(p, "animMovetype"), 1, "the crouch's own field");
+        let flags = e.field_i32(p, "eFlags");
+        assert_eq!(flags & (EF_CROUCH | vcod_common::playerpose::EF_ADS), 0x220);
         assert_eq!(sim.to_wire(p, 0, 0).field_i32(p, "eFlags") & 0x200, 0);
     }
 

@@ -1469,6 +1469,9 @@ heights. VERIFIED (the instructions, `game.mp.i386.so`
 `0x40477`..`0x40493`): `ClientThink_real` stores 1 in it when `pm_flags` has 2
 (ducked), else 0. VERIFIED, live (a second retail client that watched the first):
 1 while he crouches, 0 standing and prone.
+VERIFIED (the instructions): 1.5b (`0x3994b`..`0x39967`) and UO
+(`0x41aa5`..`0x41ac1`, its field at `+0xe4`) store the same. vcod-server sends
+it on all three.
 
 VERIFIED (the decompilation): the test's two callers build the client's own copy
 of a snapshot's entities: `FUN_00415350 @ 0x415350` (single entity, called for
@@ -1479,7 +1482,9 @@ players only, and only when the server asked for it. `DAT_015ce990` is the
 second number of `challengeResponse` (`0x410ae1`), 0 when there is none. The
 server answers `challengeResponse %i %i` instead of `challengeResponse %i`
 when `sv_onlyVisibleClients` is not 0 (default 0, `cod_lnxded`
-`0x8084eea` and `0x8085004`).
+`0x8084eea` and `0x8085004`). 1.5b (`0x8088b8a`) and UO (`0x808998e`) have the
+same two formats and register the cvar. vcod-server sends the cvar's value as
+the second number. vcod's client reads only the first and has no such test.
 On the hidden verdict the client sets bit `0x100` (`EF_NODRAW`) of the entity's
 `eFlags`, and on any visible ray it clears the bit. `DAT_01617360[entnum]`
 timestamps the last visible test, and a newly hidden entity keeps its old bit

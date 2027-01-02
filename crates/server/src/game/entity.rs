@@ -313,6 +313,23 @@ impl Default for HudState {
 }
 
 impl HudState {
+    /// A new element on this record. CoD1's defaults leave the move and UO's texture coordinates as
+    /// the last element had them (object model doc 23.4).
+    pub fn renewed(&self, game: Game) -> HudState {
+        if game != Game::Cod1 {
+            return HudState::default();
+        }
+        HudState {
+            scoord: self.scoord,
+            tcoord: self.tcoord,
+            move_start: self.move_start,
+            move_ms: self.move_ms,
+            from_x: self.from_x,
+            from_y: self.from_y,
+            ..HudState::default()
+        }
+    }
+
     /// The block every value-setting method clears before it writes its own. It holds the scale
     /// tween's four fields too, so a new value cancels a running `scaleOverTime`; the fade and the
     /// move survive (object model doc 23.4).
@@ -395,6 +412,8 @@ pub struct ObjectTable {
     /// outlives its object (language doc 9). It survives the slot's `None`.
     ent_gens: Vec<u32>,
     hud_gens: Vec<u32>,
+    /// What each freed HUD record still holds ([`HudState::renewed`]).
+    hud_left: Vec<HudState>,
     num_entities: u32,
     /// `level.firstFreeEnt`/`level.lastFreeEnt` (level+0x10, level+0x14): a
     /// FIFO of freed slots that `G_Spawn` drains before it bumps the counter.
@@ -431,6 +450,7 @@ impl ObjectTable {
             world: None,
             ent_gens: vec![0; MAX_GENTITIES as usize],
             hud_gens: vec![0; MAX_HUDELEMS as usize],
+            hud_left: vec![HudState::default(); MAX_HUDELEMS as usize],
             num_entities: FIRST_MAP_ENTITY,
             free_list: std::collections::VecDeque::new(),
             removed: None,
@@ -656,7 +676,7 @@ impl ObjectTable {
         };
         let script = cx.new_struct();
         self.huds[i] = Some(GEntity {
-            hud: Some(HudState::default()),
+            hud: Some(self.hud_left[i].renewed(game)),
             ..GEntity::new(hud_defaults(game), script)
         });
         Ok(EntId(FIRST_HUD_ELEM + i as u32, self.hud_gens[i]))
@@ -671,6 +691,7 @@ impl ObjectTable {
         if id.0 >= FIRST_HUD_ELEM {
             let i = (id.0 - FIRST_HUD_ELEM) as usize;
             let e = self.huds[i].take();
+            self.hud_left[i] = e.as_ref().and_then(|e| e.hud).unwrap_or_default();
             self.leave_object(id, e);
             self.hud_gens[i] = self.hud_gens[i].wrapping_add(1);
             return;

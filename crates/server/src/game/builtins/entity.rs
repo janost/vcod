@@ -612,6 +612,9 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
     if let Some(e) = host.ents.get_mut(id).filter(|_| !client) {
         e.unlinked = true;
+        if let Some(i) = &mut e.item {
+            i.deleted = true;
+        }
         host.area.unlink(id.0);
     }
     host.unlink_world_copy(id);
