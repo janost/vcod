@@ -1910,8 +1910,10 @@ all six times on each patch, every item line retail's.
   plus 1.125, through the 0.117 of the box's own bottom. No other stock UO map
   places an item in such a box.
 
-So a drop falls through a table or a crate that only has its mesh, and rests on
-one a mapper wrapped in clip brushes. vcod: `uo_cassinos_baselines_match_retail`
+So a drop falls through a prop that only has its mesh, and rests on one a mapper
+wrapped in clip brushes. VERIFIED, vcod's clip world over the stock maps of 1.1:
+within 1200 units of a spawn, only tree branches lack the clip. UO's mp_italy and
+mp_cassino leave potted plants without one, mp_berlin its rubble heaps. vcod: `uo_cassinos_baselines_match_retail`
 holds every baseline of that gamestate.
 
 
