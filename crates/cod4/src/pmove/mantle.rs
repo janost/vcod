@@ -66,6 +66,46 @@ impl Clip {
     }
 }
 
+/// A clip as a trace tape's header keeps it: `<ms> <numframes> <mins> <size>`, then a
+/// `<frame>:<x>:<y>:<z>` for each key.
+#[cfg(any(test, feature = "testing"))]
+impl Clip {
+    pub fn taped(&self) -> String {
+        use vcod_common::tracetape::push_vec3;
+        let root = self.root.as_ref().expect("a mantle clip has a root");
+        let (numframes, frames, quant, mins, size) = root.keys_of();
+        let mut line = format!("{} {numframes}", self.length_ms);
+        push_vec3(&mut line, mins.into());
+        push_vec3(&mut line, size.into());
+        for (f, [x, y, z]) in frames.iter().zip(quant) {
+            line.push_str(&format!(" {f}:{x}:{y}:{z}"));
+        }
+        line
+    }
+
+    pub fn of_tape(line: &str) -> Clip {
+        let tok: Vec<&str> = line.split(' ').collect();
+        let vec = |at: usize| std::array::from_fn(|i| tok[at + i].parse().unwrap());
+        let (frames, quant): (Vec<u16>, Vec<[u16; 3]>) = tok[8..]
+            .iter()
+            .map(|key| {
+                let n: Vec<u16> = key.split(':').map(|n| n.parse().unwrap()).collect();
+                (n[0], [n[1], n[2], n[3]])
+            })
+            .unzip();
+        Clip {
+            length_ms: tok[0].parse().unwrap(),
+            root: Some(RootClip::keyed(
+                tok[1].parse().unwrap(),
+                &frames,
+                &quant,
+                vec(2),
+                vec(5),
+            )),
+        }
+    }
+}
+
 impl vcod_common::mantle::Clip for Clip {
     fn length_ms(&self) -> i32 {
         self.length_ms

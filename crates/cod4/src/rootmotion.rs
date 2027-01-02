@@ -84,6 +84,18 @@ impl RootClip {
         }
     }
 
+    /// What [`RootClip::keyed`] takes, off a clip read from a zone.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn keys_of(&self) -> (u16, &[u16], &[[u16; 3]], [f32; 3], [f32; 3]) {
+        (
+            self.numframes,
+            &self.frames,
+            &self.quant,
+            self.mins,
+            self.size,
+        )
+    }
+
     /// The node time `dtime` seconds on from `time` at rate 1: past 1 a
     /// clip that does not loop holds its end, one that loops wraps.
     pub fn step(&self, time: f32, dtime: f32) -> f32 {
