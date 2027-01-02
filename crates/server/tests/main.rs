@@ -48,7 +48,6 @@ mod kill_cmds_ab;
 mod killcam;
 mod killcam_ab;
 mod ladder_ab;
-mod ladder_yawcap_ab;
 mod lean_ab;
 mod leanhit_ab;
 mod leanpvs_ab;
