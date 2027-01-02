@@ -1307,10 +1307,9 @@ mod tests {
     /// display list hides, as retail's (0x470df3). The 5 s count on a [`TestServer`]'s clock and on
     /// the wall: a loopback helper thread answers in wall time.
     fn pump_until(m: &mut ScriptMenus, done: impl Fn(&ScriptMenus) -> bool) -> bool {
-        use crate::harness::{clk_now, clk_sleep};
+        use crate::harness::{HELPER_WAIT, clk_now, clk_sleep};
         let (t0, wall) = (clk_now(), Instant::now());
-        let budget = Duration::from_secs(20);
-        while clk_now() - t0 < budget || wall.elapsed() < budget {
+        while clk_now() - t0 < HELPER_WAIT || wall.elapsed() < HELPER_WAIT {
             clk_sleep(Duration::from_millis(16));
             // the helpers' turn
             std::thread::sleep(Duration::from_millis(1));

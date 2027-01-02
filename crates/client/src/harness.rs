@@ -4,6 +4,11 @@
 
 use std::time::{Duration, Instant};
 
+/// How long a test waits for a name lookup or a process: on GitHub's Windows machine the
+/// software renderer's tests have kept a lookup's thread waiting for over 20 s.
+#[cfg(test)]
+pub(crate) const HELPER_WAIT: Duration = Duration::from_secs(120);
+
 /// How many live CoD4 servers this binary runs at once, each up to 0.8 GB at
 /// the peak (docs/dev/testing.md, "CoD4 live tests").
 #[cfg(test)]
