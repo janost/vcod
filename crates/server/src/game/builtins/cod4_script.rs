@@ -10,7 +10,6 @@ use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Value};
 
 use super::client::client_receiver;
 use super::entity::entity_receiver;
-use super::sound::sound_temp;
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::Fx4;
 use crate::game::cod4::entity_damage::{BlastBox, blast_box};
@@ -626,7 +625,7 @@ fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
     }
     host.add_temp_entity(
         cx,
-        sound_temp(origin, EV_SOUND_ALIAS, parm, Scope::Clients(mask)),
+        TempEntity::at(EV_SOUND_ALIAS, parm, origin, Scope::Clients(mask)),
     );
     Ok(Value::Undefined)
 }
@@ -645,10 +644,10 @@ fn play_sound_to_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value
     let (origin, _) = place(host, cx, id);
     host.add_temp_entity(
         cx,
-        sound_temp(
-            origin,
+        TempEntity::at(
             EV_SOUND_ALIAS,
             parm,
+            origin,
             Scope::Clients(1 << slot.index()),
         ),
     );
@@ -667,7 +666,7 @@ fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value
     let (origin, _) = place(host, cx, id);
     host.add_temp_entity(
         cx,
-        sound_temp(origin, EV_SOUND_ALIAS_AS_MASTER, parm, Scope::Broadcast),
+        TempEntity::at(EV_SOUND_ALIAS_AS_MASTER, parm, origin, Scope::Broadcast),
     );
     Ok(Value::Undefined)
 }
@@ -733,7 +732,7 @@ fn play_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         cx,
         TempEntity {
             origin2: Some(angles),
-            ..sound_temp(origin, EV_PLAY_FX, fx & 0xff, Scope::Pvs)
+            ..TempEntity::at(EV_PLAY_FX, fx & 0xff, origin, Scope::Pvs)
         },
     );
     Ok(Value::Undefined)

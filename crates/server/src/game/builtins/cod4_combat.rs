@@ -286,18 +286,12 @@ fn flesh_events(host: &mut GameHost, cx: &mut Cx, slot: usize, hit: &Hit, killed
         return;
     };
     let event = |event, parm, scale, client_num, scope| TempEntity {
-        event,
-        parm,
         surf_type: 7,
         other: hit.attacker.0,
-        attacker: 0,
         weapon: hit.weapon_num as i32,
         client_num,
         scale,
-        origin: hit.point,
-        scope,
-        quake: None,
-        origin2: None,
+        ..TempEntity::at(event, parm, hit.point, scope)
     };
     let dir_byte = vcod_common::net::events::dir_to_byte(hit.dir.unwrap_or_default());
     let scale = i32::from(hit.head) | i32::from(killed) << 1;
@@ -580,18 +574,9 @@ fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Re
     host.add_temp_entity(
         cx,
         TempEntity {
-            event: ev::OBITUARY,
-            parm,
-            surf_type: 0,
             other: victim.0,
             attacker,
-            weapon: 0,
-            client_num: 0,
-            scale: 0,
-            origin: [0.0; 3],
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: None,
+            ..TempEntity::at(ev::OBITUARY, parm, [0.0; 3], Scope::Broadcast)
         },
     );
     Ok(Value::Undefined)

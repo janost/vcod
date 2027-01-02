@@ -101,10 +101,6 @@ pub(super) fn play_sound_temp(
     Ok(Value::Undefined)
 }
 
-pub(super) fn sound_temp(origin: glam::Vec3, event: i32, parm: i32, scope: Scope) -> TempEntity {
-    TempEntity::at(event, parm, origin, scope)
-}
-
 /// The stock scripts' bomb plant and defuse sounds, folded, played on the player; CoD4 plays the
 /// plant's as it ends, the others as the use starts. The bots hear them
 /// ([`crate::bots::objective_sound`]).
