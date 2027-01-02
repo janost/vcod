@@ -6,8 +6,8 @@
 
 use vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
 
-use crate::game::cod2_combat_ab::{Snap, parse, probe_parts, word};
 use crate::game::cod2_movers_ab::{joined, probe, replay, vec};
+use crate::game::cod2_replay::{Snap, parse, probe_parts, word};
 
 const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/bodies/toujane-bodies.txt");
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/bodies/probe_bodies.gsc");
