@@ -416,52 +416,10 @@ fn round_trigger(
     )))
 }
 
-/// `G_SpawnTurret`'s sound aliases off the `weaponinfo` weapon file, in its order: two on CoD1
-/// (0x52c84; object model doc 19), four on CoD2 (0x810c6b2; cod2-turrets.md 2).
-fn turret_sound_aliases(
-    fs: Option<&dyn vcod_common::asset_source::AssetSource>,
-    weaponinfo: &str,
-    player_sounds: bool,
-) -> Vec<String> {
-    let Some(fs) = fs else {
-        return Vec::new();
-    };
-    let Some(bytes) = fs.read(&format!("weapons/mp/{weaponinfo}")) else {
-        return Vec::new();
-    };
-    let map = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&bytes));
-    let keys: &[&str] = if player_sounds {
-        &[
-            "loopFireSound",
-            "loopFireSoundPlayer",
-            "stopFireSound",
-            "stopFireSoundPlayer",
-        ]
-    } else {
-        &["loopFireSound", "stopFireSound"]
-    };
-    keys.iter()
-        .filter_map(|k| map.get(k))
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .collect()
-}
-
 /// `G_SpawnTurret`'s own bound (`docs/research/cod11-turrets.md`'s turret
 /// record table). A misc_mg42/misc_turret past the 32nd spawns as an entity
 /// with no record, rather than retail's fatal `Com_Error`.
 const MAX_TURRETS: usize = 32;
-
-/// `weapons/mp/{weaponinfo}`, parsed into a [`crate::game::turret::TurretDef`].
-/// Reads the same file `turret_sound_aliases` already read for the alias
-/// names, keyed by the entity's own `weaponinfo` value.
-fn turret_def(
-    fs: Option<&dyn vcod_common::asset_source::AssetSource>,
-    weaponinfo: &str,
-) -> Option<crate::game::turret::TurretDef> {
-    let bytes = fs?.read(&format!("weapons/mp/{weaponinfo}"))?;
-    crate::game::turret::TurretDef::parse(&vcod_common::text::latin1(&bytes))
-}
 
 /// The arc and `damage` spawn keys off the raw BSP pairs, the first copy of each (`G_SpawnString`,
 /// 1.1d 0x61390, CoD2 0x80f415e). Script never sees them, so `host.get_field` cannot.
@@ -476,10 +434,10 @@ fn turret_keys(pairs: &[(String, String)]) -> crate::game::turret::TurretKeys {
     }
 }
 
-fn register_sound_alias(host: &mut GameHost, name: String) {
+fn register_sound_alias(host: &mut GameHost, name: &str) {
     if let Err(e) = host
         .allocators
-        .index(&mut host.configstrings, CsRange::SoundAlias, &name)
+        .index(&mut host.configstrings, CsRange::SoundAlias, name)
     {
         log::warn!("gsc: sound alias {name:?} not indexed: {e:?}");
     }
@@ -931,10 +889,28 @@ pub(crate) fn spawn_turret(
             host.weapon_index(weaponinfo);
         }
     }
-    for alias in turret_sound_aliases(host.fs.as_deref().map(|f| f as _), weaponinfo, cod2_rules) {
+    let file = (host.fs.as_deref()).and_then(|fs| fs.read(&format!("weapons/mp/{weaponinfo}")));
+    let Some(file) = file else {
+        return Ok(());
+    };
+    let file = vcod_common::text::latin1(&file);
+    // `G_SpawnTurret`'s order: two on CoD1 (0x52c84; object model doc 19), four on CoD2 (0x810c6b2;
+    // cod2-turrets.md 2).
+    let sounds: &[&str] = if cod2_rules {
+        &[
+            "loopFireSound",
+            "loopFireSoundPlayer",
+            "stopFireSound",
+            "stopFireSoundPlayer",
+        ]
+    } else {
+        &["loopFireSound", "stopFireSound"]
+    };
+    let file_keys = vcod_common::xmodel::parse_weapon(&file);
+    for alias in sounds.iter().filter_map(|k| file_keys.get(k)) {
         register_sound_alias(host, alias);
     }
-    let Some(def) = turret_def(host.fs.as_deref().map(|f| f as _), weaponinfo) else {
+    let Some(def) = crate::game::turret::TurretDef::parse(&file) else {
         return Ok(());
     };
     if host.turrets.len() >= MAX_TURRETS {
