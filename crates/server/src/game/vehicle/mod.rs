@@ -1320,9 +1320,9 @@ pub fn clutter_in_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Vec<EntId>
         .collect()
 }
 
-/// `VEH_FindValidDismountSpot` (0x88dee; coduo-vehicles.md 11.2), the moving vehicles' branch: a
-/// grid off the side the vehicle is not driving toward, or the one the player is on. `velocity` is
-/// the vehicle's, `from` the player's origin, `rider` the body passed.
+/// `VEH_FindValidDismountSpot` (0x88dee; coduo-vehicles.md 11.2): a grid off the side the vehicle is
+/// not driving toward, or the one the player is on; [`fixed_dismount_spot`] on one that never moves.
+/// `velocity` is the vehicle's, `from` the player's origin, `rider` the body passed.
 pub fn dismount_spot(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -1334,6 +1334,11 @@ pub fn dismount_spot(
 ) -> Option<[f32; 3]> {
     use glam::Vec3;
     let solid = vcod_common::collision::MASK_PLAYERSOLID;
+    let info = host.vehicles.info_of(host.vehicles.live.get(&id)?);
+    if info.max_speed <= 0.0 {
+        // The script method passes entity 0 (0x90434).
+        return fixed_dismount_spot(host, cx, id, (mins, maxs), rider.unwrap_or(0));
+    }
     let models = host.model_bodies(cx);
     let v = host.vehicles.live.get(&id)?;
     let info = host.vehicles.info_of(v);
@@ -1443,6 +1448,36 @@ pub fn dismount_spot(
         }
     }
     None
+}
+
+/// [`dismount_spot`] of a vehicle with `maxSpeed` 0 (0x897ec), the Flak 88: its `tag_detach`, else
+/// over its middle, raised by 4 up to seven times until `slot`'s box is clear there.
+fn fixed_dismount_spot(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    id: EntId,
+    (mins, maxs): ([f32; 3], [f32; 3]),
+    slot: usize,
+) -> Option<[f32; 3]> {
+    use glam::Vec3;
+    const MASK: u32 = 0x281_0011;
+    let bodies = host.move_bodies(cx, slot);
+    let tag = seat::posed(host, cx, id).and_then(|p| p.tag("tag_detach"));
+    let v = host.vehicles.live.get(&id)?;
+    let over = v.pose.origin[2] + host.vehicles.info_of(v).maxs[2] * 0.5 + 48.0;
+    let spot = tag.map_or(Vec3::from(v.pose.origin).with_z(over), |(at, _)| at);
+    // The trace passes the vehicle the player owns with him.
+    let seated = host.vehicles.seat_of(slot).is_some_and(|(of, _)| of == id);
+    let pass = if seated { id.0 } else { slot as u32 };
+    let world = host.world.as_ref()?;
+    let mw = vcod_common::movetrace::MoveWorld::new(&world.collision, &bodies, pass);
+    (0..8)
+        .map(|i| spot + Vec3::Z * (4 * i) as f32)
+        .find(|&p| {
+            let tr = mw.box_trace(p, p, mins.into(), maxs.into(), MASK);
+            !tr.startsolid && tr.fraction >= 1.0
+        })
+        .map(|p| p.to_array())
 }
 
 /// The vehicle a sound-blend entity belongs to and its blend state, when it

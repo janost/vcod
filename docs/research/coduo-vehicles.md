@@ -887,6 +887,7 @@ into `eType` 13 `script_vehicle_corpse`; no stock MP script calls it
     vehicle's origin 30 up to the spot 30 up, passing the player's
     `r.ownerNum` (the vehicle) under 0x810011, arrives or stops on the
     vehicle.
+  - A vehicle with `maxSpeed` 0 has no grid, see "The Flak 88" below.
   - Trap: the yaw alone with three heights put mp_peaks' jeep exit 10
     above retail's; vcod lands on retail's spot (VERIFIED,
     `vehicle_ab`). The six vectors at 0xa6660 are the collision probes'
@@ -919,6 +920,42 @@ into `eType` 13 `script_vehicle_corpse`; no stock MP script calls it
 - `Scr_Vehicle_Die` (0x8dccb) probes each rider with a 5-point
   `MOD_EXPLOSIVE` hit (health padded by 10), dismounts one it did not
   hurt and puts the rest out in place (VERIFIED (the instructions)). Details below.
+
+#### The Flak 88: `VEH_FindValidDismountSpot`'s second branch
+
+`maxSpeed` (`info+0x68`) at or under 0 takes 0x897ec (VERIFIED (the
+instructions)):
+
+- The spot is the world origin of the bone `tag_detach` (index `rec+0x2f8`,
+  0x89884; looked up by `G_UpdateVehicleTags` 0x8b1b3). A model without it
+  gets the entity's origin, raised by half of `maxsZ` and 48 (0x8984b).
+- A capsule trace of the player's box from the spot to itself, mask
+  0x2810011, passing the player and with him the vehicle (0x898b0). While it
+  starts solid or stops, the spot goes up by 4 (0xa6e24), seven times at
+  most. Blocked on all eight there is no spot: the use key sends
+  `e "GMI_GAME_VEHICLE_UNLINK_BLOCKED"` and he keeps the seat (VERIFIED
+  (live), a man held standing on the spot). With that man held 50 lower the
+  spot is 8 up, over his head.
+
+VERIFIED (live), 1.51b `mp_foy`, the gun at (-5576, -5774, 209) with its
+turret at rest: `getDismountSpot()` reads (-5639.35, -5802.43, 219.45), and
+the gunner in the seat at (-5621.79, -5818.80, 220.47) who presses use is at
+(-5639.35, -5802.43, 220.45) on the next snapshot, 24 units to his left. The
+tag turns with the turret: 64 degrees round it reads (-5594.84, -5840.84,
+219.45).
+
+The script method passes entity 0 for the player (VERIFIED (the instructions),
+0x90434). So a gunner who is not client 0 blocks the spot beside his own seat
+for it (INFERRED).
+
+A gunner who sends `kill` is left at his seat (VERIFIED (live), the same run:
+dead at (-5571.36, -5837.80, 212.44) under the seat's (-5571.02, -5837.92)).
+The stock script puts the gun's 20000 health back after every hit
+(`_flak_gmi`'s `flak_regen`). With its health set to 1 and a `radiusDamage` of
+150 the gun dies: the probe of `Scr_Vehicle_Die` below hurts the gunner, so he
+gets out where he sits, his health back at 100 (VERIFIED (live)).
+
+vcod: `fixed_dismount_spot`.
 
 #### The death's riders: `Scr_Vehicle_Die`
 
