@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use vcod_common::net::Msec;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::configstring::ConfigstringJoin;
+use vcod_common::net::snapshot::ParseRings;
 
 pub const SVC_NOP: u8 = 0;
 pub const SVC_GAMESTATE: u8 = 1;
@@ -37,10 +38,6 @@ pub const CS_SYSTEMINFO: u16 = 1;
 pub const CS_MAPCENTER: u16 = 12;
 /// Snapshots a delta can reach back over.
 const PACKET_BACKUP: usize = 32;
-/// How far `cl.parseEntitiesNum` and `cl.parseClientsNum` may run past a
-/// base's before its entities or clients count as overwritten: their
-/// 2048-row rings less 128 (`iw3mp.exe` 0x47389f, 0x4738c1).
-const PARSE_RING_REACH: i32 = 0x780;
 /// Server commands [`Client::server_commands`] keeps below the newest: twice
 /// the 128-command reliable ring.
 const KEPT_SERVER_COMMANDS: i32 = 256;
@@ -249,10 +246,6 @@ struct RingSlot {
     message_num: i32,
     /// Index into [`Client::snapshots`].
     index: usize,
-    /// [`Client::parse_entities`] and [`Client::parse_clients`] as its
-    /// entities and clients began.
-    entities_at: i32,
-    clients_at: i32,
 }
 
 /// The client side's state across messages.
@@ -271,10 +264,7 @@ pub struct Client {
     before_level: usize,
     /// Each snapshot a delta can reach, by message number.
     ring: [Option<RingSlot>; PACKET_BACKUP],
-    /// `cl.parseEntitiesNum` and `cl.parseClientsNum`: the entities and
-    /// clients every snapshot since the gamestate carried.
-    parse_entities: i32,
-    parse_clients: i32,
+    parse_rings: ParseRings,
     /// The newest server command and its text (keys the client's messages).
     pub server_command_sequence: i32,
     pub server_commands: BTreeMap<i32, Vec<u8>>,
@@ -319,8 +309,7 @@ impl Client {
         self.before_level = self.total_snapshots();
         self.configstring_join = ConfigstringJoin::default();
         self.ring = [None; PACKET_BACKUP];
-        self.parse_entities = 0;
-        self.parse_clients = 0;
+        self.parse_rings = ParseRings::default();
     }
 
     /// CoD4x 21's gamestate, one side channel message (`cmd 1`, the
@@ -486,13 +475,11 @@ impl Client {
                     let slot = RingSlot {
                         message_num: snap.message_num,
                         index: self.snapshots.len(),
-                        entities_at: self.parse_entities,
-                        clients_at: self.parse_clients,
                     };
                     self.ring[snap.message_num as usize % PACKET_BACKUP] = Some(slot);
-                    self.parse_entities =
-                        self.parse_entities.wrapping_add(snap.entities.len() as i32);
-                    self.parse_clients = self.parse_clients.wrapping_add(snap.clients.len() as i32);
+                    let (entities, clients) = (snap.entities.len(), snap.clients.len());
+                    self.parse_rings
+                        .fill(Some(snap.message_num), entities, clients);
                     let i = slot.index;
                     self.snapshots.push(snap);
                     ops.push(Op::Snapshot(i));
@@ -526,13 +513,7 @@ impl Client {
             None
         } else {
             match self.ring[num.rem_euclid(PACKET_BACKUP as i32) as usize] {
-                Some(s)
-                    if s.message_num == num
-                        && self.parse_entities.wrapping_sub(s.entities_at) <= PARSE_RING_REACH
-                        && self.parse_clients.wrapping_sub(s.clients_at) <= PARSE_RING_REACH =>
-                {
-                    Some(s.index)
-                }
+                Some(s) if s.message_num == num && self.parse_rings.reach(num) => Some(s.index),
                 _ => {
                     return Err(anyhow!(
                         "snapshot {message_num} deltas from {num}, which I don't hold"

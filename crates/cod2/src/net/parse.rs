@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, bail, ensure};
 use vcod_common::net::Msec;
 use vcod_common::net::codec::MsgReader;
+use vcod_common::net::snapshot::ParseRings;
 
 use super::delta::{
     ClientState2, Delta, EntityState2, PlayerState2, read_delta_client, read_delta_entity,
@@ -107,6 +108,7 @@ struct Undo {
     commands: Vec<(usize, Vec<u8>)>,
     /// Frame ring slots written, with their old frame.
     frames: Vec<(usize, Option<Snapshot2>)>,
+    rings: ParseRings,
     /// The gamestate and frame ring a gamestate op replaced.
     gamestate: Option<(Option<Gamestate2>, Vec<Option<Snapshot2>>)>,
 }
@@ -117,6 +119,7 @@ pub struct Parser {
     pub server_commands: Vec<Vec<u8>>,
     pub server_command_sequence: i32,
     frames: Vec<Option<Snapshot2>>,
+    rings: ParseRings,
     /// The newest valid snapshot's message number.
     pub last_snapshot: Option<i32>,
     /// The block a download expects next (`Downloads::block_due`), which the
@@ -131,6 +134,7 @@ impl Default for Parser {
             server_commands: vec![Vec::new(); MAX_RELIABLE_COMMANDS],
             server_command_sequence: 0,
             frames: vec![None; PACKET_BACKUP],
+            rings: ParseRings::default(),
             last_snapshot: None,
             download_due: 0,
         }
@@ -165,6 +169,7 @@ impl Parser {
         let mut undo = Undo {
             server_command_sequence: self.server_command_sequence,
             last_snapshot: self.last_snapshot,
+            rings: self.rings,
             ..Undo::default()
         };
         let parsed = self.parse_ops(sequence, plain, &mut undo);
@@ -187,6 +192,7 @@ impl Parser {
         }
         self.server_command_sequence = undo.server_command_sequence;
         self.last_snapshot = undo.last_snapshot;
+        self.rings = undo.rings;
     }
 
     fn parse_ops(
@@ -289,12 +295,13 @@ impl Parser {
         });
         self.frames.iter_mut().for_each(|f| *f = None);
         self.last_snapshot = None;
+        self.rings = ParseRings::default();
         Ok(())
     }
 
     /// `CL_ParseSnapshot` (Mac 0x1d5cb2, cod2-protocol.md 3.3). A delta whose slot is invalid or
-    /// holds another frame is read against that slot and marked invalid; an empty slot reads as
-    /// zeroed. Retail's 0x780-entity age check has no analogue: frames hold their own entity lists.
+    /// holds another frame, or a frame the parse rings overwrote, is read against that slot and
+    /// marked invalid; an empty slot reads as zeroed.
     fn parse_snapshot(
         &mut self,
         r: &mut MsgReader,
@@ -316,7 +323,10 @@ impl Parser {
             (None, true)
         } else {
             match self.frames[delta_num as usize % PACKET_BACKUP].as_ref() {
-                Some(slot) => (Some(slot), slot.message_num == delta_num && slot.valid),
+                Some(slot) => {
+                    let held = slot.message_num == delta_num && self.rings.reach(delta_num);
+                    (Some(slot), held && slot.valid)
+                }
                 // `Delta from invalid frame` (CoD2MP_s.exe 0x4137d4): the
                 // zeroed slot, no playerstate, entity or client in it.
                 None => {
@@ -394,6 +404,8 @@ impl Parser {
         clients.extend_from_slice(&old_cls[oi..]);
         ensure!(!r.is_overflowed(), "snapshot: end of message");
 
+        self.rings
+            .fill(Some(message_num), entities.len(), clients.len());
         let snap = Snapshot2 {
             message_num,
             server_time,
