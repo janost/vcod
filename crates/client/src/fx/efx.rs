@@ -7,6 +7,7 @@ pub use vcod_cod2::efx::Kind;
 use vcod_cod2::efx::{Group, MAX_PRIMITIVES, Value, attr, parse_tree, range, range3, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::game::Game;
+use vcod_common::shader::MAX_NAME;
 use vcod_common::text::atoi_msvc;
 
 pub struct Effect {
@@ -485,13 +486,14 @@ fn first(v: &Value) -> &str {
     }
 }
 
-/// What a list key reads: its entries, or the one value on its line.
+/// What a list key reads: its entries, or the one value on its line, but no name over
+/// [`MAX_NAME`] bytes: each particle and play hashes its own.
 fn entries(v: &Value) -> impl Iterator<Item = &String> {
     let one = match v {
         Value::Text(t) => std::slice::from_ref(t),
         Value::List(items) => items.as_slice(),
     };
-    one.iter().filter(|e| !e.is_empty())
+    one.iter().filter(|e| !e.is_empty() && e.len() <= MAX_NAME)
 }
 
 fn chained(v: &Value) -> impl Iterator<Item = Arc<str>> {
@@ -819,10 +821,15 @@ Tail
 
     #[test]
     fn chained_lists_and_emit_spacing_parse() {
-        let text = "Emitter\n{\n\tflags\temitFx\n\tdensity\t4\n\tvariance\t1 5\n\temitfx\n\t[\n\t\tfx/smoke/a\n\t\tfx/smoke/b\n\t]\n\tdeathfx\n\t[\n\t\tfx/c\n\t]\n}\nFxRunner\n{\n\tplayfx\n\t[\n\t\tfx/d\n\t]\n}\n";
-        let e = parse(text);
+        let long = "x".repeat(257);
+        let text = "Emitter\n{\n\tflags\temitFx\n\tdensity\t4\n\tvariance\t1 5\n\temitfx\n\t[\n\t\tfx/smoke/a\n\t\tLONG\n\t\tfx/smoke/b\n\t]\n\tdeathfx\n\t[\n\t\tfx/c\n\t]\n}\nFxRunner\n{\n\tplayfx\n\t[\n\t\tfx/d\n\t]\n}\n";
+        let e = parse(&text.replace("LONG", &long));
         let em = &e.emitters[0];
-        assert_eq!(em.emit_fx.join(" "), "fx/smoke/a.efx fx/smoke/b.efx");
+        assert_eq!(
+            em.emit_fx.join(" "),
+            "fx/smoke/a.efx fx/smoke/b.efx",
+            "the name too long is left out"
+        );
         assert_eq!(em.death_fx.join(" "), "fx/c.efx");
         assert_eq!(em.density, R1::fixed(4.0));
         assert_eq!(em.variance, R1 { a: 1.0, b: 5.0 });
