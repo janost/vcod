@@ -619,10 +619,7 @@ impl NavGraph {
             return Vec::new();
         }
         self.index_components();
-        let Some(&main) = (self.members.iter())
-            .max_by_key(|m| m.len())
-            .and_then(|m| m.first())
-        else {
+        let Some(main) = self.main_floor() else {
             return Vec::new();
         };
         let shut = |&n: &u32| !self.reaches(main, n);

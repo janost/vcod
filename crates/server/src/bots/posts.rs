@@ -1780,6 +1780,9 @@ pub struct Posts {
     /// What the surveys', outposts' and cover builds learnt on this graph,
     /// which the next build reads ([`Memo`]).
     memo: Memo,
+    /// The ground outside ([`NavGraph::entered`]) of each anchor's node that a guard asked for
+    /// ([`Self::guarded`]).
+    outside: Vec<(u32, u32)>,
     /// The anchor this tick made a list for ([`Self::waits`]), the key of
     /// [`Anchor::key`]; [`Self::new_tick`] clears it.
     made_for: Option<Key>,
@@ -1895,8 +1898,35 @@ impl Posts {
             self.outers.clear();
             self.covers.clear();
             self.memo = Memo::default();
+            self.outside.clear();
             self.held.clear();
         }
+    }
+
+    /// The anchor a guard at `feet` takes for its ring `a`: that one, or the nearest ground outside
+    /// where no way leads to it from there, as into a standing `bas` base.
+    pub fn guarded(&mut self, graph: u64, g: &NavGraph, a: Anchor, feet: [f32; 3]) -> Anchor {
+        self.on_graph(graph);
+        let Anchor::Ring { at, inner, outer } = a else {
+            return a;
+        };
+        let (Some(to), Some(from)) = (g.nearest(at), g.nearest(feet)) else {
+            return a;
+        };
+        if g.reaches(from, to) {
+            return a;
+        }
+        let known = self.outside.iter().find(|o| o.0 == to).map(|o| o.1);
+        let out = known.unwrap_or_else(|| {
+            let out = g.entered(to);
+            self.outside.push((to, out));
+            out
+        });
+        if !g.reaches(from, out) {
+            return a;
+        }
+        let at = g.nodes[out as usize].into();
+        Anchor::Ring { at, inner, outer }
     }
 
     /// The survey of `a` on `g`, generation `graph`, made now if it is
@@ -2426,6 +2456,41 @@ mod tests {
         assert!(!beside.posts.is_empty());
         for p in &beside.posts {
             assert_ne!(p.at, s.posts[0].at, "a post on a perch");
+        }
+    }
+
+    /// A room 3 by 3 nodes in a ring of ground, with a drop out of it and no way in, then with one.
+    #[test]
+    fn a_guard_who_cannot_get_into_its_room_holds_posts_outside_it() {
+        let apart = grid(8, |i, j| {
+            let d = i.abs().max(j.abs());
+            d <= 1 || d >= 3
+        });
+        let (inside, outside) = ([32.0, 0.0, 0.0], [96.0, 0.0, 0.0]);
+        let at = |p: [f32; 3]| apart.nearest(p).unwrap();
+        let linked = |way_in: bool| {
+            let mut edges: Vec<Vec<u32>> = (apart.edges.iter())
+                .map(|out| out.iter().map(|e| e.to).collect())
+                .collect();
+            edges[at(inside) as usize].push(at(outside));
+            if way_in {
+                edges[at(outside) as usize].push(at(inside));
+            }
+            NavGraph::from_parts(apart.nodes.clone(), edges)
+        };
+        let a = Anchor::Ring {
+            at: [0.0; 3],
+            inner: 0.0,
+            outer: 250.0,
+        };
+        let (shut, open) = (linked(false), linked(true));
+        let guarded = |g: &NavGraph, feet| Posts::default().guarded(0, g, a, feet);
+        assert_eq!(guarded(&shut, inside), a, "one inside");
+        assert_eq!(guarded(&open, outside), a, "a way in");
+        let round = survey(&shut, &|_, _| true, &guarded(&shut, outside));
+        assert!(!round.posts.is_empty());
+        for p in &round.posts {
+            assert!(p.at.truncate().abs().max_element() > 64.0, "inside: {p:?}");
         }
     }
 
