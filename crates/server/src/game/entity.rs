@@ -360,9 +360,8 @@ pub enum ThinkFn {
     /// `crate::game::item::run_items` inside the item's own `G_RunItem`, not
     /// by [`ObjectTable::run_thinks`] (docs/research/cod11-items.md 14).
     RespawnItem,
-    /// CoD1's `FinishSpawningItem` (1.1d 0x4e284), a map item's think 200
-    /// ms after the load spawned it: run, as `RespawnItem` is, inside the
-    /// item's `G_RunItem` (`crate::game::spawn::finish_spawning_item`).
+    /// A map item's think after the load spawned it: run, as `RespawnItem` is,
+    /// inside the item's `G_RunItem` (`crate::game::spawn::finish_spawning_item`).
     FinishSpawningItem,
     /// `Concussive_think` (0x54808): re-arms 100 ms on until `level.time`
     /// passes the stored end, then swaps itself for `G_FreeEntity` 100 ms

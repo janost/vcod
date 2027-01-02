@@ -86,6 +86,9 @@ modelled in the start callback rests at -15 on mp_toujane's floor.
 vcod's `spawnTurret` and `precacheTurret` are those (`builtins::cod2`,
 `spawn::spawn_turret`); a `setModel` on a gun whose think has not run yet
 takes its tags and sweeps its rest pitch (`spawn::turret_model_changed`).
+The sweep's trace has mask 0x811, SOLID, GLASS and SKY (0x810c0ad), in CoD4
+too (0x80b7518, its call of 0x80b4020); CoD1's is 0x11. VERIFIED (the
+instructions).
 
 vcod-server registers the weapon and the four aliases at the spawn on CoD2
 (`game::spawn`, under `HostProfile::turret_weapon_and_player_sounds`); CoD1

@@ -176,6 +176,7 @@ impl Cod4Server {
         let frames = crate::tick_profile::phase("console/restart frames");
         for _ in 0..SPAWN_FRAMES {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
+            level.rt.script_lag_ms += SPAWN_FRAME_MS - level.frame_ms();
             level.rt.host.test_clients.svs_time_ms = self.core.sv_time_ms;
             level.run_frame(self.core.sv_time_ms);
         }

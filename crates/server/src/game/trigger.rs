@@ -100,6 +100,8 @@ pub struct Trigger {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Round {
     pub radius: f32,
+    /// A disk: what lies wholly outside the circle touches it, at any height.
+    pub outside: bool,
 }
 
 impl Round {
@@ -109,7 +111,11 @@ impl Round {
         let mid = |i: usize| (lo[i] + hi[i]) * 0.5;
         let reach = self.radius + (hi[0] - mid(0));
         let (dx, dy) = (mid(0) - origin[0], mid(1) - origin[1]);
-        hi[2] > z[0] && lo[2] < z[1] && dx * dx + dy * dy < reach * reach
+        let (away, reach) = (dx * dx + dy * dy, reach * reach);
+        if self.outside {
+            return away >= reach;
+        }
+        hi[2] > z[0] && lo[2] < z[1] && away < reach
     }
 }
 

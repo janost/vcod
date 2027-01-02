@@ -3754,7 +3754,11 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   early at the intermission (0x80f5e1b). `setViewModel`'s word (+0x273c)
   outlives the spawn; only `ClientEndFrame`'s playing arm copies it into the
   playerstate (0x80f76b2), and the other two store 0 (0x80f68b5, 0x80f6998).
-  VERIFIED (the instructions).
+  VERIFIED (the instructions). So the intermission's `gravity` and
+  `groundEntityNum` read 0 and its `pm_flags` keep `ClientSpawn`'s 0x1000,
+  which only pmove clears. `stats[2]` is the session's `maxhealth` (+0x2728)
+  from the spawn on (0x80f92e7), dead, spectating or at the intermission.
+  VERIFIED (the instructions, recordings off retail's server).
 - A playing client's `viewmodelIndex` is its `setViewModel` model (103 on
   mp_carentan's axis player: configstring 437,
   `xmodel/viewmodel_hands_german`), and its `cursorHintString` -1, from
@@ -3843,7 +3847,13 @@ labelled):
   the calls. The tdm corpse's angles, turned onto the ground, match retail's
   bit for bit with the view's yaw (-144.305) and not the body's (-143.998).
   vcod writes the player's `angles` field after each think and the clone reads
-  the view's yaw.
+  the view's yaw. `SetClientViewAngle` (0x80f85d8) stores the whole view there
+  (0x80f890a), and `G_EntUnlink` calls it for a client (0x811de41). So in the
+  thread that deletes his bombzone, S&D's planter reads his pitch in
+  `self.angles`, and `getPlant` sets the bomb nearer the further he looks up or
+  down. VERIFIED (the instructions; a recording with the pitch at 20). CoD4's
+  (0x80cb7c5) puts the pitch back to 0 after the call (0x80cb7ca), and 1.1's
+  (0x680d4) makes none. VERIFIED (the instructions).
 - The body's `pos.trBase` snap goes through an integer (15.6's `fistp`), so -0.953
   goes out +0, not -0. VERIFIED live, the sd spawn at z -0.953; that the store
   back is a `fild` is INFERRED.

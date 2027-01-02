@@ -698,6 +698,8 @@ pub struct ClientLife {
     /// The level time `pingPlayer`'s compass flash stays until (1.1
     /// `client+0x2268`, CoD2 +0x283c, CoD4 +0x3108).
     pub ping_until: i32,
+    /// What a script's `linkTo` holds him by, until its `unlink` or the parent's `delete`.
+    pub linked_to: Option<EntId>,
     /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
     pub frozen: bool,
     /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
@@ -2507,6 +2509,10 @@ impl GameHost {
     /// The item row a spawned classname names, CoD2's `G_GetItemForClassname` (0x811a9ba): behind
     /// `weapon_` it takes any weapon the level has, and loads a new one while it starts.
     pub fn item_of_class(&mut self, classname: &str) -> Option<usize> {
+        // 1.7 compiles no item row in: `weapon_` is all it asks for (0x80c85f5).
+        if self.as_cod4().is_some() {
+            return None;
+        }
         let registered = self.profile.weapons == WeaponNumbering::Registered;
         match classname.strip_prefix("weapon_").filter(|_| registered) {
             Some(name) => self.weapon_index(name),

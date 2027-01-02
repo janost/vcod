@@ -119,7 +119,7 @@ than the next one on the tape panics with both.
 |---|---|
 | `moves_ab::the_taped_captures_replay_without_the_paks` | `moves-1.1`, `patchwalk-kerb-1.1` |
 | `ladder_ab::the_taped_ladder_climbs_without_the_paks` | `mp_ship-dm-ladder` |
-| `moves_ab::cod4_taped_moves_replay_without_the_zones` (`--test cod4`) | `walk`, unarmed |
+| `moves_ab::cod4_taped_moves_replay_without_the_zones` (`--test cod4`) | the free run of `walk`, `fly`, `mantle`, `lunge`, `sprint` and `sprintend`, without the anim script |
 
 After a change that moves pmove's queries or its result on purpose, record
 them again:
