@@ -27,7 +27,7 @@ impl Server {
             return;
         };
         c.state = ClientState::Active;
-        if crate::client_log::on() && !c.is_bot {
+        if crate::client_log::on() && !c.is_bot() {
             let (proto, addr, name) = (
                 self.game.proto.transport.version,
                 c.link.addr,

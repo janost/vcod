@@ -327,7 +327,6 @@ fn a_cod1_server_restarts_at_the_clocks_limit() {
             hostname: "clock".into(),
             max_clients: 4,
             gametype: "dm".into(),
-            test_entities: 0,
             trace: false,
             bots: 2,
             bots_shoot: false,

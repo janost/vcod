@@ -86,7 +86,7 @@ impl Server {
     /// Whether anyone can be sent this frame, now or as a replay: a client
     /// that is no bot, connecting or in the world, or a zombie.
     fn has_reader(&self) -> bool {
-        self.core.clients.iter().flatten().any(|c| !c.is_bot)
+        self.core.clients.iter().flatten().any(|c| !c.is_bot())
             || self.game.zombies.iter().any(Option::is_some)
     }
 
@@ -168,16 +168,12 @@ impl Server {
                 Some((i as u32, cs))
             })
             .collect();
-        // The map's own, and `--test-entities`' scripted ones beside them.
         let mut entities: BTreeMap<u32, msg::EntityState> = self
             .game
             .module
             .script
             .as_mut()
             .map_or_else(BTreeMap::new, |rt| rt.packet_entities(self.game.proto));
-        if let Some(te) = self.game.module.test_entities.as_ref() {
-            entities.extend(te.at(self.game.proto, self.core.sv_time_ms));
-        }
 
         // The receiver's own is dropped below.
         let client_entities: BTreeMap<u32, msg::EntityState> = self
@@ -393,7 +389,9 @@ impl Server {
                 let rt = self.game.module.script.as_mut()?;
                 let asked = rt.client_archive_ms(slot);
                 let mut age = asked;
-                let reader = self.core.clients[slot].as_ref().is_some_and(|c| !c.is_bot);
+                let reader = self.core.clients[slot]
+                    .as_ref()
+                    .is_some_and(|c| !c.is_bot());
                 let index = self.game.archive.lookup(&mut age, reader);
                 if age != asked {
                     rt.set_client_archive_ms(slot, age);
@@ -424,7 +422,7 @@ impl Server {
     pub(super) fn message_due(&self, slot: usize) -> bool {
         let svs_ms = self.svs_time_ms();
         match (&self.core.clients[slot], &self.game.zombies[slot]) {
-            (Some(c), _) => !c.is_bot && svs_ms >= c.link.next_message_ms,
+            (Some(c), _) => !c.is_bot() && svs_ms >= c.link.next_message_ms,
             (None, Some(z)) => svs_ms >= z.link.next_message_ms,
             (None, None) => false,
         }
@@ -542,7 +540,7 @@ impl Server {
                 ps.arrays.hud_archived.clear();
                 ps.arrays.hud_current.clear();
             }
-            if crate::client_log::on() && !c.is_bot {
+            if crate::client_log::on() && !c.is_bot() {
                 let f = |n: PsField| ps.get(self.game.proto, n);
                 let ev: Vec<String> = (0..4)
                     .map(|i| format!("{}:{}", f(PsField::EVENTS[i]), f(PsField::EVENT_PARMS[i])))
@@ -735,7 +733,7 @@ mod tests {
             .clients
             .iter()
             .flatten()
-            .filter(|c| c.is_bot)
+            .filter(|c| c.is_bot())
             .flat_map(|c| c.pending.iter().map(|q| q.packet))
             .collect();
         assert!(packets.len() >= 3, "every bot queued a cmd: {packets:?}");

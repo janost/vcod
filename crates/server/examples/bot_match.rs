@@ -3734,7 +3734,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         hostname: "match".into(),
         max_clients: (o.bots + 2 + observers_from_env()).max(8),
         gametype: o.gametype.clone(),
-        test_entities: 0,
         trace: false,
         bots: if manual { o.bots } else { 0 },
         bots_shoot: true,

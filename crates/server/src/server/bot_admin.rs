@@ -428,9 +428,7 @@ impl Server {
             userinfo,
             Instant::now(),
         );
-        client.is_bot = true;
-        // `status` prints it as a bot address, as retail's test clients.
-        client.bot_port = Some(slot as u16 + 1);
+        client.bot = Some(slot as u16 + 1);
         self.core.clients[slot] = Some(client);
         self.game.module.driver.bots.insert(slot, bot);
         if let Some(rt) = self.game.module.script.as_mut() {
@@ -565,11 +563,11 @@ impl AdminHost for Server {
                 log::info!("bot {slot} {:?} is on team {team}", b.name);
                 self.game.module.bot_admin.landed.insert(slot, team.clone());
             }
-            let asked = bot.filter(|_| c.is_bot).map(|b| b.team());
+            let asked = bot.filter(|_| c.is_bot()).map(|b| b.team());
             let side = roster_side(&team, asked, !matches!(state.as_str(), "playing" | "dead"));
             out.push(Member {
                 slot,
-                bot: c.is_bot && bot.is_some(),
+                bot: c.is_bot() && bot.is_some(),
                 side,
                 score: score.parse().unwrap_or(0),
                 // Dead or spectating is out of the fight; an intermission
@@ -632,7 +630,6 @@ mod tests {
             hostname: "vcod test".into(),
             max_clients: 4,
             gametype: "dm".into(),
-            test_entities: 0,
             trace: false,
             bots: 0,
             bots_shoot: false,
@@ -659,7 +656,6 @@ mod tests {
             hostname: "vcod test".into(),
             max_clients: 4,
             gametype: "dm".into(),
-            test_entities: 0,
             trace: false,
             bots: 0,
             bots_shoot: false,
@@ -687,7 +683,6 @@ mod tests {
             hostname: "vcod test".into(),
             max_clients: 8,
             gametype: "bel".into(),
-            test_entities: 0,
             trace: false,
             bots: 4,
             bots_shoot: false,

@@ -22,7 +22,7 @@ use crate::game::stuck::{StuckRules, StuckView, stuck_in_client};
 use crate::game::temp_entity;
 use crate::rcon::Redirect;
 use crate::spectate::{ClientSim, PmType};
-use crate::world::{TestEntities, World};
+use crate::world::World;
 use vcod_common::asset_source::RawFile;
 
 pub mod bot_admin;
@@ -132,8 +132,6 @@ pub struct ServerConfig {
     pub max_clients: usize,
     /// `g_gametype` as text (`dm`, `tdm`, `sd`).
     pub gametype: String,
-    /// Scripted entities that exercise the packet-entity wire path. 0 is off.
-    pub test_entities: usize,
     /// Log one line per snapshot per client with the numbers that drive a
     /// client's prediction. Off by default; a busy server would flood.
     pub trace: bool,
@@ -481,11 +479,6 @@ impl Server {
         // `(rand() << 16) ^ rand() ^ Sys_Milliseconds()`, `SV_SpawnServer` 0x808a3e0. The
         // server clock stands in for the uptime: a seeded test gets the same feed.
         sv.core.checksum_feed = (sv.rand() << 16) ^ sv.rand() ^ sv.core.sv_time_ms;
-        if sv.game.cfg.test_entities > 0 {
-            let te = TestEntities::new(sv.game.cfg.test_entities, [0.0, 0.0, 64.0]);
-            sv.game.baselines = te.baselines(sv.game.proto);
-            sv.game.module.test_entities = Some(te);
-        }
         // `--bots-peaceful` keeps its bots from firing.
         if sv.game.cfg.bots > 0 && !sv.game.cfg.bots_shoot {
             sv.set_cvar(crate::botmgmt::cvar::SHOOT, "0");
@@ -582,7 +575,6 @@ mod tests {
             hostname: "vcod test".into(),
             max_clients: 4,
             gametype: "dm".into(),
-            test_entities: 0,
             trace: false,
             bots: 0,
             bots_shoot: false,

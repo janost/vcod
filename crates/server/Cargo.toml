@@ -47,10 +47,6 @@ name = "bot_vehicles"
 required-features = ["testing"]
 
 [[example]]
-name = "obj_watch"
-required-features = ["testing"]
-
-[[example]]
 name = "ship_stalls"
 required-features = ["testing"]
 
