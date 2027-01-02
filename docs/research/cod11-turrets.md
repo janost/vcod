@@ -810,6 +810,18 @@ absence: no operand at `+0x404` sits in 0x51488..0x53400. INFERRED: the 42-unit
 horizontal gap between `tag_aim` and `tag_player` against its 46 is a
 coincidence as far as the bytes go.
 
+### 7.4 The gunner's entity on the wire
+
+- VERIFIED (capture), 1.5b `mp_carentan`, a player on the MG42 at (1712, 1830,
+  8) recorded by another, two recordings: his entity carries `pos.trType` 1 on
+  all 685 snapshots whose `eFlags` hold 0xC000, and 3 on all 942 without them.
+- VERIFIED (the instructions): the placement calls `BG_PlayerStateToEntityState`
+  (7.1; 1.5b 0x52065, UO 1.51b 0x5b8e2), not the extrapolating one.
+- INFERRED, off that call: it writes the 1 over the extrapolated write's 3, as
+  for a vehicle's rider (`coduo-vehicles.md` 11.4).
+
+vcod's `ClientSim::to_entity` writes it for both.
+
 ## 8. Release and its triggers
 
 VERIFIED, the release body, the same stores in `G_ClientStopUsingTurret`
@@ -1439,11 +1451,13 @@ the same frame, one a higher slot's round killed on the next. INFERRED, 6.1
 and 8: retail's runs inside each gunner's own `ClientEndFrame`, and
 `player_die` (0x49a48) calls no release.
 
-A corpse cloned off a gunner killed on the gun goes out without the mounted
-bits. INFERRED: retail's clone copies `ps.eFlags` (`cod11-combat.md`, the
-`cloneplayer` table) before that frame's `ClientEndFrame` releases, so a
-retail corpse of a gunner killed by `kill` may carry 0xC000; no capture covers
-it.
+A corpse cloned off a gunner killed on the gun keeps the mounted bits.
+VERIFIED (capture), 1.5b `mp_carentan`, a gunner who sent `kill`, two
+recordings: the corpse's `eFlags` read 0xC818 on its first snapshot and 0xC018
+200 ms later, where a corpse off the gun reads 0x0818 and 0x0018. INFERRED: the
+clone copies `ps.eFlags` (`cod11-combat.md`, the `cloneplayer` table) before
+that frame's `ClientEndFrame` releases. vcod reads a fresh body again after the
+release and keeps the clone's bits (`BodyQueue::refresh_newborn`).
 
 Where vcod differs or chooses:
 

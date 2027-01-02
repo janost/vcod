@@ -1751,8 +1751,14 @@ health=0`, then `pm_type=4 eFlags=16 health=0` on every frame of the
 spectator spawn `Callback_PlayerKilled` parks it in (`ms=25436` to
 `28607`), and 100 again only on the restart's own spawn. vcod's
 `become_spectator` zeroes the sim's health, as `become_intermission` does,
-and the per-frame vitals mirror (`mirror_vitals`) skips both. Trap: copying
-the entity's 100 back in puts health on those frames.
+and the per-frame vitals mirror (`mirror_vitals`) skips it for both. Trap:
+copying the entity's 100 back in puts health on those frames.
+
+The maximum stays: `ps.stats[2]` is `sess.maxHealth` after every spawn
+(`cod11-combat.md` 5.6). VERIFIED (capture), 1.5b `re`, `bel` and `tdm` and UO
+1.51b `ctf`, two recordings each: a player parked as a spectator after his
+death, and one in the intermission, read `stats[0]` 0 and `stats[2]` 100. A
+client who never played reads 0 and 0.
 
 ### 6.3 The scoreboard drain, and which team score is which
 

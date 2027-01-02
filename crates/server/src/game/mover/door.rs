@@ -4,7 +4,7 @@
 //! (docs/research/cod11-movers.md 26). Addresses are 1.1d's; 1.5b and UO
 //! behave the same, their offsets shifted (same section).
 
-use super::{Mover, Plan, bg_evaluate, stationary};
+use super::{Mover, Plan, bg_evaluate};
 use crate::game::host::GameHost;
 use glam::Vec3;
 use vcod_common::net::trajectory::{TR_LINEAR, TR_LINEAR_STOP, TR_STATIONARY, Trajectory};
@@ -222,26 +222,14 @@ fn set_movedir(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Vec3 {
     dir
 }
 
-/// The submodel's `r.mins`, `r.maxs` (`trap_SetBrushModel`: the lump box a
-/// unit out, cod11-movers.md 18).
-fn brush_box(host: &GameHost, id: EntId) -> (Vec3, Vec3) {
-    let model = host.ents.get(id).and_then(|e| e.brush_model).unwrap_or(0) as usize;
-    let (lo, hi) = host
-        .model_bounds
-        .get(model)
-        .copied()
-        .unwrap_or(([0.0; 3], [0.0; 3]));
-    (Vec3::from(lo), Vec3::from(hi))
-}
-
 /// `trap_SetBrushModel`'s link: the model's bounds, contents -1.
 fn link_brush(host: &mut GameHost, cx: &mut Cx, id: EntId) {
-    let (mins, maxs) = brush_box(host, id);
+    let (mins, maxs) = host.brush_box(id);
     let shape = crate::game::entity::LinkShape {
         kind: crate::game::entity::LinkKind::Brush,
         contents: -1,
-        mins: mins.to_array(),
-        maxs: maxs.to_array(),
+        mins,
+        maxs,
     };
     host.link_shaped(cx, id, shape);
 }
@@ -277,8 +265,8 @@ pub fn spawn(
     };
     let mut d = Door::blank(class, spawnflags);
     let stored = host.movers.stored;
-    let mut pos = stationary(Vec3::ZERO);
-    let mut apos = stationary(Vec3::ZERO);
+    let mut pos = Trajectory::at_rest(Vec3::ZERO);
+    let mut apos = Trajectory::at_rest(Vec3::ZERO);
     match class {
         Class::Slide => {
             d.sounds = door_sounds(host);
@@ -303,8 +291,8 @@ pub fn spawn(
             // by the `angles` key (movers doc 26.5).
             apos.base = host.vec_field(cx, id, "angles");
             let dir = set_movedir(host, cx, id);
-            let (mins, maxs) = brush_box(host, id);
-            let size = maxs - mins;
+            let (mins, maxs) = host.brush_box(id);
+            let size = Vec3::from(maxs) - Vec3::from(mins);
             let dist = (f64::from(dir.x.abs()) * f64::from(size.x)
                 + f64::from(dir.y.abs()) * f64::from(size.y)
                 + f64::from(dir.z.abs()) * f64::from(size.z)
@@ -404,7 +392,7 @@ pub fn spawn(
                 if let Some(e) = host.ents.get_mut(id) {
                     e.team.slave = true;
                 }
-                crate::game::teams::unlink_entity(host, id);
+                crate::game::teams::unlink(host, id);
             }
         }
     }

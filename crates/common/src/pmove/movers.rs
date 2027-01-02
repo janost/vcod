@@ -142,7 +142,7 @@ pub fn place_models(
 mod tests {
     use super::*;
     use crate::net::protocol::PROTOCOL_V1;
-    use crate::net::trajectory::{TR_LINEAR_STOP, TR_STATIONARY};
+    use crate::net::trajectory::TR_LINEAR_STOP;
 
     const P: &Cod1Wire = &PROTOCOL_V1;
 
@@ -288,11 +288,7 @@ mod tests {
 
     #[test]
     fn the_carry_follows_the_ground_movers_trajectory() {
-        let still = Trajectory {
-            tr_type: TR_STATIONARY,
-            base: Vec3::new(0.0, 0.0, 48.0),
-            ..Trajectory::default()
-        };
+        let still = Trajectory::at_rest(Vec3::new(0.0, 0.0, 48.0));
         let ents: std::collections::BTreeMap<u32, EntityState> = [
             ent(
                 177,

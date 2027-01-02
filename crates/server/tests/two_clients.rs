@@ -710,18 +710,9 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
     // Far outside the map, so the PVS cull drops anything standing there.
     let outside = [30_000.0, 30_000.0, 30_000.0];
     let te = |parm: i32, origin: [f32; 3], scope: Scope| TempEntity {
-        event: 201,
-        parm,
-        surf_type: 0,
         other: nb as u32,
         attacker: na as i32,
-        weapon: 0,
-        origin,
-        client_num: 0,
-        scale: 0,
-        scope,
-        quake: None,
-        origin2: None,
+        ..TempEntity::at(201, parm, origin, scope)
     };
     l.sv.test_push_temp_entity(te(1, outside, Scope::Broadcast));
     l.sv.test_push_temp_entity(te(2, outside, Scope::Only(na)));

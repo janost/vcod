@@ -127,17 +127,6 @@ pub(crate) fn is_yes(arg: &str) -> bool {
     b.first() == Some(&b'y') || matches!(b.get(1), Some(b'Y' | b'1'))
 }
 
-/// The kinds 1.1 knows, in `Cmd_CallVote_f`'s compare order.
-const KINDS_V1: &[&str] = &[
-    "map_restart",
-    "map_rotate",
-    "typemap",
-    "map",
-    "g_gametype",
-    "kick",
-    "clientkick",
-];
-
 /// 1.5's kinds, each behind its own `g_allowVote*` gate.
 const KINDS_V6: &[(&str, &str)] = &[
     ("map_restart", "g_allowVoteMapRestart"),
@@ -153,6 +142,9 @@ const KINDS_V6: &[(&str, &str)] = &[
     ("killcam", "g_allowVoteKillCam"),
     ("friendlyfire", "g_allowVoteFriendlyFire"),
 ];
+
+/// The kinds 1.1 knows, in `Cmd_CallVote_f`'s compare order.
+const KINDS_V1: &[&str] = KINDS_COD2.split_at(7).0;
 
 /// CoD2's kinds under `g_oldVoting`, all behind `g_allowVote` (`Cmd_CallVote_f` 0x80ffbb2): 1.1's
 /// and the two temporary bans.
@@ -197,13 +189,8 @@ pub struct VoteRules {
     /// `ClientDisconnect`'s complaint pass skips the slots not connected
     /// (1.5b's and UO's, [`GameHost::complaints_about_gone`]).
     pub complaints_connected_only: bool,
-    /// The vote ends on a running majority and weighs the abstainers at
-    /// its end (`cod2_vote_verdict`).
-    pub running_majority: bool,
-    /// Short of a running majority, a vote fails once no more than
-    /// `n - (n / 2 + 1)` noes would be needed against it (1.5b 0x4fd1b);
-    /// 1.1's fails at `n / 2` noes.
-    pub fails_out_of_reach: bool,
+    /// What ends a vote before or at its time.
+    pub verdict: Verdict,
     /// Under `g_oldVoting` 0 the script runs the votes
     /// (`ScriptRuntime::cod2_script_vote`).
     pub script_votes: bool,
@@ -223,10 +210,21 @@ pub struct VoteRules {
 
 #[derive(Clone, Copy)]
 pub enum VoteKinds {
-    V1,
     V6,
     /// One list behind `g_allowVote` and its usage line.
     Own(&'static [&'static str], &'static str),
+}
+
+/// `CheckVote`'s rule. More than half the voters' yeses pass under each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Fails at half the voters' noes, and at its end.
+    V11,
+    /// Fails once the noes leave no majority (1.5b 0x4fd1b), and at its end.
+    V15,
+    /// V15's until the end, where the abstainers count against it by `g_voteAbstainWeight` (Mac
+    /// 0x1aeb2a).
+    Cod2,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -242,14 +240,13 @@ pub enum VoteTime {
 impl VoteRules {
     pub const COD1: VoteRules = VoteRules {
         checks_third_arg: false,
-        kinds: VoteKinds::V1,
+        kinds: VoteKinds::Own(KINDS_V1, COMMANDS_V1),
         typemap_needs_map: false,
         svs_clock: false,
         restart_command: None,
         complaints: true,
         complaints_connected_only: false,
-        running_majority: false,
-        fails_out_of_reach: false,
+        verdict: Verdict::V11,
         script_votes: false,
         queues_lines: false,
         min_connected: 0,
@@ -263,7 +260,7 @@ impl VoteRules {
         typemap_needs_map: true,
         svs_clock: true,
         complaints_connected_only: true,
-        fails_out_of_reach: true,
+        verdict: Verdict::V15,
         time: VoteTime::Length,
         ..VoteRules::COD1
     };
@@ -277,8 +274,7 @@ impl VoteRules {
         restart_command: Some("fast_restart"),
         complaints: false,
         complaints_connected_only: false,
-        running_majority: true,
-        fails_out_of_reach: false,
+        verdict: Verdict::Cod2,
         script_votes: true,
         queues_lines: true,
         min_connected: 0,
@@ -454,29 +450,21 @@ impl GameHost {
         {
             return reply("e \"GAME_INVALIDVOTESTRING\"");
         }
-        let gate = match rules.kinds {
-            VoteKinds::Own(kinds, _) => kinds
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case(&kind))
-                .then_some("g_allowVote"),
-            VoteKinds::V6 => KINDS_V6
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(&kind))
-                .map(|(_, cvar)| *cvar),
-            VoteKinds::V1 => KINDS_V1
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case(&kind))
-                .then_some("g_allowVote"),
+        let named = |k: &str| k.eq_ignore_ascii_case(&kind);
+        let (gate, commands) = match rules.kinds {
+            VoteKinds::Own(kinds, commands) => {
+                let known = kinds.iter().any(|k| named(k));
+                (known.then_some("g_allowVote"), commands)
+            }
+            VoteKinds::V6 => {
+                let found = KINDS_V6.iter().find(|(k, _)| named(k));
+                (found.map(|(_, cvar)| *cvar), COMMANDS_V6)
+            }
         };
         let Some(gate) = gate else {
-            let list = match rules.kinds {
-                VoteKinds::Own(_, commands) => commands,
-                VoteKinds::V6 => COMMANDS_V6,
-                VoteKinds::V1 => COMMANDS_V1,
-            };
             return vec![
                 (Some(slot), "e \"GAME_INVALIDVOTESTRING\"".into()),
-                (Some(slot), list.into()),
+                (Some(slot), commands.into()),
             ];
         };
         if !self.cvars.on(gate) {
@@ -751,32 +739,30 @@ impl GameHost {
         reply("GAME_VOTECAST")
     }
 
-    /// CoD2's `CheckVote` verdict (Mac 0x1aeb2a), `None` while undecided: a running majority; at
-    /// the end the abstainers count against it by `g_voteAbstainWeight`.
-    fn cod2_vote_verdict(&self, now: i32, n: i32) -> Option<&'static str> {
+    /// Whether the running vote passes with `n` voters, `None` while undecided.
+    fn verdict(&self, now: i32, n: i32) -> Option<bool> {
         let (yes, no) = (self.vote.yes, self.vote.no);
-        let pass = Some("e \"GAME_VOTEPASSED\"");
-        let fail = Some("e \"GAME_VOTEFAILED\"");
+        let rule = self.profile.votes.verdict;
         if now.wrapping_sub(self.vote.end_ms) < 0 {
-            let majority = n / 2 + 1;
-            return if yes >= majority {
-                pass
-            } else if no <= n - majority {
-                None
-            } else {
-                fail
+            let fails = match rule {
+                Verdict::V11 => no >= n / 2,
+                Verdict::V15 | Verdict::Cod2 => no > n - (n / 2 + 1),
             };
+            return if yes > n / 2 {
+                Some(true)
+            } else {
+                fails.then_some(false)
+            };
+        }
+        if rule != Verdict::Cod2 {
+            return Some(false);
         }
         let weight = match self.cvars.get("g_voteAbstainWeight") {
             "" => 0.5,
             v => crate::game::builtins::cvar::atof(v),
         };
         let abstain = ((n - (yes + no)) as f32 * weight).ceil();
-        if ((abstain + no as f32) as i32) < yes {
-            pass
-        } else {
-            fail
-        }
+        Some(((abstain + no as f32) as i32) < yes)
     }
 
     /// `CheckVote`, once a frame after `CheckTeamStatus`. Returns the lines for everyone (none
@@ -792,35 +778,15 @@ impl GameHost {
             return (Vec::new(), false);
         }
         let n = self.voting_clients(cx);
-        let (yes, no) = (self.vote.yes, self.vote.no);
-        let line = if self.profile.votes.running_majority {
-            match self.cod2_vote_verdict(now, n) {
-                Some(line) => line,
-                None => return (Vec::new(), false),
-            }
-        } else if now.wrapping_sub(self.vote.end_ms) >= 0 {
-            "e \"GAME_VOTEFAILED\""
-        } else if self.profile.votes.fails_out_of_reach {
-            // 1.5 (0x4fd1b): a majority of `n / 2 + 1` passes, and fails
-            // once no more than `n - majority` would be needed against it.
-            let majority = n / 2 + 1;
-            if yes >= majority {
-                "e \"GAME_VOTEPASSED\""
-            } else if no > n - majority {
-                "e \"GAME_VOTEFAILED\""
-            } else {
-                return (Vec::new(), false);
-            }
-        } else if yes > n / 2 {
-            "e \"GAME_VOTEPASSED\""
-        } else if no >= n / 2 {
-            "e \"GAME_VOTEFAILED\""
-        } else {
+        let Some(passed) = self.verdict(now, n) else {
             return (Vec::new(), false);
         };
-        if line.contains("PASSED") {
+        let line = if passed {
             self.vote.execute_ms = now.wrapping_add(EXECUTE_DELAY_MS);
-        }
+            "e \"GAME_VOTEPASSED\""
+        } else {
+            "e \"GAME_VOTEFAILED\""
+        };
         self.vote.end_ms = 0;
         let lines = if self.profile.votes.queues_lines {
             let all = crate::game::commands::Recipient::All;
