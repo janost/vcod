@@ -135,7 +135,7 @@ fn sized_sprite(centre: Vec3, radius: f32, right: Vec3, up: Vec3, shader: &str) 
         blast: 0,
         verts: corners.map(|c| c.to_array()),
         uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-        rgba: [1.0; 4],
+        rgba: [[1.0; 4]; 4],
         shader: shader.into(),
         depth_hack: false,
     }
@@ -320,7 +320,7 @@ fn owner_icon(p: &Cod1Wire, ent: &EntityState, time: i32, right: Vec3, up: Vec3)
             let height = (radius - (phase as f32 * 0.053_333_335) as i32 as f32) as i32;
             let centre = base + Vec3::Z * (height as f32 + ABOVE_ORIGIN);
             let mut q = sized_sprite(centre, VEHICLE_RADIUS, -right, -up, OWNER_SHADER);
-            q.rgba = [1.0, 1.0, 1.0, alpha.min(1.0)];
+            q.rgba = [[1.0, 1.0, 1.0, alpha.min(1.0)]; 4];
             Some(q)
         })
         .collect()
@@ -566,16 +566,16 @@ mod tests {
         assert_eq!(q.len(), 2);
         assert_eq!(&*q[0].shader, OWNER_SHADER);
         // 170 - trunc(500 * 0.05333) = 144, plus 72 over the base.
-        assert_eq!((centre(&q[0]), q[0].rgba[3]), (316.0, 1.0));
-        assert_eq!((centre(&q[1]), q[1].rgba[3]), (289.0, 1.0));
+        assert_eq!((centre(&q[0]), q[0].rgba[0][3]), (316.0, 1.0));
+        assert_eq!((centre(&q[1]), q[1].rgba[0][3]), (289.0, 1.0));
         // Turned 180 degrees: the top-left corner sits right and below.
         assert_eq!(q[0].verts[0], [0.0, VEHICLE_RADIUS, 316.0 - VEHICLE_RADIUS]);
         // Phase 250 fades in at 0.5^1.5.
         let q = at(12_250);
-        assert!((q[0].rgba[3] - 0.5f32.powf(1.5)).abs() < 1e-6);
+        assert!((q[0].rgba[0][3] - 0.5f32.powf(1.5)).abs() < 1e-6);
         // A second before `time`, everything is at half the fade.
         let q = at(19_000 + 500);
-        assert!((q[0].rgba[3] - 0.25f32.powf(1.5)).abs() < 1e-6);
+        assert!((q[0].rgba[0][3] - 0.25f32.powf(1.5)).abs() < 1e-6);
         assert!(at(20_000).is_empty());
         // The pass draws it with no roster at all past the viewer.
         let entities = EntityMap::from_iter([(200, e.clone())]);

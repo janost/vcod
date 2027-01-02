@@ -534,7 +534,8 @@ impl Renderer {
                     }
                 }
                 for (_, quad) in group {
-                    let rgba = fx_stage_rgba(draw.stage, quad.rgba, self.identity_light, time);
+                    let rgba = (quad.rgba)
+                        .map(|c| fx_stage_rgba(draw.stage, c, self.identity_light, time));
                     let size = quad_half_extent(&quad.verts);
                     // a distortion quad's two scales ride feather and size
                     let (size, feather) = distortion.map_or((size, feather), |d| (d[1], d[0]));
@@ -548,7 +549,7 @@ impl Renderer {
                         verts.push(FxVert {
                             pos: quad.verts[i],
                             uv: [a * s + c * t + tx, b * s + d * t + ty],
-                            rgba,
+                            rgba: rgba[i],
                             size,
                             flags: flags | hack,
                             feather,

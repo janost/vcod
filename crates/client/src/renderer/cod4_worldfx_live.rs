@@ -418,7 +418,7 @@ fn cod4_live_crash_sedan_spot_smokes_fills_and_writes_floatz() {
             let c = q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0;
             let by_a_fire = |f: &Vec3| (c - *f).truncate().length() < 250.0;
             if q.shader.ends_with("gfx_smk_white_atlas") && FIRES.iter().any(by_a_fire) {
-                smoke.push(((c - l.eye).length(), q.rgba[3]));
+                smoke.push(((c - l.eye).length(), q.rgba[0][3]));
             }
         }
         l.shot(Cod4Options::default(), "crash_sedan");

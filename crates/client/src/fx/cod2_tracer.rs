@@ -161,7 +161,7 @@ impl Tracer {
                 (tail + perp * wt).to_array(),
             ],
             uvs: [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]],
-            rgba: [1.0; 4],
+            rgba: [[1.0; 4]; 4],
             shader: self.material.clone(),
             depth_hack: false,
         }
@@ -232,7 +232,7 @@ pub(crate) fn beam(
         blast: 0,
         verts: verts.map(|v| v.to_array()),
         uvs,
-        rgba: [1.0; 4],
+        rgba: [[1.0; 4]; 4],
         shader: material.clone(),
         depth_hack: false,
     };

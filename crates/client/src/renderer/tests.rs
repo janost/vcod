@@ -56,7 +56,7 @@ fn past_the_quad_cap_the_farthest_go() {
         blast: 0,
         verts: [[x as f32, 0.0, 0.0]; 4],
         uvs: [[0.0; 2]; 4],
-        rgba: [1.0; 4],
+        rgba: [[1.0; 4]; 4],
         shader: "smoke".into(),
         depth_hack: false,
     };

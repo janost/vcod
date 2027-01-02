@@ -452,7 +452,7 @@ mod tests {
                 [50.0, 40.0, -40.0],
             ],
             uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-            rgba: [1.0; 4],
+            rgba: [[1.0; 4]; 4],
             shader: IMAGE.into(),
             depth_hack: false,
         }
@@ -632,13 +632,13 @@ mod tests {
     }
 
     /// `GL_Cull` (CoDMP.exe 0x4d5670) by the words of 0x4fafa0..0x4fb02a, and a shader without a
-    /// script (0x4fc50c).
+    /// script (0x4fc50c). Each corner keeps its colour whichever way round the quad goes.
     #[test]
     fn an_effects_quad_culls_as_its_shader_says() {
         let mut fs = fs_with(0xe0);
         let script = ["", "cull none", "cull back"].map(|cull| {
             let name = cull.replace(' ', "_");
-            format!("gfx/{name}\n{{\n{cull}\n{{\nmap gfx/a.tga\n}}\n}}\n")
+            format!("gfx/{name}\n{{\n{cull}\n{{\nmap gfx/a.tga\nrgbGen vertex\n}}\n}}\n")
         });
         fs.overlay("scripts/t.shader", script.concat().into_bytes());
         let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
@@ -654,12 +654,20 @@ mod tests {
             for (turned, drawn) in [(false, front), (true, behind)] {
                 let mut quad = fx_quad();
                 quad.shader = shader.into();
+                // its lower side darker
+                for c in [2, 3] {
+                    quad.rgba[c] = [0.25, 0.25, 0.25, 1.0];
+                }
                 if turned {
                     quad.verts.reverse();
+                    quad.rgba.reverse();
                 }
                 r.set_fx_quads(&fs, vec![quad], 1.0);
                 let what = format!("{shader}, turned {turned}");
                 assert_eq!(middle(&mut r) != clear, drawn, "{what}");
+                let (w, _, px) = r.read_offscreen().unwrap();
+                let [upper, lower] = [20, 44].map(|y| px[4 * (y * w as usize + 32)]);
+                assert_eq!(upper > lower, drawn, "{what}: {upper} to {lower}");
             }
         }
         assert!(errors.lock().unwrap().is_empty());
