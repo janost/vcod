@@ -807,9 +807,9 @@ pub fn place_spawnpoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[V
         log::warn!(
             "gsc: spawn point entity {} is in solid at ({}, {}, {})",
             id.0,
-            placed[0] as i32,
-            placed[1] as i32,
-            placed[2] as i32
+            origin[0] as i32,
+            origin[1] as i32,
+            origin[2] as i32
         );
     }
     host.set_field(cx, id, origin_field, Value::Vector(placed))?;
