@@ -624,6 +624,10 @@ at 0x40ccd5), which hold the ring (0x9d0db0, 32 slots of 0x26d8). VERIFIED
 reads as zeros: no playerstate, entity or client state. vcod reads an empty
 slot from nothing and marks the frame invalid (`Parser::parse_snapshot`),
 a slot that holds another frame against that frame, invalid too.
+The ring-age prints come when more than 0x780 entities or clients were read
+since the base began. VERIFIED (the instructions, and a demo of bots on
+mp_trainstation recorded over a line of 1.3 s by a client without the rule:
+vcod's parser and retail's client refuse the same 222 of its 570 frames).
 
 The entity, client and baseline deltas are 1.1's `MSG_ReadDeltaStruct` shape:
 a remove bit, a no-change bit, an `lc` byte, then `lc` fields through
