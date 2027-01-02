@@ -393,7 +393,9 @@ alive, the defenders retake it together over two ways in. Where a spot
 behind a way lies out of the attackers' sight, its men gather there for
 a few seconds first. Then they go in a moment apart. The defuser sets
 off a little later but runs, so he often comes in level with the first
-man or ahead of him. With little time left they rush.
+man or ahead of him. With little time left they rush. On a few custom
+CoD1 maps the bomb answers only a look somewhere else, so he looks away
+from it as he defuses.
 
 In S&D, an attacker within 600 units of a site before the plant, with
 no enemy in view and no hit for 5 s, often crouches the rest of the way,

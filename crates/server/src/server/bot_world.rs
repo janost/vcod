@@ -26,6 +26,10 @@ fn gun_facts(d: &vcod_common::weapon::WeaponDef) -> crate::bots::GunFacts {
     }
 }
 
+/// How near its charge `sd.gsc`'s defuse and `bas.gsc`'s plant and defuse want the body.
+const SD_LOOK_REACH: f32 = 64.0;
+const BAS_LOOK_REACH: f32 = 150.0;
+
 /// The middle of a box.
 fn mid((lo, hi): script::Bounds) -> [f32; 3] {
     std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5)
@@ -715,10 +719,12 @@ impl Server {
         (self.game.level_cvars.as_ref()).is_some_and(|(g, _)| g == "sd")
     }
 
-    /// The S&D objectives for this frame's bot views, on an `sd` level only:
-    /// the two sides' team values and the view with a placeholder role. Read
-    /// every frame: a `map_restart` respawns the zones under new handles.
-    pub(super) fn bot_sd(&mut self) -> Option<(script::Sides, crate::bots::SdView)> {
+    /// The S&D objectives for this frame's bot views, on an `sd` level only: the two sides' team
+    /// values, the view with a placeholder role and the planted charge. Read every frame: a
+    /// `map_restart` respawns the zones under new handles.
+    pub(super) fn bot_sd(
+        &mut self,
+    ) -> Option<(script::Sides, crate::bots::SdView, Option<script::Charge>)> {
         if self
             .game
             .level_cvars
@@ -737,10 +743,7 @@ impl Server {
                 stand: self.site_stand(mins, maxs),
             })
             .collect();
-        let bomb = o.bomb.map(|(origin, (lo, hi))| crate::bots::BombView {
-            origin,
-            aim: std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5),
-        });
+        let bomb = o.bomb.map(crate::bots::BombView::from);
         Some((
             o.sides,
             crate::bots::SdView {
@@ -755,7 +758,30 @@ impl Server {
                 hot: None,
                 retake: None,
             },
+            o.bomb,
         ))
+    }
+
+    /// `charge` as the bot in `slot` that plants or defuses it looks at it: within `reach` of it,
+    /// where its own eye meets the trigger ([`script::ScriptRuntime::charge_look`]).
+    fn charge_view(
+        &mut self,
+        slot: usize,
+        charge: script::Charge,
+        reach: f32,
+    ) -> crate::bots::BombView {
+        let mut view = crate::bots::BombView::from(charge);
+        let near = (self.core.clients[slot].as_ref())
+            .and_then(|c| c.sim.as_ref())
+            .is_some_and(|s| s.ps.origin.distance(charge.origin.into()) < reach);
+        let now = self.core.sv_time_ms;
+        if near
+            && let Some(rt) = self.game.module.script.as_mut()
+            && let Some(aim) = rt.charge_look(slot, &charge, now)
+        {
+            view.aim = aim;
+        }
+        view
     }
 
     /// Notes the frame each `bas` base's health fell, for
@@ -910,10 +936,7 @@ impl Server {
                             }),
                             planted: b.planted,
                             blows_in: b.blows_in,
-                            charge: b.charge.map(|(bounds, model)| BombView {
-                                origin: model,
-                                aim: mid(bounds),
-                            }),
+                            charge: b.charge.map(|c| self.charge_view(slot, c, BAS_LOOK_REACH)),
                             shot: match breach.tank {
                                 _ if b.team == team || b.breached => None,
                                 Some(_) => shell[i].0,
@@ -1215,7 +1238,7 @@ impl Server {
 /// Behind Enemy Lines' markers, UO's four, and a `bas` level's launchers
 /// and guns lying about.
 pub(crate) struct Cod1Frame {
-    sd: Option<(script::Sides, crate::bots::SdView)>,
+    sd: Option<(script::Sides, crate::bots::SdView, Option<script::Charge>)>,
     re: Option<(script::Sides, Vec<ReObjCarried>)>,
     bel: Option<Vec<(usize, i32, [f32; 3])>>,
     uo: Option<script::UoObjectives>,
@@ -1688,7 +1711,7 @@ impl crate::bots::driver::BotWorld for Server {
         }
         self.game.module.bot_lob_models = breach_models;
         drop(p);
-        if let Some((sides, sd)) = &sd {
+        if let Some((sides, sd, charge)) = &sd {
             let team = |slot: usize| team_of(teams, slot);
             // The team's bots that play, by slot, and each one's distance
             // to the bomb.
@@ -1742,11 +1765,16 @@ impl crate::bots::driver::BotWorld for Server {
                     .filter(|s| s.1 == mine && s.3)
                     .min_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)))
                     .is_some_and(|s| s.0 == *slot);
+                let bomb = match *charge {
+                    Some(c) if lead && !attack => Some(self.charge_view(*slot, c, SD_LOOK_REACH)),
+                    _ => sd.bomb,
+                };
                 view.sd = Some(crate::bots::SdView {
                     role,
                     rank,
                     lead,
                     cover,
+                    bomb,
                     ..sd.clone()
                 });
             }

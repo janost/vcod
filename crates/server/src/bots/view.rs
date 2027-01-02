@@ -655,9 +655,18 @@ pub struct SiteView {
 pub struct BombView {
     /// The defuse trigger's origin, which the script's 64-unit range reads.
     pub origin: [f32; 3],
-    /// The point the view has to rest on for `isLookingAt`: the middle of
-    /// the trigger's bounds.
+    /// The point the view has to rest on for `isLookingAt`:
+    /// [`Charge::aim`](crate::game::script::Charge::aim), or what `charge_look` finds for the bot.
     pub aim: [f32; 3],
+}
+
+impl From<crate::game::script::Charge> for BombView {
+    fn from(c: crate::game::script::Charge) -> Self {
+        BombView {
+            origin: c.origin,
+            aim: c.aim,
+        }
+    }
 }
 
 /// An objective gametype beyond S&D as the bot plays it: UO's `ctf`, `dom`, `hq` and `bas`, which

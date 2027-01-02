@@ -31,8 +31,8 @@ pub use frame::{EntityPass, PassStop};
 pub(crate) use load::PakScripts;
 pub use load::{Carry, CompiledScripts, GametypeScripts, LevelMap};
 pub use objectives::{
-    BasBase, Bounds, CtfFlag, DomFlag, HqRadio, ReObjective, ReObjectives, SdObjectives, Sides,
-    UoObjectives,
+    BasBase, Bounds, Charge, CtfFlag, DomFlag, HqRadio, ReObjective, ReObjectives, SdObjectives,
+    Sides, UoObjectives,
 };
 pub(crate) use objectives::{live, team_of, truthy};
 

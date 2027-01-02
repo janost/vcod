@@ -1103,7 +1103,7 @@ fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server>
                             b.breached,
                             b.planted,
                             b.blows_in,
-                            b.charge.map(|c| c.1.map(|v| v as i32))
+                            b.charge.map(|c| c.origin.map(|v| v as i32))
                         );
                     }
                 }

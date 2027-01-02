@@ -3,6 +3,7 @@
 use super::*;
 use crate::game::commands::one;
 use crate::game::trigger::TriggerKind;
+use glam::Vec3;
 
 /// A linked trigger box round `at` with `trigger_think` started on it.
 fn zone(
@@ -1616,9 +1617,14 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     rt.run_frame(300);
     assert_eq!(rt.level_field("hits"), Value::Int(3));
 
-    // One without a `model` is the world's floor, here 30 over it (movers doc 19.1).
+    let boxed = rt.with_host(|h, cx| Charge::on_trigger(h, cx, zone));
+    assert_eq!(boxed.aim, [300.0, 0.0, 60.0], "the middle of its box");
+    assert_eq!(rt.charge_look(0, &boxed, 300), None, "a box needs no fan");
+
+    // One without a `model` is the world's floor and wall, here 30 over them (movers doc 19.1).
+    let wall = (Vec3::new(200.0, -64.0, 0.0), Vec3::new(210.0, 64.0, 128.0));
     rt.host.world = Some(std::rc::Rc::new(crate::world::World::bare(
-        vcod_common::collision::test_world(&[]),
+        vcod_common::collision::test_world(&[wall]),
     )));
     rt.host.model_bounds = vec![([-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0])];
     let bare = rt.with_host(|h, cx| {
@@ -1631,15 +1637,32 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     });
     rt.start_thread_for_test(bare, "trigger_think");
     rt.set_level_field_for_test("zone", Value::Entity(bare));
-    for (pitch, looks) in [(45.0, 1), (-45.0, 0)] {
+    let eye = Vec3::Z * 60.0;
+    let looks = |rt: &mut ScriptRuntime, aim: [f32; 2], met: i32| {
         rt.set_level_field_for_test("hits", Value::Int(0));
-        rt.host.clients[0].aim = ([0.0, 0.0, 60.0], [pitch, 180.0], false);
+        rt.host.clients[0].aim = (eye.into(), aim, false);
         rt.aim_lookat(0, 350);
         rt.run_frame(350);
         rt.start_thread_for_test(player, "check");
         rt.run_frame(400);
         let got = ["hits", "looking"].map(|f| rt.level_field(f));
-        assert_eq!(got, [Value::Int(looks); 2], "no `model`, pitch {pitch}");
+        assert_eq!(got, [Value::Int(met); 2], "no `model`, aim {aim:?}");
+    };
+    looks(&mut rt, [45.0, 180.0], 1);
+    looks(&mut rt, [-45.0, 180.0], 0);
+
+    // Under the floor and behind the player only its wall, 100 ahead, shows.
+    let charge = rt.with_host(|h, cx| {
+        let origin = cx.intern_folded("origin");
+        (vcod_gsc::Host::set_field(h, cx, bare, origin, Value::Vector([-100.0, 0.0, -30.0])))
+            .unwrap();
+        Charge::on_trigger(h, cx, bare)
+    });
+    let found = rt.charge_look(0, &charge, 400).expect("a look at the wall");
+    for (at, met) in [(charge.aim, 0), (found, 1)] {
+        let to = Vec3::from(at) - eye;
+        let pitch = -to.z.atan2(to.truncate().length()).to_degrees();
+        looks(&mut rt, [pitch, to.y.atan2(to.x).to_degrees()], met);
     }
 }
 
