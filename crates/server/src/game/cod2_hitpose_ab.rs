@@ -11,7 +11,7 @@ use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::pmove::PlayerState;
 
 use super::cod2_antilag_ab::{DumpedTrace, bones_off, dumped_traces};
-use super::cod2_combat_ab::{parse, weapon_from_wire, word};
+use super::cod2_replay::{parse, weapon_from_wire, word};
 use crate::game::cod2::Cod2Level;
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
@@ -48,7 +48,7 @@ fn replay(
     for (k, v) in &shooter.cvars {
         cvars.set(k, v);
     }
-    let playing = |s: &super::cod2_combat_ab::Snap| word(&s.ps, "pm_type") == 0;
+    let playing = |s: &super::cod2_replay::Snap| word(&s.ps, "pm_type") == 0;
     let start = target
         .side
         .snaps
@@ -176,7 +176,7 @@ fn replay(
 /// one (cod2-combat.md 9.5).
 pub(super) fn run_packets(
     level: &mut Cod2Level,
-    side: &super::cod2_combat_ab::Side,
+    side: &super::cod2_replay::Side,
     done: &mut i32,
     sent: i32,
 ) {
@@ -305,7 +305,7 @@ fn retail_bones_follow_a_knocked_body() {
             (time, vecs)
         })
         .collect();
-    let playing = |s: &super::cod2_combat_ab::Snap| word(&s.ps, "pm_type") == 0;
+    let playing = |s: &super::cod2_replay::Snap| word(&s.ps, "pm_type") == 0;
     let start = target
         .side
         .snaps

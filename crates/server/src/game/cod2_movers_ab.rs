@@ -8,7 +8,7 @@ use glam::Vec3;
 use vcod_cod2::net::PlayerState2;
 
 use crate::game::cod2::Cod2Level;
-use crate::game::cod2_combat_ab::{Capture, Snap, eword, parse, word};
+use crate::game::cod2_replay::{Capture, Snap, eword, parse, word};
 
 const CAPTURE: &str = include_str!("../../../cod2/tests/fixtures/movers/toujane-slab.txt");
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/movers/probe_movers.gsc");

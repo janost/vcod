@@ -9,7 +9,7 @@ use glam::Vec3;
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::pmove::PlayerState;
 
-use super::cod2_combat_ab::{parse, weapon_from_wire, word};
+use super::cod2_replay::{parse, weapon_from_wire, word};
 use crate::game::cod2::Cod2Level;
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
@@ -59,7 +59,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
     for (k, v) in &shooter.cvars {
         cvars.set(k, v);
     }
-    let playing = |s: &super::cod2_combat_ab::Snap| word(&s.ps, "pm_type") == 0;
+    let playing = |s: &super::cod2_replay::Snap| word(&s.ps, "pm_type") == 0;
     let start = target
         .side
         .snaps
@@ -183,7 +183,7 @@ fn round_line(eye: Vec3, point: Vec3) -> (Vec3, Vec3) {
 
 /// Where the shooter's rounds of the frame at `t` leave from: his eye on
 /// the playerstate retail's snapshot of that frame has.
-fn shooter_eye(side: &super::cod2_combat_ab::Side, t: i32) -> Vec3 {
+fn shooter_eye(side: &super::cod2_replay::Side, t: i32) -> Vec3 {
     let s = side.ran_at(t).expect("the shooter's snapshot");
     Cod2Level::player_view_origin(&PlayerState::from_wire(&s.ps), &Default::default(), t)
 }

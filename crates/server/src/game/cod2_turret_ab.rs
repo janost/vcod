@@ -13,7 +13,7 @@ use vcod_cod2::pmove::PlayerState;
 use vcod_gsc::EntId;
 
 use crate::game::cod2::Cod2Level;
-use crate::game::cod2_combat_ab::{Capture, Side, Snap, parse, weapon_from_wire};
+use crate::game::cod2_replay::{Capture, Side, Snap, parse, weapon_from_wire};
 
 /// One retail capture beside `probe_turret.gsc`: the gun it mans, retail's number and where it
 /// stands. The gametype's cvars come off the capture's header.

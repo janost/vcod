@@ -1,0 +1,321 @@
+//! What the CoD2 replay gates share: the parser of move_probe's captures, the probe level and
+//! the cmd loop.
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use glam::Vec3;
+use vcod_cod2::net::delta::{CLIENT_FIELDS, ENTITY_FIELDS, field_index};
+use vcod_cod2::net::fields::{CLIENT_STATE_FIELDS, ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
+use vcod_cod2::net::{PlayerState2, UserCmd2};
+use vcod_cod2::pmove::PlayerState;
+use vcod_common::pk3::Pk3Fs;
+
+use crate::game::cod2::Cod2Level;
+
+pub(super) type Ents = BTreeMap<u32, [u32; ENTITY_FIELDS]>;
+/// The roster by client number (`r` lines; empty in captures made before
+/// move_probe logged it).
+pub(super) type Roster = BTreeMap<u32, [u32; CLIENT_FIELDS]>;
+
+pub(super) struct Snap {
+    pub(super) time: i32,
+    pub(super) ps: PlayerState2,
+    pub(super) ents: Ents,
+    pub(super) clients: Roster,
+}
+
+#[derive(Default)]
+pub(super) struct Side {
+    pub(super) cmds: Vec<UserCmd2>,
+    /// Each cmd's first packet, by that packet's newest cmd time: the
+    /// order the server ran them in, as near as the log tells.
+    pub(super) sent: Vec<i32>,
+    pub(super) snaps: Vec<Snap>,
+}
+
+impl Side {
+    pub(super) fn at(&self, time: i32) -> Option<&Snap> {
+        self.snaps.iter().find(|s| s.time == time)
+    }
+
+    /// The playerstate the end frame at `time` ran with. A frame with no snapshot read no packet
+    /// before the next one, so it takes that one's (cod2-player-anims.md 7). `None` before the
+    /// first snapshot.
+    pub(super) fn ran_at(&self, time: i32) -> Option<&Snap> {
+        if self.snaps.first()?.time > time {
+            return None;
+        }
+        self.snaps.iter().find(|s| s.time >= time)
+    }
+
+    /// The send time of the packet that first carried the cmd at `time`.
+    pub(super) fn sent_at(&self, time: i32) -> i32 {
+        self.cmds
+            .iter()
+            .position(|c| c.server_time == time)
+            .and_then(|k| self.sent.get(k).copied())
+            .unwrap_or(time)
+    }
+
+    /// The cmds past `done` whose packets were sent by `sent`, each with
+    /// its packet's send time: whole packets, as the server runs them.
+    pub(super) fn packets_by(&self, done: i32, sent: i32) -> Vec<(i32, UserCmd2)> {
+        self.cmds
+            .iter()
+            .enumerate()
+            .map(|(k, c)| (self.sent.get(k).copied().unwrap_or(c.server_time), *c))
+            .filter(|(s, c)| c.server_time > done && *s <= sent)
+            .collect()
+    }
+}
+
+pub(super) struct Capture {
+    pub(super) map: String,
+    pub(super) cvars: Vec<(String, String)>,
+    pub(super) probes: Vec<String>,
+    pub(super) side: Side,
+    /// The server's `srand()` and `rand()` calls in order, when traced:
+    /// (`srand`, `level.time`, the call site, the seed or the value).
+    pub(super) rand: Vec<(bool, i32, u32, u32)>,
+}
+
+pub(super) fn parse(text: &str) -> Capture {
+    let mut cap = Capture {
+        map: String::new(),
+        cvars: Vec::new(),
+        probes: Vec::new(),
+        side: Side::default(),
+        rand: Vec::new(),
+    };
+    let mut ps = PlayerState2::default();
+    let mut ents = Ents::new();
+    let mut clients = Roster::new();
+    for line in text.lines() {
+        if let Some(p) = line.split_once("PROBE ").filter(|_| line.starts_with('#')) {
+            cap.probes.push(p.1.to_string());
+            continue;
+        }
+        let mut w = line.split_whitespace();
+        match w.next() {
+            Some("#") => match w.next() {
+                Some("map") => cap.map = w.next().unwrap().to_string(),
+                Some("made") => {
+                    let rest = line.trim_end_matches(')');
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    for k in 0..words.len() {
+                        // The script's spot: `<script> <map> <x> <y> <z> <yaw>`.
+                        if words[k].ends_with("run_probe_cod2.sh") && k + 6 < words.len() {
+                            for (n, v) in ["probe_x", "probe_y", "probe_z", "probe_yaw"]
+                                .iter()
+                                .zip(&words[k + 3..k + 7])
+                            {
+                                cap.cvars.push((n.to_string(), v.to_string()));
+                            }
+                        }
+                        if words[k] == "+set" && k + 2 < words.len() {
+                            cap.cvars
+                                .push((words[k + 1].to_string(), words[k + 2].to_string()));
+                        }
+                    }
+                }
+                Some(k @ ("srand" | "rand")) => {
+                    let mut n = || w.next().unwrap();
+                    let time = n().parse().unwrap();
+                    let site = u32::from_str_radix(n(), 16).unwrap();
+                    cap.rand
+                        .push((k == "srand", time, site, n().parse().unwrap()));
+                }
+                _ => {}
+            },
+            Some("c") => {
+                let n: Vec<i64> = w
+                    .enumerate()
+                    .map(|(k, t)| {
+                        if k == 1 {
+                            i64::from_str_radix(t, 16).unwrap()
+                        } else {
+                            t.parse().unwrap()
+                        }
+                    })
+                    .collect();
+                cap.side.cmds.push(UserCmd2 {
+                    server_time: n[0] as i32,
+                    buttons: n[1] as i32,
+                    weapon: n[2] as u8,
+                    off_hand_index: n[3] as u8,
+                    angles: [n[4] as i32, n[5] as i32, n[6] as i32],
+                    forward_move: n[7] as i8,
+                    right_move: n[8] as i8,
+                });
+            }
+            Some("p") => {
+                let at = cap.side.cmds.last().map_or(0, |c| c.server_time);
+                let n = cap.side.cmds.len();
+                cap.side.sent.resize(n, at);
+            }
+            Some("s") => {
+                let _msg = w.next();
+                let time = w.next().unwrap().parse().unwrap();
+                for kv in w {
+                    let (k, v) = kv.split_once('=').unwrap();
+                    let v = u32::from_str_radix(v, 16).unwrap();
+                    // `S[i]`, `A[i]`, `C[i]`: the stats, reserve and clip.
+                    let slot = |k: &str| k[2..k.len() - 1].parse::<usize>().unwrap();
+                    match k.as_bytes()[0] {
+                        b'S' if k.starts_with("S[") => ps.stats[slot(k)] = v as i32,
+                        b'A' if k.starts_with("A[") => ps.ammo[slot(k)] = v as i32,
+                        b'C' if k.starts_with("C[") => ps.ammoclip[slot(k)] = v as i32,
+                        _ => ps.f[field_index(&PLAYER_STATE_FIELDS, k)] = v,
+                    }
+                }
+                cap.side.snaps.push(Snap {
+                    time,
+                    ps: ps.clone(),
+                    ents: ents.clone(),
+                    clients: clients.clone(),
+                });
+            }
+            Some("e") => {
+                let n: u32 = w.next().unwrap().parse().unwrap();
+                let e = ents.entry(n).or_insert([0; ENTITY_FIELDS]);
+                for kv in w {
+                    let (k, v) = kv.split_once('=').unwrap();
+                    e[field_index(&ENTITY_STATE_FIELDS, k)] = u32::from_str_radix(v, 16).unwrap();
+                }
+                cap.side.snaps.last_mut().unwrap().ents = ents.clone();
+            }
+            Some("e-") => {
+                let n: u32 = w.next().unwrap().parse().unwrap();
+                ents.remove(&n);
+                cap.side.snaps.last_mut().unwrap().ents = ents.clone();
+            }
+            Some("r") => {
+                let n: u32 = w.next().unwrap().parse().unwrap();
+                let c = clients.entry(n).or_insert([0; CLIENT_FIELDS]);
+                for kv in w {
+                    let (k, v) = kv.split_once('=').unwrap();
+                    c[field_index(&CLIENT_STATE_FIELDS, k)] = u32::from_str_radix(v, 16).unwrap();
+                }
+                cap.side.snaps.last_mut().unwrap().clients = clients.clone();
+            }
+            Some("r-") => {
+                let n: u32 = w.next().unwrap().parse().unwrap();
+                clients.remove(&n);
+                cap.side.snaps.last_mut().unwrap().clients = clients.clone();
+            }
+            _ => {}
+        }
+    }
+    cap
+}
+
+pub(super) fn word(ps: &PlayerState2, name: &str) -> u32 {
+    ps.f[field_index(&PLAYER_STATE_FIELDS, name)]
+}
+
+pub(super) fn eword(e: &[u32; ENTITY_FIELDS], name: &str) -> u32 {
+    e[field_index(&ENTITY_STATE_FIELDS, name)]
+}
+
+/// A `PROBE damage` / `PROBE killed` line split into its words and its
+/// vectors.
+pub(super) fn probe_parts(line: &str) -> (Vec<String>, Vec<Vec3>) {
+    let mut words = Vec::new();
+    let mut vecs = Vec::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix('(') {
+            let (inner, after) = r.split_once(')').unwrap();
+            let v: Vec<f32> = inner
+                .split(',')
+                .map(|t| t.trim().parse().unwrap())
+                .collect();
+            vecs.push(Vec3::new(v[0], v[1], v[2]));
+            rest = after.trim_start();
+        } else {
+            let (w, after) = rest.split_once(' ').unwrap_or((rest, ""));
+            words.push(w.to_string());
+            rest = after.trim_start();
+        }
+    }
+    (words, vecs)
+}
+
+/// The `PM_Weapon` timers retail's snapshot carries, onto `p`'s state.
+pub(super) fn weapon_from_wire(p: &mut crate::game::cod2::Cod2Player, w: &PlayerState2) {
+    let short = |n: &str| word(w, n) as u16 as i16 as i32;
+    p.ws.state = word(w, "weaponstate") as i32;
+    p.ws.weapon_time = short("weaponTime");
+    p.ws.weapon_delay = short("weaponDelay");
+    p.ws.grenade_time_left = short("grenadeTimeLeft");
+    p.ws.weap_anim = word(w, "weapAnim") as i32;
+    p.ws.pos_frac = f32::from_bits(word(w, "fWeaponPosFrac"));
+    p.ps.weapon_state = p.ws.state;
+}
+
+/// `map` under the probe gametype `name`, whose source is `gsc`, with `developer 1` and `sets`.
+pub(super) fn load_probe<S: AsRef<str>>(
+    fs: Rc<Pk3Fs>,
+    map: &str,
+    name: &str,
+    gsc: impl Into<String>,
+    sets: &[(S, S)],
+    t0: i32,
+) -> Cod2Level {
+    let mut cvars = crate::cvars::Cvars::new();
+    cvars.set("developer", "1");
+    for (k, v) in sets {
+        cvars.set(k.as_ref(), v.as_ref());
+    }
+    let script = (format!("maps/mp/gametypes/{name}"), gsc.into());
+    Cod2Level::load_with_script(fs, map, name, script, cvars, t0)
+        .unwrap_or_else(|e| panic!("load {name}: {e:#}"))
+}
+
+/// Puts retail's playerstate of `snap` on `slot` and returns its `commandTime`, the last cmd
+/// already run.
+pub(super) fn take_snapshot(level: &mut Cod2Level, slot: usize, side: &Side, snap: &Snap) -> i32 {
+    let p = level.players[slot].as_mut().expect("both connected");
+    p.ps = PlayerState::from_wire(&snap.ps);
+    weapon_from_wire(p, &snap.ps);
+    let done = p.ps.command_time;
+    if let Some(c) = side.cmds.iter().rev().find(|c| c.server_time <= done) {
+        p.oldcmd = *c;
+    }
+    done
+}
+
+/// Each client's cmds past `done` up to its snapshot's `commandTime`, the clients interleaved by
+/// send time: which packet came first is not logged. A client's slot is its index; one without a
+/// snapshot runs none.
+pub(super) fn run_cmds(
+    level: &mut Cod2Level,
+    sides: &[&Side],
+    snaps: &[Option<&Snap>],
+    done: &mut [i32],
+) {
+    let mut due: Vec<(i32, usize, UserCmd2)> = Vec::new();
+    for (slot, snap) in snaps.iter().enumerate() {
+        let Some(snap) = snap else { continue };
+        let ct = word(&snap.ps, "commandTime") as i32;
+        let side = sides[slot];
+        for (k, c) in side.cmds.iter().enumerate() {
+            if c.server_time > done[slot] && c.server_time <= ct {
+                let sent = side.sent.get(k).copied().unwrap_or(c.server_time);
+                due.push((sent, slot, *c));
+            }
+        }
+        done[slot] = done[slot].max(ct);
+    }
+    due.sort_by_key(|&(sent, slot, c)| (sent, slot, c.server_time));
+    let mut packet = None;
+    for (sent, slot, c) in &due {
+        // Each packet resets the skeleton cache.
+        if packet != Some((*sent, *slot)) {
+            packet = Some((*sent, *slot));
+            level.packet();
+        }
+        level.client_think(*slot, c);
+    }
+}

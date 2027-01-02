@@ -11,7 +11,7 @@ use vcod_cod2::net::{PlayerState2, UserCmd2};
 use vcod_cod2::pmove::PlayerState;
 
 use super::cod2::Cod2Level;
-use super::cod2_combat_ab::{Roster, Snap, parse, weapon_from_wire, word};
+use super::cod2_replay::{Roster, Snap, parse, weapon_from_wire, word};
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/killcam");
