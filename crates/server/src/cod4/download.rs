@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use vcod_common::game_dir::Home;
 
-use vcod_cod4::net::download::DownloadMsg;
 use vcod_common::net::codec::MsgWriter;
 
 use super::Cod4Game;
@@ -25,19 +24,8 @@ impl DownloadWire for Cod4Game {
     const UNEXPECTED: &'static str = "Unexpected www download message.";
     const DISCONNECTED: &'static str = "Client dropped to download files.";
     const END_CLEARS_REDIRECT: bool = true;
-
-    fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>) {
-        let block = block as i32;
-        DownloadMsg::Block { block, size, data }.write(w);
-    }
-
-    fn write_refusal(w: &mut MsgWriter, text: String) {
-        DownloadMsg::Refused(text).write(w);
-    }
-
-    fn write_redirect(w: &mut MsgWriter, url: String, size: i32, flags: i32) {
-        DownloadMsg::Redirect { url, size, flags }.write(w);
-    }
+    const OP: u8 = vcod_cod4::net::download::SVC_DOWNLOAD;
+    const LONG_BLOCK: bool = true;
 }
 
 impl Download {
@@ -104,13 +92,14 @@ pub fn servable(home: &Home, fs_game: Option<&str>, name: &str) -> Option<PathBu
 mod tests {
     use super::*;
     use crate::engine::download::Www;
+    use vcod_cod4::net::download::{DownloadMsg, read_download};
     use vcod_common::net::codec::MsgReader;
 
     fn msgs(w: MsgWriter) -> Vec<DownloadMsg> {
         let mut r = MsgReader::from_plain(w.into_ops());
         let mut out = Vec::new();
         while r.read_byte() == 5 && !r.is_overflowed() {
-            out.push(DownloadMsg::read(&mut r));
+            out.push(read_download(&mut r));
         }
         out
     }

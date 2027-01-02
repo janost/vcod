@@ -1,7 +1,6 @@
 //! CoD2 server housekeeping (docs/research/cod2-protocol.md 17): the
 //! timeouts' defaults and the UDP download with its www redirect.
 
-use vcod_cod2::net::download::DownloadMsg;
 use vcod_common::net::codec::MsgWriter;
 
 use super::Cod2Game;
@@ -22,19 +21,7 @@ pub type Download = crate::engine::download::Download<Cod2Game>;
 impl DownloadWire for Cod2Game {
     const UNEXPECTED: &'static str = "PC_PATCH_1_1_UNEXPECTEDDOWLOADMESSAGE";
     const DISCONNECTED: &'static str = "PC_PATCH_1_1_DOWNLOADDISCONNECTED";
-
-    fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>) {
-        let block = block as i32;
-        DownloadMsg::Block { block, size, data }.write(w);
-    }
-
-    fn write_refusal(w: &mut MsgWriter, text: String) {
-        DownloadMsg::Refused(text).write(w);
-    }
-
-    fn write_redirect(w: &mut MsgWriter, url: String, size: i32, flags: i32) {
-        DownloadMsg::Redirect { url, size, flags }.write(w);
-    }
+    const OP: u8 = vcod_cod2::net::ops::Svc::Download as u8;
 }
 
 impl Download {

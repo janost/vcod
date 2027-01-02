@@ -61,7 +61,7 @@ impl std::error::Error for Illegible {}
 
 /// A string's bytes up to the NUL, as they are. 1.7's `MSG_ReadString`
 /// (`iw3mp.exe` 0x5057a0) reads 0x92 as `'` (cod4-handshake.md 4), as
-/// [`super::download::DownloadMsg::read`] does through CoD2's reader.
+/// [`super::download::read_download`] does through CoD2's reader.
 pub fn read_raw_string(r: &mut MsgReader) -> Vec<u8> {
     let mut out = Vec::new();
     loop {
@@ -498,7 +498,7 @@ impl Client {
                     ops.push(Op::Snapshot(i));
                 }
                 super::download::SVC_DOWNLOAD => {
-                    ops.push(Op::Download(super::download::DownloadMsg::read(r)));
+                    ops.push(Op::Download(super::download::read_download(r)));
                 }
                 o => return Err(anyhow!("op {o} at byte {}", r.readcount() - 1).context(Illegible)),
             }
@@ -650,7 +650,7 @@ impl Client {
                     write_gamestate(&mut w, gs);
                 }
                 Op::Snapshot(i) => self.write_snapshot(&mut w, &self.snapshots[*i])?,
-                Op::Download(d) => d.write(&mut w),
+                Op::Download(d) => d.write(&mut w, super::download::SVC_DOWNLOAD, true),
                 Op::ClientConfig { sequence, config } => {
                     w.write_byte(SVC_CLIENT_CONFIG);
                     w.write_long(*sequence);

@@ -8,9 +8,6 @@ use vcod_common::net::msg::MsgWriter;
 pub use crate::engine::download::{DownloadFile, NextDl, WwwReply, WwwState};
 use crate::engine::download::{DownloadWire, Transfer};
 
-/// `svc_download`.
-const SVC_DOWNLOAD: u8 = 6;
-
 /// CoD1's `svc_download` shapes and its `wwwdl` drops (UO 0x808c298; 1.5b
 /// has the same strings).
 pub struct Cod1Download;
@@ -18,36 +15,10 @@ pub struct Cod1Download;
 impl DownloadWire for Cod1Download {
     const UNEXPECTED: &'static str = "GMI_EXE_UNEXPECTEDWWWDOWLOADMESSAGE";
     const DISCONNECTED: &'static str = "GMI_EXE_DOWNLOADDISCONNECTED";
+    const OP: u8 = vcod_common::net::msg::SVC_DOWNLOAD;
 
-    /// The block number as a short, block 0's size, the length and bytes.
-    fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>) {
-        w.write_byte(SVC_DOWNLOAD);
-        w.write_short(block as i16);
-        if let Some(size) = size {
-            w.write_long(size);
-        }
-        w.write_short(data.len() as i16);
-        for b in data {
-            w.write_byte(b);
-        }
-    }
-
-    /// Block 0, size -1, the text.
-    fn write_refusal(w: &mut MsgWriter, text: String) {
-        w.write_byte(SVC_DOWNLOAD);
-        w.write_short(0);
-        w.write_long(-1);
-        w.write_string(&text);
-    }
-
-    /// Block -1, `<base>/<name>`, the file's size and the flags, bit 0 the
-    /// disconnected mode (UO 0x808c559).
-    fn write_redirect(w: &mut MsgWriter, url: String, size: i32, flags: i32) {
-        w.write_byte(SVC_DOWNLOAD);
-        w.write_short(-1);
-        w.write_string(&url);
-        w.write_long(size);
-        w.write_long(flags);
+    fn text(s: String) -> String {
+        vcod_common::net::codec::wire_string(&s).into_owned()
     }
 }
 
@@ -132,7 +103,7 @@ impl ServerDownload {
                 Ok(file) => self.transfer.start(file),
                 Err(why) => {
                     log::debug!("clientDownload: {:?} refused: {why:?}", self.name);
-                    Cod1Download::write_refusal(w, format!("{}\x15{}", why.key(), self.name));
+                    Cod1Download::write_refusal(w, why.key(), &self.name);
                     return false;
                 }
             }
@@ -140,12 +111,12 @@ impl ServerDownload {
         if !self.streaming {
             if let Some(www) = www.filter(|_| wants_www) {
                 if !state.fallback {
-                    let url = format!("{}/{}", www.base_url, self.name);
                     if !state.redirected {
-                        log::debug!("Redirecting client to {url}");
+                        log::debug!("Redirecting client to {}/{}", www.base_url, self.name);
                     }
                     let size = self.transfer.file().map_or(0, DownloadFile::size);
-                    Cod1Download::write_redirect(w, url, size, i32::from(www.disconnected));
+                    let (base, name) = (&www.base_url, &self.name);
+                    Cod1Download::write_redirect(w, base, name, size, www.disconnected);
                     state.redirected = true;
                     return true;
                 }
@@ -198,6 +169,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use vcod_common::net::huffman::Huffman;
     use vcod_common::net::msg::MsgReader;
+    use vcod_common::net::msg::SVC_DOWNLOAD;
 
     /// A write with no www redirect.
     fn udp(

@@ -10,6 +10,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::download::DownloadMsg;
 
 /// All three servers read their blocks 0x800 bytes at a time.
 pub const BLOCK: usize = 2048;
@@ -19,7 +20,7 @@ const WINDOW: u32 = 8;
 /// at 0x816fb5f).
 const RETRANSMIT_MS: i32 = 1000;
 
-/// What the engine asks of a game: its block's encoding and its `wwwdl`
+/// What the engine asks of a game: its `svc_download`'s shape and its `wwwdl`
 /// drop reasons.
 pub trait DownloadWire {
     /// The drop for a `wwwdl` before the redirect, before the ack, or unknown.
@@ -29,15 +30,25 @@ pub trait DownloadWire {
     /// `wwwdl done`, `fail` and `chkfail` clear the redirect mark too (CoD4
     /// 0x817110a, 0x8171184); CoD1 and CoD2 keep it until blocks start.
     const END_CLEARS_REDIRECT: bool = false;
+    /// `svc_download`, and whether a block's number is a long.
+    const OP: u8;
+    const LONG_BLOCK: bool = false;
+    /// A message's text as the game's `MSG_WriteString` sends it.
+    fn text(s: String) -> String {
+        s
+    }
 
-    /// One block, its `svc_download` op first: its number, block 0's file
-    /// size, its bytes.
-    fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>);
     /// The refusal, `<key>\x15<name>`.
-    fn write_refusal(w: &mut MsgWriter, text: String);
-    /// The www redirect: the URL, the file's size, the flags (bit 0
-    /// `sv_wwwDlDisconnected`).
-    fn write_redirect(w: &mut MsgWriter, url: String, size: i32, flags: i32);
+    fn write_refusal(w: &mut MsgWriter, key: &str, name: &str) {
+        let text = Self::text(format!("{key}\x15{name}"));
+        DownloadMsg::Refused(text).write(w, Self::OP, Self::LONG_BLOCK);
+    }
+    /// The www redirect to `<sv_wwwBaseURL>/<name>` (UO 0x808c559, CoD2 0x808fc0c, CoD4 0x816f674).
+    fn write_redirect(w: &mut MsgWriter, base: &str, name: &str, size: i32, disconnected: bool) {
+        let url = Self::text(format!("{base}/{name}"));
+        let flags = i32::from(disconnected);
+        DownloadMsg::Redirect { url, size, flags }.write(w, Self::OP, Self::LONG_BLOCK);
+    }
 }
 
 trait Source: Read + Seek + Send {}
@@ -173,9 +184,10 @@ impl Transfer {
                 }
                 self.current = self.acked;
             }
-            let block = file.read_block(self.current)?;
+            let data = file.read_block(self.current)?;
+            let block = self.current as i32;
             let size = (self.current == 0).then(|| file.size());
-            G::write_block(w, self.current, size, block);
+            DownloadMsg::Block { block, size, data }.write(w, G::OP, G::LONG_BLOCK);
             self.current += 1;
             self.send_time = now_ms;
         }
@@ -403,7 +415,7 @@ impl<G: DownloadWire> Download<G> {
             log::debug!("clientDownload: {:?} file not found on server", self.name);
             "EXE_AUTODL_FILENOTONSERVER"
         };
-        G::write_refusal(w, format!("{key}\x15{}", self.name));
+        G::write_refusal(w, key, &self.name);
         self.name.clear();
         None
     }
@@ -417,10 +429,10 @@ impl<G: DownloadWire> Download<G> {
         cvars: &DownloadCvars,
         file: &DownloadFile,
     ) {
-        let url = format!("{}/{}", cvars.www_base_url, self.name);
-        log::debug!("Redirecting client to {url}");
+        log::debug!("Redirecting client to {}/{}", cvars.www_base_url, self.name);
         self.www.redirected = true;
-        G::write_redirect(w, url, file.size(), i32::from(cvars.www_disconnected));
+        let (base, disconnected) = (&cvars.www_base_url, cvars.www_disconnected);
+        G::write_redirect(w, base, &self.name, file.size(), disconnected);
         self.name.clear();
     }
 }
@@ -464,40 +476,25 @@ mod tests {
     use super::*;
     use vcod_common::net::msg::MsgReader;
 
-    /// A wire whose blocks read back as `(block, size, len)` triples.
     struct Plain;
 
     impl DownloadWire for Plain {
         const UNEXPECTED: &'static str = "unexpected";
         const DISCONNECTED: &'static str = "disconnected";
-        fn write_block(w: &mut MsgWriter, block: u32, size: Option<i32>, data: Vec<u8>) {
-            w.write_long(block as i32);
-            w.write_long(size.unwrap_or(-1));
-            w.write_short(data.len() as i16);
-            for b in data {
-                w.write_byte(b);
-            }
-        }
-        fn write_refusal(_: &mut MsgWriter, _: String) {}
-        fn write_redirect(_: &mut MsgWriter, _: String, _: i32, _: i32) {}
+        const OP: u8 = 5;
     }
 
-    fn blocks(w: MsgWriter) -> Vec<(i32, i32, usize)> {
-        let ops = w.into_ops();
-        let mut r = MsgReader::from_plain(ops);
+    fn blocks(w: MsgWriter) -> Vec<i32> {
+        let mut r = MsgReader::from_plain(w.into_ops());
         let mut out = Vec::new();
-        loop {
-            let block = r.read_long();
-            if r.is_overflowed() {
-                return out;
+        while r.read_byte() == Plain::OP && !r.is_overflowed() {
+            let block = i32::from(r.read_short());
+            match DownloadMsg::read(&mut r, block, false) {
+                DownloadMsg::Block { block, .. } => out.push(block),
+                m => panic!("{m:?}"),
             }
-            let size = r.read_long();
-            let len = r.read_short() as usize;
-            (0..len).for_each(|_| {
-                r.read_byte();
-            });
-            out.push((block, size, len));
         }
+        out
     }
 
     fn started(len: usize) -> Transfer {
@@ -517,13 +514,12 @@ mod tests {
         assert!(blocks(w).is_empty(), "nothing acked yet");
         let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1001, 2).unwrap();
-        let again: Vec<i32> = blocks(w).iter().map(|b| b.0).collect();
-        assert_eq!(again, [0, 1]);
+        assert_eq!(blocks(w), [0, 1]);
         assert_eq!(t.next_dl(5, 1001), NextDl::Broken, "out of order");
         t.retransmit(0);
         let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1002, 1).unwrap();
-        assert_eq!(blocks(w)[0].0, 0, "retransdl rewinds to the due block");
+        assert_eq!(blocks(w), [0], "retransdl rewinds to the due block");
     }
 
     #[test]
@@ -533,8 +529,7 @@ mod tests {
         t.write::<Plain>(&mut MsgWriter::new(), t0, 20).unwrap();
         let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, t0.wrapping_add(1500), 2).unwrap();
-        let again: Vec<i32> = blocks(w).iter().map(|b| b.0).collect();
-        assert_eq!(again, [0, 1]);
+        assert_eq!(blocks(w), [0, 1]);
     }
 
     #[test]
