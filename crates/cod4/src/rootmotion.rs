@@ -84,16 +84,32 @@ impl RootClip {
         }
     }
 
-    /// What [`RootClip::keyed`] takes, off a clip read from a zone.
+    /// The translation track as a trace tape's header keeps it: `<numframes> <mins> <size>`, then
+    /// a `<frame>:<x>:<y>:<z>` for each key.
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn keys_of(&self) -> (u16, &[u16], &[[u16; 3]], [f32; 3], [f32; 3]) {
-        (
-            self.numframes,
-            &self.frames,
-            &self.quant,
-            self.mins,
-            self.size,
-        )
+    pub(crate) fn taped(&self) -> String {
+        use vcod_common::tracetape::push_vec3;
+        let mut line = self.numframes.to_string();
+        push_vec3(&mut line, self.mins.into());
+        push_vec3(&mut line, self.size.into());
+        for (f, [x, y, z]) in self.frames.iter().zip(&self.quant) {
+            line.push_str(&format!(" {f}:{x}:{y}:{z}"));
+        }
+        line
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn of_tape(line: &str) -> RootClip {
+        let tok: Vec<&str> = line.split(' ').collect();
+        let vec = |at: usize| std::array::from_fn(|i| tok[at + i].parse().unwrap());
+        let (frames, quant): (Vec<u16>, Vec<[u16; 3]>) = tok[7..]
+            .iter()
+            .map(|key| {
+                let n: Vec<u16> = key.split(':').map(|n| n.parse().unwrap()).collect();
+                (n[0], [n[1], n[2], n[3]])
+            })
+            .unzip();
+        RootClip::keyed(tok[0].parse().unwrap(), &frames, &quant, vec(1), vec(4))
     }
 
     /// The node time `dtime` seconds on from `time` at rate 1: past 1 a
