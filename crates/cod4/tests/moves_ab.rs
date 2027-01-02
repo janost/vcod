@@ -4,11 +4,11 @@
 //! restarts every row from retail's snapshot, keeping only what the wire lacks, and a field it
 //! finds wrong must stand in [`GAPS`]. A capture's header or its section names the recipe.
 //!
-//! Needs `COD4_DIR`, save the taped walk at the end (docs/dev/testing.md, "Trace tapes").
+//! Needs `COD4_DIR`, save the taped replay at the end (docs/dev/testing.md, "Trace tapes").
 //! `MOVES_REPORT=1` prints every wrong row, `MOVES_TRACE=<capture>:<free|resync>:<row>` one row's
 //! cmds and the state ours reached.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::map::Map;
@@ -17,6 +17,7 @@ use vcod_cod4::net::clmsg::ClOp;
 use vcod_cod4::net::delta::{self, EntityState};
 use vcod_cod4::net::fields::PLAYER_STATE;
 use vcod_cod4::net::parse::Op;
+use vcod_cod4::pmove::mantle::{Clip, TRANSITIONS};
 use vcod_cod4::pmove::tape::Taped;
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self, Cmd, PlayerState, PmWorld, Rules, WeaponMove};
@@ -564,11 +565,18 @@ impl Replay<'_> {
             .unwrap_or(&Cmd::default())
     }
 
-    fn run(&self, resync: bool, out: &mut Outcome, report: bool, trace: Option<usize>) {
+    fn run(
+        &self,
+        delta: [f32; 3],
+        resync: bool,
+        out: &mut Outcome,
+        report: bool,
+        trace: Option<usize>,
+    ) {
         let cap = self.cap;
         let start = self.start();
         let mut ps = PlayerState::from_wire(&cap.snaps[start].1);
-        ps.delta_angles = self.fit_delta(start);
+        ps.delta_angles = delta;
         let mut old = self.old_cmd(ps.command_time);
         let mut free_ok = true;
         let mut ran = 0;
@@ -818,16 +826,16 @@ fn cod4_moves_ab() {
         let mut out = Outcome::default();
         let start = r.start();
         let wire = PlayerState::from_wire(&cap.snaps[start].1).delta_angles[1];
+        let delta = r.fit_delta(start);
         eprintln!(
             "{name}: start row {start}, delta_angles[1] {} on the wire, {} fitted",
-            wire,
-            r.fit_delta(start)[1]
+            wire, delta[1]
         );
-        r.run(false, &mut out, false, trace_row(name, false));
+        r.run(delta, false, &mut out, false, trace_row(name, false));
         if report {
             eprintln!("{name}:");
         }
-        r.run(true, &mut out, report, trace_row(name, true));
+        r.run(delta, true, &mut out, report, trace_row(name, true));
         unexplained.extend(print_outcome(name, &out));
     }
     assert!(
@@ -893,78 +901,74 @@ fn the_trigger_fires_nothing_through_a_mantle() {
 static TAPE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/tapes");
 
-/// The captures replayed off trace tapes (docs/dev/testing.md, "Trace
-/// tapes"): the unarmed walk script. The fly's tape is 165k traces, most of
-/// them `fit_delta`'s search, so it stays live only.
-const TAPED: &[&str] = &["walk"];
+/// The captures replayed off trace tapes (docs/dev/testing.md, "Trace tapes"), armed as their
+/// [`CAPTURES`] row says and with no anim script: the free run alone, from the yaw the live gate
+/// fitted, which the header keeps.
+const TAPED: &[&str] = &["walk", "fly", "mantle", "lunge", "sprint", "sprintend"];
 
-/// An outcome as the tape's header keeps it: the replay must give it back.
-fn outcome_lines(out: &Outcome) -> Vec<String> {
-    let mut v = vec![
-        format!(
-            "outcome rows {} cmds {} free {} resync {} maxerr {} row {}",
-            out.rows,
-            out.cmds,
-            out.free_matching,
-            out.resync_matching,
-            out.free_max_err.0,
-            out.free_max_err.1
-        ),
-        format!("free first {}", out.free_first.as_deref().unwrap_or("-")),
-    ];
-    for (f, (n, first)) in &out.resync_fields {
-        v.push(format!("resync {f} {n} {first}"));
-    }
-    v
-}
+/// The weapon words the taped captures read, a `def` line of the header each.
+macro_rules! taped_defs {
+    ($($f:ident)*) => {
+        fn def_line(d: &WeaponDef) -> String {
+            [$(d.$f.to_string()),*].join(" ")
+        }
 
-/// The free run and the resynced run of capture `name`, as [`cod4_moves_ab`]
-/// runs them, on `world`.
-fn taped_outcome(
-    name: &str,
-    cap: &Capture,
-    world: &dyn PmWorld,
-    weapons: &[WeaponMove],
-    rules: Rules,
-) -> Outcome {
-    let &(_, _, _, from, _) = CAPTURES.iter().find(|c| c.0 == name).unwrap();
-    let r = Replay {
-        cap,
-        world,
-        weapons,
-        rules,
-        defs: None,
-        from,
-        anims: None,
+        fn def_of_line(line: &str) -> WeaponDef {
+            let mut tok = line.split(' ');
+            WeaponDef {
+                $($f: tok.next().unwrap().parse().unwrap(),)*
+                ..Default::default()
+            }
+        }
     };
-    let mut out = Outcome::default();
-    r.run(false, &mut out, false, None);
-    r.run(true, &mut out, false, None);
-    out
 }
 
-/// `RECORD_TAPES=1` at `COD4_DIR`: replays each taped capture on its map and
-/// writes its tape, the weapon list's move scales in its header.
+taped_defs! {
+    ammo_index clip_index max_ammo weap_type fire_delay fire_time quick_drop_time
+    quick_raise_time sprint_in_time sprint_out_time melee_damage melee_delay melee_time
+    melee_charge_delay melee_charge_time melee_charge_anim knife_model hip_spread_decay_rate
+    hip_spread_move_add offhand_class fuse_time cook_off_hold hold_fire_time
+}
+
+/// `RECORD_TAPES=1` at `COD4_DIR`: replays each taped capture on its map and writes its tape. The
+/// header holds what the replay takes from the zones beside the traces: each weapon's move scales,
+/// the defs of the weapons held and the clips of the mantles.
 fn record_cod4_tapes() {
     let install = cod4_install().expect("RECORD_TAPES needs COD4_DIR");
     let common = testing::zone("common_mp").unwrap();
-    pmove::mantle::install(&[&common]).expect("the mantle clips");
+    let clips = pmove::mantle::install(&[&common]).expect("the mantle clips");
     std::fs::create_dir_all(&TAPE_DIR).unwrap();
     for &name in TAPED {
-        let &(_, file, map, _, _) = CAPTURES.iter().find(|c| c.0 == name).unwrap();
+        let &(_, file, map, from, armed) = CAPTURES.iter().find(|c| c.0 == name).unwrap();
         let cap = read(file);
         let (_, walked) = Map::load(&install, "english", map).unwrap();
         let world = ClipMap::from_assets(&walked.assets).unwrap();
         let weapons = weapon_moves(map, &cap.weapons);
+        let defs = armed.then(|| weapon_defs(&install, map, &cap.weapons, FS_GAME.contains(&name)));
         let tape = Tape::record();
+        let live = Replay {
+            cap: &cap,
+            world: &world,
+            weapons: &weapons,
+            rules: Rules::default(),
+            defs: defs.as_ref(),
+            from,
+            anims: None,
+        };
+        let delta = live.fit_delta(live.start());
         let taped = Taped {
             tape: &tape,
             live: Some(&world),
         };
-        let out = taped_outcome(name, &cap, &taped, &weapons, Rules::default());
+        let r = Replay {
+            world: &taped,
+            ..live
+        };
+        r.run(delta, false, &mut Outcome::default(), false, None);
         let mut header = vec![
             format!("{file} on {map}, the {name} row of cod4_moves_ab (moves_ab.rs)"),
             "RECORD_TAPES=1 rewrites it (docs/dev/testing.md, \"Trace tapes\")".to_owned(),
+            format!("delta {} {} {}", delta[0], delta[1], delta[2]),
         ];
         for (n, w) in cap.weapons.iter().zip(&weapons) {
             header.push(format!(
@@ -972,7 +976,28 @@ fn record_cod4_tapes() {
                 w.move_speed_scale, w.ads_move_speed_scale, w.sprint_duration_scale
             ));
         }
-        header.extend(outcome_lines(&out));
+        let snaps = &cap.snaps[r.start()..];
+        if let Some(defs) = &defs {
+            let held: BTreeSet<u32> = snaps
+                .iter()
+                .flat_map(|(_, ps)| ["weapon", "offHandIndex"].map(|n| word(ps, n)))
+                .collect();
+            header.extend(
+                held.iter()
+                    .map(|&n| format!("def {n} {}", def_line(&defs[n as usize]))),
+            );
+        }
+        let mantled: BTreeSet<usize> = snaps
+            .iter()
+            .filter(|(_, ps)| word(ps, "pm_flags") & pmove::pmf::MANTLE != 0)
+            .map(|(_, ps)| TRANSITIONS[word(ps, "mantleState.transIndex") as usize])
+            .flat_map(|(up, over, _)| [up, over])
+            .collect();
+        header.extend(
+            mantled
+                .iter()
+                .map(|&n| format!("clip {n} {}", clips.clips[n].taped())),
+        );
         std::fs::write(format!("{TAPE_DIR}/{name}.tape"), tape.text(&header)).unwrap();
         eprintln!("{name}: {} traces", tape.len());
     }
@@ -984,25 +1009,35 @@ fn cod4_taped_moves_replay_without_the_zones() {
     if std::env::var_os("RECORD_TAPES").is_some() {
         record_cod4_tapes();
     }
-    let rules = Rules {
-        mantle_anims: Some(pmove::testing::stand_in_mantle()),
-        ..Rules::default()
-    };
-    let mut unexplained = Vec::new();
     for &name in TAPED {
-        let &(_, file, _, _, _) = CAPTURES.iter().find(|c| c.0 == name).unwrap();
+        let &(_, file, _, from, armed) = CAPTURES.iter().find(|c| c.0 == name).unwrap();
         let cap = read(file);
         let text = std::fs::read_to_string(format!("{TAPE_DIR}/{name}.tape")).unwrap();
-        let header: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("# ")).collect();
-        let weapons: Vec<WeaponMove> = header
-            .iter()
-            .filter_map(|l| l.strip_prefix("weapon "))
+        let header = |kind: &'static str| {
+            text.lines()
+                .filter_map(move |l| l.strip_prefix("# ")?.strip_prefix(kind)?.strip_prefix(' '))
+        };
+        let floats = |l: &str| -> [f32; 3] {
+            let v: Vec<f32> = l.split(' ').map(|x| x.parse().unwrap()).collect();
+            v.try_into().unwrap()
+        };
+        let numbered = |kind: &'static str| {
+            header(kind).map(|l| {
+                let (n, rest) = l.split_once(' ').unwrap();
+                (n.parse::<usize>().unwrap(), rest)
+            })
+        };
+        let weapons: Vec<WeaponMove> = header("weapon")
             .map(|l| {
-                let v: Vec<f32> = l.split(' ').skip(1).map(|x| x.parse().unwrap()).collect();
+                let [
+                    move_speed_scale,
+                    ads_move_speed_scale,
+                    sprint_duration_scale,
+                ] = floats(l.split_once(' ').unwrap().1);
                 WeaponMove {
-                    move_speed_scale: v[0],
-                    ads_move_speed_scale: v[1],
-                    sprint_duration_scale: v[2],
+                    move_speed_scale,
+                    ads_move_speed_scale,
+                    sprint_duration_scale,
                 }
             })
             .collect();
@@ -1011,32 +1046,45 @@ fn cod4_taped_moves_replay_without_the_zones() {
             cap.weapons.len(),
             "{name}: the tape's weapon list"
         );
+        let mut defs = vec![WeaponDef::default(); weapons.len() + 1];
+        for (n, l) in numbered("def") {
+            defs[n] = def_of_line(l);
+        }
+        let mut clips = pmove::testing::stand_in_mantle().clone();
+        for (n, l) in numbered("clip") {
+            clips.clips[n] = Clip::of_tape(l);
+        }
         let tape = Tape::replay(&text);
-        let taped = Taped {
-            tape: &tape,
-            live: None,
+        let r = Replay {
+            cap: &cap,
+            world: &Taped {
+                tape: &tape,
+                live: None,
+            },
+            weapons: &weapons,
+            rules: Rules {
+                mantle_anims: Some(Box::leak(Box::new(clips))),
+                ..Rules::default()
+            },
+            defs: armed.then_some(&defs),
+            from,
+            anims: None,
         };
-        let out = taped_outcome(name, &cap, &taped, &weapons, rules);
-        assert_eq!(tape.remaining(), 0, "{name}: traces left on the tape");
-        let recorded: Vec<&str> = header
-            .iter()
-            .copied()
-            .filter(|l| {
-                ["outcome ", "free first ", "resync "]
-                    .iter()
-                    .any(|p| l.starts_with(p))
-            })
-            .collect();
-        assert_eq!(
-            outcome_lines(&out),
-            recorded,
-            "{name}: not the recorded outcome"
+        let mut out = Outcome::default();
+        r.run(
+            floats(header("delta").next().unwrap()),
+            false,
+            &mut out,
+            false,
+            None,
         );
-        unexplained.extend(print_outcome(name, &out));
+        assert!(
+            out.free_first.is_none(),
+            "{name}: {} of {} rows, then {}",
+            out.free_matching,
+            out.rows,
+            out.free_first.as_deref().unwrap_or_default()
+        );
+        assert_eq!(tape.remaining(), 0, "{name}: traces left on the tape");
     }
-    assert!(
-        unexplained.is_empty(),
-        "off retail outside GAPS:\n{}",
-        unexplained.join("\n")
-    );
 }

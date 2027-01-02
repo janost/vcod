@@ -6,6 +6,7 @@ use crate::game::builtins::cvar::{atof, atoi};
 use crate::game::fields::{FieldType, Route};
 use crate::game::host::GameHost;
 use vcod_common::bsp::{field_value, spawn_string};
+use vcod_common::contents::{CONTENTS_GLASS, CONTENTS_SKY, CONTENTS_SOLID};
 use vcod_common::x87::angles_to_axis;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
@@ -139,23 +140,14 @@ pub fn spawn_entities_from_string(
                     // `G_SpawnItem`'s `G_DObjUpdate` (1.1d 0x4e7a0) makes the
                     // item's object (cod11-server-handshake.md, "The entity line").
                     cx.reach(Value::Entity(id));
-                    if host.profile.game == vcod_common::game::Game::Cod1 {
-                        // `G_SpawnItem` during the load links nothing and
-                        // leaves the rest to the think (0x4e7c3..0x4e7f6).
-                        if let Some(e) = host.ents.get_mut(id) {
-                            e.unlinked = true;
-                        }
-                        let at = host.level_time_ms + FINISH_SPAWNING_MS;
-                        host.ents.schedule(
-                            id,
-                            crate::game::entity::ThinkFn::FinishSpawningItem,
-                            at,
-                        );
-                    } else {
-                        crate::game::item::link(host, cx, id, crate::game::item::CONTENTS_ITEM);
-                        let _p = crate::tick_profile::phase("spawn/item drop");
-                        drop_item_to_floor(host, cx, id, is_weapon_row(&host.defs, row));
+                    // `G_SpawnItem` during the load links nothing and leaves the rest to the think
+                    // (1.1d 0x4e7c3..0x4e7f6, CoD2 0x81074ca..0x81074fe).
+                    if let Some(e) = host.ents.get_mut(id) {
+                        e.unlinked = true;
                     }
+                    let at = host.level_time_ms + host.profile.items.finish_spawning_ms;
+                    host.ents
+                        .schedule(id, crate::game::entity::ThinkFn::FinishSpawningItem, at);
                 }
                 None => {
                     let _p = crate::tick_profile::phase("spawn/turret");
@@ -421,7 +413,8 @@ fn round_trigger(
     )>,
     ErrorKind,
 > {
-    if !host.profile.spawn.round_triggers {
+    let outside = classname == "trigger_disk";
+    if !host.profile.spawn.round_triggers || !outside && classname != "trigger_radius" {
         return Ok(None);
     }
     let key = |k: &str| -> Result<f32, ErrorKind> {
@@ -434,22 +427,20 @@ fn round_trigger(
                 ))
             })
     };
-    // rodata 0x815ebd0: a disk's radius grows by 64; 0xc7c35000 is -100000.
+    // rodata 0x815ebd0: a disk's box is its radius and 64; 0xc7c35000 is -100000.
     const DISK_GROW: f32 = 64.0;
     const DISK_HALF_HEIGHT: f32 = 100_000.0;
-    let (r, lo, hi) = match classname {
-        "trigger_radius" => {
-            let r = key("radius")?;
-            (r, 0.0, key("height")?)
-        }
-        "trigger_disk" => {
-            let r = key("radius")? + DISK_GROW;
-            (r, -DISK_HALF_HEIGHT, DISK_HALF_HEIGHT)
-        }
-        _ => return Ok(None),
+    let radius = key("radius")?;
+    let (r, lo, hi) = if outside {
+        (radius + DISK_GROW, -DISK_HALF_HEIGHT, DISK_HALF_HEIGHT)
+    } else {
+        (radius, 0.0, key("height")?)
     };
     let shape = crate::game::trigger::TriggerShape::boxed([-r, -r, lo], [r, r, hi]);
-    Ok(Some((shape, crate::game::trigger::Round { radius: r })))
+    Ok(Some((
+        shape,
+        crate::game::trigger::Round { radius, outside },
+    )))
 }
 
 /// `G_SpawnTurret`'s sound aliases off the `weaponinfo` weapon file, in its order: two on CoD1
@@ -521,57 +512,13 @@ fn register_sound_alias(host: &mut GameHost, name: String) {
     }
 }
 
-/// CoD2's and CoD4's placement, at the spawn (CoD1's is [`finish_spawning_item`]): traced 4096
-/// down, the item rests one unit clear of the floor because its box does (`FinishSpawningItem`
-/// 0x4e284). `weapon` adds 90 degrees of roll (items doc 9).
-pub fn drop_item_to_floor(host: &mut GameHost, cx: &mut Cx, id: EntId, weapon: bool) {
-    const DROP: f32 = 4096.0;
-    const R: f32 = 1.0;
-    let Some(world) = host.world.clone() else {
-        return;
-    };
-    let origin = cx.intern_folded("origin");
-    let Value::Vector(from) = host.get_field(cx, id, origin) else {
-        return;
-    };
-    let to = [from[0], from[1], from[2] - DROP];
-    let tr = world.collision.box_trace(
-        from.into(),
-        to.into(),
-        [-R, -R, -R].into(),
-        [R, R, R].into(),
-    );
-    // Retail retries once and then complains; an item ours cannot place keeps the mapper's origin.
-    if tr.startsolid || tr.allsolid {
-        return;
-    }
-    let end: [f32; 3] = tr.endpos.into();
-    let _ = host.set_field(cx, id, origin, Value::Vector(end));
-
-    // The alignment runs only when the drop hit something: a trace that
-    // reached its end has no surface to lie on.
-    if tr.fraction >= 1.0 {
-        return;
-    }
-    let angles = cx.intern_folded("angles");
-    let Value::Vector(radiant) = host.get_field(cx, id, angles) else {
-        return;
-    };
-    let aligned = align_to_surface(radiant, tr.normal.into(), weapon);
-    let _ = host.set_field(cx, id, angles, Value::Vector(aligned));
-}
-
 /// How far `FinishSpawningItem`'s second trace starts below the item
 /// (rodata 0x74db8).
 const RETRY_DROP: f32 = 15.0;
 
-/// What `FinishSpawningItem` waits after `G_SpawnItem` at the load
-/// (`level.time + 200`, 0x4e7dc).
-pub const FINISH_SPAWNING_MS: i32 = 200;
-
-/// CoD1's `FinishSpawningItem` (1.1d 0x4e284; items doc 14.9), a map item's think: suspended under
-/// `spawnflags & 1`, else dropped to the floor, from 15 lower when that starts solid. One that
-/// starts solid twice is printed and freed.
+/// `FinishSpawningItem` (1.1d 0x4e284, CoD2 0x8106a90; items doc 14.9), a map item's think:
+/// suspended under `spawnflags & 1`, else dropped to the floor, from 15 lower when that starts
+/// solid. One that starts solid twice is printed and freed.
 pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     const DROP: f32 = 4096.0;
     let Some(index) = host.ents.get(id).and_then(|e| e.item).map(|i| i.index) else {
@@ -593,10 +540,14 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
         let (mins, maxs) = crate::game::item::bounds(weapon);
         let from = glam::Vec3::from(from);
         let to = from - glam::Vec3::Z * DROP;
+        let own = host.profile.items.own_flight;
         let trace = |start| {
-            world
-                .collision
-                .item_trace(start, to, mins, maxs, crate::game::item::TAG_CLIPMASK)
+            let c = &world.collision;
+            if own {
+                c.move_trace(start, to, mins, maxs, crate::game::item::RUN_CLIPMASK)
+            } else {
+                c.item_trace(start, to, mins, maxs, crate::game::item::TAG_CLIPMASK)
+            }
         };
         let mut tr = trace(from);
         if tr.startsolid {
@@ -622,6 +573,7 @@ pub fn finish_spawning_item(host: &mut GameHost, cx: &mut Cx, id: EntId) {
         e.unlinked = false;
         if let Some(i) = e.item.as_mut() {
             i.ground = ground;
+            i.hangs = spawnflags & 1 != 0;
         }
     }
     if let Some(tr) = tr {
@@ -651,7 +603,7 @@ pub(crate) fn is_weapon_row(defs: &crate::defs::Defs, row: usize) -> bool {
 
 /// Where an unmanned barrel comes to rest: `turret_think_init` (0x5268c) swings the stock down by 3
 /// degrees until it meets the world (protocol-1.1.md, "A turret's `angles2[0]` is where its barrel
-/// came to rest"). The ray stops on SOLID, retail's mask is 0x11.
+/// came to rest"). The mask is 0x11, on CoD2 and CoD4 0x811 (cod2-turrets.md 2).
 fn settle_turret_pitch(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -673,7 +625,11 @@ fn settle_turret_pitch(
     let (Some(aim), Some(butt)) = (tag("tag_aim"), tag("tag_butt")) else {
         return DEFAULT_TURRET_PITCH;
     };
-    sweep_rest_pitch(&world.collision, origin, angles, aim, butt)
+    let mask = match host.profile.game {
+        vcod_common::game::Game::Cod1 => CONTENTS_SOLID | CONTENTS_GLASS,
+        _ => CONTENTS_SOLID | CONTENTS_GLASS | CONTENTS_SKY,
+    };
+    sweep_rest_pitch(&world.collision, mask, origin, angles, aim, butt)
 }
 
 /// A turret's `model` as a model name. The key is the pak path, which UO's mp_foy spells
@@ -732,6 +688,7 @@ const DEFAULT_TURRET_PITCH: f32 = -90.0;
 /// turret's frame, meets the world.
 fn sweep_rest_pitch(
     collision: &vcod_common::collision::CollisionWorld,
+    mask: u32,
     origin: [f32; 3],
     angles: [f32; 3],
     aim: glam::Vec3,
@@ -750,7 +707,8 @@ fn sweep_rest_pitch(
                 butt - aim,
                 &angles_to_axis(glam::Vec3::new(pitch, 0.0, 0.0)),
             );
-        if !collision.line_clear(start, to_world(swung)) {
+        let end = to_world(swung);
+        if collision.point_trace(start, end, mask, true).fraction < 1.0 {
             return pitch;
         }
     }
@@ -1103,7 +1061,7 @@ mod tests {
         let butt = glam::Vec3::new(-40.0, 0.0, 16.0);
         for yaw in [0.0, 90.0, 229.0] {
             assert_eq!(
-                super::sweep_rest_pitch(&world, [0.0, 0.0, 0.0], [0.0, yaw, 0.0], aim, butt),
+                super::sweep_rest_pitch(&world, 0x11, [0.0, 0.0, 0.0], [0.0, yaw, 0.0], aim, butt),
                 -24.0,
                 "yaw {yaw} turns the turret, it does not change how far the stock has to fall"
             );
@@ -1116,7 +1074,7 @@ mod tests {
         let aim = glam::Vec3::new(0.0, 0.0, 16.0);
         let butt = glam::Vec3::new(-40.0, 0.0, 16.0);
         assert_eq!(
-            super::sweep_rest_pitch(&world, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
+            super::sweep_rest_pitch(&world, 0x11, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
             super::DEFAULT_TURRET_PITCH,
         );
     }
@@ -1149,6 +1107,7 @@ mod tests {
                     let v = |k: &str| vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap();
                     super::sweep_rest_pitch(
                         &world,
+                        0x811,
                         v("origin"),
                         v("angles"),
                         tag("tag_aim"),
@@ -1311,17 +1270,72 @@ mod tests {
         assert_eq!(down(0.0), crate::game::entity::ENTITYNUM_WORLD);
     }
 
+    /// 1.1d 0x4e284, CoD2 0x8106a90. CoD4 compiles no such row in, so there the block is a plain
+    /// entity (0x80c8609..0x80c8859).
     #[test]
-    fn a_placed_item_health_is_an_item_of_row_sixty_eight() {
-        let (mut vm, mut host) = fixture();
-        let lump = "{\n\"classname\" \"worldspawn\"\n}\n\
-                    {\n\"classname\" \"item_health\"\n\"origin\" \"0 0 0\"\n}\n";
-        vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
-            .unwrap();
-        let (_, e) = host.ents.iter_inuse().next().unwrap();
-        let item = e.item.expect("the entity carries the item component");
-        assert_eq!(item.index, 68);
-        assert!(!item.dropped);
+    fn a_placed_health_item_hangs_drops_or_is_freed_on_its_think() {
+        use crate::game::profile;
+        let plate = (glam::vec3(80.0, -16.0, 40.0), glam::vec3(112.0, 16.0, 80.0));
+        for (profile, row, think_ms) in [
+            (&profile::COD1_11, Some(67), 200),
+            (&profile::COD2, Some(129), 100),
+            (&profile::COD4, None, 100),
+        ] {
+            let world = vcod_common::collision::test_world(&[plate]);
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = super::GameHost::new(profile, vec![String::new(); 2816]);
+            host.world = Some(std::rc::Rc::new(crate::world::World::bare(world)));
+            let block = |at: &str, flags: u8| {
+                format!(
+                    "{{\n\"classname\" \"item_health_small\"\n\"origin\" \"{at}\"\n\
+                     \"spawnflags\" \"{flags}\"\n}}\n"
+                )
+            };
+            let lump = "{\n\"classname\" \"worldspawn\"\n}\n".to_string()
+                + &block("0 0 50", 1)
+                + &block("32 0 50", 0)
+                + &block("96 0 44", 0)
+                + &block("96 0 70", 0);
+            vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &lump))
+                .unwrap();
+            let ids: Vec<EntId> = host.ents.iter_inuse().map(|(id, _)| id).collect();
+            let rows: Vec<_> = (ids.iter())
+                .map(|&id| {
+                    host.ents
+                        .get(id)
+                        .unwrap()
+                        .item
+                        .map(|i| usize::from(i.index))
+                })
+                .collect();
+            assert_eq!(rows, [row; 4], "{:?}", profile.game);
+            if row.is_none() {
+                continue;
+            }
+            vm.with_cx(|cx| host.ents.spawn_client(cx, 0, None))
+                .unwrap();
+            let mut heights = |now: i32| {
+                vm.with_cx(|cx| {
+                    crate::game::item::run_items(&mut host, cx, now);
+                    let mut z = |&id: &EntId| {
+                        host.ents.get(id)?;
+                        Some(host.vec_field(cx, id, "origin").z)
+                    };
+                    ids.iter().map(&mut z).collect::<Vec<_>>()
+                })
+            };
+            let placed = [Some(50.0), Some(50.0), Some(44.0), Some(70.0)];
+            assert_eq!(heights(think_ms - 1), placed, "{:?}", profile.game);
+            let after = heights(think_ms);
+            assert_eq!(after[0], Some(50.0), "{:?} hangs", profile.game);
+            for (i, what) in [(1, "drops"), (2, "drops from 15 lower")] {
+                let z = after[i].expect(what);
+                assert!((0.0..0.2).contains(&z), "{:?} {what}: {z}", profile.game);
+            }
+            assert_eq!(after[3], None, "{:?} is freed, stuck twice", profile.game);
+            let hung = heights(think_ms + 50)[0];
+            assert_eq!(hung, Some(50.0), "{:?} hangs on", profile.game);
+        }
     }
 
     /// `fg42_mp` is index 6 and `fg42_semi_mp` 7, so nibble 1 is `c`.

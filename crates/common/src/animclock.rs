@@ -798,11 +798,23 @@ impl ChannelClock {
         }
         // A node already blending out comes back from its weight, in the part of the blend time
         // that distance takes; so does one the other lerp frame holds.
-        let back = fading
-            .iter()
-            .position(|(p, _)| p.index == new_index)
-            .map(|i| fading.remove(i))
-            .or(shared.filter(|(p, w)| p.index == new_index && w.at(now_ms) > 0.0));
+        let back = match fading.iter().rposition(|(p, _)| p.index == new_index) {
+            // 1.7's torso starts a weighted clip again on a node of its own, beside the old one
+            // going to 0 over the blend (`iw3mp.exe` 0x5827d0, `cod4_lnxded` 0x81bde56).
+            Some(i)
+                if f == Flavour::Cod4
+                    && !legs
+                    && !new.is_some_and(|n| n.death)
+                    && blend > 0.0
+                    && fading[i].0.seconds(now_ms) > 0.0 =>
+            {
+                let w = &mut fading[i].1;
+                *w = Ramp::new(w.at(now_ms), 0.0, now_ms, blend).stored_on(windowed);
+                None
+            }
+            Some(i) => Some(fading.remove(i)),
+            None => shared.filter(|(p, w)| p.index == new_index && w.at(now_ms) > 0.0),
+        };
         let from = back.map_or(0.0, |(_, w)| w.at(now_ms));
         fading.sort_by(|a, b| b.1.at(now_ms).total_cmp(&a.1.at(now_ms)));
         fading.truncate(FADES);
