@@ -3,19 +3,22 @@
 //! last) while one client plays it into a headless renderer (docs/dev/testing.md, "CoD4 map sweep",
 //! "Soaks"). A level lasts `VCOD_SOAK_MINUTES`; one that does not end is forced on after
 //! `VCOD_SWEEP_LEVEL_SECS`, 150 past it. `VCOD_SOAK_RENDER_HZ` frames a second are drawn.
-//! `VCOD_SWEEP_JOBS` maps run at once (3), up to 5 GB each.
+//! `VCOD_SWEEP_JOBS` maps run at once (3), up to 5 GB each. A run with a bad pair ([`Pair::bad`])
+//! exits 1.
 
 #![allow(unsafe_code)]
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
+use vcod_server::bots::{Still, StillWindow};
 use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use vcod_server::engine::NetNow;
 use vcod_server::engine::bots::BotGame;
@@ -29,14 +32,31 @@ use crate::play::rig::{Rig, SOAKER, warm_counts};
 
 const STOCK_GAMETYPES: [&str; 6] = ["war", "dm", "sd", "sab", "dom", "koth"];
 pub(crate) const BOTS: usize = 6;
-/// bot_match's stall rule: a window of 240 50 ms ticks inside 150 units.
+/// bot_match's stall window: 240 ticks of 50 ms.
 const STALL_WINDOW: usize = 240;
-const STALL_RADIUS: f32 = 150.0;
 
-/// Every warning and error logged: the logging thread's name and the line.
+/// The warnings and errors of threads with no map's log: the thread's name and the line.
 pub(crate) static LOG: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-/// Each map's gametype under way, by map, so a line lands on its pair.
-static CURRENT: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+/// A line logged on a map's server or client thread.
+struct Line {
+    client: bool,
+    /// The server's level when it was logged.
+    level: usize,
+    text: String,
+}
+
+#[derive(Default)]
+struct MapLog {
+    /// The server's level under way.
+    level: AtomicUsize,
+    lines: Mutex<Vec<Line>>,
+}
+
+thread_local! {
+    /// The map's log and whether this thread is its client's.
+    static SINK: RefCell<Option<(Arc<MapLog>, bool)>> = const { RefCell::new(None) };
+}
 
 struct Collect;
 
@@ -53,8 +73,17 @@ impl log::Log for Collect {
         if r.level() > log::Level::Warn && !names_a_problem(&r.args().to_string()) {
             return;
         }
-        let thread = std::thread::current().name().unwrap_or("").to_string();
-        LOG.lock().unwrap().push((thread, line));
+        SINK.with_borrow(|sink| match sink {
+            Some((map, client)) => map.lines.lock().unwrap().push(Line {
+                client: *client,
+                level: map.level.load(Ordering::Relaxed),
+                text: line,
+            }),
+            None => {
+                let thread = std::thread::current().name().unwrap_or("").to_string();
+                LOG.lock().unwrap().push((thread, line));
+            }
+        });
     }
     fn flush(&self) {}
 }
@@ -96,9 +125,10 @@ pub(super) fn collect_log(level: log::LevelFilter) {
     }
 }
 
-/// One (map, gametype): what each side counted, and its log.
-#[derive(Default, Clone)]
+/// One level of a map's rotation: what each side counted, and its log.
+#[derive(Default)]
 struct Pair {
+    gametype: String,
     server: ServerTally,
     client: ClientTally,
     client_warn: BTreeMap<String, u32>,
@@ -107,6 +137,20 @@ struct Pair {
     client_notes: BTreeMap<String, u32>,
     server_notes: BTreeMap<String, u32>,
     panics: Vec<String>,
+}
+
+impl Pair {
+    /// What fails the run. Warnings and the stall share do not.
+    fn bad(&self) -> bool {
+        let s = &self.server;
+        !s.ended
+            || s.forced
+            || self.client.spawns == 0
+            || !self.panics.is_empty()
+            || !s.errors.is_empty()
+            || s.errors_past_cap > 0
+            || !self.client.wgpu.is_empty()
+    }
 }
 
 #[derive(Default, Clone)]
@@ -186,7 +230,8 @@ impl ClientTally {
     }
 }
 
-type Results = BTreeMap<String, BTreeMap<String, Pair>>;
+/// Each map's pairs, by level.
+type Results = BTreeMap<String, Vec<Pair>>;
 
 /// A frame or tick past this is a stall a player sees.
 pub(crate) const STALL_MS: f32 = 100.0;
@@ -197,12 +242,8 @@ static RUN_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instan
 
 /// `VCOD_SOAK_CLIENT_LOG_MS`: each client frame whose CPU side or render
 /// passed it goes to the log with its parts (off by default).
-static CLIENT_LOG_MS: std::sync::LazyLock<f32> = std::sync::LazyLock::new(|| {
-    std::env::var("VCOD_SOAK_CLIENT_LOG_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(f32::INFINITY)
-});
+static CLIENT_LOG_MS: std::sync::LazyLock<f32> =
+    std::sync::LazyLock::new(|| env_num("VCOD_SOAK_CLIENT_LOG_MS", f32::INFINITY));
 
 /// The run's knobs.
 #[derive(Clone, Copy)]
@@ -213,6 +254,10 @@ pub(crate) struct Opts {
     render_hz: f32,
     /// The wall seconds a level gets before the run forces `map_rotate`.
     level_secs: u64,
+    /// A server tick past this goes to the log with its phases.
+    tick_log_ms: f32,
+    /// A logged tick says what it slept on (`tick_profile::Watch`).
+    tick_watch: bool,
 }
 
 /// The bytes malloc holds for live allocations, MB (glibc's `mallinfo2`;
@@ -305,11 +350,14 @@ pub(crate) fn env_list(key: &str) -> Option<Vec<String>> {
     Some(v.split(',').map(|s| s.trim().to_string()).collect())
 }
 
+/// `key`'s number, `default` when unset; one that does not parse ends the run.
 pub(super) fn env_num<T: std::str::FromStr>(key: &str, default: T) -> T {
-    std::env::var(key)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
+    match std::env::var(key) {
+        Ok(v) => v
+            .parse()
+            .unwrap_or_else(|_| panic!("{key}={v:?} is no number")),
+        Err(_) => default,
+    }
 }
 
 /// What a level gets past its time limit: the prematch and a full `sab`
@@ -405,12 +453,15 @@ pub(crate) fn soak(
 ) {
     collect_log(log::LevelFilter::Debug);
     std::sync::LazyLock::force(&RUN_START);
+    std::sync::LazyLock::force(&CLIENT_LOG_MS);
     let minutes = env_num("VCOD_SOAK_MINUTES", minutes);
     let past_limit = (minutes * 60.0) as u64 + PAST_LIMIT_SECS;
     let opts = Opts {
         minutes,
         render_hz: env_num("VCOD_SOAK_RENDER_HZ", render_hz),
         level_secs: env_num("VCOD_SWEEP_LEVEL_SECS", past_limit),
+        tick_log_ms: env_num("VCOD_SOAK_TICK_LOG_MS", STALL_MS),
+        tick_watch: env_num("VCOD_SOAK_TICK_WATCH", 0) == 1,
     };
     let maps = env_list("VCOD_SWEEP_MAPS").unwrap_or_else(|| game.stock_maps());
     let gametypes = env_list("VCOD_SWEEP_GAMETYPES")
@@ -445,12 +496,25 @@ pub(crate) fn soak(
         }
     });
     let results = results.into_inner().unwrap();
-    let report = report(&results, &gametypes);
+    // The threads of no map: `par_map`'s workers, CoD2's pump.
+    let mut workers: BTreeMap<String, u32> = BTreeMap::new();
+    for (_, line) in std::mem::take(&mut *LOG.lock().unwrap()) {
+        let note = if is_note(&line) { "note " } else { "" };
+        *workers
+            .entry(format!("{note}{}", shape(&line)))
+            .or_default() += 1;
+    }
+    let report = format!(
+        "workers' lines: {} (warnings.txt)\n\n{}",
+        sum(&workers),
+        report(&results, &gametypes)
+    );
     println!("{report}");
     std::fs::write(out.join("soak.md"), &report).unwrap();
     let mut all = String::new();
     for (map, pairs) in &results {
-        for (g, p) in pairs {
+        for p in pairs {
+            let g = &p.gametype;
             for (w, n) in p.client_warn.iter().chain(&p.server_warn) {
                 let _ = writeln!(all, "{map} {g} {n}x {w}");
             }
@@ -465,22 +529,34 @@ pub(crate) fn soak(
             }
         }
     }
+    for (w, n) in &workers {
+        let _ = writeln!(all, "workers {n}x {w}");
+    }
     std::fs::write(out.join("warnings.txt"), all).unwrap();
-    // A side that failed measured nothing: the runner lists the map.
-    let failed: Vec<String> = results
-        .iter()
-        .flat_map(|(map, pairs)| {
-            let panics = pairs.values().flat_map(|p| &p.panics);
-            panics.map(move |e| format!("{map}: {e}"))
-        })
-        .collect();
-    assert!(failed.is_empty(), "{}", failed.join("; "));
+    let mut bad = Vec::new();
+    for (map, pairs) in &results {
+        for (i, g) in gametypes.iter().enumerate() {
+            // A level the run never reached is bad too.
+            if pairs.get(i).is_none_or(Pair::bad) {
+                bad.push(format!("{map}/{g}"));
+            }
+        }
+    }
+    if !bad.is_empty() {
+        eprintln!("bad: {}", bad.join(" "));
+        std::process::exit(1);
+    }
+}
+
+fn is_note(line: &str) -> bool {
+    !(line.starts_with("WARN") || line.starts_with("ERROR"))
 }
 
 /// What the server thread tells the client thread.
 struct Shared {
-    /// The pairs, filled by both threads.
-    pairs: Mutex<BTreeMap<String, Pair>>,
+    /// The pairs by level, filled by both threads.
+    pairs: Mutex<Vec<Pair>>,
+    log: Arc<MapLog>,
     /// The server finished its rotation (or gave up): the client leaves.
     done: AtomicBool,
     /// The client left: the server stops.
@@ -490,15 +566,11 @@ struct Shared {
 }
 
 /// One map: the server and the client on their own threads, the log's
-/// lines filed by the gametype under way.
-fn run_map(
-    game: &impl Game,
-    map: &str,
-    gametypes: &[String],
-    opts: Opts,
-) -> BTreeMap<String, Pair> {
+/// lines filed by the level under way.
+fn run_map(game: &impl Game, map: &str, gametypes: &[String], opts: Opts) -> Vec<Pair> {
     let shared = Shared {
-        pairs: Mutex::new(BTreeMap::new()),
+        pairs: Mutex::new(Vec::new()),
+        log: Arc::default(),
         done: AtomicBool::new(false),
         client_gone: AtomicBool::new(false),
         graph: Mutex::new(None),
@@ -509,6 +581,7 @@ fn run_map(
         let sv = std::thread::Builder::new()
             .name(format!("sweep-sv-{map}"))
             .spawn_scoped(sc, move || {
+                SINK.set(Some((shared.log.clone(), false)));
                 serve(game, map, gametypes, opts, shared, addr_tx)
             })
             .unwrap();
@@ -517,6 +590,7 @@ fn run_map(
             std::thread::Builder::new()
                 .name(format!("sweep-cl-{map}"))
                 .spawn_scoped(sc, move || {
+                    SINK.set(Some((shared.log.clone(), true)));
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         play_soak(game.join(map, addr)?, map, shared, opts.render_hz)
                     }));
@@ -527,12 +601,6 @@ fn run_map(
         });
         (sv.join(), cl.map(|h| h.join()))
     });
-    let current = CURRENT
-        .lock()
-        .unwrap()
-        .get(map)
-        .cloned()
-        .unwrap_or_default();
     let mut pairs = std::mem::take(&mut *shared.pairs.lock().unwrap());
     use vcod_common::contain::message;
     let failed = [
@@ -543,87 +611,76 @@ fn run_map(
             Ok(Ok(Ok(()))) => None,
         }),
     ];
-    let p = &mut pairs.entry(current).or_default().panics;
-    p.extend(failed.into_iter().flatten());
-    // Log lines carry no pair, so `serve` files its pair change as a marker
-    // line.
-    let (sv_name, cl_name) = (format!("sweep-sv-{map}"), format!("sweep-cl-{map}"));
-    let mut log = LOG.lock().unwrap();
-    let mut gametype = String::new();
-    log.retain(|(thread, line)| {
-        if thread == &sv_name
-            && let Some(g) = line.strip_prefix("MARK ")
-        {
-            gametype = g.to_string();
-            return false;
-        }
-        let side = if thread == &sv_name {
-            false
-        } else if thread == &cl_name {
-            true
-        } else {
-            return true;
-        };
-        let p = pairs.entry(gametype.clone()).or_default();
-        // The VM's lines are counted off its abort list.
-        if line.contains("gsc: thread aborted") || line.contains("gsc: script error") {
-            return false;
-        }
-        let note = !(line.starts_with("WARN") || line.starts_with("ERROR"));
-        let w = match (side, note) {
-            (true, false) => &mut p.client_warn,
-            (false, false) => &mut p.server_warn,
-            (true, true) => &mut p.client_notes,
-            (false, true) => &mut p.server_notes,
-        };
-        *w.entry(shape(line)).or_default() += 1;
-        false
-    });
+    // A server that panicked in its load opened no level.
+    if pairs.is_empty() {
+        pairs.push(Pair {
+            gametype: gametypes[0].clone(),
+            ..Pair::default()
+        });
+    }
+    let last = pairs.len() - 1;
+    pairs[last].panics.extend(failed.into_iter().flatten());
+    for line in std::mem::take(&mut *shared.log.lines.lock().unwrap()) {
+        file_line(&mut pairs[line.level], line.client, &line.text);
+    }
     pairs
 }
 
-/// A marker line for the log split: the server thread's pair changed to
-/// `gametype`, from the log's line `at` on. A level logs its load before the
-/// sweep sees it loaded: those lines belong to the new pair.
-fn mark(map: &str, gametype: &str, at: Option<usize>) {
-    CURRENT
-        .lock()
-        .unwrap()
-        .insert(map.to_string(), gametype.to_string());
-    let thread = std::thread::current().name().unwrap_or("").to_string();
-    let mut log = LOG.lock().unwrap();
-    let at = at.unwrap_or(log.len()).min(log.len());
-    log.insert(at, (thread, format!("MARK {gametype}")));
+/// `line` counted on its level's pair.
+fn file_line(p: &mut Pair, client: bool, line: &str) {
+    // The VM's lines are counted off its abort list; one raised past the level's last sample is
+    // only here, and a repeat's count follows its first line.
+    let vm = [
+        "gsc: thread aborted in ",
+        "gsc: script error, thread runs on, in ",
+    ];
+    if let Some((_, rest)) = vm.iter().find_map(|m| line.split_once(m)) {
+        let error = rest.split("\n*******").next().unwrap_or(rest);
+        if !error.contains(" (again ") {
+            p.server.errors.entry(error.to_string()).or_insert(1);
+        }
+        return;
+    }
+    let w = match (client, is_note(line)) {
+        (true, false) => &mut p.client_warn,
+        (false, false) => &mut p.server_warn,
+        (true, true) => &mut p.client_notes,
+        (false, true) => &mut p.server_notes,
+    };
+    *w.entry(shape(line)).or_default() += 1;
 }
 
 /// One level of the rotation as the server plays it.
 struct LevelRun<'a> {
     shared: &'a Shared,
+    /// Its pair's index in [`Shared::pairs`].
+    index: usize,
     gametype: String,
     /// `sv_serverid`.
     id: i32,
     started: Instant,
     ended_at: Option<Instant>,
-    /// Each playing bot's last places, one a sample.
-    places: HashMap<usize, Vec<Vec3>>,
+    /// Each playing bot's stall window, one place a sample.
+    places: HashMap<usize, StillWindow>,
     /// Filed under [`Shared::pairs`] at each sample and at the end.
     tally: ServerTally,
 }
 
 impl<'a> LevelRun<'a> {
-    /// A gametype that came before counts on from its last round.
     fn open(shared: &'a Shared, gametype: String, id: i32) -> LevelRun<'a> {
-        let mut pairs = shared.pairs.lock().unwrap();
-        let p = pairs.entry(gametype.clone()).or_default();
-        p.server.loaded = true;
         let tally = ServerTally {
-            ended: false,
-            rotated: false,
-            forced: false,
-            ..p.server.clone()
+            loaded: true,
+            ..ServerTally::default()
         };
+        let mut pairs = shared.pairs.lock().unwrap();
+        pairs.push(Pair {
+            gametype: gametype.clone(),
+            server: tally.clone(),
+            ..Pair::default()
+        });
         LevelRun {
             shared,
+            index: pairs.len() - 1,
             tally,
             gametype,
             id,
@@ -634,8 +691,7 @@ impl<'a> LevelRun<'a> {
     }
 
     fn file(&self) {
-        let mut pairs = self.shared.pairs.lock().unwrap();
-        pairs.entry(self.gametype.clone()).or_default().server = self.tally.clone();
+        self.shared.pairs.lock().unwrap()[self.index].server = self.tally.clone();
     }
 
     /// The next map loaded.
@@ -677,20 +733,17 @@ impl<'a> LevelRun<'a> {
             }
         }
         // Bots holding still without a reason.
-        const WINDOW: usize = STALL_WINDOW / SAMPLE_TICKS as usize;
         for &(slot, at, holds) in &level.bodies {
-            let places = self.places.entry(slot).or_default();
             let Some(at) = at else {
-                places.clear();
+                self.places.remove(&slot);
                 continue;
             };
             t.playing += SAMPLE_TICKS;
-            places.push(at);
-            if places.len() > WINDOW {
-                places.remove(0);
-            }
-            let still = places.iter().all(|o| o.distance(at) < STALL_RADIUS);
-            if places.len() == WINDOW && still && !holds {
+            let window = self
+                .places
+                .entry(slot)
+                .or_insert_with(|| StillWindow::new(STALL_WINDOW / SAMPLE_TICKS as usize));
+            if window.push(at, holds) == Still::Stalled {
                 t.stalled += SAMPLE_TICKS;
             }
         }
@@ -726,16 +779,17 @@ fn serve<S: Game>(
 ) {
     use vcod_server::tick_profile;
     let first = &gametypes[0];
-    mark(map, first, None);
     let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         game.start(map, gametypes, opts.minutes)
     }));
     let (mut sv, slots) = match started {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => {
-            let mut pairs = shared.pairs.lock().unwrap();
-            let p = pairs.entry(first.clone()).or_default();
-            p.panics.push(format!("load: {e:#}"));
+            shared.pairs.lock().unwrap().push(Pair {
+                gametype: first.clone(),
+                panics: vec![format!("load: {e:#}")],
+                ..Pair::default()
+            });
             return;
         }
         Err(e) => std::panic::resume_unwind(e),
@@ -768,15 +822,10 @@ fn serve<S: Game>(
     let mut ticks = 0u64;
     let mut next = Instant::now();
     let mut buf = [0u8; 4096];
-    // Each tick past `VCOD_SOAK_TICK_LOG_MS` (the stall line) goes to the
-    // log with its phases (`vcod_server::tick_profile`).
-    let tick_log_ms = env_num("VCOD_SOAK_TICK_LOG_MS", STALL_MS);
     tick_profile::enable();
     // `VCOD_SOAK_TICK_WATCH=1`: what a logged tick slept on, and what the
     // process's other threads did meanwhile (`tick_profile::Watch`).
-    let watch = (env_num("VCOD_SOAK_TICK_WATCH", 0) == 1)
-        .then(tick_profile::Watch::start)
-        .flatten();
+    let watch = opts.tick_watch.then(tick_profile::Watch::start).flatten();
     let deadline = Instant::now()
         + Duration::from_secs((opts.level_secs + 60) * (gametypes.len() as u64 + 1) + 120);
     while !shared.client_gone.load(Ordering::Relaxed) {
@@ -796,7 +845,7 @@ fn serve<S: Game>(
         }
         next = (next + frame).max(now);
         // The log's end before a load the console or the frame may run.
-        let log_at = LOG.lock().unwrap().len();
+        let log_at = shared.log.lines.lock().unwrap().len();
         // The tick that builds the bots' graph blocks on it by design
         // (`wait_for_graph`); a live server builds it in the background.
         let graph_ready = shared.graph.lock().unwrap().is_some();
@@ -816,7 +865,7 @@ fn serve<S: Game>(
         ticks += 1;
         let id = S::server_id(&sv);
         if graph_ready && id == level.id {
-            if tick_ms > tick_log_ms {
+            if tick_ms > opts.tick_log_ms {
                 eprintln!(
                     "server tick {map} {} at {:.1} s (run {:.1} s): {tick_ms:.1} ms ({}): {}",
                     level.gametype,
@@ -844,11 +893,23 @@ fn serve<S: Game>(
             );
             jemalloc_dump();
             let gametype = S::Module::cvar(&sv, "g_gametype").to_string();
-            mark(map, &gametype, Some(log_at));
+            // A level logs its load before it is seen here: those lines are its own. The
+            // closing load's are the first level's, the same map and gametype.
+            let next = if levels > gametypes.len() {
+                0
+            } else {
+                levels - 1
+            };
+            for line in &mut shared.log.lines.lock().unwrap()[log_at..] {
+                if !line.client {
+                    line.level = next;
+                }
+            }
             if levels > gametypes.len() {
                 // Back to the first: the rotation ran round.
                 break;
             }
+            shared.log.level.store(next, Ordering::Relaxed);
             level = LevelRun::open(shared, gametype, id);
         }
         level.id = id;
@@ -961,7 +1022,13 @@ impl Game for Cod4 {
                     && !level.rt.client_vitals(slot).dead
                     && state == "playing";
                 let at = live.then(|| Vec3::from(<[f32; 3]>::from(ps.origin)));
-                Some((slot, at, holds.get(&slot).copied().unwrap_or(false)))
+                // Frozen by the script: still on purpose.
+                let frozen = ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN != 0;
+                Some((
+                    slot,
+                    at,
+                    frozen || holds.get(&slot).copied().unwrap_or(false),
+                ))
             })
             .collect();
         Some(Sample {
@@ -1298,7 +1365,8 @@ impl Tally<'_> {
         let a = self.audio.stats();
         frame.audio_miss = a.misses - audio_was.misses;
         *audio_was = a;
-        if let Some(p) = shared.pairs.lock().unwrap().get_mut(gametype) {
+        let mut pairs = shared.pairs.lock().unwrap();
+        if let Some(p) = pairs.iter_mut().rfind(|p| p.gametype == gametype) {
             p.client.add(frame);
         }
     }
@@ -1310,8 +1378,8 @@ fn report(results: &Results, gametypes: &[String]) -> String {
     let empty = Pair::default();
     let mut rows = Vec::new();
     for (map, pairs) in results {
-        for g in gametypes {
-            let p = pairs.get(g).unwrap_or(&empty);
+        for (i, g) in gametypes.iter().enumerate() {
+            let p = pairs.get(i).unwrap_or(&empty);
             rows.push((format!("| {map} | {g} |"), p));
         }
     }
@@ -1405,7 +1473,8 @@ fn rank(
 ) {
     let mut all: BTreeMap<&str, (u32, Vec<String>)> = BTreeMap::new();
     for (map, pairs) in results {
-        for (g, p) in pairs {
+        for p in pairs {
+            let g = &p.gametype;
             for (k, n) in pick(p) {
                 let e = all.entry(k).or_default();
                 e.0 += n;

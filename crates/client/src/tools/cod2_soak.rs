@@ -102,7 +102,7 @@ impl Game for Cod2 {
         slots: &[usize],
         holds: &HashMap<usize, bool>,
     ) -> Option<Sample> {
-        use vcod_cod2::pmove::pm_type;
+        use vcod_cod2::pmove::{ef, pm_type, pmf};
         let level = sv.level()?;
         // `endMap` puts every player in the intermission.
         let ended = level
@@ -116,7 +116,13 @@ impl Game for Cod2 {
                 let p = level.players.get(slot)?.as_ref()?;
                 let live = p.ps.pm_type == pm_type::NORMAL && !ended;
                 let at = live.then_some(p.ps.origin);
-                Some((slot, at, holds.get(&slot).copied().unwrap_or(false)))
+                // Frozen by the script or on a mounted gun: still on purpose.
+                let stays = p.ps.pm_flags & pmf::FROZEN != 0 || p.ps.e_flags & ef::TURRET != 0;
+                Some((
+                    slot,
+                    at,
+                    stays || holds.get(&slot).copied().unwrap_or(false),
+                ))
             })
             .collect();
         Some(Sample {
