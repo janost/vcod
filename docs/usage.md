@@ -355,13 +355,17 @@ server does not know answers `Unknown command "<word>"`.
 | 1.5, UO, CoD2, CoD4 | `tell`, `unbanUser`, `tempBanUser`, `tempBanClient` |
 | CoD1, UO | `cvarlist`, `setfromcvar`, `echo`, `gamecompletestatus`, `scriptusage`, `stringusage` |
 | 1.5, UO | `setdrawfriend`, `setfriendlyfire`, `setkillcam` |
-| CoD2, CoD4 | `onlykick`, `fast_restart`, `togglep`, `setfromdvar`, `dvar_bool`, `dvar_int`, `dvar_float`, `touchfile` |
-| CoD4 | `writeconfig`, `setdvartotime` |
+| CoD2, CoD4 | `onlykick`, `fast_restart`, `togglep`, `setfromdvar`, `dvar_bool`, `dvar_int`, `dvar_float`, `touchfile`, `writeconfig` |
+| CoD4 | `setdvartotime` |
 
 On CoD2 and CoD4 `kick` also keeps the player out for `sv_kickBanTime`
 seconds; `onlykick` and `clientkick` do not.
 
 `devmap` sets `sv_cheats 1` after the load and `map` sets it back.
+
+`writeconfig <file>` saves the archived dvars, and those a `seta` named, as
+`seta` lines for `exec`: under the home path in `main/` or the `fs_game` folder
+on CoD2, in `players/` on CoD4. It replaces only files it wrote.
 
 `exec <file>` runs a config's lines after the command that ran it, as
 retail's does. The file is looked up through the paks and the game

@@ -140,6 +140,15 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     fn no_config(_name: &str, typed: &str) -> String {
         format!("couldn't exec {typed}\n")
     }
+    /// The home path's folder `writeconfig` writes to.
+    fn config_dir(e: &Engine<Self>) -> &str {
+        match e.game.dvars().get("fs_game") {
+            "" => "main",
+            g => g,
+        }
+    }
+    /// What `writeconfig` puts behind the archived dvars.
+    const CONFIG_TAIL: &str = "";
     /// Whether rcon's output goes back (CoD4's `killserver` ends it).
     fn answers(_e: &Engine<Self>) -> bool {
         true
