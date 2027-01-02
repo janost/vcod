@@ -481,8 +481,8 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
                 )
             };
             let _ = host.set_field(cx, id, origin_atom, Value::Vector(origin.into()));
-            // `G_RunItem` links whatever still flies (1.1d 0x4ec19, 1.5b 0x4d7c4), so one deleted in
-            // the air stays on the wire until its free.
+            // `G_RunItem` links whatever still flies (1.1d 0x4ec19, 1.5b 0x4d7c4), so CoD1's deleted
+            // in the air stays on the wire until its free. CoD2 frees in the call (0x8111f0a).
             if host.ents.get(id).is_some_and(|e| e.unlinked)
                 && let Some(e) = host.ents.get_mut(id)
             {
@@ -1753,11 +1753,17 @@ mod tests {
     }
 
     /// `delete()` takes the touch function either way; `linkto_ab` has retail's rows of the one in
-    /// the air.
+    /// the air. CoD2 has nothing left to link (cod2-combat.md 6.3).
     #[test]
     fn an_item_deleted_at_rest_leaves_the_wire_and_one_in_the_air_stays() {
-        for lands in [false, true] {
+        use crate::game::profile;
+        for (profile, lands, stays) in [
+            (&profile::COD1_11, false, true),
+            (&profile::COD1_11, true, false),
+            (&profile::COD2, false, false),
+        ] {
             let (mut vm, mut host) = floor_host(vcod_common::collision::test_world(&[]));
+            host.profile = profile;
             let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
             let id = vm.with_cx(|cx| {
                 host.ents.spawn_client(cx, 0, None).unwrap();
@@ -1777,8 +1783,9 @@ mod tests {
                 touch(&mut host, cx, id, 0, true);
                 crate::game::wire::packet_entities(&mut host, cx, p).contains_key(&id.0)
             });
-            assert_eq!(sent, !lands, "lands: {lands}");
-            assert!(!host.ents.get(id).unwrap().item.unwrap().taken);
+            assert_eq!(sent, stays, "{:?}, lands: {lands}", profile.game);
+            let item = host.ents.get(id).and_then(|e| e.item);
+            assert!(item.is_none_or(|i| !i.taken));
         }
     }
 
