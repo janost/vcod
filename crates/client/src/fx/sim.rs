@@ -642,7 +642,7 @@ impl Particle {
     /// Puts a fresh one that rides its play's tag, or waits on it, into the tag's frame.
     fn take_to_tag(&mut self, em: &Emitter, cx: &SpawnCx) {
         let ridden = cx.ridden(em);
-        let Some((id, pose)) = ridden.or_else(|| cx.held_on(self.spawn)) else {
+        let Some((id, pose)) = ridden.or_else(|| cx.held_on(em, self.spawn)) else {
             return;
         };
         self.map(|p| pose.unpoint(p), |d| pose.unrotate(d));
@@ -656,6 +656,31 @@ impl Particle {
         }
         if let Some(d) = self.debris.as_mut().filter(|d| d.cod4.is_none()) {
             d.angles -= super::vectoangles(pose.axis[0]);
+        }
+    }
+
+    /// A CoD4 element follows its tag, or stays for good where the tag last stood once it is gone
+    /// (iw3mp.exe 0x4a4ff0).
+    fn track_tag(&mut self, bolts: &HashMap<Bolt, TagPose>) {
+        let Some(id) = self.bolt else {
+            return;
+        };
+        if let Some(&pose) = bolts.get(&id) {
+            self.last_frame = Some(pose);
+            return;
+        }
+        let Some(pose) = self.last_frame else {
+            return;
+        };
+        self.bolt = None;
+        self.map(|p| pose.point(p), |d| pose.rotate(d));
+        // its frame, which `map` leaves alone
+        let out = |f: PoseFrame| PoseFrame::Axes(f.axes(|v| pose.rotate(v)));
+        if let Lay::In(f) = &mut self.lay {
+            *f = out(*f);
+        }
+        if let Some(c) = self.debris.as_mut().and_then(|d| d.cod4.as_mut()) {
+            c.frame = out(c.frame);
         }
     }
 
@@ -1207,9 +1232,10 @@ impl SpawnCx {
         self.posed().filter(|_| em.flags & attr::RELATIVE != 0)
     }
 
-    /// The tag in whose frame an element that starts at `spawn` waits until it falls due.
-    fn held_on(&self, spawn: f64) -> Option<(Bolt, TagPose)> {
-        self.posed().filter(|_| !due(spawn, self.now))
+    /// The tag in whose frame an element that starts at `spawn` waits until it falls due. CoD4's
+    /// has its place from the play on (iw3mp.exe 0x4a276b).
+    fn held_on(&self, em: &Emitter, spawn: f64) -> Option<(Bolt, TagPose)> {
+        self.posed().filter(|_| !em.cod4 && !due(spawn, self.now))
     }
 
     /// Tested at the play, and for good (CoDMP.exe 0x493a1f, grammar doc R9).
@@ -1317,7 +1343,7 @@ fn runner_chain(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> Option
     let (_, pos) = element_origin(rng, em, cx.at, spawn_frame(cx.at));
     let fx = pick(rng, &em.play_fx)?;
     let at = spawn_moved(cx.at, pos);
-    let tag = cx.held_on(spawn);
+    let tag = cx.held_on(em, spawn);
     Some(Chain {
         due: spawn,
         path: fx.clone(),
@@ -1344,7 +1370,7 @@ fn decal_mark(rng: &mut Rng, em: &Emitter, cx: &SpawnCx, spawn: f64) -> PendingM
         SpawnAt::Oriented { axis, .. } => axis[0],
         SpawnAt::Point { .. } => Vec3::Z,
     };
-    let tag = cx.held_on(spawn);
+    let tag = cx.held_on(em, spawn);
     if let Some((_, pose)) = tag {
         (origin, dir) = (pose.unpoint(origin), pose.unrotate(dir));
     }
@@ -1750,6 +1776,9 @@ fn spin(p: &mut Particle, dt: f32) {
 fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: &mut Vec<Chain>) {
     let (dt, now) = (cx.dt, cx.now);
     pool.retain_mut(|p| {
+        if p.cod4 {
+            p.track_tag(cx.bolts);
+        }
         if now < p.spawn {
             return true;
         }
@@ -5370,55 +5399,77 @@ mod tests {
         assert_eq!(s.counts().0, 1);
         assert!(s.tag_bolts().is_empty());
 
-        // An oriented sprite's normal, CoD1's and CoD2's and by CoD4's run bits (iw3mp.exe
-        // 0x4a5d30), at the play and once the tag has turned.
+        // What an oriented sprite and a model face and where they are, on CoD1 and CoD2 and by
+        // CoD4's run bits (iw3mp.exe 0x4a5d30): at the play, on the turned tag and without it.
         use efx::Cod4Frame::{Effect, World};
         let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
-        let facing = |axis| TagPose {
-            origin: Vec3::ZERO,
+        let facing = |axis: [Vec3; 3]| TagPose {
+            origin: axis[0] * 10.0,
             axis,
         };
         let poses = [[x, y, z], [y, -x, z], [z, y, -x]].map(facing);
-        for (run, rides, delay) in [
-            (None, true, 0.0),
-            (None, false, 0.0),
-            (Some(Effect), true, 0.0),
-            (Some(Effect), true, 5.0),
-            (Some(Effect), false, 0.0),
-            (Some(Effect), false, 5.0),
-            (Some(World), false, 0.0),
-            (Some(World), false, 5.0),
+        let (sprite, model) = (Kind::OrientedParticle, Kind::Emitter);
+        for (kind, run, rides, delay) in [
+            (sprite, None, true, 0.0),
+            (sprite, None, false, 0.0),
+            (sprite, Some(Effect), true, 0.0),
+            (sprite, Some(Effect), true, 5.0),
+            (sprite, Some(Effect), true, 15.0),
+            (sprite, Some(Effect), false, 0.0),
+            (sprite, Some(Effect), false, 15.0),
+            (sprite, Some(World), false, 15.0),
+            (model, Some(Effect), true, 0.0),
+            (model, Some(Effect), true, 15.0),
         ] {
             let mut e = still_particle();
-            (e.kind, e.cod4_frame, e.cod4) = (Kind::OrientedParticle, run, run.is_some());
+            (e.kind, e.cod4_frame, e.cod4) = (kind, run, run.is_some());
             e.delay = R1::fixed(delay);
             e.flags = (e.flags & !attr::RELATIVE) | if rides { attr::RELATIVE } else { 0 };
+            if kind == model {
+                e.models = vec!["xmodel/m".into()];
+            }
             for (from, to) in [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (poses[a], poses[b])) {
                 let mut s = sys_with_files(&[("fx/tag.efx", vec![e.clone()])]);
-                let normal = |s: &FxSystem, now| {
+                let drawn = |s: &FxSystem, now| {
                     let quads = s.build_quads(Vec3::splat(99.0), Vec3::X, Vec3::Z, now);
-                    let n = quads.first().map(|q| {
+                    let quad = quads.first().map(|q| {
                         let [a, b, ..] = q.verts.map(Vec3::from);
-                        (b - a).cross(up_the_image(q)).normalize()
+                        ((b - a).cross(up_the_image(q)), quad_center(q))
                     });
-                    n.unwrap_or_default()
+                    let model = s.models(now).first().map(|m| (m.axis[0], m.origin));
+                    quad.or(model).map(|(n, at)| (n.normalize(), at))
                 };
                 let play = Play::new("fx/tag.efx", On::Tag(tag, from));
                 s.play(&Pk3Fs::empty(), &play, 0.0);
-                let first = normal(&s, 0.0);
+                let mut got = vec![drawn(&s, 0.0)];
                 s.set_tag_bolts(&HashMap::from([(tag, to)]));
                 s.step(0.01, 0.01, None);
-                let (from, to) = (from.axis[0], to.axis[0]);
-                let played = if run == Some(World) { Vec3::X } else { from };
+                got.push(drawn(&s, 0.01));
+                s.set_tag_bolts(&HashMap::new());
+                s.step(0.01, 0.02, None);
+                got.push(drawn(&s, 0.02));
+                let played = match run {
+                    Some(World) => (x, from.origin),
+                    _ => (from.axis[0], from.origin),
+                };
+                let on = if rides {
+                    (to.axis[0], to.origin)
+                } else {
+                    played
+                };
+                let gone = (run.is_some() || !rides).then_some(on);
                 let want = [
-                    if delay > 0.0 { Vec3::ZERO } else { played },
-                    if rides { to } else { played },
+                    (delay == 0.0).then_some(played),
+                    (delay < 10.0).then_some(on),
+                    gone,
                 ];
-                for (n, want) in [first, normal(&s, 0.01)].into_iter().zip(want) {
-                    assert!(
-                        n.distance(want) < 1e-4,
-                        "{run:?}, rides {rides}, delay {delay}, {from} to {to}: {n}, not {want}"
-                    );
+                for (got, want) in got.into_iter().zip(want) {
+                    let same = match (got, want) {
+                        (Some(a), Some(b)) => a.0.distance(b.0) + a.1.distance(b.1) < 1e-4,
+                        (a, b) => a.is_none() && b.is_none(),
+                    };
+                    let case = format!("{kind:?}, {run:?}, rides {rides}, delay {delay}");
+                    assert!(same, "{case}, {from:?} to {to:?}: {got:?}, not {want:?}");
                 }
             }
         }
