@@ -199,6 +199,12 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
   `value` the int as float, `offscreenMaterialIdx` (+0x44) the material
   index or 0; `not a hud element` (0x82155a4) otherwise. VERIFIED (the
   instructions).
+- `fadeOverTime` (0x808efe6) takes as `fromColor` what a fade still running
+  shows at that time, each byte cut to a whole one (0x80525a4), where CoD1's
+  and CoD2's take the raw `color`. `moveOverTime` (0x808ed56) and
+  `scaleOverTime` (0x808ee86) take the raw slots in every game. VERIFIED (the
+  instructions). VERIFIED live: the radio's waypoint in a fresh `koth` level
+  has a `fromColor` of alpha 0, from two fades set in one frame.
 - `setTargetEnt`, `clearTargetEnt` and `clearAllTextAfterHudElem` write
   `type`, `value`, `targetEntNum`. INFERRED (`HECmd_*`). The three name
   strings: cod4-hud.md 5.
@@ -3590,6 +3596,12 @@ The custom class tests build `custom1` off the stats `cac_getdata` reads
   the spawn frame's ground, `holdBreathScale` and `pm_flags` are that
   think's (cod4-pmove.md 15). The spot is `placeSpawnPoint`'s drop,
   retail's to the bit on mp_crash's terrain (same section).
+- `SetClientViewAngle` gets the spot's whole angles, pitch included. VERIFIED
+  live: a fresh spectator's view starts 10 down on mp_citystreets and 20 down
+  on mp_convoy, as their `mp_global_intermission` says.
+- `SV_CreateBaseline` takes every linked entity, a `spawnFx` effect and a temp
+  entity too. VERIFIED live: a script's `playFx` at 0, 200 and 300 ms of a
+  level has a baseline each, one at 350 ms none.
 - The walker's spawn frame (serverTime 47900). VERIFIED live: `commandTime`
   the frame's time; the spot (pinned off the capture, since the script
   draws it from a clock-seeded `randomInt`); the view exactly the spot's
@@ -3903,9 +3915,14 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
   `saw_bipod_stand_mp` or `saw_bipod_crouch_mp` (mp_backlot two,
   mp_carentan three, mp_convoy, mp_farm and mp_overgrown two each,
   mp_pipeline one). VERIFIED (the entity strings of every stock `mp_*.ff`).
-  mp_overgrown's rest at pitch -75 and -87 (`angles2[0]`). VERIFIED (a
-  recording off retail's server). The bullet mask stops the first at -60: the
-  sweep's is 0x811 (cod2-turrets.md 2).
+  They rest (`angles2[0]`) at -75 and -51 on mp_backlot, -78, -78 and -84 on
+  mp_carentan, -78 and -75 on mp_convoy, -90 and -87 on mp_farm, -75 and -87
+  on mp_overgrown and -87 on mp_pipeline. VERIFIED (recordings off retail's
+  server). The bullet mask stops mp_overgrown's first at -60: the sweep's is
+  0x811 (cod2-turrets.md 2). The sweep (0x80b7518) asks `G_LocationalTrace`
+  (0x80b4020, called at 0x80b775c) past the gun's own number, so static and
+  script models stop it. VERIFIED (the instructions). Two of mp_carentan's
+  and one of mp_convoy's rest on a static model.
   No stock script calls `useTriggerRequireLookAt` (`common_mp.ff` and
   every map zone's rawfiles). VERIFIED (the rawfiles).
 - The cursor hint is set in `ClientEndFrame` (`Player_UpdateCursorHints`)
