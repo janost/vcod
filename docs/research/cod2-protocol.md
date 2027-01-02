@@ -2603,9 +2603,12 @@ otherwise.
 - `SV_SpawnServer` (0x8093520): after `SV_InitGameProgs` three `SV_RunFrame`s,
   each 100 ms on, then `SV_CreateBaseline`, then `ClientConnect` again for
   clients carried over. INFERRED. vcod's `load` runs the three frames and
-  takes the baselines from the object table's linked entities
-  (`ScriptRuntime::baseline_entities`), triggers and `script_origin`s included
+  takes the baselines from the object table's linked entities and the live temp
+  entities (`Cod2Level::baselines`), triggers and `script_origin`s included
   as 1.1's pass does (INFERRED for CoD2). On `mp_toujane` `dm` that is 38.
+  VERIFIED live: a script's `playFx` at 0, 200 and 300 ms gave retail three
+  more, each `eType` 204 with the effect in `eventParm`. One at 350 ms gave
+  none.
 - `SV_DirectConnect` calls `ClientConnect`; vcod's `admit` calls
   `Cod2Level::connect_at` with the userinfo's name. `SV_UserMove` (0x8090e34)
   enters the world (`SV_ClientEnterWorld`, `ClientBegin`) on a primed client's

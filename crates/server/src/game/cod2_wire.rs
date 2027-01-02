@@ -356,17 +356,7 @@ impl Cod2Level {
                 .body_entities(PROTOCOL_118.as_cod1_shim())
                 .map(|(n, e)| (n, (e, false))),
         );
-        // A temp entity is raised in 1.1's numbering and built in CoD2's;
-        // one CoD2 has no event for stays off the wire.
-        let temps: Vec<(u32, EntityState, bool)> = level
-            .rt
-            .temp_entities()
-            .filter_map(|(n, te)| {
-                let broadcast = te.scope == crate::game::temp_entity::Scope::Broadcast;
-                Some((n, temp_entity(te, n)?, broadcast))
-            })
-            .collect();
-        out.extend(temps.into_iter().map(|(n, e, b)| (n, (e, b))));
+        out.extend(level.temps());
         out.extend(
             level
                 .missile_entities()
@@ -374,6 +364,25 @@ impl Cod2Level {
                 .map(|(n, e)| (n, (e, true))),
         );
         out
+    }
+
+    /// The live temp entities, each with whether it is broadcast: raised in 1.1's numbering and
+    /// built in CoD2's. One CoD2 has no event for stays off the wire.
+    fn temps(&self) -> Vec<(u32, (EntityState, bool))> {
+        let temps = self.rt.temp_entities().filter_map(|(n, te)| {
+            let broadcast = te.scope == crate::game::temp_entity::Scope::Broadcast;
+            Some((n, (temp_entity(te, n)?, broadcast)))
+        });
+        temps.collect()
+    }
+
+    /// `SV_CreateBaseline`: every linked entity as the load left it, a temp entity too
+    /// (cod2-protocol.md 14).
+    pub fn baselines(&mut self) -> BTreeMap<u32, EntityState2> {
+        let mut all = self.rt.baseline_entities(PROTOCOL_118.as_cod1_shim());
+        all.extend(self.temps().into_iter().map(|(n, (e, _))| (n, e)));
+        let sent = all.values().filter_map(to_cod2_entity);
+        sent.map(|e| (e.number, e)).collect()
     }
 
     /// `G_GetClientState` for `slot` named `name`: its team, body model
