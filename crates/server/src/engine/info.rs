@@ -50,7 +50,7 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// `SV_MasterHeartbeat` (CoD2 0x8096ed6, CoD4 0x81780e4) at `dedicated 2`, to `sv_master1..5`,
+    /// `SV_MasterHeartbeat` (CoD4 0x81780e4, CoD2 0x8096ed6) at `dedicated 2`, to `sv_master1..5`,
     /// the game's own master while `sv_master1` is empty (cod4-server-frame.md 5). `flatline` is
     /// `SV_Shutdown`'s, past the timer.
     pub(crate) fn heartbeat(&mut self, flatline: bool) {
