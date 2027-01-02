@@ -30,6 +30,9 @@ pub trait DownloadWire {
     /// `wwwdl done`, `fail` and `chkfail` clear the redirect mark too (CoD4
     /// 0x817110a, 0x8171184); CoD1 and CoD2 keep it until blocks start.
     const END_CLEARS_REDIRECT: bool = false;
+    /// The redirect goes ahead of the refusals, and a failed www transfer's blocks start at once
+    /// (CoD2 0x808fdc2); CoD4 lets a message go by first (0x816fc72).
+    const REDIRECT_FIRST: bool = false;
     /// `svc_download`, and whether a block's number is a long.
     const OP: u8;
     const LONG_BLOCK: bool = false;
@@ -309,8 +312,7 @@ pub enum Www {
 }
 
 /// One CoD2 or CoD4 client's transfer, kept on the client (CoD2 +0x20c68 ..
-/// +0x20e14, CoD4 +0x212a0 .. +0x21450). Each game's first write is its
-/// own `impl Download<G>`.
+/// +0x20e14, CoD4 +0x212a0 .. +0x21450).
 pub struct Download<G> {
     /// `downloadName`; empty when none.
     pub name: String,
@@ -378,9 +380,49 @@ impl<G: DownloadWire> Download<G> {
         }
     }
 
-    /// The blocks after the game's first write; a failed read closes the
-    /// transfer.
-    pub(crate) fn write_blocks(&mut self, w: &mut MsgWriter, svs_ms: i32, budget: u32) {
+    /// `SV_WriteDownloadToClient` (CoD2 0x808fdc2, CoD4 0x816f774): a refusal or, with both sides
+    /// for it, the www redirect, else up to `budget` blocks inside the window. `open` opens a
+    /// file, `None` when there is none to serve.
+    pub fn write(
+        &mut self,
+        w: &mut MsgWriter,
+        svs_ms: i32,
+        budget: u32,
+        cvars: &DownloadCvars,
+        wants_www: bool,
+        open: &dyn Fn(&str) -> Option<DownloadFile>,
+    ) {
+        if !self.active() || self.www.acked {
+            return;
+        }
+        if self.transfer.file().is_none() {
+            let www = cvars.www && wants_www;
+            if G::REDIRECT_FIRST {
+                // Only when the file opens. No stock iwd is vcod's.
+                if www
+                    && !std::mem::take(&mut self.www.fallback)
+                    && !stock_iwd(&self.name)
+                    && let Some(file) = open(&self.name)
+                {
+                    return self.redirect(w, cvars, &file);
+                }
+                self.www.redirected = false;
+            }
+            let Some(file) = self.open_checked(w, cvars, open) else {
+                return;
+            };
+            let skips = !G::REDIRECT_FIRST && www;
+            if skips && !std::mem::take(&mut self.www.fallback) {
+                return self.redirect(w, cvars, &file);
+            }
+            log::debug!("clientDownload: beginning {:?}", self.name);
+            self.www.redirected = false;
+            self.transfer.start(file);
+            if skips {
+                return;
+            }
+        }
+        // A failed read closes the transfer.
         if let Err(e) = self.transfer.write::<G>(w, svs_ms, budget) {
             log::warn!("clientDownload: {:?} read failed: {e}", self.name);
             self.close();
@@ -390,7 +432,7 @@ impl<G: DownloadWire> Download<G> {
     /// The refusals both games test on a first write, in this order: `sv_allowDownload` off
     /// (`_PURE` with `sv_pure`), a stock iwd, a file that does not open or is empty. `None`
     /// with the refusal written and the name cleared.
-    pub(crate) fn open_checked(
+    fn open_checked(
         &mut self,
         w: &mut MsgWriter,
         cvars: &DownloadCvars,
@@ -423,12 +465,7 @@ impl<G: DownloadWire> Download<G> {
     /// `SV_WWWRedirectClient` (CoD2 0x808fc0c, CoD4 0x816f674):
     /// `<sv_wwwBaseURL>/<name>`, `file`'s size and the disconnected flag,
     /// then the name cleared.
-    pub(crate) fn redirect(
-        &mut self,
-        w: &mut MsgWriter,
-        cvars: &DownloadCvars,
-        file: &DownloadFile,
-    ) {
+    fn redirect(&mut self, w: &mut MsgWriter, cvars: &DownloadCvars, file: &DownloadFile) {
         log::debug!("Redirecting client to {}/{}", cvars.www_base_url, self.name);
         self.www.redirected = true;
         let (base, disconnected) = (&cvars.www_base_url, cvars.www_disconnected);
@@ -439,7 +476,7 @@ impl<G: DownloadWire> Download<G> {
 
 /// Whether `name` opens a stock iwd. Retail's own `FS_iwIwd` test gets the `.iwd` too and lets
 /// `main/iw_00.iwd` pass (cod2-protocol.md 11.5).
-pub(crate) fn stock_iwd(name: &str) -> bool {
+fn stock_iwd(name: &str) -> bool {
     let rel = vcod_common::game_dir::confined_rel_path(name.trim_start_matches(['/', '\\']));
     rel.is_some_and(|rel| {
         let name = rel.to_string_lossy().to_ascii_lowercase();

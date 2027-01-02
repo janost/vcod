@@ -7,15 +7,10 @@ use std::path::{Path, PathBuf};
 
 use vcod_common::game_dir::Home;
 
-use vcod_common::net::codec::MsgWriter;
-
 use super::Cod4Game;
-use crate::engine::download::{DownloadFile, DownloadWire};
+use crate::engine::download::DownloadWire;
 
 pub use crate::engine::download::DownloadCvars;
-
-/// One client's transfer (client +0x212a0 .. +0x21450).
-pub type Download = crate::engine::download::Download<Cod4Game>;
 
 /// 1.7's `svc_download` shapes (section 11: the block number a long) and
 /// its `wwwdl` drops (0x8170ffa, as CoD2's `SV_WWWDownload_f` reads its
@@ -26,49 +21,6 @@ impl DownloadWire for Cod4Game {
     const END_CLEARS_REDIRECT: bool = true;
     const OP: u8 = vcod_cod4::net::download::SVC_DOWNLOAD;
     const LONG_BLOCK: bool = true;
-}
-
-impl Download {
-    /// `SV_WriteDownloadToClient` (0x816f774): on the first call the refusals, then the www
-    /// redirect when both sides want one, then up to `budget` blocks inside the window.
-    /// `open` opens a file, `None` when there is none.
-    pub fn write(
-        &mut self,
-        w: &mut MsgWriter,
-        svs_ms: i32,
-        budget: u32,
-        cvars: &DownloadCvars,
-        wants_www: bool,
-        open: &dyn Fn(&str) -> Option<DownloadFile>,
-    ) {
-        if self.name.is_empty() || self.www.acked {
-            return;
-        }
-        if self.transfer.file().is_none() {
-            let Some(file) = self.open_checked(w, cvars, open) else {
-                return;
-            };
-            if cvars.www && wants_www {
-                if self.www.fallback {
-                    // 0x816fc72: the fallback flag cleared and nothing
-                    // written this message; the blocks start on the next.
-                    self.www.fallback = false;
-                    self.start(file);
-                    return;
-                }
-                self.redirect(w, cvars, &file);
-                return;
-            }
-            log::debug!("clientDownload: beginning {:?}", self.name);
-            self.start(file);
-        }
-        self.write_blocks(w, svs_ms, budget);
-    }
-
-    fn start(&mut self, file: DownloadFile) {
-        self.www.redirected = false;
-        self.transfer.start(file);
-    }
 }
 
 /// A file a client may fetch: an `.iwd` that `home` holds at its name, or an `.ff` in `usermaps/`
@@ -91,9 +43,13 @@ pub fn servable(home: &Home, fs_game: Option<&str>, name: &str) -> Option<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type Download = crate::engine::download::Download<Cod4Game>;
+    use crate::engine::download::DownloadFile;
     use crate::engine::download::Www;
     use vcod_cod4::net::download::{DownloadMsg, read_download};
     use vcod_common::net::codec::MsgReader;
+    use vcod_common::net::codec::MsgWriter;
 
     fn msgs(w: MsgWriter) -> Vec<DownloadMsg> {
         let mut r = MsgReader::from_plain(w.into_ops());
