@@ -967,12 +967,7 @@ pub fn spawn_sine(
     // `G_SpawnString` matches a key with `strcmp`, the first copy (0x613c9).
     let key = |name: &str| keys.and_then(|b| vcod_common::bsp::spawn_string(b, name));
     let float = |name: &str, default: f32| key(name).map_or(default, atof);
-    let model = host.ents.get(id).and_then(|e| e.brush_model).unwrap_or(0) as usize;
-    let (mins, maxs) = host
-        .model_bounds
-        .get(model)
-        .copied()
-        .unwrap_or(([0.0; 3], [0.0; 3]));
+    let (mins, maxs) = host.brush_box(id);
     let vector =
         |host: &mut GameHost, cx: &mut vcod_gsc::Cx, name: &str| host.vec_field(cx, id, name);
     let set = |host: &mut GameHost, cx: &mut vcod_gsc::Cx, name: &str, v: vcod_gsc::Value| {
@@ -1094,12 +1089,7 @@ fn spawn_static(
     id: EntId,
     keys: Option<&[(String, String)]>,
 ) -> bool {
-    let model = host.ents.get(id).and_then(|e| e.brush_model).unwrap_or(0) as usize;
-    let (mins, maxs) = host
-        .model_bounds
-        .get(model)
-        .copied()
-        .unwrap_or(([0.0; 3], [0.0; 3]));
+    let (mins, maxs) = host.brush_box(id);
     let set = |host: &mut GameHost, cx: &mut vcod_gsc::Cx, name: &str, v: vcod_gsc::Value| {
         let atom = cx.intern_folded(name);
         let _ = host.write_field(cx, id, atom, v);
