@@ -726,6 +726,17 @@ pub fn unlink(host: &mut GameHost, child: EntId) {
     }
 }
 
+/// `G_EntUnlink` on a client: CoD2's `SetClientViewAngle` (0x811de41) leaves his `angles` at the
+/// whole view, which his next cmd levels; CoD4 levels them at once, CoD1 makes no such call.
+pub fn release_client(host: &mut GameHost, cx: &mut Cx, slot: usize) {
+    let linked = host.clients[slot].life.linked_to.take().is_some();
+    let view = host.as_cod2().map(|c| c.clients[slot].view_angles);
+    if let (true, Some([pitch, yaw, _]), Some(id)) = (linked, view, host.ents.handle(slot as u32)) {
+        let angles = cx.intern_folded("angles");
+        let _ = host.write_field(cx, id, angles, Value::Vector([pitch, yaw, 0.0]));
+    }
+}
+
 fn angle_set(host: &mut GameHost, id: EntId) {
     if let Some(r) = host.turrets.get_mut(&id) {
         r.angle_set = true;

@@ -736,16 +736,21 @@ fn perk_arg(
     Ok((slot, bit))
 }
 
-/// `self setPerk(name)`: the playerstate's `perks` bit.
+/// `self setPerk(name)`: the bit in the playerstate's `perks` and the session's (0x80ad509,
+/// 0x80ad51f), as the two below clear it in both.
 fn set_perk(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let (slot, bit) = perk_arg(host, cx, recv, a)?;
-    host.cod4_mut().clients[slot].perks |= bit.unwrap_or(0);
+    let c = &mut host.cod4_mut().clients[slot];
+    c.perks |= bit.unwrap_or(0);
+    c.session_perks |= bit.unwrap_or(0);
     Ok(Value::Undefined)
 }
 
 fn unset_perk(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let (slot, bit) = perk_arg(host, cx, recv, a)?;
-    host.cod4_mut().clients[slot].perks &= !bit.unwrap_or(0);
+    let c = &mut host.cod4_mut().clients[slot];
+    c.perks &= !bit.unwrap_or(0);
+    c.session_perks &= !bit.unwrap_or(0);
     Ok(Value::Undefined)
 }
 
@@ -757,7 +762,8 @@ fn has_perk(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
 
 fn clear_perks(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    host.cod4_mut().clients[slot].perks = 0;
+    let c = &mut host.cod4_mut().clients[slot];
+    (c.perks, c.session_perks) = (0, 0);
     Ok(Value::Undefined)
 }
 

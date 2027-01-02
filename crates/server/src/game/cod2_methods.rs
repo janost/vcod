@@ -254,10 +254,14 @@ const ROWS: &[Row<Fight>] = rows! {
     linkto: "level.hold = spawn(\"script_origin\", self.origin); self linkTo(level.hold);"
         => |f| ps(f, "pm_type"), Is(pm_type::NORMAL_LINKED);
     unlink: "self unlink(); level.hold delete();" => |f| ps(f, "pm_type"), Is(0);
-    linkto: "level.hold = spawn(\"script_origin\", self.origin); self linkTo(level.hold);"
+    linkto: "self setPlayerAngles((20, 30, 0)); \
+         level.hold = spawn(\"script_origin\", self.origin); self linkTo(level.hold);"
         => |f| ps(f, "pm_type"), Is(pm_type::NORMAL_LINKED);
     // `sd` never unlinks a planter: it deletes the bombzone he is linked to.
-    unlink: "level.hold delete();" => |f| ps(f, "pm_type"), Is(0);
+    // Its free leaves his angles at the whole view, where `getPlant` traces from, to his next cmd.
+    unlink: "was = self.angles[0]; level.hold delete(); v = self getPlayerAngles(); \
+         level.r = (was == 0) + 10 * (self.angles == v) + 100 * (v[0] > 10);"
+        => |f| answer(f) + 1000 * ps(f, "pm_type"), Is(111);
     freezecontrols: "self freezeControls(true);" => frozen, Is(pmf::FROZEN as i32);
     freezecontrols: "self freezeControls(false);" => frozen, Is(0);
     disableweapon: "self disableWeapon();" => disabled, Is(wpf::DISABLED as i32);
@@ -477,10 +481,13 @@ fn a_script_suicide_falls_as_any_death() {
          }\n",
     );
     f.level.rt.host.cod2_mut().clients[0].flags |= super::cod2_cmds::FL_GODMODE;
+    f.aim[0] = [0.0, 270.0];
+    f.frame();
     thread(&mut f, "fall");
     f.frame();
     let p = f.level.players[0].as_ref().unwrap();
     assert_eq!(p.ps.pm_type, pm_type::DEAD);
+    assert_eq!(p.ps.flinch_yaw, 0, "no blow to flinch from");
     let legs = p.ps.legs_anim & !vcod_cod2::weapon::ANIM_TOGGLEBIT;
     let deaths = super::builtins::cod2::death_choices(&f.level.rt.host, 0);
     let drawn = deaths.iter().find(|a| a.0 == legs);
