@@ -354,6 +354,7 @@ impl AreaTree {
 
     /// The xy box an entity's last link filed it under, `None` while it is
     /// not linked.
+    #[cfg(test)]
     pub fn filed(&self, ent: u32) -> Option<([f32; 2], [f32; 2])> {
         let e = self.ents.get(ent as usize).filter(|e| e.node.is_some())?;
         Some((e.stored.mins, e.stored.maxs))
