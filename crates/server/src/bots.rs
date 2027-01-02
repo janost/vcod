@@ -92,8 +92,8 @@ pub use state::BotState;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
-    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, TakePart,
-    UoView,
+    Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, STALL_RADIUS, SdView,
+    SiteView, Still, StillWindow, TakePart, UoView,
 };
 pub(crate) use view::{Breach, GunFacts};
 use walk::MOST_FRAGS;
