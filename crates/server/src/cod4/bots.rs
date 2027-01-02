@@ -310,9 +310,6 @@ impl BotWorld for Cod4Server {
     /// 64: a plan goes round the runs of jump edges where `dom` and `koth`
     /// bots stalled jumping from rest at the foot.
     const JUMP_COST: f32 = 64.0;
-    /// The bots' world is the clip map and the brush entities standing on
-    /// the level's first frame (`Cod4Bots::nav_tick`).
-    const STILL_WORLD: bool = true;
     /// 3: with two a flag, the takers lost their fights on the census
     /// maps' `dom` (kill share under 47%).
     const DOM_TAKERS: u8 = 3;

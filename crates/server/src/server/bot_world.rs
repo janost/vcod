@@ -1273,8 +1273,6 @@ impl crate::bots::driver::BotWorld for Server {
     const HOLDS_LADDER_HEADS: bool = true;
     /// 0: not measured here.
     const JUMP_COST: f32 = 0.0;
-    /// Off: the script's movers and doors move in the bots' world.
-    const STILL_WORLD: bool = false;
     /// Off: not measured here. The wire too carries a key's sign alone
     /// (`fr_bucket`), but a bot's cmd never crosses it.
     const WHOLE_KEYS: bool = false;

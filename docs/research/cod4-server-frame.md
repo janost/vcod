@@ -474,9 +474,8 @@ Measured at 24 to 32 bots:
   a triangle by its box. A border is met up to a radius behind the start.
 - A brush met from two leaves is tested twice, and the second test stays: it
   can write `contents` over a brush between.
-- CoD4's bot world holds still for the level, so `BotWorld::STILL_WORLD`
-  keeps each probe's verdict by the feet's bits. CoD1 and CoD2 move brushes
-  under their bots and keep probing.
+- A probe's verdict is kept by the feet's bits until anything in the movable
+  collision is written.
 - The bots' plans run on worker threads. Their pmove does not: each step
   clips the bodies the earlier bots' cmds relinked this frame, and an anim
   event draws its `rand()` off the generator the level shares.

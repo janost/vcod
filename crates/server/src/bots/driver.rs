@@ -81,9 +81,8 @@ pub(crate) struct BotDriver {
     // For the world: kept across a level on the same map.
     /// The drop probe's crease verdicts on the loaded world.
     pub(crate) creases: std::cell::RefCell<Creases>,
-    /// The drop and wall probes by the feet they were felt from, on a
-    /// game whose world holds still ([`BotWorld::STILL_WORLD`]); kept as
-    /// long as [`Self::creases`].
+    /// The drop and wall probes by the feet they were felt from; kept while
+    /// the world's movable collision holds, and no longer than [`Self::creases`].
     pub(crate) probes: std::cell::RefCell<Probes>,
 
     // For the level, per bot: [`Self::forget`] drops a bot's entries.
@@ -618,10 +617,6 @@ pub(crate) trait BotWorld {
     /// What a jump edge adds to a plan's length
     /// ([`crate::nav::Follower::jump_cost`]).
     const JUMP_COST: f32;
-    /// The bots' world holds still for the level ([`Self::world`] never
-    /// moves a brush), so a drop or wall probe from a spot reads the same
-    /// on every tick and [`BotDriver::probes`] keeps it.
-    const STILL_WORLD: bool;
     /// A move key goes out as its sign times 127 ([`BotView::whole_keys`]):
     /// a walker's side watch and heard-step look turn the view to the path
     /// or exactly `eyes::WHOLE_WATCH_DEG` off it (docs/dev/traps.md, "Bots").
@@ -1966,6 +1961,9 @@ fn pass<W: BotWorld>(w: &mut W) {
     drop(head);
     let mut views: Vec<(usize, BotView)> = Vec::new();
     let mut fights: Vec<Option<EnemyView>> = Vec::new();
+    if let Some(world) = w.world() {
+        w.driver().probes.borrow_mut().follow(&world.collision);
+    }
     let sensing = crate::tick_profile::phase("bots/sense");
     let heard = Heard {
         noises: &noises,
@@ -3486,8 +3484,7 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
         return [None; 8];
     };
     let feet = from.to_array().map(f32::to_bits);
-    let key = W::STILL_WORLD.then_some(feet);
-    if let Some(d) = key.and_then(|k| w.driver().probes.borrow().drops.get(&k).copied()) {
+    if let Some(d) = w.driver().probes.borrow().drops.get(&feet).copied() {
         return d;
     }
     let creases = &mut w.driver().creases.borrow_mut();
@@ -3495,9 +3492,7 @@ fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Opt
         Some((_, d, _)) => d,
         None => drops(&world.collision, from, &mut **creases),
     };
-    if let Some(k) = key {
-        Probes::keep(&mut w.driver().probes.borrow_mut().drops, k, d);
-    }
+    Probes::keep(&mut w.driver().probes.borrow_mut().drops, feet, d);
     d
 }
 
@@ -3639,17 +3634,14 @@ fn wall_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Walled>) -> [bool
         return [false; 8];
     };
     let feet = from.to_array().map(f32::to_bits);
-    let key = W::STILL_WORLD.then_some(feet);
-    if let Some(d) = key.and_then(|k| w.driver().probes.borrow().walls.get(&k).copied()) {
+    if let Some(d) = w.driver().probes.borrow().walls.get(&feet).copied() {
         return d;
     }
     let d = match planned.filter(|p| p.0 == feet) {
         Some((_, d)) => d,
         None => walls(&world.collision, from),
     };
-    if let Some(k) = key {
-        Probes::keep(&mut w.driver().probes.borrow_mut().walls, k, d);
-    }
+    Probes::keep(&mut w.driver().probes.borrow_mut().walls, feet, d);
     d
 }
 
@@ -3677,11 +3669,13 @@ fn walls(world: &vcod_common::collision::CollisionWorld, feet: Vec3) -> [bool; 8
 }
 
 /// The drop and wall probes' verdicts by the bit pattern of the feet they were felt from
-/// ([`BotDriver::probes`]): a function of the feet and the still world alone.
+/// ([`BotDriver::probes`]): a function of the feet and the world's collision alone.
 #[derive(Default)]
 pub(crate) struct Probes {
     drops: std::collections::HashMap<[u32; 3], [Option<f32>; 8]>,
     walls: std::collections::HashMap<[u32; 3], [bool; 8]>,
+    /// The movable collision they were felt over.
+    over: u64,
 }
 
 impl Probes {
@@ -3693,6 +3687,15 @@ impl Probes {
             m.clear();
         }
         m.insert(k, v);
+    }
+
+    /// Drops the verdicts once anything in the world's collision was written.
+    fn follow(&mut self, world: &vcod_common::collision::CollisionWorld) {
+        if self.over != world.stamp() {
+            self.drops.clear();
+            self.walls.clear();
+            self.over = world.stamp();
+        }
     }
 }
 
@@ -4759,7 +4762,7 @@ fn plan_one<W: BotWorld>(
         .then(|| input.body.as_ref().and_then(|b| probe_feet(collision, b)));
     if let Some(from) = from.flatten() {
         let feet = from.to_array().map(f32::to_bits);
-        if bot.reads_drops(&view) && !(W::STILL_WORLD && cx.probes.drops.contains_key(&feet)) {
+        if bot.reads_drops(&view) && !cx.probes.drops.contains_key(&feet) {
             let mut read = crate::nav::CreaseRead {
                 base: cx.creases,
                 fresh: Vec::new(),
@@ -4767,7 +4770,7 @@ fn plan_one<W: BotWorld>(
             let d = drops(collision, from, &mut read);
             plan.drops = Some((feet, d, read.fresh));
         }
-        if bot.reads_walls(&view) && !(W::STILL_WORLD && cx.probes.walls.contains_key(&feet)) {
+        if bot.reads_walls(&view) && !cx.probes.walls.contains_key(&feet) {
             plan.walls = Some((feet, walls(collision, from)));
         }
     }
@@ -4784,6 +4787,19 @@ mod tests {
 
     /// A named change to a scene, for a table of cases.
     type Case<T> = (&'static str, fn(&mut T));
+
+    #[test]
+    fn probe_verdicts_hold_until_the_world_is_written() {
+        let w = vcod_common::collision::test_world(&[]);
+        let mut p = Probes::default();
+        p.follow(&w);
+        Probes::keep(&mut p.walls, [0; 3], [true; 8]);
+        p.follow(&w);
+        assert!(!p.walls.is_empty(), "a still world keeps them");
+        w.set_model_linked(0, false);
+        p.follow(&w);
+        assert!(p.walls.is_empty(), "an unlinked brush model drops them");
+    }
 
     /// On a block 100 high, its east side 20 off and a wall at its west: standing, in a hop of 10,
     /// past a jump's height over it and on a ladder.
