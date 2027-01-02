@@ -146,12 +146,8 @@ const NO_TEAMMATE: i32 = 63;
 /// `ANGLE2SHORT(spawn_angle) - cmd.angles`, RTCW's `SetClientViewAngle`
 /// (protocol-1.1.md, "View angles"). `cmd_angles` are the client's last ones:
 /// only a fresh connect's are zero.
-fn spawn_delta_angles(yaw_deg: f32, cmd_angles: [i32; 3]) -> [i32; 3] {
-    [
-        -cmd_angles[0],
-        (yaw_deg * ANGLE2SHORT) as i32 - cmd_angles[1],
-        -cmd_angles[2],
-    ]
+fn spawn_delta_angles(angles: [f32; 3], cmd_angles: [i32; 3]) -> [i32; 3] {
+    std::array::from_fn(|i| ((angles[i] * ANGLE2SHORT) as i32 & 0xffff) - cmd_angles[i])
 }
 
 /// The movement path a client is on, and with it the half of the wire
@@ -648,7 +644,8 @@ impl ClientSim {
     /// those of the cmd that brought it in (`SV_ClientEnterWorld`'s `cmds[0]`,
     /// else zero), so its view survives the entry.
     pub fn spectator(origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) -> Self {
-        let view = view_angles(cmd_angles, spawn_delta_angles(yaw_deg, cmd_angles));
+        let delta_angles = spawn_delta_angles([0.0, yaw_deg, 0.0], cmd_angles);
+        let view = view_angles(cmd_angles, delta_angles);
         let mut ps = pmove::PlayerState::spawn(Vec3::from(origin), yaw_deg);
         ps.speed = pmove::SPEED_SPECTATOR;
         ClientSim {
@@ -663,7 +660,7 @@ impl ClientSim {
             shellshock: [0; 3],
             assembly: Default::default(),
             pose: Default::default(),
-            delta_angles: spawn_delta_angles(yaw_deg, cmd_angles),
+            delta_angles,
             view_angles: view,
             aim_state: Default::default(),
             spawn_view: None,
@@ -824,6 +821,15 @@ impl ClientSim {
         // `ClientSpawn` zeroes the `gclient_t`, and the intermission arm never copies the
         // health back.
         self.health = 0;
+    }
+
+    /// `ClientSpawn`'s `SetClientViewAngle` (0x429e2) with the spot's whole angles, where a spawn
+    /// above took the yaw alone. Ahead of [`Self::spawn_think_on`].
+    pub fn set_spawn_view(&mut self, angles: [f32; 3], cmd_angles: [i32; 3]) {
+        self.delta_angles = spawn_delta_angles(angles, cmd_angles);
+        self.spawn_view = Some(angles);
+        self.view_angles = cmd::apply_view(&mut self.ps, cmd_angles, self.delta_angles);
+        self.aim = [self.view_angles[0], self.view_angles[1]];
     }
 
     /// Whether the other clients are sent an entity for it: retail links no

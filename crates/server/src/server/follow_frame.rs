@@ -428,7 +428,10 @@ mod tests {
     fn v6_rig() -> FollowRig {
         const WATCH: &str = r#"
             main() {}
-            watch() { self.sessionstate = "spectator"; self spawn((0, 0, 300), (0, 0, 0)); }"#;
+            at_spot(state) { self.sessionstate = state; self spawn((0, 0, 300), (-35, 45, 0)); }
+            watch() { at_spot("spectator"); }
+            park() { at_spot("intermission"); }
+            play() { at_spot("playing"); }"#;
         FollowRig::with_protocol(
             crate::game::script::ScriptRuntime::for_test(WATCH),
             &PROTOCOL_V6,
@@ -450,6 +453,21 @@ mod tests {
             0x10000 | 0x40000 | 0x80000
         );
         assert_eq!(ps_i32(&s, "speed"), 190);
+    }
+
+    /// UO's mp_arnhem has its intermission spot at pitch -35, which retail sends as this delta.
+    #[test]
+    fn a_spawn_takes_the_spots_pitch() {
+        for state in ["watch", "park", "play"] {
+            let mut rig = v6_rig();
+            let rt = rig.script();
+            rt.host.clients[0].no_spectate = 0xf;
+            let me = rt.client_entity(0).unwrap();
+            rt.start_thread_for_test(me, state);
+            let s = rig.step(0);
+            let delta = [0, 1, 2].map(|i| ps_i32(&s, &format!("delta_angles[{i}]")));
+            assert_eq!(delta, [59165, 8192, 0], "{state}");
+        }
     }
 
     /// `allowSpectateTeam("freelook", false)`: the sight edge no longer lets
