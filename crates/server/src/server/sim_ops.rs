@@ -377,14 +377,14 @@ fn mirror_vitals_of(sim: &mut ClientSim, rt: &script::ScriptRuntime, slot: usize
     sim.gravity = rt.host.client_gravity();
     sim.knockback = rt.host.cvars.float("g_knockback");
     sim.ps.bg = rt.host.bg_cvars();
+    let v = rt.client_vitals(slot);
+    sim.max_health = v.max_health;
     // Only a playing sim: the intermission and spectator end frames copy no
     // health (map-cycle doc 6.2).
     if sim.pm_type != crate::spectate::PmType::Normal {
         return;
     }
-    let v = rt.client_vitals(slot);
     sim.health = v.health;
-    sim.max_health = v.max_health;
     if v.dead {
         sim.die();
     } else {

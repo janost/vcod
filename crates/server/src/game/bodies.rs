@@ -13,7 +13,7 @@ use vcod_common::movetrace::CONTENTS_CORPSE;
 // The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
 // `level.time + 250` clears `EF_CORPSE_FRESH` (0x456DC; combat doc 5.2, 5.3).
 use vcod_common::net::flags::{
-    EF_CORPSE_FRESH, EF_DEAD, EF_HULL_VIEW_V22, EF_IN_VEHICLE_V22, EF_TELEPORT_BIT,
+    EF_CORPSE_FRESH, EF_DEAD, EF_HULL_VIEW_V22, EF_IN_VEHICLE_V22, EF_MOUNTED, EF_TELEPORT_BIT,
 };
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
@@ -264,10 +264,10 @@ impl BodyQueue {
                 for f in PLACE_FIELDS {
                     state.set(p, f, body.state.get(p, f));
                 }
-                // A dead rider is put out after his clone, which kept his hull view.
+                // A dead rider or gunner is put out after his clone, which kept these bits.
                 let f = EsField::EFlags;
-                let hull_view = body.state.get(p, f) & EF_HULL_VIEW_V22;
-                state.set(p, f, state.get(p, f) | hull_view);
+                let kept = body.state.get(p, f) & (EF_HULL_VIEW_V22 | EF_MOUNTED);
+                state.set(p, f, state.get(p, f) | kept);
                 body.state = state;
             }
         }
