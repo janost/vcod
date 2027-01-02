@@ -723,7 +723,7 @@ are the engine's, non-PIC). Gentity offsets are UO's, 4 above 1.1's (UO's
 - Per file in list order, the seven alias keys (`lowIdleSnd` ..
   `impactSnd`, `info+0x174 + 0x40 i`) then `vehicle_hit_person` go through
   `G_SoundAliasIndex`, so the vehicles hold aliases 1..66 (CS 662..727) on
-  every map (INFERRED (decompile); VERIFIED capture, `configstrings_uo_ab`).
+  every map (INFERRED (decompile); VERIFIED capture, `configstrings_ab`).
 - vcod skips, with a warning, a file retail would load but whose numbers
   panic or hang its drive step: a number past 100000 or not finite, a
   negative `rotRate`, `rotAccel`, turret or gunner `RotRate`, `maxsX`,
@@ -3062,7 +3062,7 @@ the same:
   `doDamageMod`, `spawnDuplicate`, `linkIntoWorld`, `unlinkFromWorld`,
   `verifyPosition`, `clearVehiclePosition`). A tank shell is a
   `crate::game::missile` shell with the vehicle as its inflictor.
-- **`configstrings_uo_ab`.** The whole configstring table against
+- **`configstrings_ab`.** The whole configstring table against
   `gamestate-uo.bin` (vehicles included: models, aliases, effects, hint
   strings, configstring 8), and the dm tanks' baselines 176 and 181 field
   by field (VERIFIED).

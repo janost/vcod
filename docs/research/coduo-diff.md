@@ -3473,7 +3473,7 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   out. A spawned axis kar98k player matches retail's capture on all 114
   fields except the spawn point and the anim restart toggle;
   `viewmodelIndex` matches only with the vehicles spawned
-  (`playerstate_uo_ab`, VERIFIED, `fixtures/playerstate/mp_cassino-dm-uo.txt`).
+  (`playerstate_ab`, VERIFIED, `fixtures/playerstate/mp_cassino-dm-uo.txt`).
 - **Scripts.** UO's stock `dm`, `tdm` and `sd` compile and run. A string
   indexes by character (`probe_string_index`, 1.1d and UO, VERIFIED;
   `_gameobjects::main` needs it). UO's own builtins are in
@@ -3538,7 +3538,7 @@ gates.
 
 ### 20.3 Measured
 
-- `configstrings_uo_ab`: the whole table against `gamestate-uo.bin`, start
+- `configstrings_ab`: the whole table against `gamestate-uo.bin`, start
   time included. UO's level clock starts at the server's uptime (3's `t`
   and 14 read 1810050 there), and the gate loads ours on that clock
   (`Server::start_clock_at`), `sv_serverid` included.
@@ -3552,7 +3552,7 @@ gates.
   - The gate restarts ours once on a clock 300 ms earlier, the three 100 ms
     settle frames the spawn runs before the restart can start its level, and
     the table then matches whole (VERIFIED, gate).
-- `playerstate_uo_ab`: above.
+- `playerstate_ab`: above.
 - `playerstate_combat_ab`'s UO capture, `mp_cassino-dm-combat-uo-stall.txt`:
   retail's `--save-combat --capture-tag uo-stall --probe-team axis` capture
   (kar98k: single shot, sustained fire, reload, crouched and prone shots;
@@ -4061,7 +4061,7 @@ stock scripts. Addresses are `game.mp.uo.i386.so` file vaddrs (Ghidra's
 export sits 0x10000 higher) unless named. Two gates, both with `COD_DIR` at
 a UO install:
 
-- `configstrings_uo_ab`'s `the_configstring_tables_match_uo_s_gametypes`
+- `configstrings_ab`'s `the_configstring_tables_match_uo_s_gametypes`
   diffs the table after the load and 20 frames against
   `tests/fixtures/configstrings/<map>-<gametype>-uo.txt` (`--save-configstrings
   --capture-tag uo` beside `COD_VERSION=uo tools/run_server.sh <map> +set
@@ -4679,7 +4679,7 @@ names from `Cod1Wire::pure_dlls`.
   uo/pakuo00 main/pak9 main/pak8 main/pak5 main/pak4 main/pak0
   main/nsf_mp_j5outpost`, and mp_cassino's, on the same install, the same
   list without the last.
-- vcod-server builds the same lists and bound. `configstrings_uo_ab`
+- vcod-server builds the same lists and bound. `configstrings_ab`
   compares the referenced pair on every UO table, and the mp_cassino pure
   capture's serverinfo and systeminfo byte for byte, `sv_serverid` 32
   included: the capture was the recipe's second map load, and the gate loads
