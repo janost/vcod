@@ -97,9 +97,7 @@ pub struct Client {
     pub link: Link<Snapshot>,
     pub pure: Pure,
     /// The pak being sent, from `download` until it ends.
-    pub download: Option<crate::download::ServerDownload>,
-    /// The www redirect's state, which outlives one transfer.
-    pub www: crate::download::WwwState,
+    pub download: crate::download::Download,
     pub name: String,
     pub state: ClientState,
     /// `gamestateMessageNum`, -1 until a gamestate has gone out.
@@ -165,8 +163,7 @@ impl Client {
         Client {
             link,
             pure: Pure::Unchecked,
-            download: None,
-            www: Default::default(),
+            download: Default::default(),
             name,
             state: ClientState::Connected,
             gamestate_message_num: -1,
@@ -322,7 +319,7 @@ impl Client {
     /// the snapshot interval, and a second for a client neither in the world nor downloading.
     pub fn pace(&mut self, sv_time_ms: i32, bytes: usize, rate: i32, snapshot_ms: i32) {
         let lan = Lan::Cod1.is_lan(self.link.addr.ip());
-        let idle = (self.state != ClientState::Active || self.zombie) && self.download.is_none();
+        let idle = (self.state != ClientState::Active || self.zombie) && !self.download.active();
         match link::pace(sv_time_ms, bytes, lan, rate, snapshot_ms, idle) {
             // Retail's `svs.time - 1`: due whatever the clock does next.
             link::Pace::Lan => self.link.next_message_ms = i32::MIN,

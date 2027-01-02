@@ -949,7 +949,7 @@ type Row<P> = (&'static str, fn(&mut Rig<P>));
 /// What [`HOSTILE`] does. A row asserts the bound on its cost; [`hostile`]
 /// checks the honest player after each. A flood of `score ` is not here: its
 /// scoreboard needs a level (each game's own flood test).
-fn hostile_rows<P: Bare>() -> [Row<P>; 11] {
+fn hostile_rows<P: Bare>() -> [Row<P>; 12] {
     [
         ("console commands sent as his own and as chat", |r| {
             let name = r.status(StatusQuery::Info);
@@ -1007,6 +1007,17 @@ fn hostile_rows<P: Bare>() -> [Row<P>; 11] {
             r.speak(1);
             let sent = r.link(HOSTILE).netchan.outgoing_sequence - before;
             assert_eq!(sent, 1, "gamestates");
+        }),
+        ("a download that names no file", |r| {
+            let mut longest = |line: &str| {
+                r.player(HOSTILE).command(line);
+                let sent = r.play(500).into_iter();
+                let his = sent.filter(|(to, _)| *to == HOSTILE);
+                his.map(|(_, p)| p.len()).max().unwrap()
+            };
+            let quiet = longest("stopdl");
+            assert_eq!(longest("download"), quiet, "an answer");
+            assert!(longest("download main/x") > quiet + 15, "no refusal");
         }),
         ("two hundred cmds in a frame", |r| {
             let before = r.link(HOSTILE).netchan.incoming_sequence;

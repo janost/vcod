@@ -20,6 +20,18 @@ const WINDOW: u32 = 8;
 /// at 0x816fb5f).
 const RETRANSMIT_MS: i32 = 1000;
 
+/// Why a download is refused, the localized key the client shows.
+pub mod refusal {
+    pub const STOCK: &str = "EXE_CANTAUTODLGAMEPAK";
+    pub const NOT_FOUND: &str = "EXE_AUTODL_FILENOTONSERVER";
+    pub fn disabled(pure: bool) -> &'static str {
+        [
+            "EXE_AUTODL_SERVERDISABLED",
+            "EXE_AUTODL_SERVERDISABLED_PURE",
+        ][usize::from(pure)]
+    }
+}
+
 /// What the engine asks of a game: its `svc_download`'s shape and its `wwwdl`
 /// drop reasons.
 pub trait DownloadWire {
@@ -234,75 +246,8 @@ pub struct WwwState {
     pub fallback: bool,
 }
 
-/// What a `wwwdl` subcommand does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WwwReply {
-    /// Nothing more to do.
-    None,
-    /// The transfer is over; close it.
-    Close,
-    /// Close it and resend the gamestate (`fail`, `chkfail`).
-    CloseAndGamestate,
-    /// Drop the client with this reason.
-    Drop(&'static str),
-}
-
-/// `SV_WWWDownload`: any subcommand before a redirect, an unknown one, or
-/// anything but `ack` and `bbl8r` before the ack drops the client. `client`
-/// and `download` name them in the log.
-pub fn wwwdl<G: DownloadWire>(
-    state: &mut WwwState,
-    sub: &str,
-    client: &str,
-    download: &str,
-) -> WwwReply {
-    if !state.redirected {
-        log::warn!("SV_WWWDownload: unexpected wwwdl '{sub}' for client '{client}'");
-        return WwwReply::Drop(G::UNEXPECTED);
-    }
-    let is = |s: &str| sub.eq_ignore_ascii_case(s);
-    if is("ack") {
-        if state.acked {
-            log::debug!("WARNING: dupe wwwdl ack from client '{client}'");
-        }
-        state.acked = true;
-        return WwwReply::None;
-    }
-    if is("bbl8r") {
-        return WwwReply::Drop(G::DISCONNECTED);
-    }
-    if !state.acked {
-        log::warn!("SV_WWWDownload: unexpected wwwdl '{sub}' for client '{client}'");
-        return WwwReply::Drop(G::UNEXPECTED);
-    }
-    let failed = if is("done") {
-        false
-    } else if is("chkfail") {
-        log::warn!(
-            "WARNING: client '{client}' reports that the redirect download for '{download}' \
-             had wrong checksum.\n         you should check your download redirect configuration."
-        );
-        true
-    } else if is("fail") {
-        true
-    } else {
-        log::warn!("SV_WWWDownload: unknown wwwdl subcommand '{sub}' for client '{client}'");
-        return WwwReply::Drop(G::UNEXPECTED);
-    };
-    state.acked = false;
-    if G::END_CLEARS_REDIRECT {
-        state.redirected = false;
-    }
-    if failed {
-        state.fallback = true;
-        WwwReply::CloseAndGamestate
-    } else {
-        WwwReply::Close
-    }
-}
-
-/// What a CoD2 or CoD4 `wwwdl` asks of the server once [`Download::wwwdl`]
-/// closed what it ends.
+/// What a `wwwdl` asks of the server once [`Download::wwwdl`] closed what it
+/// ends.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Www {
     None,
@@ -311,13 +256,15 @@ pub enum Www {
     Drop(&'static str),
 }
 
-/// One CoD2 or CoD4 client's transfer, kept on the client (CoD2 +0x20c68 ..
-/// +0x20e14, CoD4 +0x212a0 .. +0x21450).
+/// One client's transfer, kept on the client (CoD1 +0x10a64 .., CoD2 +0x20c68 .. +0x20e14, CoD4
+/// +0x212a0 .. +0x21450).
 pub struct Download<G> {
     /// `downloadName`; empty when none.
     pub name: String,
     pub(crate) transfer: Transfer,
     pub(crate) www: WwwState,
+    /// CoD1's blocks go out over UDP; its file is open during a redirect too.
+    pub(crate) streaming: bool,
     game: PhantomData<fn() -> G>,
 }
 
@@ -327,6 +274,7 @@ impl<G> Default for Download<G> {
             name: String::new(),
             transfer: Transfer::default(),
             www: WwwState::default(),
+            streaming: false,
             game: PhantomData,
         }
     }
@@ -341,6 +289,7 @@ impl<G: DownloadWire> Download<G> {
     pub fn close(&mut self) {
         self.name.clear();
         self.transfer.close();
+        self.streaming = false;
     }
 
     /// `download <name>`: the old transfer closed, the name kept to 63
@@ -364,20 +313,44 @@ impl<G: DownloadWire> Download<G> {
         true
     }
 
-    /// `wwwdl <sub>` from the client named `client`.
+    /// `SV_WWWDownload`, `wwwdl <sub>` from the client named `client`: any subcommand before a
+    /// redirect, an unknown one, or anything but `ack` and `bbl8r` before the ack drops him.
     pub fn wwwdl(&mut self, sub: &str, client: &str) -> Www {
-        match wwwdl::<G>(&mut self.www, sub, client, &self.name) {
-            WwwReply::None => Www::None,
-            WwwReply::Close => {
-                self.close();
-                Www::None
-            }
-            WwwReply::CloseAndGamestate => {
-                self.close();
-                Www::Gamestate
-            }
-            WwwReply::Drop(why) => Www::Drop(why),
+        let is = |s: &str| sub.eq_ignore_ascii_case(s);
+        if !self.www.redirected || !(self.www.acked || is("ack") || is("bbl8r")) {
+            log::warn!("SV_WWWDownload: unexpected wwwdl '{sub}' for client '{client}'");
+            return Www::Drop(G::UNEXPECTED);
         }
+        if is("ack") {
+            if self.www.acked {
+                log::debug!("WARNING: dupe wwwdl ack from client '{client}'");
+            }
+            self.www.acked = true;
+            return Www::None;
+        }
+        if is("bbl8r") {
+            return Www::Drop(G::DISCONNECTED);
+        }
+        if is("chkfail") {
+            log::warn!(
+                "WARNING: client '{client}' reports that the redirect download for '{}' had wrong \
+                 checksum.\n         you should check your download redirect configuration.",
+                self.name
+            );
+        } else if !is("done") && !is("fail") {
+            log::warn!("SV_WWWDownload: unknown wwwdl subcommand '{sub}' for client '{client}'");
+            return Www::Drop(G::UNEXPECTED);
+        }
+        self.www.acked = false;
+        if G::END_CLEARS_REDIRECT {
+            self.www.redirected = false;
+        }
+        self.close();
+        if is("done") {
+            return Www::None;
+        }
+        self.www.fallback = true;
+        Www::Gamestate
     }
 
     /// `SV_WriteDownloadToClient` (CoD2 0x808fdc2, CoD4 0x816f774): a refusal or, with both sides
@@ -422,7 +395,11 @@ impl<G: DownloadWire> Download<G> {
                 return;
             }
         }
-        // A failed read closes the transfer.
+        self.write_blocks(w, svs_ms, budget);
+    }
+
+    /// The blocks that are due; a failed read closes the transfer.
+    pub(crate) fn write_blocks(&mut self, w: &mut MsgWriter, svs_ms: i32, budget: u32) {
         if let Err(e) = self.transfer.write::<G>(w, svs_ms, budget) {
             log::warn!("clientDownload: {:?} read failed: {e}", self.name);
             self.close();
@@ -440,22 +417,18 @@ impl<G: DownloadWire> Download<G> {
     ) -> Option<DownloadFile> {
         let key = if !cvars.allow {
             log::debug!("clientDownload: {:?} download disabled", self.name);
-            if cvars.pure {
-                "EXE_AUTODL_SERVERDISABLED_PURE"
-            } else {
-                "EXE_AUTODL_SERVERDISABLED"
-            }
+            refusal::disabled(cvars.pure)
         } else if stock_iwd(&self.name) {
             log::debug!(
                 "clientDownload: {:?} cannot download IW iwd files",
                 self.name
             );
-            "EXE_CANTAUTODLGAMEPAK"
+            refusal::STOCK
         } else if let Some(file) = open(&self.name).filter(|f| !f.is_empty()) {
             return Some(file);
         } else {
             log::debug!("clientDownload: {:?} file not found on server", self.name);
-            "EXE_AUTODL_FILENOTONSERVER"
+            refusal::NOT_FOUND
         };
         G::write_refusal(w, key, &self.name);
         self.name.clear();
@@ -600,21 +573,17 @@ mod tests {
 
     #[test]
     fn wwwdl_out_of_turn_drops_the_client() {
-        let unexpected = WwwReply::Drop(Plain::UNEXPECTED);
-        let mut state = WwwState::default();
-        let www = |state: &mut WwwState, sub| wwwdl::<Plain>(state, sub, "c", "f");
-        assert_eq!(www(&mut state, "ack"), unexpected, "no redirect yet");
-        state.redirected = true;
-        assert_eq!(www(&mut state, "done"), unexpected, "before the ack");
-        assert_eq!(
-            www(&mut state, "bbl8r"),
-            WwwReply::Drop(Plain::DISCONNECTED)
-        );
-        state.acked = true;
-        assert_eq!(www(&mut state, "what"), unexpected, "unknown");
-        assert_eq!(www(&mut state, "ACK"), WwwReply::None);
-        assert_eq!(www(&mut state, "chkfail"), WwwReply::CloseAndGamestate);
-        assert!(state.fallback && !state.acked && state.redirected);
+        let unexpected = || Www::Drop(Plain::UNEXPECTED);
+        let mut d = Download::<Plain>::default();
+        assert_eq!(d.wwwdl("ack", "c"), unexpected(), "no redirect yet");
+        d.www.redirected = true;
+        assert_eq!(d.wwwdl("done", "c"), unexpected(), "before the ack");
+        assert_eq!(d.wwwdl("bbl8r", "c"), Www::Drop(Plain::DISCONNECTED));
+        d.www.acked = true;
+        assert_eq!(d.wwwdl("what", "c"), unexpected(), "unknown");
+        assert_eq!(d.wwwdl("ACK", "c"), Www::None);
+        assert_eq!(d.wwwdl("chkfail", "c"), Www::Gamestate);
+        assert!(d.www.fallback && !d.www.acked && d.www.redirected);
     }
 
     #[test]
