@@ -178,8 +178,9 @@ impl Cod2Level {
         let v = self.rt.client_vitals(slot);
         if p.ps.pm_type < pm_type::SPECTATOR {
             w.stats[0] = v.health;
-            w.stats[2] = v.max_health;
         }
+        // The session's own, which each spawn and the script's `maxhealth` store (0x80f92e7).
+        w.stats[2] = v.max_health;
         if p.ps.pm_type >= pm_type::DEAD {
             w.stats[1] = p.dead_yaw;
         }

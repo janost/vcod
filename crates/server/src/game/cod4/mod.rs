@@ -906,6 +906,8 @@ pub struct Cod4ClientState {
     /// The playerstate's `perks`, one bit a `PERKS` row
     /// (`builtins::cod4_client::PERKS`).
     pub perks: u32,
+    /// The same bits in the session's client state, which a spawn keeps (0x3064; cod4-gsc.md 7.3).
+    pub session_perks: u32,
     /// Weapons, ammo and clips.
     pub loadout: weapons::Loadout,
     /// The `ps.weapFlags` bits the scripts own: `disableWeapons`' 0x80, `allowADS`' 0x20.
@@ -994,6 +996,11 @@ impl Cod4ClientState {
             buttons: old.buttons,
             corpse_source: old.corpse_source,
             death_state: old.death_state,
+            session_perks: old.session_perks,
+            loadout: weapons::Loadout {
+                move_speed_scale: old.loadout.move_speed_scale,
+                ..Default::default()
+            },
             ..Default::default()
         };
     }

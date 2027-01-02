@@ -2126,7 +2126,12 @@ inherits them. `client->buttons` (+0x3088) is then set from the session's
 last cmd (0x80a7e2a). `ClientConnect` (0x80a83d4) memsets the whole client
 (0x80a8453) and his `clientInfo_t` but its anim tree (0x4cc bytes,
 0x80a8473..0x80a849d); a spawn leaves the `clientInfo_t` alone. VERIFIED
-(the instructions). vcod: `Player4::respawned`,
+(the instructions). The session is +0x2f64, 0x110 bytes (0x80a7cce): the
+speed scale (+0x2ffc, 1 from the connect, 0x80a853c) and the client state's
+`perks` (+0x3064) live in it, so both outlast the life, while `ps.perks`
+(+0x5fc) goes. `setPerk` and `clearPerks` write both words (0x80ad509,
+0x80ad51f, 0x80ad464, 0x80ad474). VERIFIED (the instructions; a dead player's
+17408 and a spectator's 0.95 in a recording off retail's server). vcod: `Player4::respawned`,
 `Cod4ClientState::spawned`, `combat::Life4` and `combat::Body4State`.
 
 #### 10.2.4 Script models

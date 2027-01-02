@@ -6,6 +6,7 @@ use crate::game::builtins::cvar::{atof, atoi};
 use crate::game::fields::{FieldType, Route};
 use crate::game::host::GameHost;
 use vcod_common::bsp::{field_value, spawn_string};
+use vcod_common::contents::{CONTENTS_GLASS, CONTENTS_SKY, CONTENTS_SOLID};
 use vcod_common::x87::angles_to_axis;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
@@ -650,7 +651,7 @@ pub(crate) fn is_weapon_row(defs: &crate::defs::Defs, row: usize) -> bool {
 
 /// Where an unmanned barrel comes to rest: `turret_think_init` (0x5268c) swings the stock down by 3
 /// degrees until it meets the world (protocol-1.1.md, "A turret's `angles2[0]` is where its barrel
-/// came to rest"). The ray stops on SOLID, retail's mask is 0x11.
+/// came to rest"). The mask is 0x11, on CoD2 and CoD4 0x811 (cod2-turrets.md 2).
 fn settle_turret_pitch(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -672,7 +673,11 @@ fn settle_turret_pitch(
     let (Some(aim), Some(butt)) = (tag("tag_aim"), tag("tag_butt")) else {
         return DEFAULT_TURRET_PITCH;
     };
-    sweep_rest_pitch(&world.collision, origin, angles, aim, butt)
+    let mask = match host.profile.game {
+        vcod_common::game::Game::Cod1 => CONTENTS_SOLID | CONTENTS_GLASS,
+        _ => CONTENTS_SOLID | CONTENTS_GLASS | CONTENTS_SKY,
+    };
+    sweep_rest_pitch(&world.collision, mask, origin, angles, aim, butt)
 }
 
 /// A turret's `model` as a model name. The key is the pak path, which UO's mp_foy spells
@@ -731,6 +736,7 @@ const DEFAULT_TURRET_PITCH: f32 = -90.0;
 /// turret's frame, meets the world.
 fn sweep_rest_pitch(
     collision: &vcod_common::collision::CollisionWorld,
+    mask: u32,
     origin: [f32; 3],
     angles: [f32; 3],
     aim: glam::Vec3,
@@ -749,7 +755,8 @@ fn sweep_rest_pitch(
                 butt - aim,
                 &angles_to_axis(glam::Vec3::new(pitch, 0.0, 0.0)),
             );
-        if !collision.line_clear(start, to_world(swung)) {
+        let end = to_world(swung);
+        if collision.point_trace(start, end, mask, true).fraction < 1.0 {
             return pitch;
         }
     }
@@ -1102,7 +1109,7 @@ mod tests {
         let butt = glam::Vec3::new(-40.0, 0.0, 16.0);
         for yaw in [0.0, 90.0, 229.0] {
             assert_eq!(
-                super::sweep_rest_pitch(&world, [0.0, 0.0, 0.0], [0.0, yaw, 0.0], aim, butt),
+                super::sweep_rest_pitch(&world, 0x11, [0.0, 0.0, 0.0], [0.0, yaw, 0.0], aim, butt),
                 -24.0,
                 "yaw {yaw} turns the turret, it does not change how far the stock has to fall"
             );
@@ -1115,7 +1122,7 @@ mod tests {
         let aim = glam::Vec3::new(0.0, 0.0, 16.0);
         let butt = glam::Vec3::new(-40.0, 0.0, 16.0);
         assert_eq!(
-            super::sweep_rest_pitch(&world, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
+            super::sweep_rest_pitch(&world, 0x11, [0.0, 0.0, 4096.0], [0.0, 0.0, 0.0], aim, butt),
             super::DEFAULT_TURRET_PITCH,
         );
     }
@@ -1148,6 +1155,7 @@ mod tests {
                     let v = |k: &str| vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap();
                     super::sweep_rest_pitch(
                         &world,
+                        0x811,
                         v("origin"),
                         v("angles"),
                         tag("tag_aim"),

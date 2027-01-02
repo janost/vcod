@@ -3894,6 +3894,9 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
   `saw_bipod_stand_mp` or `saw_bipod_crouch_mp` (mp_backlot two,
   mp_carentan three, mp_convoy, mp_farm and mp_overgrown two each,
   mp_pipeline one). VERIFIED (the entity strings of every stock `mp_*.ff`).
+  mp_overgrown's rest at pitch -75 and -87 (`angles2[0]`). VERIFIED (a
+  recording off retail's server). The bullet mask stops the first at -60: the
+  sweep's is 0x811 (cod2-turrets.md 2).
   No stock script calls `useTriggerRequireLookAt` (`common_mp.ff` and
   every map zone's rawfiles). VERIFIED (the rawfiles).
 - The cursor hint is set in `ClientEndFrame` (`Player_UpdateCursorHints`)

@@ -588,6 +588,11 @@ pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> 
     }
     let death = cx.intern_exact("death");
     cx.notify(Target::Entity(id), death, vec![Value::Entity(id)]);
+    for slot in 0..host.clients.len() {
+        if host.clients[slot].life.linked_to == Some(id) {
+            super::super::link::release_client(host, cx, slot);
+        }
+    }
     unlink_and_free(host, id);
     Ok(Value::Undefined)
 }
@@ -913,8 +918,12 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     };
     let tag = tag.as_deref();
     match ClientSlot::of_entity(&host.ents, child) {
-        Some(slot) => super::super::link::link_client(host, cx, child, parent, tag, offset)
-            .map(|l| host.client_link_ops.push((slot.index(), LinkOp::Link(l)))),
+        Some(slot) => {
+            super::super::link::link_client(host, cx, child, parent, tag, offset).map(|l| {
+                host.clients[slot.index()].life.linked_to = Some(parent);
+                host.client_link_ops.push((slot.index(), LinkOp::Link(l)));
+            })
+        }
         None => super::super::link::link(host, cx, child, parent, tag, offset),
     }
     .map(|()| Value::Undefined)
@@ -924,9 +933,10 @@ pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
 /// `self unlink()` (0x5d594), `G_EntUnlink`: the entity stays where the link
 /// last put it. A no-op on an unlinked entity: `G_EntUnlink` does nothing
 /// without a link record.
-pub fn unlink(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+pub fn unlink(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if let Some(slot) = ClientSlot::of_entity(&host.ents, id) {
+        super::super::link::release_client(host, cx, slot.index());
         host.client_link_ops.push((slot.index(), LinkOp::Unlink));
     } else {
         super::super::link::unlink(host, id);

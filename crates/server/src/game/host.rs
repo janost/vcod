@@ -698,6 +698,8 @@ pub struct ClientLife {
     /// The level time `pingPlayer`'s compass flash stays until (1.1
     /// `client+0x2268`, CoD2 +0x283c, CoD4 +0x3108).
     pub ping_until: i32,
+    /// What a script's `linkTo` holds him by, until its `unlink` or the parent's `delete`.
+    pub linked_to: Option<EntId>,
     /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
     pub frozen: bool,
     /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,

@@ -2109,11 +2109,7 @@ impl Cod4Level {
         let c4 = &self.rt.host.cod4().clients[slot];
         cs.0[const { cs_word("rank") }] = u32::from(c4.rank);
         cs.0[const { cs_word("prestige") }] = u32::from(c4.prestige);
-        if let Some(p) = self.players[slot].as_ref()
-            && p.ps.word(ps!("otherFlags")) & POF_FOLLOW == 0
-        {
-            cs.0[const { cs_word("perks") }] = p.ps.word(ps!("perks"));
-        }
+        cs.0[const { cs_word("perks") }] = c4.session_perks;
         // The body: `setModel` and `attach` (`client_attachments`, a model
         // configstring index and a tag index per attachment).
         let model = self.rt.client_model_index(slot);
