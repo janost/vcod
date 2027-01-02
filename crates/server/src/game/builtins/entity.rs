@@ -166,20 +166,16 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
 fn set_cursor_hint(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let name = super::args::string(cx, args.first(), "setCursorHint takes a hint type")?;
-    let same = |n: &str| n.eq_ignore_ascii_case(&name);
     let used = host.triggers.get(id).map(|t| t.kind);
-    let hint = if used == Some(crate::game::trigger::TriggerKind::Use) && same("HINT_INHERIT") {
-        -1
-    } else {
-        let names = host.defs.proto.cursor_hints.names;
-        let at = names.iter().position(|n| same(n)).ok_or_else(|| {
-            let valid = names.join(", ");
+    let hints = &host.defs.proto.cursor_hints;
+    let hint = hints
+        .number(&name, used == Some(crate::game::trigger::TriggerKind::Use))
+        .ok_or_else(|| {
+            let valid = hints.names.join(", ");
             ErrorKind::Custom(format!(
                 "{name} is not a valid hint type. Valid ones: {valid}"
             ))
         })?;
-        at as i32 + 1
-    };
     if let Some(e) = host.ents.get_mut(id) {
         e.cursor_hint = hint;
     }

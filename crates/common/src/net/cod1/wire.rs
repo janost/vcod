@@ -18,6 +18,17 @@ pub struct CursorHints {
     pub weapon: i32,
 }
 
+impl CursorHints {
+    /// A name's number, compared without case; `HINT_INHERIT` is -1, on a use trigger only.
+    pub fn number(&self, name: &str, use_trigger: bool) -> Option<i32> {
+        if use_trigger && name.eq_ignore_ascii_case("HINT_INHERIT") {
+            return Some(-1);
+        }
+        let at = (self.names.iter()).position(|n| n.eq_ignore_ascii_case(name))?;
+        Some(at as i32 + 1)
+    }
+}
+
 /// CoD1's wire descriptor, one a connection. Its tables carry each protocol's numbering; the
 /// `*_to_v1` and `*_from_v1` maps rewrite it to and from 1.1's, the one the rest of vcod reads.
 pub struct Cod1Wire {
