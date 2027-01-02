@@ -21,12 +21,9 @@ pub const STATIC: &[(usize, &str)] = &[
     (20, "\\winner\\0"),
 ];
 
-/// [`STATIC`] at UO's slots (coduo-diff.md 7): the fog, the start time and
-/// the winner one slot up.
+/// [`STATIC`] at UO's slots (coduo-diff.md 7): the start time and the winner one slot up.
 pub const STATIC_V22: &[(usize, &str)] = &[
     (2, "cod"),
-    // `G_InitGame` clears the fog (`G_setfog("0")`, game.mp.uo 0x586cf).
-    (13, "0"),
     (14, "0"),
     (21, "\\winner\\0"),
 ];
