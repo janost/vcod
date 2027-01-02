@@ -439,6 +439,27 @@ impl conn::ConnGame for Cod4Game {
         e.int(["sv_connectTimeout", "sv_timeout"][usize::from(active)]) * 1000
     }
     const TIMED_OUT_ZOMBIE: bool = true;
+    fn begin(e: &mut Cod4Server, slot: usize) {
+        if let Some(level) = e.game.level.as_mut() {
+            level.begin(slot);
+        }
+    }
+    type Cmd = UserCmd;
+    fn think(e: &mut Cod4Server, slot: usize, cmd: &UserCmd) -> bool {
+        let c = e.core.clients[slot].as_mut().unwrap();
+        c.extra.command_time = cmd.server_time;
+        let Some(level) = e.game.level.as_mut() else {
+            return true;
+        };
+        let active = cmd.forwardmove != 0 || cmd.rightmove != 0 || cmd.buttons & 0x401 != 0;
+        if level.rt.inactivity_timer(slot, active) {
+            return false;
+        }
+        level.client_think(slot, cmd);
+        true
+    }
+    /// `jg` at 0x816deea.
+    const CMD_AHEAD_MS: i32 = 20_000;
     fn game_command(e: &mut Cod4Server, slot: usize, args: &[String], text: &str) {
         e.game_command(slot, args, text);
     }
@@ -1177,9 +1198,8 @@ impl Cod4Server {
         self.flush_game_commands();
     }
 
-    /// `SV_UserMove` (0x8172560): the delta base and ping, a primed client into
-    /// the world, the pure check (0x81727b8, cod4-handshake.md 8), then each
-    /// cmd newer than the last thought.
+    /// `SV_UserMove`: a read move through [`Self::take_move`] and
+    /// [`Self::run_cmds`].
     fn user_move(
         &mut self,
         slot: usize,
@@ -1189,8 +1209,6 @@ impl Cod4Server {
         predicted: ([f32; 3], i32),
     ) {
         crate::tick_trace::step!("SV_UserMove slot {slot}");
-        let pure = self.pure();
-        let now = self.core.sv_time_ms;
         let c = self.core.clients[slot].as_mut().unwrap();
         c.delta_message = if delta { message_ack } else { -1 };
         // `cmdCount < 1` (0x81725bd) and `cmdCount > MAX_PACKET_USERCMDS`
@@ -1199,58 +1217,9 @@ impl Cod4Server {
             return;
         }
         c.extra.predicted = predicted;
-        if message_ack >= 0 {
-            c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
-        }
-        if c.state == State::Primed {
-            // `SV_ClientEnterWorld(cl, &cmds[0])`: the first cmd is the last
-            // thought (0x817288e..0x81728a2, cod4-netfields.md 14.3.3).
-            c.last_cmd_time = cmds[0].server_time;
-            self.enter_world(slot);
-        }
-        let c = self.core.clients[slot].as_mut().unwrap();
-        if pure {
-            match c.pure {
-                None => return self.drop_client(slot, "EXE_CANNOTVALIDATEPURECLIENT"),
-                Some(false) => return self.drop_client(slot, "EXE_UNPURECLIENTDETECTED"),
-                Some(true) => {}
-            }
-        }
-        let newest = cmds.last().map_or(0, |c| c.server_time);
-        for cmd in cmds {
-            let Some(c) = self.core.clients[slot].as_mut() else {
-                return;
-            };
-            if cmd.server_time > newest || cmd.server_time <= c.last_cmd_time {
-                continue;
-            }
-            // `SV_ClientThink` refuses a cmd more than 20 s ahead (`jg` at
-            // 0x816deea).
-            if cmd.server_time.wrapping_sub(now) > 20_000 {
-                continue;
-            }
-            c.last_cmd_time = cmd.server_time;
-            c.extra.command_time = cmd.server_time;
-            if let Some(level) = self.game.level.as_mut() {
-                let active = cmd.forwardmove != 0 || cmd.rightmove != 0 || cmd.buttons & 0x401 != 0;
-                if level.rt.inactivity_timer(slot, active) {
-                    return self.drop_client(slot, crate::game::inactivity::DROPPED);
-                }
-                level.client_think(slot, cmd);
-            }
-        }
-        self.flush_game_commands();
-    }
-
-    /// `SV_ClientEnterWorld`: `CS_ACTIVE` and `ClientBegin`.
-    fn enter_world(&mut self, slot: usize) {
-        let Some(c) = self.core.clients[slot].as_mut() else {
-            return;
-        };
-        c.state = State::Active;
-        log::info!("cod4: client {slot} entered the world");
-        if let Some(level) = self.game.level.as_mut() {
-            level.begin(slot);
+        if self.take_move(slot, message_ack, cmds[0].server_time) {
+            let cmds = cmds.iter().map(|c| (c.server_time, *c));
+            self.run_cmds(slot, cmds.collect());
         }
     }
 

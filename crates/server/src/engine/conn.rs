@@ -73,6 +73,13 @@ pub trait ConnGame: ConsoleGame + DownloadWire + GameModule<Client = Conn<Self>>
     fn timeout_ms(e: &Engine<Self>, c: &Conn<Self>) -> i32;
     /// A client that timed out stays a zombie (CoD4 0x8175830), not free at once.
     const TIMED_OUT_ZOMBIE: bool = false;
+    /// `ClientBegin`.
+    fn begin(e: &mut Engine<Self>, slot: usize);
+    type Cmd;
+    /// The level's `ClientThink` for one cmd; false when `g_inactivity` drops the client.
+    fn think(e: &mut Engine<Self>, slot: usize, cmd: &Self::Cmd) -> bool;
+    /// How far past `svs.time` `SV_ClientThink` still takes a cmd.
+    const CMD_AHEAD_MS: i32 = i32::MAX;
     /// `ClientCommand`: a command the engine has no handler for.
     fn game_command(e: &mut Engine<Self>, slot: usize, args: &[String], text: &str);
     /// The gamestate `slot` loads, its last server command `sequence`.
@@ -591,6 +598,56 @@ impl<G: ConnGame> Engine<G> {
                 }
             }
         }
+    }
+
+    /// `SV_ClientEnterWorld`.
+    pub(crate) fn enter_world(&mut self, slot: usize) {
+        self.core.clients[slot].as_mut().unwrap().state = State::Active;
+        log::info!("client {slot} entered the world");
+        G::begin(self, slot);
+    }
+
+    /// `SV_UserMove` (CoD2 0x8090e34, CoD4 0x8172560) past its cmds' read: the ping, a primed
+    /// client into the world with the `first` cmd as his last thought (cod2-protocol.md 4.4,
+    /// cod4-netfields.md 14.3.3), then the pure check. False when that dropped him.
+    pub(crate) fn take_move(&mut self, slot: usize, message_ack: i32, first: i32) -> bool {
+        let c = self.core.clients[slot].as_mut().unwrap();
+        if message_ack >= 0 {
+            // `svs.time` steps a frame at a time: a client that answers inside the
+            // frame reads 0 (cod2-protocol.md 3.4.1).
+            c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = self.core.sv_time_ms;
+        }
+        if c.state == State::Primed {
+            c.last_cmd_time = first;
+            self.enter_world(slot);
+        }
+        let refusal = match self.core.clients[slot].as_ref().unwrap().pure {
+            _ if !G::pure(self) => return true,
+            Some(true) => return true,
+            None => "EXE_CANNOTVALIDATEPURECLIENT",
+            Some(false) => "EXE_UNPURECLIENTDETECTED",
+        };
+        self.drop_client(slot, refusal);
+        false
+    }
+
+    /// A move's cmds, each by its `serverTime`: one past the packet's newest or at or before the
+    /// last thought is skipped, and only an active client's is thought (cod2-protocol.md 14.1).
+    pub(crate) fn run_cmds(&mut self, slot: usize, cmds: Vec<(i32, G::Cmd)>) {
+        let now = self.core.sv_time_ms;
+        let newest = cmds.last().map_or(0, |c| c.0);
+        for (time, cmd) in cmds {
+            let c = self.core.clients[slot].as_mut().unwrap();
+            if time > newest || time <= c.last_cmd_time || time.wrapping_sub(now) > G::CMD_AHEAD_MS
+            {
+                continue;
+            }
+            c.last_cmd_time = time;
+            if c.state == State::Active && !G::think(self, slot, &cmd) {
+                return self.drop_client(slot, crate::game::inactivity::DROPPED);
+            }
+        }
+        self.flush_game_commands();
     }
 
     /// `SV_UserinfoChanged` (CoD2 0x80907cc, CoD4 0x8170320), then the game's

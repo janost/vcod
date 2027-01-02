@@ -418,6 +418,26 @@ impl conn::ConnGame for Cod2Game {
     fn timeout_ms(e: &Cod2Server, c: &Client) -> i32 {
         crate::engine::slot::timeout_ms(&c.link, e.int("sv_timeout"))
     }
+    fn begin(e: &mut Cod2Server, slot: usize) {
+        if let Some(level) = e.game.level.as_mut() {
+            level.begin(slot);
+        }
+    }
+    type Cmd = UserCmd2;
+    fn think(e: &mut Cod2Server, slot: usize, cmd: &UserCmd2) -> bool {
+        let Some(level) = e.game.level.as_mut() else {
+            // A bare server: the cmds advance the clock and nothing else.
+            let ps = &mut e.core.clients[slot].as_mut().unwrap().extra.ps;
+            ps.command_time = ps.command_time.max(cmd.server_time);
+            return true;
+        };
+        let active = cmd.forward_move != 0 || cmd.right_move != 0 || cmd.buttons & 0x401 != 0;
+        if level.rt.inactivity_timer(slot, active) {
+            return false;
+        }
+        level.client_think(slot, cmd);
+        true
+    }
     fn game_command(e: &mut Cod2Server, slot: usize, args: &[String], text: &str) {
         e.game_command(slot, args, text);
     }
@@ -820,10 +840,7 @@ impl Cod2Server {
             // `SV_ExecuteClientMessage` (0x809114e): an id from before a `fast_restart`
             // lets a primed client in, any other stale one gets the gamestate again.
             if restarted {
-                c.state = State::Active;
-                if let Some(level) = self.game.level.as_mut() {
-                    level.begin(slot);
-                }
+                self.enter_world(slot);
             } else {
                 self.send_gamestate(slot);
             }
@@ -995,12 +1012,10 @@ impl Cod2Server {
         self.flush_game_commands();
     }
 
-    /// `SV_UserMove`: the keyed cmds, the pure verdict, entering the world,
-    /// then each cmd through the level's `ClientThink`
-    /// (`Cod2Level::client_think`).
+    /// `SV_UserMove`: the keyed cmds read, then [`Self::take_move`] and
+    /// [`Self::run_cmds`].
     fn user_move(&mut self, slot: usize, r: &mut MsgReader, message_ack: i32, delta: bool) {
         crate::tick_trace::step!("SV_UserMove slot {slot}");
-        let pure = self.pure();
         let c = self.core.clients[slot].as_mut().unwrap();
         c.delta_message = if delta { message_ack } else { -1 };
         let count = usize::from(r.read_byte());
@@ -1013,66 +1028,19 @@ impl Cod2Server {
         let mut cmds = Vec::with_capacity(count);
         for _ in 0..count {
             let cmd = read_delta_usercmd(r, key, &from);
-            cmds.push(cmd);
+            cmds.push((cmd.server_time, cmd));
             from = cmd;
         }
         if r.is_overflowed() {
             return;
         }
-        // `svs.time` steps a frame at a time: a client that answers inside the
-        // frame reads 0 (cod2-protocol.md 3.4.1).
-        let now = self.core.sv_time_ms;
-        let c = self.core.clients[slot].as_mut().unwrap();
-        if message_ack >= 0 {
-            c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
+        if !self.take_move(slot, message_ack, cmds[0].0) {
+            return;
         }
-        // `SV_UserMove` (0x8090e34): the client enters the world on its first move, before
-        // the pure check, with `cmds[0]` as the last thought (cod2-protocol.md 4.4).
-        if c.state == State::Primed {
-            c.last_cmd_time = cmds[0].server_time;
-            c.state = State::Active;
-            log::info!("cod2: client {slot} entered the world");
-            if let Some(level) = self.game.level.as_mut() {
-                level.begin(slot);
-            }
-        }
-        let c = self.core.clients[slot].as_mut().unwrap();
-        // A failed `cp` was dropped before the move; no `cp` at all drops
-        // here, after the client entered the world.
-        if pure && c.pure.is_none() {
-            return self.drop_client(slot, "EXE_CANNOTVALIDATEPURECLIENT");
-        }
-        // `SV_ClientThink` (0x8090dac) stores the cmd and runs `ClientThink`
-        // only for an active client (cod2-protocol.md 14.1).
-        let active = c.state == State::Active;
-        // A cmd past the packet's newest or at or before the last thought
-        // is skipped.
-        let newest = cmds.last().map_or(0, |c| c.server_time);
         if let Some(level) = self.game.level.as_mut() {
             level.packet();
         }
-        for cmd in cmds {
-            if cmd.server_time > newest || cmd.server_time <= c.last_cmd_time {
-                continue;
-            }
-            c.last_cmd_time = cmd.server_time;
-            if !active {
-                continue;
-            }
-            match self.game.level.as_mut() {
-                Some(level) => {
-                    let active =
-                        cmd.forward_move != 0 || cmd.right_move != 0 || cmd.buttons & 0x401 != 0;
-                    if level.rt.inactivity_timer(slot, active) {
-                        return self.drop_client(slot, crate::game::inactivity::DROPPED);
-                    }
-                    level.client_think(slot, &cmd);
-                }
-                // A bare server: the cmds advance the clock and nothing else.
-                None => c.extra.ps.command_time = c.extra.ps.command_time.max(cmd.server_time),
-            }
-        }
-        self.flush_game_commands();
+        self.run_cmds(slot, cmds);
     }
 
     /// `G_RunFrame` on the stepped clock, then `SV_AddTestClient` for the
