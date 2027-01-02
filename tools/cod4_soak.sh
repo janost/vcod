@@ -5,7 +5,7 @@
 # (PAIR=2: two) a process, every stock map without arguments. GAME=cod2
 # runs the CoD2 one instead (`tools::cod2_soak`, tools/cod2_soak.sh). Each group's
 # `soak.md` and `warnings.txt` land in <outdir>/<map>[+<map>]/, its log
-# beside it; a group that fails (a panic, a kill) is listed at the end
+# beside it; a group that fails (a bad pair, a kill) is listed at the end
 # and the next one runs.
 #
 # Env:

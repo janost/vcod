@@ -2,6 +2,8 @@
 //! the gates.
 
 use super::*;
+use glam::Vec3;
+use std::collections::VecDeque;
 
 /// A game's sprint meter as the bot reads it ([`BotView::breath`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -999,9 +1001,67 @@ impl BotBody {
     }
 }
 
+/// A body is still while its window's places are all this near the newest one.
+pub const STALL_RADIUS: f32 = 150.0;
+
+/// [`StillWindow::push`]'s verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Still {
+    /// Or not watched for a whole window yet.
+    Moving,
+    /// Still, and one of the window's looks held on purpose: a fight's spot is still within the
+    /// radius after it.
+    Held,
+    Stalled,
+}
+
+/// The stall rule over one body's last looks.
+pub struct StillWindow {
+    /// Each look's place, and whether the body held on purpose.
+    hist: VecDeque<(Vec3, bool)>,
+    len: usize,
+}
+
+impl StillWindow {
+    /// A window of `len` looks.
+    pub fn new(len: usize) -> StillWindow {
+        StillWindow {
+            hist: VecDeque::new(),
+            len,
+        }
+    }
+
+    pub fn push(&mut self, at: Vec3, holds: bool) -> Still {
+        self.hist.push_back((at, holds));
+        if self.hist.len() > self.len {
+            self.hist.pop_front();
+        }
+        let still = |(o, _): &(Vec3, bool)| o.distance(at) < STALL_RADIUS;
+        if self.hist.len() < self.len || !self.hist.iter().all(still) {
+            Still::Moving
+        } else if self.hist.iter().any(|(_, h)| *h) {
+            Still::Held
+        } else {
+            Still::Stalled
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_still_window_is_held_by_any_of_its_looks() {
+        let mut w = StillWindow::new(3);
+        let at = Vec3::ZERO;
+        assert_eq!(w.push(at, true), Still::Moving, "not a whole window");
+        w.push(at, false);
+        assert_eq!(w.push(at, false), Still::Held, "an old hold");
+        assert_eq!(w.push(at, false), Still::Stalled, "the hold has left");
+        let step = Vec3::X * (STALL_RADIUS + 1.0);
+        assert_eq!(w.push(step, false), Still::Moving, "a step past the radius");
+    }
 
     #[test]
     fn a_bolt_rifles_cycle_counts_the_rechamber() {
