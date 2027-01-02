@@ -676,7 +676,7 @@ plant(zone, origin)
             return;
         };
         if let Some(sim) = c.sim.as_mut() {
-            sim.become_spectator(origin, 0.0, [0; 3]);
+            sim.become_spectator(origin, 0.0, [0; 3], 0);
         }
     }
 

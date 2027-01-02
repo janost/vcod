@@ -997,6 +997,8 @@ Two retail *player* captures read `viewangles` 0 and are not counterexamples. `m
 
 The angles live in the `cmd.angles` / `delta_angles` pair: `delta_angles` is set once at spawn as `ANGLE2SHORT(spawn_angle[i]) - cmd.angles[i]` (RTCW `SetClientViewAngle`, `g_client.c:437`), the client subtracts it when building each usercmd, and the client owns its view between snapshots. `viewangles` is the sum the server hands back. A client that replays at least one usercmd recomputes it and never reads the wire value.
 
+The short is masked to 16 bits before the cmd's angle comes off it, and all three angles of the spot are taken. VERIFIED, retail UO 1.51b and 1.5b recordings of a fresh spectator on every stock map: on mp_arnhem, whose intermission spot has pitch -35, `delta_angles[0]` reads 59165; on 1.5's mp_dawnville the spot's small roll reads 65410 or 65416.
+
 vcod's server implements the RTCW scheme in three parts:
 
 - `ClientSim::spectator`/`become_player` set `delta_angles` at spawn from `ANGLE2SHORT(spawn_angle) - cmd.angles`;

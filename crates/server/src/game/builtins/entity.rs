@@ -330,7 +330,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     host.set_field(cx, id, classname, player)?;
     // `ClientSpawn` runs a think before the builtin returns, so the thread reads the origin it
     // left. The sim moves in the frame's spawn pass; this is the same think on a fresh sim.
-    let (moved, view_yaw, sim, touched) = spawn_think(host, cx, slot, mode, origin, angles[1]);
+    let (moved, view_yaw, sim, touched) = spawn_think(host, cx, slot, mode, origin, angles);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
     let touch = cx.intern_exact("touch");
@@ -471,16 +471,21 @@ fn spawn_think(
     slot: usize,
     mode: SpawnMode,
     origin: [f32; 3],
-    yaw_deg: f32,
+    angles: [f32; 3],
 ) -> ([f32; 3], f32, crate::spectate::ClientSim, Vec<u32>) {
     let last = host.clients[slot].last_cmd;
+    let yaw_deg = angles[1];
     let mut sim = crate::spectate::ClientSim::spectator(origin, yaw_deg, last.angles);
     sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(host.defs.proto);
     match mode {
         SpawnMode::Player => sim.become_player(origin, yaw_deg, last.angles),
-        SpawnMode::Spectator => sim.become_spectator(origin, yaw_deg, last.angles),
+        SpawnMode::Spectator => {
+            let refused = host.clients[slot].no_spectate;
+            sim.become_spectator(origin, yaw_deg, last.angles, refused)
+        }
         SpawnMode::Intermission => return (origin, yaw_deg, sim, Vec::new()),
     }
+    sim.set_spawn_view(angles, last.angles);
     let bodies = host.move_bodies(cx, slot);
     // CoD4's level runs its own spawn think on its 1.7 pmove
     // (`game::cod4::level`): the script reads the spot.
@@ -800,9 +805,9 @@ pub fn place_spawnpoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[V
         log::warn!(
             "gsc: spawn point entity {} is in solid at ({}, {}, {})",
             id.0,
-            placed[0] as i32,
-            placed[1] as i32,
-            placed[2] as i32
+            origin[0] as i32,
+            origin[1] as i32,
+            origin[2] as i32
         );
     }
     host.set_field(cx, id, origin_field, Value::Vector(placed))?;

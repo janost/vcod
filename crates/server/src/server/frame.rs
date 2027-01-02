@@ -1094,6 +1094,8 @@ mod tests {
             let tree = f.culled.values().find(|e| e.wire.origin(p)[0] == 100.0);
             let sent = tree.map(|e| e.wire.field_i32(p, "solid"));
             assert_eq!(sent, Some(solid), "{thread}");
+            let set: Vec<_> = f.set_bounds.into_values().collect();
+            assert_eq!(set, [([-6.0, -6.0, 0.0], [6.0, 6.0, 128.0])], "{thread}");
         }
     }
 

@@ -3099,9 +3099,9 @@ the same:
     selects the idle for a linked player under 1.5's and UO's rules
     (VERIFIED, replay).
   - The clip brush bounces are included, and hull yaw, turret yaw, sway
-    bytes and track clock match bit for bit, but for one snapshot of the tank
-    drive (30350): retail's hull yaw 66.00037, ours 65.99487 on the wire. The
-    step alone read 66.00037 there too.
+    bytes and track clock match bit for bit. Trap: the link's snap of a yaw
+    beside a whole degree stays off the wire (cod11-movers.md 12.2): sent, it
+    puts snapshot 30350 of the tank drive a 65536th low.
   - Trap: a step anchored on each snapshot's wire pose needs the vertical
     velocity, the sway's velocities and a hit's lockout and bounce, which the
     wire does not carry; rebuilt off the snapshots' displacement they break

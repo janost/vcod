@@ -512,7 +512,7 @@ impl Server {
     }
 
     /// `SV_CreateBaseline` (map-cycle doc, section 3 step 21): every entity
-    /// linked after the load, the `SVF_NOCLIENT` ones included (3.3).
+    /// linked after the load, the `SVF_NOCLIENT` ones and the live temp entities included (3.3).
     pub(super) fn rebuild_baselines(&mut self) {
         let proto = self.game.proto;
         let mut baselines: HashMap<u32, msg::EntityState> = self
@@ -521,7 +521,10 @@ impl Server {
             .script
             .as_mut()
             .map_or_else(HashMap::new, |rt| {
-                rt.baseline_entities(proto).into_iter().collect()
+                let mut all: HashMap<_, _> = rt.baseline_entities(proto).into_iter().collect();
+                let temps = rt.temp_entities();
+                all.extend(temps.map(|(n, te)| (n, super::temp_entity::build(te, n, proto))));
+                all
             });
         for es in baselines.values_mut() {
             crate::game::wire::entity_to_protocol(proto, es);
@@ -653,10 +656,10 @@ mod tests {
         }
     }
 
-    /// Its `origin` comes before `angles` in the lump: in that order the yaw
-    /// stays unsnapped and goes out as a sent 0 (object-model doc 7).
+    /// Entity 414's `origin` comes before `angles` in the lump: in that order the yaw stays
+    /// unsnapped and goes out as a sent 0 (object-model doc 7).
     #[test]
-    fn uo_cassinos_auto9_baseline_matches_retail() {
+    fn uo_cassinos_baselines_match_retail() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
             return;
         };
@@ -687,7 +690,34 @@ mod tests {
             msg::write_delta_entity(&mut w, p, &null, Some(e));
             w.finish(&huff)
         };
-        assert_eq!(wire(&sv.game.baselines[&414]), wire(&retail[&414]));
+        let off: Vec<_> = (retail.iter())
+            .filter(|(n, e)| sv.game.baselines.get(n).map(wire) != Some(wire(e)))
+            .map(|(n, e)| {
+                (
+                    n,
+                    sv.game.baselines.get(n).map(|o| (o.origin(p), o.angles(p))),
+                    e.origin(p),
+                    e.angles(p),
+                )
+            })
+            .collect();
+        assert!(off.is_empty(), "{off:?}");
+    }
+
+    /// UO's mp_bocage baselines the smoke its `loopfx` thread played in the settle frames.
+    #[test]
+    fn a_live_effect_is_baselined() {
+        const FX: &str = r#"
+            main() { thread smoke(); }
+            smoke() { wait 0.05; playfx(2, (174, 6973, 21)); }"#;
+        let mut sv = Server::new(cfg(), Instant::now());
+        install_script(&mut sv, crate::game::script::ScriptRuntime::for_test(FX));
+        sv.settle_frames();
+        sv.rebuild_baselines();
+        let at: Vec<_> = (sv.game.baselines.values())
+            .map(|e| e.origin(sv.game.proto))
+            .collect();
+        assert_eq!(at, [[174.0, 6973.0, 21.0]]);
     }
 
     /// Map-cycle doc 4.8.1: the load `srand`s it with the level seed.

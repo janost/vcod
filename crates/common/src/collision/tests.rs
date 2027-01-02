@@ -368,6 +368,8 @@ fn model_triangles_clip_a_shot() {
     assert!(matches!(t.hit, Some(Prim::Model(_))), "{t:?}");
     // From behind, the same wall is open.
     assert_eq!(world.shot_trace(end, start).fraction, 1.0);
+    let item = world.item_trace(start, end, -Vec3::ONE, Vec3::ONE, 0x411);
+    assert_eq!(item.fraction, 1.0, "an item passes it: {item:?}");
     // A segment past the triangle's edge misses by more than the epsilon.
     let over = world.shot_trace(start + Vec3::Z * 50.2, end + Vec3::Z * 50.2);
     assert_eq!(over.fraction, 1.0, "{over:?}");
