@@ -43,20 +43,10 @@ const STOPGO_CLIENT_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client
 /// The player's origin, to `logPrint`'s hundredth.
 const ORIGIN_TOL: f32 = 0.02;
 
-/// Units of a bone's origin and degrees of its turn off retail's, on a body
-/// whose legs clip has played alone for a while: rate and phase both. Ours
-/// reads 0.01 and 0.09 at worst on 1.1.
-const STEADY_TOL: f32 = 0.05;
-const STEADY_TURN: f32 = 0.2;
-
-/// The same within [`BLEND_MS`] of a legs change, while the old clip blends
-/// out: ours reads 0.01 and 0.08 at worst on 1.1, the clips summed as the
-/// engine sums them.
-const BLEND_TOL: f32 = 0.05;
-const BLEND_TURN: f32 = 0.3;
-
-/// The longest blend the setter gives (cod11-movers.md 15).
-const BLEND_MS: i32 = 250;
+/// Units of a bone's origin and degrees of its turn off retail's, blends and the torso clips'
+/// blend-outs included: ours reads 0.01 and 0.09 at worst.
+const BONE_TOL: f32 = 0.05;
+const BONE_TURN: f32 = 0.2;
 
 /// The level time retail's spawn set the idle, untouched until the run: the
 /// bones fit it to 0.11 degrees, and the client's netchan sequence (389 at
@@ -107,13 +97,15 @@ fn join_frames(idle_ms: i32, proto: &Cod1Wire) -> u32 {
 }
 
 /// One frame of the bone log: the player's origin, then each bone's origin
-/// and angles (l foot, r foot, hand, head).
+/// and angles.
 #[derive(Clone, Debug, Default)]
 struct Frame {
     origin: [f32; 3],
     bones: Vec<([f32; 3], [f32; 3])>,
 }
 
+/// `probe_legs` writes `f` (origin, feet) and `h` (hand, head) lines; the torso probes write
+/// `o` (origin) and a `b` per tag of [`TORSO_TAGS`].
 fn frames<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, Frame> {
     let mut out: BTreeMap<i32, Frame> = BTreeMap::new();
     for line in lines.filter(|l| !l.starts_with('#')) {
@@ -132,27 +124,6 @@ fn frames<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, Frame> {
                 f.bones.splice(0..0, [(v[1], v[2]), (v[3], v[4])]);
             }
             "h" => f.bones.extend([(v[0], v[1]), (v[2], v[3])]),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// The torso log's frames: the player's origin, then the fourteen tags in
-/// `probe_torso.gsc`'s order.
-fn torso_frames<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, Frame> {
-    let mut out: BTreeMap<i32, Frame> = BTreeMap::new();
-    for line in lines.filter(|l| !l.starts_with('#')) {
-        let Some(rest) = line.find("PROBE ").map(|i| &line[i + 6..]) else {
-            continue;
-        };
-        let t: Vec<&str> = rest.split_whitespace().collect();
-        let (Some(kind), Some(time)) = (t.first(), t.get(1).and_then(|s| s.parse().ok())) else {
-            continue;
-        };
-        let v = common::vectors(rest);
-        let f = out.entry(time).or_default();
-        match *kind {
             "o" => f.origin = v[0],
             "b" => f.bones.push((v[0], v[1])),
             _ => {}
@@ -161,7 +132,7 @@ fn torso_frames<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, Frame
     out
 }
 
-/// The torso log's tags, by index.
+/// The torso log's tags, in `probe_torso.gsc`'s order.
 const TORSO_TAGS: [&str; 14] = [
     "pelvis",
     "spine",
@@ -267,31 +238,10 @@ struct Ours {
     legs_timer: BTreeMap<i32, i32>,
 }
 
-fn ours() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        run_ours(
-            vcod_common::testing::game_fs_11()?,
-            "probe_legs",
-            LEGS_GSC,
-            CLIENT,
-            RETAIL_IDLE_MS,
-            None,
-            &[],
-        )
-    })
-    .as_ref()
-}
-
 /// Ours over a 1.5 or UO walk, on `fs`, spawned on the spawn point at
 /// `spawn` (x, y), where retail's probe sat until the placement, with its
 /// idle set when retail's was ([`retail_idle_ms`] off `spawn_msg`).
-fn ours_walk(
-    fs: vcod_common::pk3::Pk3Fs,
-    client: &str,
-    spawn: [f32; 2],
-    spawn_msg: i32,
-) -> Option<Ours> {
+fn ours_walk(fs: vcod_common::pk3::Pk3Fs, client: &str, spawn: [f32; 2], spawn_msg: i32) -> Ours {
     ours_placed(fs, client, ("probe_legs", LEGS_GSC), spawn, spawn_msg, &[])
 }
 
@@ -306,7 +256,7 @@ fn ours_placed(
     spawn: [f32; 2],
     spawn_msg: i32,
     cvars: &[(&str, &str)],
-) -> Option<Ours> {
+) -> Ours {
     let idle_ms = retail_idle_ms(&walk(&std::fs::read_to_string(client).unwrap()), spawn_msg);
     let (origin, angles) = common::spawn_points(&fs, MAP)
         .into_iter()
@@ -346,22 +296,6 @@ fn placed_spawn(fs: &vcod_common::pk3::Pk3Fs, xy: [f32; 2]) -> Option<[f32; 3]> 
     })
 }
 
-fn ours_torso() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| {
-        run_ours(
-            vcod_common::testing::game_fs_11()?,
-            "probe_torso",
-            TORSO_GSC,
-            TORSO_CLIENT,
-            TORSO_IDLE_MS,
-            None,
-            &[],
-        )
-    })
-    .as_ref()
-}
-
 /// Ours under `gametype` with `cvars` set, replaying the client half at
 /// `client`.
 fn run_ours(
@@ -372,7 +306,7 @@ fn run_ours(
     idle_ms: i32,
     spawn: Option<([f32; 3], [f32; 3])>,
     cvars: &[(&str, &str)],
-) -> Option<Ours> {
+) -> Ours {
     let proto = vcod_server::server::install_protocol(&fs);
     let mut walk = walk(&std::fs::read_to_string(client).unwrap());
     let first = walk.snaps.first().expect("a snapshot");
@@ -490,11 +424,11 @@ fn run_ours(
             legs_timer.insert(s.server_time.raw(), s.ps.field_i32(p, "legsTimer"));
         }
     }
-    Some(Ours {
+    Ours {
         log: sv.script_log().to_vec(),
         legs,
         legs_timer,
-    })
+    }
 }
 
 /// The largest component difference.
@@ -502,12 +436,12 @@ fn off(r: [f32; 3], o: [f32; 3]) -> f32 {
     (0..3).map(|i| (r[i] - o[i]).abs()).fold(0.0, f32::max)
 }
 
-/// The bones of `o` past `tol` or `turn_tol` off `r`'s, each on its line.
-fn bones_off(r: &Frame, o: &Frame, tol: f32, turn_tol: f32) -> String {
+/// The bones of `o` off `r`'s, each on its line.
+fn bones_off(r: &Frame, o: &Frame) -> String {
     let mut out = String::new();
     for (k, (rb, ob)) in r.bones.iter().zip(&o.bones).enumerate() {
         let (d, a) = (off(rb.0, ob.0), turn(rb.1, ob.1));
-        if d > tol || a > turn_tol {
+        if d > BONE_TOL || a > BONE_TURN {
             out += &format!("\n  bone {k} off {d:.2}, turned {a:.2}: retail {rb:?} ours {ob:?}");
         }
     }
@@ -528,10 +462,19 @@ fn turn(r: [f32; 3], o: [f32; 3]) -> f32 {
 
 #[test]
 fn a_walking_body_is_posed_like_retail() {
-    let Some(run) = ours() else {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
     };
-    check_walk(run, SERVER, CLIENT);
+    let run = run_ours(
+        fs,
+        "probe_legs",
+        LEGS_GSC,
+        CLIENT,
+        RETAIL_IDLE_MS,
+        None,
+        &[],
+    );
+    check_pose(&run, SERVER, CLIENT, 4, 400);
 }
 
 /// The run out of the settle idle starts at 1.5's spread phase (cod11-movers.md
@@ -541,8 +484,8 @@ fn a_walking_body_is_posed_like_retail_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
         return;
     };
-    let run = ours_walk(fs, CLIENT_15, SPAWN_15, SPAWN_MSG).unwrap();
-    check_walk(&run, SERVER_15, CLIENT_15);
+    let run = ours_walk(fs, CLIENT_15, SPAWN_15, SPAWN_MSG);
+    check_pose(&run, SERVER_15, CLIENT_15, 4, 400);
 }
 
 /// The UO walk (`-legs-uo.txt`), as [`a_walking_body_is_posed_like_retail_on_15`].
@@ -551,8 +494,8 @@ fn a_walking_body_is_posed_like_retail_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
         return;
     };
-    let run = ours_walk(fs, CLIENT_UO, SPAWN_UO, SPAWN_MSG).unwrap();
-    check_walk(&run, SERVER_UO, CLIENT_UO);
+    let run = ours_walk(fs, CLIENT_UO, SPAWN_UO, SPAWN_MSG);
+    check_pose(&run, SERVER_UO, CLIENT_UO, 4, 400);
 }
 
 /// The spawn's idle is set on a snapshot the capture shows, so the settle has
@@ -578,7 +521,7 @@ fn a_body_settling_from_a_logged_spawn_is_posed_like_retail_on_uo() {
             spawn,
             SPAWN_MSG,
         );
-        check_walk(&run.unwrap(), server, client);
+        check_pose(&run, server, client, 4, 400);
     }
 }
 
@@ -591,27 +534,20 @@ fn check_stop_and_go(
     spawn: [f32; 2],
     spawn_msg: i32,
 ) {
-    let run = ours_walk(fs(), client, spawn, spawn_msg).unwrap();
-    let (compared, bad) = walk_rows(&run, server, client);
-    assert!(compared > 300, "only {compared} frames compared");
-    assert!(
-        bad.is_empty(),
-        "{} rows differ:\n{}",
-        bad.len(),
-        bad.join("\n")
-    );
+    let run = ours_walk(fs(), client, spawn, spawn_msg);
+    check_pose(&run, server, client, 4, 300);
     // The setter without cod11-combat.md 3.1's "The setter on a weighted node":
     // rows after the settle, and only those, must part from retail's.
     vcod_common::animclock::restart_weighted_nodes(true);
     let old = ours_walk(fs(), client, spawn, spawn_msg);
     vcod_common::animclock::restart_weighted_nodes(false);
-    let (_, old_bad) = walk_rows(&old.unwrap(), server, client);
+    let (_, old_bad) = pose_rows(&old, server, client, 4);
     let goes = old_bad
         .iter()
         .filter(|r| {
             STOPGO_TAKEN_BACK
                 .iter()
-                .any(|s| r.contains(&format!(" {s}")))
+                .any(|s| r.contains(&format!(" {s}:\n")))
         })
         .count();
     assert!(goes > 0, "the old setter matches retail's stop and go");
@@ -648,85 +584,6 @@ fn a_body_stopping_and_going_is_posed_like_retail_on_uo() {
         STOPGO_SPAWN_UO,
         STOPGO_SPAWN_MSG_UO,
     );
-}
-
-/// The anim selection and the four bones of `run` against the retail walk
-/// at `server` and `client`.
-fn check_walk(run: &Ours, server: &str, client: &str) {
-    let (compared, bad) = walk_rows(run, server, client);
-    assert!(compared > 400, "only {compared} frames compared");
-    assert!(
-        bad.is_empty(),
-        "{} rows differ:\n{}",
-        bad.len(),
-        bad.join("\n")
-    );
-}
-
-/// [`check_walk`]'s compared frames and the rows that differ.
-fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
-    let retail = frames(std::fs::read_to_string(server).unwrap().lines());
-    let ours = frames(run.log.iter().map(String::as_str));
-    let walk = walk(&std::fs::read_to_string(client).unwrap());
-    let step: BTreeMap<i32, &str> = walk.snaps.iter().map(|s| (s.t, s.step.as_str())).collect();
-    let mut bad = Vec::new();
-    // The anim selection first: the same index and movementDir on the same
-    // frame, so a bone row that differs is the pose's doing.
-    for s in &walk.snaps {
-        let (t, l, dir) = (s.t, s.legs, s.dir);
-        let o = run.legs.get(&t).map(|o| (o.0, o.1));
-        if o.is_some_and(|o| o.0 & 511 != l & 511 || o.1 != dir) {
-            bad.push(format!(
-                "{t} legsAnim, movementDir: retail {l} {dir} ours {o:?}"
-            ));
-        }
-    }
-    // The end frames that changed the legs anim, toggle included.
-    let changes: std::collections::BTreeSet<i32> = walk
-        .snaps
-        .windows(2)
-        .filter(|w| w[0].legs != w[1].legs)
-        .map(|w| w[1].t)
-        .collect();
-    let mut compared = 0;
-    for (t, r) in &retail {
-        // The placement frame poses nothing yet: the links are made after it.
-        let Some(o) = ours.get(t).filter(|_| r.bones.len() == 4) else {
-            continue;
-        };
-        compared += 1;
-        let label = step
-            .range(..=*t)
-            .next_back()
-            .map_or("?", |(_, s)| *s)
-            .to_string();
-        if off(r.origin, o.origin) > ORIGIN_TOL {
-            bad.push(format!(
-                "{t} {label} origin: retail {:?} ours {:?}",
-                r.origin, o.origin
-            ));
-        }
-        // The row logs the pose the frame before it took (movers doc 15),
-        // and a blend counts from the end frame that set the clip.
-        let posed = t - FRAME_MS as i32;
-        let blending = changes
-            .range(..=posed)
-            .next_back()
-            .is_some_and(|c| posed - c < BLEND_MS);
-        let (tol, turn_tol) = if blending {
-            (BLEND_TOL, BLEND_TURN)
-        } else {
-            (STEADY_TOL, STEADY_TURN)
-        };
-        let bones = bones_off(r, o, tol, turn_tol);
-        if !bones.is_empty() {
-            bad.push(format!(
-                "{t} {label}{}:{bones}",
-                if blending { " (blending)" } else { "" }
-            ));
-        }
-    }
-    (compared, bad)
 }
 
 /// The cgame's copy of the clock (`cgame_mp_x86.dll` 0x30003be0) on retail's snapshots,
@@ -875,47 +732,17 @@ fn a_drawn_body_off_the_arrivals_stays_within_a_frame_of_clip() {
     assert!(worst.0 < 3.0, "feet {worst:?} off the end frame's");
 }
 
-/// A bone's origin and turn off retail's, blends and the torso clips'
-/// blend-outs included: ours reads 0.01 and 0.09 at worst.
-const TORSO_TOL: f32 = 0.05;
-const TORSO_TURN: f32 = 0.2;
-
 const TORSO_GSC: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_torso.gsc");
 const BOTH_GSC: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_both.gsc");
 
-/// The anim selection on 1.5b or UO, snapshot by snapshot: legs, movement
-/// direction and torso without their toggle bits, and `legsTimer` where logged.
-/// Returns how many of retail's snapshots ours sent.
+/// The anim selection alone, on 1.5b or UO. Returns how many of retail's snapshots ours sent.
 fn check_torso_selection(fs: vcod_common::pk3::Pk3Fs, client: &str) -> usize {
     let walk = walk(&std::fs::read_to_string(client).unwrap());
     let idle_ms = retail_idle_ms(&walk, SPAWN_MSG);
-    let run = run_ours(fs, "probe_torso", TORSO_GSC, client, idle_ms, None, &[]).unwrap();
-    let mut bad = Vec::new();
-    let mut compared = 0;
-    for s in &walk.snaps {
-        let r = (s.legs, s.dir, s.torso);
-        let Some(o) = run.legs.get(&s.t) else {
-            continue;
-        };
-        compared += 1;
-        if o.0 & 511 != r.0 & 511 || o.1 != r.1 || o.2 & 511 != r.2 & 511 {
-            bad.push(format!(
-                "{} {} legs, dir, torso: retail {r:?} ours {o:?}",
-                s.t, s.step
-            ));
-        }
-        let o = run.legs_timer.get(&s.t);
-        if let Some(r) = s.legs_timer
-            && o.is_some_and(|o| *o != r)
-        {
-            bad.push(format!(
-                "{} {} legsTimer: retail {r} ours {o:?}",
-                s.t, s.step
-            ));
-        }
-    }
+    let run = run_ours(fs, "probe_torso", TORSO_GSC, client, idle_ms, None, &[]);
+    let (compared, bad) = selection_rows(&run, &walk);
     assert!(
         bad.is_empty(),
         "{} of {compared}:\n{}",
@@ -947,10 +774,19 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_uo() {
 /// Fourteen bones from the pelvis to the weapon tag (cod11-movers.md 15.7.5).
 #[test]
 fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
-    let Some(run) = ours_torso() else {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
     };
-    check_torso_pose(run, TORSO_SERVER, TORSO_CLIENT, 500);
+    let run = run_ours(
+        fs,
+        "probe_torso",
+        TORSO_GSC,
+        TORSO_CLIENT,
+        TORSO_IDLE_MS,
+        None,
+        &[],
+    );
+    check_pose(&run, TORSO_SERVER, TORSO_CLIENT, TORSO_TAGS.len(), 500);
 }
 
 /// A 1.1d take whose join is logged, `mp_carentan-dm-<take>.txt` with
@@ -967,8 +803,8 @@ fn run_probe_both_take(take: &str, cvars: &[(&str, &str)]) -> Option<(Ours, Stri
     let server = format!("tests/fixtures/movers/mp_carentan-dm-{take}.txt");
     let client = format!("tests/fixtures/movers/mp_carentan-dm-legs-client-{take}.txt");
     let idle_ms = retail_idle_ms(&walk(&std::fs::read_to_string(&client).unwrap()), SPAWN_MSG);
-    let run = run_ours(fs, "probe_both", BOTH_GSC, &client, idle_ms, None, cvars).unwrap();
-    check_torso_pose(&run, &server, &client, 400);
+    let run = run_ours(fs, "probe_both", BOTH_GSC, &client, idle_ms, None, cvars);
+    check_pose(&run, &server, &client, TORSO_TAGS.len(), 400);
     Some((run, server))
 }
 
@@ -1026,9 +862,8 @@ fn run_placed_both_take(
         spawn,
         SPAWN_MSG,
         cvars,
-    )
-    .unwrap();
-    check_torso_pose(&run, &server, &client, 400);
+    );
+    check_pose(&run, &server, &client, TORSO_TAGS.len(), 400);
     (run, server)
 }
 
@@ -1107,18 +942,18 @@ fn check_drops(run: &Ours, server: &str) {
     );
 }
 
-/// The anim selection on every snapshot of `client` and the fourteen tags
-/// of `server` on every frame, at least `frames` of them, against ours' run.
-fn check_torso_pose(run: &Ours, server: &str, client: &str, frames: usize) {
-    let retail = torso_frames(std::fs::read_to_string(server).unwrap().lines());
-    let ours = torso_frames(run.log.iter().map(String::as_str));
-    let walk = walk(&std::fs::read_to_string(client).unwrap());
-    let step: BTreeMap<i32, &str> = walk.snaps.iter().map(|s| (s.t, s.step.as_str())).collect();
+/// `walk`'s snapshots ours sent, and the rows that differ: legs, movement direction and torso
+/// without their toggle bits, and `legsTimer` where logged.
+fn selection_rows(run: &Ours, walk: &Walk) -> (usize, Vec<String>) {
     let mut bad = Vec::new();
+    let mut compared = 0;
     for s in &walk.snaps {
         let r = (s.legs, s.dir, s.torso);
-        let o = run.legs.get(&s.t);
-        if o.is_some_and(|o| o.0 & 511 != r.0 & 511 || o.1 != r.1 || o.2 & 511 != r.2 & 511) {
+        let Some(o) = run.legs.get(&s.t) else {
+            continue;
+        };
+        compared += 1;
+        if o.0 & 511 != r.0 & 511 || o.1 != r.1 || o.2 & 511 != r.2 & 511 {
             bad.push(format!(
                 "{} {} legs, dir, torso: retail {r:?} ours {o:?}",
                 s.t, s.step
@@ -1134,46 +969,42 @@ fn check_torso_pose(run: &Ours, server: &str, client: &str, frames: usize) {
             ));
         }
     }
-    let changes: std::collections::BTreeSet<i32> = walk
-        .snaps
-        .windows(2)
-        .filter(|w| w[0].legs != w[1].legs || w[0].torso != w[1].torso)
-        .map(|w| w[1].t)
-        .collect();
+    (compared, bad)
+}
+
+/// [`selection_rows`] of `client`, then every frame of `server` with `bones` bones against ours'
+/// log. Returns the frames compared and the rows that differ.
+fn pose_rows(run: &Ours, server: &str, client: &str, bones: usize) -> (usize, Vec<String>) {
+    let retail = frames(std::fs::read_to_string(server).unwrap().lines());
+    let ours = frames(run.log.iter().map(String::as_str));
+    let walk = walk(&std::fs::read_to_string(client).unwrap());
+    let step: BTreeMap<i32, &str> = walk.snaps.iter().map(|s| (s.t, s.step.as_str())).collect();
+    // The selection first, so a bone row that differs is the pose's doing.
+    let (_, mut bad) = selection_rows(run, &walk);
     let mut compared = 0;
     for (t, r) in &retail {
-        let Some(o) = ours.get(t).filter(|_| r.bones.len() == TORSO_TAGS.len()) else {
+        let Some(o) = ours.get(t).filter(|_| r.bones.len() == bones) else {
             continue;
         };
-        // The placement frame poses nothing yet.
-        if *t == walk.snaps[0].t {
-            continue;
-        }
         compared += 1;
-        let label = step
-            .range(..=*t)
-            .next_back()
-            .map_or("?", |(_, s)| *s)
-            .to_string();
+        let label = step.range(..=*t).next_back().map_or("?", |(_, s)| *s);
         if off(r.origin, o.origin) > ORIGIN_TOL {
             bad.push(format!(
                 "{t} {label} origin: retail {:?} ours {:?}",
                 r.origin, o.origin
             ));
         }
-        let posed = t - FRAME_MS as i32;
-        let blending = changes
-            .range(..=posed)
-            .next_back()
-            .is_some_and(|c| posed - c < BLEND_MS);
-        let bones = bones_off(r, o, TORSO_TOL, TORSO_TURN);
+        let bones = bones_off(r, o);
         if !bones.is_empty() {
-            bad.push(format!(
-                "{t} {label}{}:{bones}",
-                if blending { " (blending)" } else { "" }
-            ));
+            bad.push(format!("{t} {label}:{bones}"));
         }
     }
+    (compared, bad)
+}
+
+/// [`pose_rows`] with nothing off, over more than `frames` frames.
+fn check_pose(run: &Ours, server: &str, client: &str, bones: usize, frames: usize) {
+    let (compared, bad) = pose_rows(run, server, client, bones);
     assert!(compared > frames, "only {compared} frames compared");
     assert!(
         bad.is_empty(),

@@ -826,7 +826,7 @@ entity method 1.1 lacks. The player method table is at 0x82ca0, 54 entries
 
 With those, a protocol 6 server on the 1.5 paks builds 1.5b's whole
 configstring table for mp_carentan dm, slot for slot, the referenced pak pair
-included (`crates/server/tests/configstrings_15_ab.rs` against
+included (`crates/server/tests/configstrings_ab.rs` against
 `gamestate-1.5.bin`, VERIFIED; runs when `COD_DIR` is a 1.5 install).
 
 ### 13.8 Chat
