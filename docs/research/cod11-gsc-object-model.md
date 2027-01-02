@@ -3115,6 +3115,18 @@ progress loop allows `distance(other.origin, self.origin) < 64`, and
 icon is created and destroyed with no `wait` between, never reaching a
 snapshot; a capture from 47 units out saw no icon.
 
+A record keeps its last move. `newHudElem` (1.1d 0x4b19b..0x4b250, 1.5b
+0x4890e..0x48a11, UO 0x5190e..0x51a05) and `reset()` (1.1d 0x4c8cf..0x4c9bf)
+write every field but `moveOverTime`'s four at +0x4c..+0x58 and, on UO, the two
+texture coordinates at +0x70 and +0x74. `HudElem_Free` clears the type word
+only (UO 0x51b13). So a new element starts with the move and the coordinates of
+the last element on its record, and the map's start clears them
+(`HudElem_DestroyAll`, 1.5b 0x48c1a). VERIFIED (the instructions). A UO
+server shows it: the respawn text, which `setText` fills,
+goes out with both coordinates at 1.0, a shader element's. VERIFIED (live). The
+client reads neither on a text, and a move that ended long ago moves nothing
+(INFERRED). vcod: `HudState::renewed`, for CoD1 only.
+
 ### 23.5 `useButtonPressed`, `isOnGround`, `isAlive`
 
 VERIFIED: `PlayerCmd_useButtonPressed` (0x44e70) answers
