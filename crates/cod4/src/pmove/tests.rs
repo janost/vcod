@@ -119,6 +119,12 @@ fn a_spectator_flies_level_whatever_its_pitch() {
     // The lean-right key rises.
     run(&mut ps, 5, button::LEAN_RIGHT, 0, WeaponMove::NONE);
     assert!(ps.origin.z > 100.0);
+    // A recording off retail's server: the attack key fires nothing in an empty hand.
+    run(&mut ps, 1, button::ATTACK, 0, WeaponMove::NONE);
+    assert_eq!(ps.e_flags & ef::FIRING, 0);
+    ps.pm_type = pm_type::NORMAL;
+    run(&mut ps, 1, button::ATTACK, 0, WeaponMove::NONE);
+    assert_ne!(ps.e_flags & ef::FIRING, 0);
 }
 
 #[test]
@@ -2764,7 +2770,7 @@ fn pmove_single_and_the_sprint_hold_their_pinned_traces() {
             heads.clone(),
             Rules::default(),
             RIFLE,
-            0x08bc99b4437c11bf,
+            0x680818678ce8bfbf,
         ),
         (
             "intermission",
