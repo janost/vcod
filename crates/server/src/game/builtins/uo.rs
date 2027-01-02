@@ -378,6 +378,16 @@ pub fn set_bounds(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
+/// Every script model's box a script set, by entity number (`WorldFrame::set_bounds`).
+pub fn bounds_set(host: &GameHost) -> std::collections::BTreeMap<u32, ([f32; 3], [f32; 3])> {
+    (host.ents.iter_inuse())
+        .filter_map(|(id, e)| Some((id.0, e.link?)))
+        .filter(|(_, l)| l.kind == crate::game::entity::LinkKind::ScriptModel)
+        .filter(|(_, l)| (l.mins, l.maxs) != ([0.0; 3], [0.0; 3]))
+        .map(|(n, l)| (n, (l.mins, l.maxs)))
+        .collect()
+}
+
 /// `setContents(int)` (0x696b9; 1.1d 0x5dcec), then the link; returns the old contents. On an
 /// entity with no link shape, a model never linked, the new ones stay unread and the old read 0.
 pub fn set_contents(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {

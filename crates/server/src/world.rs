@@ -133,17 +133,18 @@ pub fn link_in_view(
 }
 
 /// The clusters an entity's link box leaves it with, and that box
-/// (`r.absmin`, `r.absmax`).
+/// (`r.absmin`, `r.absmax`). `set` is the box `setBounds` gave it.
 pub fn entity_link(
     vis: &mapworld::Visibility,
     e: &EntityState,
+    set: Option<([f32; 3], [f32; 3])>,
     time: i32,
     p: &Cod1Wire,
 ) -> EntityLink {
     let (o, angles) = link_pose(e, time, p);
     let bmodel = (e.get(p, EsField::Solid) == vcod_common::net::flags::SOLID_BMODEL)
         .then(|| e.get(p, EsField::Index) as usize);
-    let own = crate::game::wire::link_box(e.get(p, EsField::EType));
+    let own = set.unwrap_or_else(|| crate::game::wire::link_box(e.get(p, EsField::EType)));
     link_at(vis, o, angles, bmodel, own)
 }
 
@@ -337,7 +338,7 @@ mod tests {
         time: i32,
         p: &Cod1Wire,
     ) -> bool {
-        vis.link_visible(from, &entity_link(vis, e, time, p).0)
+        vis.link_visible(from, &entity_link(vis, e, None, time, p).0)
     }
 
     /// The one a fresh read of the map builds.

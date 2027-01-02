@@ -65,6 +65,8 @@ pub struct WorldFrame {
     /// door keyed by `angles` sends them in `apos` before its first move
     /// turns it, and links unturned till then (movers doc 26.5).
     pub links: BTreeMap<u32, ([f32; 3], [f32; 3])>,
+    /// The boxes UO's `setBounds` gave script models, about their origins.
+    pub set_bounds: BTreeMap<u32, ([f32; 3], [f32; 3])>,
 }
 
 /// One entity's half of the snapshot cull, the same for every viewer.
@@ -90,7 +92,10 @@ impl WorldFrame {
         let link = |e: &msg::EntityState| match vis {
             Some(vis) => Cull::Link(match self.links.get(&e.number) {
                 Some(&(lo, hi)) => (vis.link_clusters(lo, hi), lo, hi),
-                None => crate::world::entity_link(vis, e, self.time, p),
+                None => {
+                    let set = self.set_bounds.get(&e.number).copied();
+                    crate::world::entity_link(vis, e, set, self.time, p)
+                }
             }),
             None => Cull::Sent,
         };
@@ -528,12 +533,16 @@ mod tests {
         // A door whose state stands in one half and whose link in the other.
         put(at(70, 100.0, 4));
         put(at(71, -100.0, 0));
+        // A script model whose `setBounds` box reaches into the other half.
+        put(at(73, 100.0, 8));
         // `ET_SOUND_BLEND_V22` over [`crate::game::wire::ET_RAW`], in the
         // half its vehicle is not in.
         let blend = vcod_common::net::flags::ET_SOUND_BLEND_V22 | crate::game::wire::ET_RAW;
         let mut e = at(72, 100.0, blend);
         e.set(&UO, EsField::OtherEntityNum, 71);
         put(e);
+        w.set_bounds
+            .insert(73, ([-150.0, -10.0, 0.0], [10.0, 10.0, 10.0]));
         w.links
             .insert(70, ([-110.0, -10.0, -10.0], [-90.0, 10.0, 10.0]));
         w.temps
@@ -549,11 +558,11 @@ mod tests {
             assert_eq!(got, alone);
             got.keys().copied().collect::<Vec<_>>()
         };
-        assert_eq!(list(1, 100.0), [900, 901]);
-        assert_eq!(list(2, 100.0), [1, 901]);
-        assert_eq!(list(2, -100.0), [70, 71, 72, 901]);
-        assert_eq!(list(3, -100.0), [2, 70, 71, 72, 901]);
-        assert_eq!(list(3, 100.0), [1, 900, 901]);
+        assert_eq!(list(1, 100.0), [73, 900, 901]);
+        assert_eq!(list(2, 100.0), [1, 73, 901]);
+        assert_eq!(list(2, -100.0), [70, 71, 72, 73, 901]);
+        assert_eq!(list(3, -100.0), [2, 70, 71, 72, 73, 901]);
+        assert_eq!(list(3, 100.0), [1, 73, 900, 901]);
     }
 
     #[test]

@@ -4565,7 +4565,8 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
 
 #### 22.4.1 The trees a vehicle knocks over
 
-- `_treefall_gmi.gsc` (mp_berlin, mp_foy, mp_kursk, mp_ponyri) gives each
+- `_treefall_gmi.gsc` (mp_berlin, mp_cassino, mp_foy, mp_kursk, mp_peaks,
+  mp_ponyri, mp_streets) gives each
   `script_model` with spawnflag 1 `setBounds((-6, -6, 0), (6, 6, 128))` and
   `setContents(1)` a second into the level, waits for its `trigger`, lets it
   fall about a `script_origin` and sets contents 0 (VERIFIED, the script).
@@ -4581,6 +4582,11 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   recording), and 0 once it fell (VERIFIED, the same). UO's cgame clips an
   entity without `eFlags` 0x10 as that box in its prediction (0x300350d0;
   INFERRED (decompile)).
+- **Who is sent it.** The link takes its clusters off the box `setBounds` gave.
+  VERIFIED, retail UO against vcod with the model's point, a spectator at the
+  same spots of mp_cassino: entity 424, the lamp post at (-178, -485, 0), is in
+  26 more of retail's views, and eight other posts in the one from (136, 560,
+  0.125). vcod: `WorldFrame::set_bounds`.
 - **Who fells it.** VERIFIED, live, the same run: a Horch that meets a tree
   420 ahead stands at y 1839.61 with the tree at roll 39.2 after 2 s, 1729.64
   at 84.8 after 2.5 s and 1288.84 after 3.5 s, vcod's the same digits. A
