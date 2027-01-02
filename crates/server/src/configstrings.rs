@@ -22,11 +22,7 @@ pub const STATIC: &[(usize, &str)] = &[
 ];
 
 /// [`STATIC`] at UO's slots (coduo-diff.md 7): the start time and the winner one slot up.
-pub const STATIC_V22: &[(usize, &str)] = &[
-    (2, "cod"),
-    (14, "0"),
-    (21, "\\winner\\0"),
-];
+pub const STATIC_V22: &[(usize, &str)] = &[(2, "cod"), (14, "0"), (21, "\\winner\\0")];
 
 /// The static table a server speaking `p` starts from.
 pub fn static_table(p: &Cod1Wire) -> &'static [(usize, &'static str)] {

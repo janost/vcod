@@ -1609,6 +1609,14 @@ so the `panzerfaust_mp` bit comes from live entities (`cod11-items.md` section
 VERIFIED (the instructions): `BG_FillInWeaponItems` (0x35e74) copies each
 weapon's `radiantName` (`def+0x184`) into its `bg_itemlist` row's classname.
 
+An empty classname is a match like any other. VERIFIED (the instructions):
+`G_CallSpawn` (1.1d 0x6163c, 1.5b 0x658d9, UO 0x71a7e) and `G_CallSpawnEntity`
+(1.5b 0x659f3) compare it with `strcmp` from item 1 on, and only a missing key
+is refused. So a block with `"classname" ""` places the first weapon whose file
+has no `radiantName`, `bar_slow_mp` (item 2) on a stock 1.1 or 1.5. One
+third-party 1.1 map has such a block, and retail registers that weapon's models
+there. VERIFIED (live). vcod: `GameHost::item_of_class`.
+
 `misc_mg42` and `misc_turret` (section 8) reach `RegisterItem` by a second
 path: their `SP_` function is `SP_turret` (0x533b0). VERIFIED, addresses and
 relocations: `SP_turret`'s body calls `G_SpawnString` (0x533c8 relocation)
