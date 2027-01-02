@@ -265,8 +265,8 @@ mod tests {
         let path = tmp.path().join("main/games_mp.log");
         std::fs::create_dir(tmp.path().join("main")).unwrap();
         std::os::unix::fs::symlink("/dev/full", &path).unwrap();
-        let mut log = GameLog::open(tmp.path(), "", "games_mp.log", true).unwrap();
-        log.print(0, "x\n");
+        let log = GameLog::open(tmp.path(), "", "games_mp.log", true).unwrap();
+        log.queue(b"x\n".to_vec(), true);
         log_writer::wait();
         let e = log.failed.1.try_recv().unwrap();
         assert_eq!(e.kind(), std::io::ErrorKind::StorageFull);
