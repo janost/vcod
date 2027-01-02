@@ -2507,6 +2507,10 @@ impl GameHost {
     /// The item row a spawned classname names, CoD2's `G_GetItemForClassname` (0x811a9ba): behind
     /// `weapon_` it takes any weapon the level has, and loads a new one while it starts.
     pub fn item_of_class(&mut self, classname: &str) -> Option<usize> {
+        // 1.7 compiles no item row in: `weapon_` is all it asks for (0x80c85f5).
+        if self.as_cod4().is_some() {
+            return None;
+        }
         let registered = self.profile.weapons == WeaponNumbering::Registered;
         match classname.strip_prefix("weapon_").filter(|_| registered) {
             Some(name) => self.weapon_index(name),

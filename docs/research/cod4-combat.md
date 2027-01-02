@@ -1303,7 +1303,10 @@ handler 0x11 and a think 100 ms on (0x809088c..0x80908ac), `FinishSpawningItem`
 (0x8090df6): with `spawnflags` 1 it hangs where it is; else it is swept 4096
 down, again from 15 lower when that starts solid, and freed with a print when
 that does too; its ground is what it met, its angles the surface's with 90 more
-roll. VERIFIED (the instructions). Every stock map's are `oldschool_pickup`s with
+roll. VERIFIED (the instructions). The map pass asks for an item behind
+`weapon_` alone (0x80c85f5..0x80c8603); an `item_health*` block matches none of
+the table and stays a plain entity (0x80c8609..0x80c8859). VERIFIED (the
+instructions). Every stock map's are `oldschool_pickup`s with
 `spawnflags` 3 (VERIFIED, the entity strings), which `_oldschool.gsc` deletes
 outside old school mode; in it the script does the rest: the start ammo, the
 effect, the wait, another `spawn`.
