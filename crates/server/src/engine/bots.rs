@@ -142,7 +142,7 @@ impl<G: BotGame> Engine<G> {
 /// Every reliable command sent to a bot's slot since it last read, read
 /// now: a bot's are never written to a message, so read is sent too, and
 /// `SV_AddServerCommand` squashes only commands not yet sent.
-pub(crate) fn read_reliable<F, X>(c: &mut Conn<F, X>) -> Vec<String> {
+pub(crate) fn read_reliable<G: ConnGame>(c: &mut Conn<G>) -> Vec<String> {
     let seq = c.link.netchan.reliable_sequence as i32;
     let mask = c.link.netchan.reliable.len() - 1;
     let texts = (c.link.reliable_ack + 1..=seq)

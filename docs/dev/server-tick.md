@@ -168,8 +168,9 @@ acks, frame and ping rings, pacing, fragments and timeout clock are its
   `push_console`, `take_outgoing`) is one `impl<G: GameModule> Engine<G>`.
 - CoD2's and CoD4's slots are one `engine::slot::Conn`, and what the two
   engines run alike between a datagram and the level (the netchan's
-  acceptance, the reliable ring, `transmit`'s pacing, `message_due`,
-  `next_fragment`, `flush_game_commands`) is one
+  acceptance, the client commands, downloads, moves, drops and timeouts,
+  the reliable ring, `transmit`'s pacing, `message_due`, `next_fragment`,
+  `flush_game_commands`) is one
   `impl<G: ConnGame> Engine<G>` (`engine/conn.rs`); a step that differs
   is a `ConnGame` hook.
 - The frame writers are the wire's (each wire's own `write_gamestate`;

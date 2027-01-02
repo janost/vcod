@@ -13,7 +13,7 @@ use vcod_common::net::codec::MsgWriter;
 use super::Cod4Game;
 use crate::engine::download::{DownloadFile, DownloadWire};
 
-pub use crate::engine::download::{DownloadCvars, Www};
+pub use crate::engine::download::DownloadCvars;
 
 /// One client's transfer (client +0x212a0 .. +0x21450).
 pub type Download = crate::engine::download::Download<Cod4Game>;
@@ -103,6 +103,7 @@ pub fn servable(home: &Home, fs_game: Option<&str>, name: &str) -> Option<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::download::Www;
     use vcod_common::net::codec::MsgReader;
 
     fn msgs(w: MsgWriter) -> Vec<DownloadMsg> {

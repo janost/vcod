@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::test_harness::{Probe, bare_joined};
 use super::*;
+use crate::engine::conn::ConnGame;
 
 /// [`bare_joined`]'s server and one probe.
 fn joined() -> (Cod4Server, Probe, Instant) {
@@ -194,6 +195,9 @@ fn cod4_flood_protect_counts_game_commands_in_the_window() {
     let (mut sv, _, _) = joined();
     let c = sv.core.clients[0].as_mut().unwrap();
     c.link.next_reliable_ms = 0;
+    let flood_ok = |c: &mut Client, protect, t, text| {
+        Cod4Game::flood_ok(c, protect, t, Cod4Game::flood_exempt(text, &[]))
+    };
     let mut got = Vec::new();
     for (t, text) in [
         (1000, "say a"),
@@ -209,14 +213,14 @@ fn cod4_flood_protect_counts_game_commands_in_the_window() {
         (2605, "say g"),
         (2606, "say h"),
     ] {
-        got.push((text, flood_check(c, 4, t, text)));
+        got.push((text, flood_ok(c, 4, t, text)));
     }
     let refused: Vec<&str> = got.iter().filter(|(_, ok)| !ok).map(|(t, _)| *t).collect();
     assert_eq!(refused, ["say e", "Score", "say f"]);
     assert_eq!(c.extra.flood_count, 2, "{got:?}");
-    assert!(flood_check(c, 0, 2607, "say i"), "sv_floodprotect 0");
+    assert!(flood_ok(c, 0, 2607, "say i"), "sv_floodprotect 0");
     c.state = State::Primed;
-    assert!(flood_check(c, 4, 2607, "say j"), "not in the world");
+    assert!(flood_ok(c, 4, 2607, "say j"), "not in the world");
 }
 
 /// One scoreboard for however many `score`s, and `sv_floodprotect` (4) lines a
@@ -234,7 +238,7 @@ fn a_cod4_command_flood_runs_a_command_a_frame() {
                 .link
                 .last_client_command
                 + 1;
-            assert!(sv.client_command(0, seq, text.as_bytes(), false));
+            assert!(sv.client_command(0, seq, text.to_string(), false));
         }
     };
     let built = crate::game::scoreboard::built;
@@ -353,7 +357,7 @@ fn a_cod4_spent_string_budget_stays_with_its_address() {
     let mr = |sv: &mut Cod4Server, text: &str| {
         let c = sv.core.clients[0].as_ref().unwrap();
         let (seq, sid) = (c.link.last_client_command + 1, sv.game.server_id);
-        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}").as_bytes(), false));
+        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}"), false));
         let level = sv.game.level.as_ref().unwrap();
         level.rt.interned_for_test(text)
     };
@@ -382,7 +386,7 @@ fn a_cod4_name_cannot_start_a_line_of_the_log() {
     let c = sv.core.clients[0].as_ref().unwrap();
     let seq = c.link.last_client_command + 1;
     let text = "userinfo \"\\name\\a\nK;0\r\u{1b}\\rate\\9000\"";
-    assert!(sv.client_command(0, seq, text.as_bytes(), false));
+    assert!(sv.client_command(0, seq, text.to_string(), false));
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
 }
