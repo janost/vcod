@@ -141,7 +141,8 @@ impl Cod4Server {
             .collect();
         drop(old);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
-        self.game.server_id = crate::engine::conn::restart_server_id(self.game.server_id);
+        self.game.server_id =
+            crate::engine::conn::restart_server_id(self.game.server_id as u8).into();
         let (map, gametype) = (self.game.cfg.map.clone(), self.game.cfg.gametype.clone());
         let seed = self.game_seed();
         self.game.cvars = cvars;

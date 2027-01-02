@@ -278,22 +278,22 @@ pub enum CommandSeq {
     Next,
 }
 
-/// `sv_serverid` after `SV_SpawnServer` (cod2_lnxded 0x8093520, cod4_lnxded
-/// 0x81748da): the high nibble steps, and steps again past a wrap to 0,
-/// the low nibble kept. VERIFIED (CoD4's first spawn's 16 live).
-pub fn spawn_server_id(id: i32) -> i32 {
-    let mut b = (id as u8).wrapping_add(0x10);
+/// `sv_serverid` after `SV_SpawnServer` (cod11-map-cycle.md 3, step 16; cod2_lnxded
+/// 0x8093520, cod4_lnxded 0x81748da): the high nibble steps, and steps again past a wrap
+/// to 0, the low nibble kept. VERIFIED (CoD4's first spawn's 16 live).
+pub fn spawn_server_id(id: u8) -> u8 {
+    let b = id.wrapping_add(0x10);
     if b & 0xf0 == 0 {
-        b = b.wrapping_add(0x10);
+        return b.wrapping_add(0x10);
     }
-    i32::from(b)
+    b
 }
 
-/// `sv_serverid` after a `fast_restart` (`SV_MapRestart`, cod2_lnxded
-/// 0x808be3e, cod4_lnxded 0x816c466): the low nibble steps, the high one
+/// `sv_serverid` after a restart in place (`SV_MapRestart`, cod11-map-cycle.md 4, step 5;
+/// cod2_lnxded 0x808be3e, cod4_lnxded 0x816c466): the low nibble steps, the high one
 /// kept. VERIFIED.
-pub fn restart_server_id(id: i32) -> i32 {
-    ((id + 1) & 0xf) + (id & 0xf0)
+pub fn restart_server_id(id: u8) -> u8 {
+    (id & 0xf0) | (id.wrapping_add(1) & 0xf)
 }
 
 /// A frame older than this many messages is not deltaed from

@@ -320,7 +320,7 @@ fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
         c.link
             .reads_under(sv.game.server_id as u8, sv.core.sv_time_ms)
     );
-    sv.game.server_id = crate::engine::conn::restart_server_id(sv.game.server_id);
+    sv.game.server_id = crate::engine::conn::restart_server_id(sv.game.server_id as u8).into();
     let pkt = cl.build_packets(&[]).unwrap().concat();
     sv.handle_packet(addr(), &pkt, later);
     let c = sv.core.clients[0].as_ref().unwrap();

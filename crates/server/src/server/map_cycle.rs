@@ -1,6 +1,7 @@
 //! `spawn_server`, `map_restart`, the settle frames and the baselines.
 
 use super::*;
+use crate::engine::conn;
 use vcod_common::net::configstring::{PIECE, configstring_commands};
 
 /// What `G_ShutdownGame(1)` and `G_InitGame` print on a restart ahead of
@@ -147,7 +148,7 @@ impl Server {
         self.load_world(world);
         // Steps 16, 7, 10 and 24: the table is rebuilt empty around the new
         // id's serverinfo and systeminfo.
-        self.game.server_id = console::next_map_id(self.game.server_id);
+        self.game.server_id = conn::spawn_server_id(self.game.server_id);
         self.core.configstrings = configstrings::static_configstrings(
             &self.game.cfg,
             self.game.server_id,
@@ -351,7 +352,7 @@ impl Server {
         self.game.module.weapon_changes.clear();
         self.game.snap_flag_server_bit ^= vcod_common::net::flags::SNAPFLAG_SERVERCOUNT;
         // Step 5: only the low nibble moves.
-        self.game.server_id = console::next_restart_id(self.game.server_id);
+        self.game.server_id = conn::restart_server_id(self.game.server_id);
         // A restart keeps the table, so the incoming level finds each name at its old index
         // (map-cycle doc 4.6). The static slots are rebuilt around the new id.
         for (i, s) in configstrings::static_configstrings(
@@ -771,7 +772,7 @@ mod tests {
         // No change yet: the plain restart path.
         sv.push_console("map_restart");
         sv.tick(now);
-        assert_eq!(sv.game.server_id, console::next_restart_id(before));
+        assert_eq!(sv.game.server_id, conn::restart_server_id(before));
 
         // The rotation's `gametype` token, then a restart: the level is
         // still running dm, so this escalates.
@@ -787,7 +788,7 @@ mod tests {
         );
         assert_eq!(
             sv.game.server_id,
-            console::next_map_id(id),
+            conn::spawn_server_id(id),
             "a gametype change did not escalate to a spawn"
         );
         assert_eq!(
@@ -843,7 +844,7 @@ mod tests {
             sv.push_console("g_gametype tdm");
             sv.push_console("map_restart");
             sv.tick(now);
-            assert_eq!(sv.game.server_id, console::next_restart_id(id), "{build}");
+            assert_eq!(sv.game.server_id, conn::restart_server_id(id), "{build}");
             let pending = if drops { "dm" } else { "tdm" };
             assert_eq!(sv.game.cfg.gametype, pending, "{build}");
 
@@ -852,9 +853,9 @@ mod tests {
             sv.push_console("map_restart");
             sv.tick(now);
             let want = if drops {
-                console::next_restart_id(id)
+                conn::restart_server_id(id)
             } else {
-                console::next_map_id(id)
+                conn::spawn_server_id(id)
             };
             assert_eq!(sv.game.server_id, want, "{build}: the plain restart");
             assert_eq!(
@@ -945,9 +946,9 @@ mod tests {
                 sv.push_console("map_restart");
                 sv.tick(Instant::now());
                 let want = if v15 && !persist {
-                    console::next_map_id(id)
+                    conn::spawn_server_id(id)
                 } else {
-                    console::next_restart_id(id)
+                    conn::restart_server_id(id)
                 };
                 assert_eq!(sv.game.server_id, want, "{build} persist {persist}");
                 assert!(!ran_dm(&sv), "{build} persist {persist}: dm ran again");
@@ -989,7 +990,7 @@ mod tests {
                 }
                 assert_eq!(
                     sv.game.server_id,
-                    console::next_restart_id(id),
+                    conn::restart_server_id(id),
                     "{build} {between:?}"
                 );
                 let ran_dm = sv.script_log().iter().any(|l| l.contains("dm main"));
@@ -1039,7 +1040,7 @@ mod tests {
             sv.push_console("g_gametype DM");
             sv.push_console("map_restart");
             sv.tick(Instant::now());
-            assert_eq!(sv.game.server_id, console::next_restart_id(id), "{build}");
+            assert_eq!(sv.game.server_id, conn::restart_server_id(id), "{build}");
             let want = if v15 { "dm" } else { "DM" };
             assert_eq!(
                 sv.script_cvar("g_gametype").as_deref(),
@@ -1427,7 +1428,7 @@ mod tests {
         sv.tick(now);
         assert_eq!(
             sv.game.server_id,
-            console::next_restart_id(before),
+            conn::restart_server_id(before),
             "the override escalated a restart to a spawn"
         );
     }
@@ -1549,7 +1550,7 @@ mod tests {
         sv.tick(now);
         assert_eq!(
             sv.game.server_id,
-            console::next_restart_id(before),
+            conn::restart_server_id(before),
             "the second restart in the frame was not a no-op"
         );
     }

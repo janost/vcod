@@ -670,7 +670,7 @@ impl Cod4Server {
         self.game.cfg.max_clients = self.change_max_clients(|_| true);
         self.game.cvars.clear_modified("sv_maxclients");
         self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
-        self.game.server_id = conn::spawn_server_id(self.game.server_id);
+        self.game.server_id = conn::spawn_server_id(self.game.server_id as u8).into();
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
         self.game.zones4 = None;
         let server_id = self.game.server_id.to_string();

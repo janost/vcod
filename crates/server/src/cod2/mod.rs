@@ -539,8 +539,8 @@ impl Cod2Server {
 
     /// `sv_serverid` and its dvar, as `SV_SpawnServer` (0x8093848) and
     /// `SV_MapRestart` (0x808bf55) `Dvar_SetInt` it.
-    fn set_server_id(&mut self, id: i32) {
-        self.game.server_id = id;
+    fn set_server_id(&mut self, id: u8) {
+        self.game.server_id = id.into();
         self.game.cvars_mut().set("sv_serverid", &id.to_string());
     }
 
@@ -586,7 +586,7 @@ impl Cod2Server {
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
         }
-        self.set_server_id(conn::spawn_server_id(self.game.server_id));
+        self.set_server_id(conn::spawn_server_id(self.game.server_id as u8));
         self.game.snap_flags ^= 4;
         let Some(fs) = fs else {
             self.spawn_configstrings();

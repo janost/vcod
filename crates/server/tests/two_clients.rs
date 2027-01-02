@@ -874,7 +874,7 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
     assert_eq!(ahead[..], [told.as_slice(), &[None]].concat());
     assert_eq!(
         sv.server_id(),
-        vcod_server::console::next_map_id(id_before),
+        vcod_server::engine::conn::spawn_server_id(id_before),
         "the serverId high nibble did not climb"
     );
     assert_eq!(
@@ -945,11 +945,13 @@ fn map_restart_re_inits_the_level_without_a_gamestate() {
     for (line, expected) in [
         (
             "map_restart".to_string(),
-            vcod_server::console::next_restart_id(id_before),
+            vcod_server::engine::conn::restart_server_id(id_before),
         ),
         (
             format!("map {MAP}"),
-            vcod_server::console::next_restart_id(vcod_server::console::next_restart_id(id_before)),
+            vcod_server::engine::conn::restart_server_id(
+                vcod_server::engine::conn::restart_server_id(id_before),
+            ),
         ),
     ] {
         // Read before each push: the bit toggles per restart, so a value

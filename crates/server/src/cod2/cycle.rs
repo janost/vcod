@@ -120,7 +120,8 @@ impl Cod2Server {
         let rigs = level.carried_rigs(self.game.fs.as_ref());
         let parts = Some(level.carried_parts());
         let configstrings = level.rt.configstrings().to_vec();
-        self.set_server_id(crate::engine::conn::restart_server_id(self.game.server_id));
+        let id = crate::engine::conn::restart_server_id(self.game.server_id as u8);
+        self.set_server_id(id);
         self.game.snap_flags ^= 4;
         self.shutdown_game_log(super::SHUTDOWN);
         self.game.retire_level();
