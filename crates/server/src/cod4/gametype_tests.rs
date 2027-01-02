@@ -132,6 +132,25 @@ fn an_sd_fast_restart_precaches_the_selector_again_without_an_error() {
     );
 }
 
+/// `initialDMScoreUpdate` waits .2 and then sends each player a score, or waits 3 more with nobody
+/// on. The restart's clients join after its third 100 ms frame (cod4-gsc.md 4.1).
+#[test]
+fn a_dm_fast_restart_sends_the_scores_as_soon_as_the_players_are_in() {
+    let sets = [("g_gametype", "dm")];
+    let Some((mut sv, mut probes, mut now)) = super::vote_tests::two_playing_with(&sets) else {
+        return;
+    };
+    let id = sv.server_id();
+    let before: Vec<usize> = probes.iter().map(|p| p.server_commands().len()).collect();
+    sv.push_console("fast_restart");
+    super::vote_tests::run_ms(&mut sv, &mut probes, &mut now, 1500);
+    assert_ne!(sv.server_id(), id, "no restart");
+    for (p, n) in probes.iter().zip(before) {
+        let sent = &p.server_commands()[n..];
+        assert!(sent.iter().any(|c| c.starts_with("I ")), "{sent:?}");
+    }
+}
+
 /// `tag_aim`, `tag_player`, `tag_flash`: CoD4 has no pak's xmodel.
 #[test]
 fn the_map_turrets_take_their_tags_from_the_zones() {

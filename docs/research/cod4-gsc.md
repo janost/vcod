@@ -3167,6 +3167,15 @@ Kept out, with no take and no stock data reaching them:
   past it, which put 0.643 a frame early. `crates/gsc/tests/cod4_waits.rs`
   runs the probe's waits through `VmProfile::COD4` against these lines and
   fails with `frame_waits` off. VERIFIED (the gate, ours).
+- The `wait` op (0x81635ca) takes seconds times 20 plus 0.5 (0x8209654,
+  0x8209628), cut off. `G_RunFrame`'s last thread pass steps the VM's time
+  word by 1 (0x8165398, called at 0x80b6749). VERIFIED (the instructions). So
+  each of a load's three 100 ms frames counts as one, and the scripts stand
+  150 ms behind `level.time` afterwards. VERIFIED live, two runs (mp_backlot,
+  `dm`, a passed `map_restart` vote, two clients): `initialDMScoreUpdate`'s
+  `wait .2` ends after both are back in, who join after the third frame, and
+  `I 0 0`, `I 1 0` go out 350 to 1250 ms after the restart. vcod:
+  `ScriptRuntime::script_lag_ms`, as on CoD2 (cod2-protocol.md 15.8).
 - A script mover's `origin` read after such a wait is the trajectory at
   that frame's time: a `moveTo` 10000 units in 1 s read 5500 at 600 and
   6000 at 650; a `moveGravity` (1000, 0, 0) from z 5000 read x 800 z 4744
